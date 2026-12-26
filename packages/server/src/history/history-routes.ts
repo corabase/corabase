@@ -1,14 +1,27 @@
 import { Hono, type Context } from "hono";
 import { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
-import { resolveListLimitParam } from "../api/rest/query-parser";
-import { DataDriver, scopeGrants, type EntityHistoryEntry, type TableDescriptor } from "@corabase/types";
+import { resolveListLimitParam, resolveListOffsetParam } from "../api/rest/query-parser";
+import { DataDriver, hasAdminRole, scopeGrants, type AuthAdapter, type RowHistoryEntry, type SecurityRule, type TableDescriptor } from "@corabase/types";
 import { httpMethodToOperation } from "../auth/api-keys/http-operation";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
-import { type FieldViewer, maskedColumns, restrictedKeys } from "@corabase/common";
+import {
+    buildCompositeId,
+    columnByKey,
+    evaluatePolicy,
+    type FieldViewer,
+    maskedColumns,
+    policyTableFromDescriptor,
+    restrictedKeys,
+    securityRuleToConditions,
+    tableEffectiveRules
+} from "@corabase/common";
+import { isServiceKeyCaller } from "../auth/rls-scope";
 import { requestViewer } from "../api/rest/field-access-query";
 import { assertNoClosedFields } from "../api/rest/write-validation";
+import { updatingAuthTableUsers } from "../api/rest/auth-table-writes";
 import type { RestTables, ServedTable } from "../api/rest/served-table";
+import { base64Of, bytesOf } from "../utils/bytes";
 
 /**
  * History entries as this caller may see them: every snapshot served as a read
@@ -52,11 +65,11 @@ import type { RestTables, ServedTable } from "../api/rest/served-table";
  * {@link restorableValues}'s question.
  */
 async function servedHistoryEntries(
-    entries: EntityHistoryEntry[],
+    entries: RowHistoryEntry[],
     table: TableDescriptor,
     viewer: FieldViewer,
     driver: DataDriver
-): Promise<EntityHistoryEntry[]> {
+): Promise<RowHistoryEntry[]> {
     if (entries.length === 0) return entries;
     if (!driver.serveStoredRows) {
         throw new ApiError(501, "HISTORY_UNSERVABLE",
@@ -99,7 +112,7 @@ async function servedHistoryEntries(
     }
 
     return plan.map(({ entry, at, previousKeys }) => {
-        const out: EntityHistoryEntry = { ...entry };
+        const out: RowHistoryEntry = { ...entry };
         if (Array.isArray(entry.changed_fields)) {
             out.changed_fields = entry.changed_fields.filter(field => readable(field));
         }
@@ -128,11 +141,20 @@ async function servedHistoryEntries(
  * anyone without the role. The question is asked of what the revert would
  * actually change:
  *
- *  - a field closed to the caller whose stored value differs from the row's
- *    current one refuses the revert, with the error the PATCH would have got —
- *    never a silent partial revert that reports success;
- *  - one whose value is unchanged is left out of the write, which is the same
- *    row either way;
+ *  - a field closed to the caller's roles whose stored value differs from the
+ *    row's current one refuses the revert, with the error the PATCH would have
+ *    got — never a silent partial revert that reports success;
+ *  - one the database or the server fills — a generated column, a rollup, a
+ *    stamp — is left out: it follows the row, and the next write sets it. An
+ *    older version always holds an older one, so refusing over it left such a
+ *    table with no version to revert to;
+ *  - one closed to everyone (`.readOnly()`) is left out too, and named in
+ *    `dropped` when its value differs: no caller could have restored it, and
+ *    this one is told;
+ *  - one whose value is unchanged is left out of the write. An entry holds a
+ *    value as it is served, and the row may hold more of it: writing it back
+ *    cost a timestamp its microseconds and a `numeric` its digits past a
+ *    double;
  *  - one the caller cannot read is left as it is, whether or not they may
  *    write it. The history list strips it from their view of the version, so
  *    it is not part of what they chose to restore, and `current` — read
@@ -146,23 +168,30 @@ function restorableValues(
     current: Record<string, unknown>,
     table: TableDescriptor,
     viewer: FieldViewer
-): Record<string, unknown> {
+): { values: Record<string, unknown>; dropped: string[] } {
     const closed = restrictedKeys(table, viewer, "write").refused;
+    // Asked for the trusted plane, which holds every role: what nobody writes.
+    const closedToAll = restrictedKeys(table, undefined, "write").refused;
     const unreadable = restrictedKeys(table, viewer, "read").refused;
-    if (closed.size === 0 && unreadable.size === 0) return stored;
-
-    const restorable: Record<string, unknown> = {};
-    const changed: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(stored)) {
-        if (unreadable.has(key)) continue;
-        if (!closed.has(key)) {
-            restorable[key] = value;
-        } else if (!sameStoredValue(value, current[key])) {
-            changed[key] = value;
-        }
+    const filled = new Set<string>();
+    for (const column of table.columns) {
+        if (!column.generated && !column.rollup && !column.stamp) continue;
+        filled.add(column.key);
+        // The SQL name may be the key of a column people do write.
+        if (!columnByKey(table, column.column)) filled.add(column.column);
     }
-    assertNoClosedFields(changed, table, "Cannot revert to this version: ", viewer);
-    return restorable;
+
+    const values: Record<string, unknown> = {};
+    const dropped: string[] = [];
+    const refused: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(stored)) {
+        if (unreadable.has(key) || filled.has(key) || sameStoredValue(value, current[key])) continue;
+        if (!closed.has(key)) values[key] = value;
+        else if (closedToAll.has(key)) dropped.push(key);
+        else refused[key] = value;
+    }
+    assertNoClosedFields(refused, table, "Cannot revert to this version: ", viewer);
+    return { values, dropped };
 }
 
 /**
@@ -206,12 +235,20 @@ function canonicalJson(value: unknown): string {
  *   a to-many list as a list of keys. The related row a ref embedded is
  *   never served.
  *
+ * An entry up to 0.43 also holds a `bytea` as a serialized `Buffer`: served
+ * and written back as the base64 it stands for.
+ *
  * Only the entry's own fields are read: a JSON document holding such keys
  * further down is data.
  */
 function wireOfStoredVersion(values: Record<string, unknown>, table: TableDescriptor): Record<string, unknown> {
     const out: Record<string, unknown> = {};
+    const bytes = new Set(table.columns.filter(column => column.type.kind === "bytea").map(column => column.key));
     for (const [key, value] of Object.entries(values)) {
+        if (bytes.has(key) && isPlainValues(value)) {
+            out[key] = base64Of(bytesOf(value) ?? value);
+            continue;
+        }
         if (isPlainValues(value) && value.__type === "date") {
             out[key] = value.value ?? null;
             continue;
@@ -284,14 +321,75 @@ function isPlainValues(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Create Hono routes for entity history.
- * Mounted at `{basePath}/data/:slug/:id/history`.
+ * Whether this caller may read every row of the table, whoever's it is, so
+ * that the entries of the rows a key named before are theirs to read too.
+ *
+ * An audit needs those: the service key gets them on every table (it is the
+ * server's own credential, and can read the history table itself), and so does
+ * an administrator the table's rules admit to every row — the injected admin
+ * baseline does, and a `defaultPolicies: false` table, a restrictive rule or a
+ * tenancy that names other bypass roles may not. The rules are judged with no
+ * row in hand, and only a definite yes counts: raw SQL, a rule on a column, a
+ * table whose policies are not Corabase's, and a `beforeQuery` hook, which can
+ * narrow any read, all leave the caller with the history of the row they can
+ * see. The descriptor tells of a hook the table declares; `hooked` says that
+ * one the descriptor does not know of runs. The rules count only while the
+ * database has no other policies than theirs, which `asDeclared` asks it.
+ */
+async function readsEveryRow(c: Context<HonoEnv>, table: TableDescriptor, hooked: boolean, asDeclared: () => Promise<boolean>): Promise<boolean> {
+    const user = c.get("user");
+    if (!user || typeof user !== "object" || !hasAdminRole(user.roles)) return false;
+    if (isServiceKeyCaller(c) && !c.get("scopes")) return true;
+    if (hooked || table.hooks?.beforeQuery) return false;
+    const caller = { uid: user.uid, roles: [...user.roles ?? []], isAnonymous: "isAnonymous" in user && user.isAnonymous === true, row: null };
+    const admits = (rule: SecurityRule): boolean => {
+        const { usingExpr } = securityRuleToConditions(rule, { table: table.table });
+        return !rule.pgRoles && usingExpr !== null && evaluatePolicy(usingExpr, caller) === true;
+    };
+    const ofReads = tableEffectiveRules(policyTableFromDescriptor(table)).filter(rule => {
+        const operations = rule.operations?.length ? rule.operations : [rule.operation ?? "all"];
+        return operations.includes("select") || operations.includes("all");
+    });
+    return ofReads.some(rule => rule.mode !== "restrictive" && admits(rule))
+        && ofReads.every(rule => rule.mode !== "restrictive" || admits(rule))
+        && await asDeclared();
+}
+
+/**
+ * The row stored now, as far as telling its history from that of an earlier
+ * row under the same key needs it.
+ */
+interface RowLife {
+    /** The key of the table's soft-delete column, when it has one. */
+    softDeleteField?: string;
+    /** The row is in the trash now. */
+    inTrash: boolean;
+}
+
+/**
+ * What a database driver implements for the routes of row history.
+ *
+ * @outsidePromise Between the server and its driver.
  */
 export interface HistoryService {
-    /** A row's entries, newest first, as stored (wire rows in `values` / `previous_values`). */
-    fetchHistory(tableName: string, id: string, options: { limit: number, offset: number }): Promise<{ data: EntityHistoryEntry[], total: number }>;
-    /** One entry by its id, of any row, or `null`. */
-    fetchHistoryEntry(historyId: string): Promise<EntityHistoryEntry | null>;
+    /**
+     * A row's entries, newest first, as stored (wire rows in `values` / `previous_values`).
+     *
+     * Entries are kept by table and key, and a key can name another row once
+     * the first is deleted for good. With `life`, only the entries of the row
+     * stored now: an implementation that ignores it serves the caller the
+     * values of rows they were never allowed to read.
+     */
+    fetchHistory(tableName: string, id: string, options: { limit: number, offset: number, life?: RowLife }): Promise<{ data: RowHistoryEntry[], total: number }>;
+    /** One entry by its id, of any row, or `null` — with `life`, also when it belongs to an earlier row under the key. */
+    fetchHistoryEntry(historyId: string, life?: RowLife): Promise<RowHistoryEntry | null>;
+    /**
+     * Whether the database holds the table to its declared rules and no other
+     * policy. An administrator is served the entries of earlier rows under a
+     * key only then. A service without it is taken to say yes: its database
+     * has no policies of its own.
+     */
+    holdsOnlyDeclaredPolicies?(table: TableDescriptor, tables: readonly TableDescriptor[]): Promise<boolean>;
     /**
      * Delete every entry past the retention period, of every row; resolves to
      * how many went. Run hourly by the backend — see `retention-sweep.ts`. A
@@ -308,10 +406,14 @@ export interface HistoryService {
 }
 
 /** Entries returned when the caller names no `?limit`. */
-const HISTORY_DEFAULT_LIMIT = 20;
+export const HISTORY_DEFAULT_LIMIT = 20;
 /** Most entries one history read will serve. Above it the request is refused. */
-const HISTORY_MAX_LIMIT = 100;
+export const HISTORY_MAX_LIMIT = 100;
 
+/**
+ * Create Hono routes for entity history.
+ * Mounted at `{basePath}/data/:slug/:id/history`.
+ */
 export function createHistoryRoutes(params: {
     historyService: HistoryService;
     /**
@@ -326,15 +428,29 @@ export function createHistoryRoutes(params: {
      * see {@link authorizeEntityRead}.
      */
     driver: DataDriver;
+    /**
+     * Whose rules a revert of a user is held to, as every other write to the
+     * auth table is. See `api/rest/auth-table-writes.ts`.
+     */
+    authAdapter?: AuthAdapter;
+    /**
+     * Whether a `beforeQuery` hook the table's descriptor does not tell of
+     * runs on its reads: a global one, or one attached after boot. Asked per
+     * request. Under such a hook an administrator is served the history of the
+     * row stored now, not that of earlier rows under its key.
+     */
+    hasBeforeQuery?: (slug: string) => boolean;
+    /** Whether changes to the table are recorded: `history: true` is only what it declares. Every declared one when absent. */
+    records?: (table: TableDescriptor) => boolean;
 }): Hono<HonoEnv> {
-    const { historyService } = params;
+    const { historyService, authAdapter } = params;
 
     /** The served table at this slug, with history on; a 404 or a 400 otherwise. */
     const historyTable = (slug: string): ServedTable => {
         const { descriptors, served } = params.tables();
         const table = descriptors.find(candidate => candidate.slug === slug);
         if (!table || (served !== undefined && !served.includes(slug))) throw ApiError.notFound(`Table '${slug}' not found`);
-        if (!table.history) throw ApiError.badRequest(`History is not enabled for table '${slug}'`);
+        if (!table.history || params.records?.(table) === false) throw ApiError.badRequest(`History is not enabled for table '${slug}'`);
         return { table };
     };
     const router = new Hono<HonoEnv>();
@@ -367,6 +483,11 @@ export function createHistoryRoutes(params: {
      *    caller, and "who deleted this, and when" is the question its history
      *    exists to answer — it was a 404 exactly while it mattered most.
      *
+     * What it answers is about the row stored now, so what is served is that
+     * row's history: `life` says which entries those are, and is absent for a
+     * caller who may read every row ({@link readsEveryRow}). `id` is the row's
+     * address, which its entries are kept under: `010` finds row 10.
+     *
      * A missing scoped driver is an internal error, never a fallback to the
      * unscoped one — the same rule, and the same reason, as
      * {@link RestApiGenerator.getScopedDriver}.
@@ -374,8 +495,8 @@ export function createHistoryRoutes(params: {
     async function authorizeEntityRead(
         c: Context<HonoEnv>,
         served: ServedTable,
-        id: string
-    ): Promise<{ row: Record<string, unknown>; scoped: DataDriver }> {
+        requestedId: string
+    ): Promise<{ row: Record<string, unknown>; id: string; life: RowLife | undefined; scoped: DataDriver }> {
         const slug = served.table.slug;
         // A revert is a write: refused while simulating access.
         refuseSimulatedWrite(c, httpMethodToOperation(c.req.method));
@@ -395,13 +516,38 @@ export function createHistoryRoutes(params: {
         // declared relation of the row — every comment of a post — to answer
         // whether one row may be read. It is also the rendering a history
         // entry is stored in, which is what a revert compares it against.
-        const row = scoped.restFetchService
-            ? await scoped.restFetchService.fetchOneForRest(slug, id, undefined, undefined, { withDeleted: true }) ?? undefined
-            : await scoped.fetchOne({ path: slug, id, withDeleted: true });
+        const read = async (id: string, withDeleted: boolean): Promise<Record<string, unknown> | undefined> => scoped.restFetchService
+            ? await scoped.restFetchService.fetchOneForRest(slug, id, undefined, undefined, { withDeleted }) ?? undefined
+            : await scoped.fetchOne({ path: slug, id, withDeleted });
+        let row = await read(requestedId, true);
         if (!row) {
-            throw ApiError.notFound(`No row with id '${id}' in table '${slug}'`);
+            throw ApiError.notFound(`No row with id '${requestedId}' in table '${slug}'`);
         }
-        return { row, scoped };
+
+        // The address as the row spells it, taken only when it reads back as
+        // a row of that address: what the caller is served may be a hook's
+        // view of the key, and must not lead to a row they cannot read.
+        let id = requestedId;
+        const addressOf = (view: Record<string, unknown>) =>
+            buildCompositeId(view, served.table.primaryKey.map(fieldName => ({ fieldName, type: "string" })));
+        const address = addressOf(row);
+        if (scoped.restFetchService && address !== requestedId && served.table.primaryKey.every(key => row?.[key] != null)) {
+            const addressed = await read(address, true);
+            if (addressed && addressOf(addressed) === address) {
+                id = address;
+                row = addressed;
+            }
+        }
+
+        const asDeclared = async () => await historyService.holdsOnlyDeclaredPolicies?.(served.table, params.tables().descriptors) ?? true;
+        if (await readsEveryRow(c, served.table, params.hasBeforeQuery?.(slug) ?? false, asDeclared)) return { row, id, life: undefined, scoped };
+        const softDeleteField = served.table.softDelete?.field;
+        if (softDeleteField === undefined) return { row, id, life: { inTrash: false }, scoped };
+        // Asked of the read that leaves the trash out, never of `row`: that is
+        // the caller's view, and a hook may show another time of deletion, or
+        // the column may be withheld.
+        const inTrash = await read(id, false) === undefined;
+        return { row, id, life: { softDeleteField, inTrash }, scoped };
     }
 
     /**
@@ -409,11 +555,10 @@ export function createHistoryRoutes(params: {
      *
      * Query params:
      *   limit  (default 20, maximum 100 — above that the request is refused)
-     *   offset (default 0)
+     *   offset (default 0; refused when it is not a whole number of 0 or more)
      */
     router.get("/:slug/:id/history", async (c) => {
         const slug = c.req.param("slug");
-        const id = c.req.param("id");
         // This route has its own, tighter window (20/100), but the *rule* is
         // the shared one: an absent limit defaults, and a limit this route will
         // not serve is a 400 naming the ceiling. It used to clamp silently, so
@@ -423,34 +568,22 @@ export function createHistoryRoutes(params: {
             defaultLimit: HISTORY_DEFAULT_LIMIT,
             maxLimit: HISTORY_MAX_LIMIT
         });
-        const parsedOffset = parseInt(c.req.query("offset") ?? "0", 10);
-        const offset = Number.isNaN(parsedOffset) ? 0 : parsedOffset;
+        const offset = resolveListOffsetParam(c.req.query("offset"));
 
         const served = historyTable(slug);
-        const { scoped } = await authorizeEntityRead(c, served, id);
+        const { scoped, id, life } = await authorizeEntityRead(c, served, c.req.param("id"));
 
         const tableName = served.table.slug;
 
-        // Echo back the offset that was actually applied, not the one asked
-        // for. A client paginating on `meta` — which is what `meta` is for —
-        // would otherwise advance by the number it requested while receiving
-        // the clamped number, and skip every row in between. (The limit can no
-        // longer differ from the request: an unservable one was refused above.)
-        const appliedLimit = limit;
-        const appliedOffset = Math.max(offset, 0);
-
-        const result = await historyService.fetchHistory(tableName, id, {
-            limit: appliedLimit,
-            offset: appliedOffset
-        });
+        const result = await historyService.fetchHistory(tableName, id, { limit, offset, life });
 
         return c.json({
             data: await servedHistoryEntries(result.data, served.table, requestViewer(c), scoped),
             meta: {
                 total: result.total,
-                limit: appliedLimit,
-                offset: appliedOffset,
-                hasMore: appliedOffset + result.data.length < result.total
+                limit,
+                offset,
+                hasMore: offset + result.data.length < result.total
             }
         });
     });
@@ -462,7 +595,6 @@ export function createHistoryRoutes(params: {
      */
     router.post("/:slug/:id/history/:historyId/revert", async (c) => {
         const slug = c.req.param("slug");
-        const id = c.req.param("id");
         const historyId = c.req.param("historyId");
 
         const served = historyTable(slug);
@@ -471,7 +603,7 @@ export function createHistoryRoutes(params: {
         // Before looking the entry up at all: the lookup is by history id alone,
         // across every table, so answering "no such entry" vs "not yours" for an
         // id the caller cannot see is itself a read of the history table.
-        const { row: current, scoped } = await authorizeEntityRead(c, served, id);
+        const { row: current, scoped, id, life } = await authorizeEntityRead(c, served, c.req.param("id"));
 
         // Fetch the history entry
         const historyEntry = await historyService.fetchHistoryEntry(historyId);
@@ -482,8 +614,14 @@ export function createHistoryRoutes(params: {
 
         // Verify the history entry belongs to this entity (prevent cross-entity revert)
         const tableName = table.slug;
-        if (historyEntry.entity_id !== String(id) || historyEntry.table_name !== tableName) {
+        if (historyEntry.entity_id !== id || historyEntry.table_name !== tableName) {
             throw ApiError.badRequest("History entry does not belong to this entity");
+        }
+
+        // A version of an earlier row under this key: not in the list this
+        // caller is served, so there is no such version for them.
+        if (life && !await historyService.fetchHistoryEntry(historyId, life)) {
+            throw ApiError.notFound(`History entry '${historyId}' not found`);
         }
 
         if (!isPlainValues(historyEntry.values)) {
@@ -495,10 +633,11 @@ export function createHistoryRoutes(params: {
         // not the columns.
         const restRow = Boolean(scoped.restFetchService);
         const storedVersion = wireOfStoredVersion(historyEntry.values, table);
-        const { values: columnValues, dropped } = restRow
+        const { values: columnValues, dropped: notColumns } = restRow
             ? columnValuesOf(storedVersion, current, table, viewer)
             : { values: storedVersion, dropped: [] };
-        const values = restorableValues(columnValues, current, table, viewer);
+        const { values, dropped: readOnly } = restorableValues(columnValues, current, table, viewer);
+        const dropped = [...notColumns, ...readOnly];
 
         // Revert by saving through the normal driver path — this will
         // itself create another history entry, giving a full audit trail.
@@ -513,19 +652,21 @@ export function createHistoryRoutes(params: {
         // one it returned.
         const path = table.slug;
 
-        const savedEntity = await scoped.save({
+        const savedEntity = await updatingAuthTableUsers(authAdapter, table, [{ uid: id, values }], ([toWrite]) => scoped.save({
             path,
-            id: String(id),
-            values,
+            id,
+            values: toWrite,
             status: "existing"
-        });
+        }));
 
         return c.json({
             data: savedEntity,
             meta: {
                 reverted_from: historyId,
-                // Keys of the stored version the row has no column for, left
-                // out of the write. Only on an entry an older version recorded.
+                // What of the stored version was left out of the write: a
+                // read-only column whose value has changed since, and a key
+                // the row has no column for (only on an entry an older version
+                // recorded).
                 ...(dropped.length > 0 ? { dropped_fields: dropped } : {})
             }
         });

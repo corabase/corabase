@@ -23,7 +23,7 @@
  * generated SDK — where `M` is a concrete row type — the documented call was a
  * compile error. Nothing in this repo noticed; a downstream application did.
  */
-import type { AggregateParams, FindParams, FindResult, LogicalCondition, SDKTableClient, SDKQueryBuilderInterface, UpdateValues, WhereFilterOp } from "@corabase/types";
+import type { AggregateParams, FindParams, FindResult, LogicalCondition, SDKTableClient, SDKQueryBuilderInterface, UncountedFindResult, UpdateValues, WhereFilterOp } from "@corabase/types";
 import { and, cond, not, or } from "@corabase/common";
 
 /**
@@ -387,3 +387,30 @@ export const updateUntyped: UpdateValues<Partial<Record<string, unknown>>> = { a
  * `AggregateParams` invariant, and this line stopped compiling.
  */
 export const typedClientWidens = (posts: SDKTableClient<ContractRow>): SDKTableClient => posts;
+
+/**
+ * Asked not to count, `find` answers with a `total` marked deprecated; asked
+ * nothing, or not known what, with a plain one. The two results pass for each
+ * other: code of 0.43 annotates the answer, hands it on, wraps `find`, and
+ * writes a stand-in for the client, all with `FindResult`.
+ */
+export const uncounted = (posts: SDKTableClient<ContractRow>): Promise<UncountedFindResult<ContractRow>> => posts.find({ count: "none", where: { status: ["==", "draft"] } });
+export const uncountedAnnotated = async (posts: SDKTableClient<ContractRow>): Promise<FindResult> => {
+    const page: FindResult<ContractRow> = await posts.find({ count: "none" });
+    return page;
+};
+export const uncountedArgument = async (posts: SDKTableClient<ContractRow>, rowsOf: (page: FindResult<ContractRow>) => number): Promise<number> =>
+    rowsOf(await posts.find({ count: "none" }));
+export async function uncountedGeneric<M extends Record<string, unknown>>(table: SDKTableClient<M>): Promise<FindResult<M>> {
+    return table.find({ count: "none" });
+}
+export const uncountedReassigned = async (posts: SDKTableClient<ContractRow>) => {
+    let page = await posts.find();
+    if (page.meta.hasMore) page = await posts.find({ count: "none" });
+    return page;
+};
+export const findStandIn = (page: FindResult<ContractRow>): SDKTableClient<ContractRow>["find"] => async () => page;
+export const counted = async (posts: SDKTableClient<ContractRow>, params: FindParams<ContractRow>): Promise<number[]> =>
+    [(await posts.find()).meta.total, (await posts.find(params)).meta.total, (await posts.find({ count: "exact" })).meta.total];
+/** The general signature stays the last one, which is what `Parameters` reads. */
+export const findTakes: Parameters<SDKTableClient<ContractRow>["find"]> = [];

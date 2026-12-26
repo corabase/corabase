@@ -20,7 +20,7 @@
  *   ({@link readPolicyStamps}), which is what catches a rule whose SQL changed
  *   under the same name. Where the stamp does not match, or there is none (a
  *   policy `db migrate` or a hand made), the policy is made again under a probe
- *   name and rolled back ({@link probeRenderedPolicies}): one Postgres would
+ *   name and rolled back ({@link probePolicies}): one Postgres would
  *   store exactly as it is now is no change. Only one that could not be probed
  *   is listed as unstamped.
  * - **Policies dropped and kept:** {@link partitionOrphans}, which is how the
@@ -37,7 +37,7 @@ import {
     type PolicyRef,
     type Queryable
 } from "../security/policy-drift";
-import { probeRenderedPolicies, readPolicyStamps, tablesRlsWouldEnable } from "./ensure-policies";
+import { probePolicies, readPolicyStamps, tablesRlsWouldEnable } from "./ensure-policies";
 import { describePrunedPolicy, prunablePolicies } from "./prune-policies";
 
 export interface PolicyPushPlan {
@@ -47,7 +47,7 @@ export interface PolicyPushPlan {
     create: PolicyRef[];
     /** Declared policies the database has under the same name, defined otherwise: the push replaces them. */
     replace: { policy: PolicyRef; why: string[] }[];
-    /** Policies an earlier push generated from a rule edited since: the push drops them. */
+    /** Policies Corabase wrote for a rule edited or removed since: the push drops them. */
     drop: PolicyRef[];
     /** Policies no table describes, which the push leaves in force. */
     keep: PolicyRef[];
@@ -66,6 +66,50 @@ const STALE = "its rule, or the policy itself, has changed since Corabase wrote 
 
 /** What a policy with no stamp, whose rule stores something else, says. */
 const UNSTAMPED_DIFFERS = "it carries no stamp of Corabase's, and its rule defines it otherwise";
+
+/** What a policy today's rule wrote, and which holds something else now, says. */
+const ALTERED = "it was altered by hand since Corabase wrote it";
+
+const WHY = { changed: STALE, unstamped: UNSTAMPED_DIFFERS, altered: ALTERED } as const;
+
+/** A declared policy the database does not hold, or may not hold, as its rule makes it. */
+export interface PolicyDefinitionDifference {
+    policy: PolicyRef;
+    /** How it differs. Absent when its rule could not be tried, so nobody can tell. */
+    differs?: { why: string; declared: string; stored: string };
+    /** What its stamp says. */
+    state: "stale" | "unstamped";
+}
+
+/**
+ * The declared policies the database holds whose definition is not, or may not
+ * be, the one their rule makes: what a push would write otherwise.
+ *
+ * The stamp settles a policy as Corabase wrote it. Any other is asked of
+ * Postgres (`probePolicies`), which spells both in its own words, so one that is
+ * only written differently is no difference.
+ */
+export async function comparePolicyDefinitions(
+    client: Queryable,
+    compiledTables: readonly CompiledTable[],
+    options: { searchPath?: string; adminRoleAvailable: boolean; lockTimeoutMs?: number; except?: ReadonlySet<string> }
+): Promise<PolicyDefinitionDifference[]> {
+    const { searchPath, adminRoleAvailable, lockTimeoutMs, except } = options;
+    const stamps = await underSearchPath(client, searchPath, () => readPolicyStamps(client, compiledTables, { adminRoleAvailable }));
+    const unsure: { policy: PolicyRef; state: "stale" | "unstamped" }[] = [];
+    for (const policy of expectedPolicies(compiledTables, adminRoleAvailable)) {
+        if (except?.has(keyOf(policy))) continue;
+        const state = stamps.get(`${policy.schema}.${policy.table}`)?.get(policy.name);
+        if (state === "stale" || state === "unstamped") unsure.push({ policy, state });
+    }
+    if (unsure.length === 0) return [];
+    const probed = await probePolicies(client, compiledTables, unsure.map(entry => entry.policy), { searchPath, adminRoleAvailable, lockTimeoutMs });
+    return unsure.flatMap(({ policy, state }) => {
+        const answer = probed.get(keyOf(policy));
+        if (!answer) return [{ policy, state }];
+        return answer.same ? [] : [{ policy, state, differs: { why: WHY[answer.why], declared: answer.declared, stored: answer.stored } }];
+    });
+}
 
 /**
  * Read the plan.
@@ -88,27 +132,18 @@ export async function planPolicyPush(
     const drift = await checkPolicyDrift(client, compiledTables, { adminRoleAvailable });
     const { dropped, kept } = partitionOrphans(drift, compiledTables);
     const enableRls = await tablesRlsWouldEnable(client, compiledTables);
-    const stamps = await underSearchPath(client, options.searchPath, () => readPolicyStamps(client, compiledTables, { adminRoleAvailable }));
 
-    const replace = drift.diverged.map(d => ({ policy: d.expected, why: d.differences }));
-    const settled = new Set([...drift.missing, ...drift.diverged.map(d => d.expected)].map(keyOf));
-    const unsure: { policy: PolicyRef; state: "stale" | "unstamped" }[] = [];
-    for (const policy of expectedPolicies(compiledTables, adminRoleAvailable)) {
-        if (settled.has(keyOf(policy))) continue;
-        const state = stamps.get(`${policy.schema}.${policy.table}`)?.get(policy.name);
-        if (state === "stale" || state === "unstamped") unsure.push({ policy, state });
-    }
-    // What the stamp cannot say, asked of Postgres: would the push store the
-    // definition that is there? A policy it would re-create exactly is no change.
-    const rendersAsStored = unsure.length === 0
-        ? new Map<string, boolean>()
-        : await probeRenderedPolicies(client, compiledTables, unsure.map(entry => entry.policy), { searchPath: options.searchPath, adminRoleAvailable });
+    // One that only leaves its check unsaid may do just what the rule does.
+    const unsaid = new Map(drift.diverged.filter(({ expected, actual, differences }) => differences.length === 1 && expected.checkRepeatsUsing
+        && actual.hasUsing && !actual.hasWithCheck && (actual.command === "ALL" || actual.command === "UPDATE")).map(d => [keyOf(d.expected), d.differences]));
+    const diverged = drift.diverged.filter(d => !unsaid.has(keyOf(d.expected)));
+    const replace = diverged.map(d => ({ policy: d.expected, why: d.differences }));
+    const settled = new Set([...drift.missing, ...diverged.map(d => d.expected)].map(keyOf));
     const unstamped: PolicyRef[] = [];
-    for (const { policy, state } of unsure) {
-        const same = rendersAsStored.get(keyOf(policy));
-        if (same === true) continue;
-        if (state === "stale") replace.push({ policy, why: [STALE] });
-        else if (same === false) replace.push({ policy, why: [UNSTAMPED_DIFFERS] });
+    for (const { policy, state, differs } of await comparePolicyDefinitions(client, compiledTables, { searchPath: options.searchPath, adminRoleAvailable, except: settled })) {
+        if (differs) replace.push({ policy, why: [differs.why] });
+        else if (unsaid.has(keyOf(policy))) replace.push({ policy, why: unsaid.get(keyOf(policy)) ?? [] });
+        else if (state === "stale") replace.push({ policy, why: [STALE] });
         else unstamped.push(policy);
     }
 
@@ -139,7 +174,7 @@ export function formatPolicyPushPlan(plan: PolicyPushPlan): { changes: string[];
         for (const table of plan.enableRls) changes.push(`       switch RLS on   ${table}`);
         for (const p of plan.create) changes.push(`       create policy   ${describe(p)}`);
         for (const { policy, why } of plan.replace) changes.push(`       replace policy  ${describe(policy)}: ${why.join("; ")}`);
-        for (const p of plan.drop) changes.push(`       drop policy     ${describe(p)}, left by a rule edited since`);
+        for (const p of plan.drop) changes.push(`       drop policy     ${describe(p)}, left by a rule edited or removed since`);
         for (const p of plan.prune) changes.push(`       drop policy     ${describePrunedPolicy(p)}, which no table declares (--prune-policies)`);
         if (plan.prune.length > 0) {
             changes.push("  Dropping a policy changes who can read and write the table's rows: the push asks first,");

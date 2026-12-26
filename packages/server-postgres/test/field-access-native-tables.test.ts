@@ -25,7 +25,7 @@ import { PostgresBackendDriver } from "../src/PostgresBackendDriver";
 import { buildTableRegistry } from "../src/model/build-registry";
 import { RealtimeService } from "../src/services/realtimeService";
 import { assertReadRequestReadable } from "../src/services/read-field-access";
-import { ColumnOrigins, withoutUnreadableColumns } from "../src/security/caller-sql-columns";
+import { callerSqlTable, ColumnOrigins, withoutUnreadableColumns } from "../src/security/caller-sql-columns";
 import { withFieldViewer } from "../src/services/field-viewer";
 import { DrizzleConditionBuilder } from "../src/utils/drizzle-conditions";
 import { testUser } from "./helpers/spg-b-fixtures";
@@ -484,8 +484,8 @@ describe("every column auth owns, through every door", () => {
             const result = await db.query<Record<string, unknown>>("SELECT * FROM users");
             const rows = result.rows.map(row => ({ ...row }));
             const fields = result.fields.map(field => ({ name: field.name }));
-            const descriptors = registry().tables().map(table => table.descriptor);
-            const [row] = await withoutUnreadableColumns(rows, fields, { roles: user.roles }, descriptors, new ColumnOrigins(), async () => []);
+            const tables = registry().tables().map(table => callerSqlTable(table, "public"));
+            const [row] = await withoutUnreadableColumns(rows, fields, { roles: user.roles }, tables, new ColumnOrigins(), async () => []);
             return row;
         }]
     ];

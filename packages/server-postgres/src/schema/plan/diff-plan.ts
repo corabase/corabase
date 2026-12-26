@@ -45,8 +45,16 @@ import { indexAdoptionStatement, legacyIndexTwinDropStatement, planIndexAdoption
 import { vectorIndexStatement, type SkippedVectorIndex } from "../vector-index";
 import { customTypesAgree, typesAgree, type ColumnTypeDrift, type GeneratedColumnDrift } from "../column-type-drift";
 
-/** Postgres identifiers this module is willing to interpolate. */
-const SAFE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_$]*$/;
+/**
+ * Postgres identifiers this module is willing to interpolate, inside the
+ * quotes it always writes around them: letters and digits of any script, and
+ * the space and the hyphen an adopted database may have (`Customer Orders`).
+ * Nothing that could end a quote.
+ */
+const SAFE_IDENTIFIER = /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_$ -]*$/u;
+
+/** Whether {@link assertSafeIdentifier} takes the name. */
+export const isSafeIdentifier = (value: string): boolean => SAFE_IDENTIFIER.test(value);
 
 /**
  * Validation used to run only on the names read back OUT of the catalogue,
@@ -64,10 +72,15 @@ const SAFE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_$]*$/;
  * of the database.
  */
 export function assertSafeIdentifier(value: string, what: string): string {
-    if (!SAFE_IDENTIFIER.test(value)) {
+    if (!isSafeIdentifier(value)) {
         throw new Error(`Refusing to build SQL with an unsafe ${what}: ${JSON.stringify(value)}`);
     }
     return value;
+}
+
+/** A foreign key by what it links: the column and the column it points at. */
+export function linkKey(link: { schema: string; table: string; column: string; targetSchema: string; targetTable: string; targetColumn: string }): string {
+    return JSON.stringify([link.schema, link.table, link.column, link.targetSchema, link.targetTable, link.targetColumn]);
 }
 
 /** What the database currently has, as the planner needs it. */
@@ -84,6 +97,13 @@ export interface ExistingSchema {
      * constraint that then fails harmlessly as a duplicate.
      */
     constraints?: Set<string>;
+    /**
+     * Every one-column foreign key, whatever it is called, as {@link linkKey}
+     * writes it. An adopted database names its keys its own way
+     * (`fk_rails_1a2b`), and a second one beside it would be checked, and
+     * cascade, twice.
+     */
+    links?: Set<string>;
     /**
      * `schema.table.column` → that column's comment, for the columns that have
      * one. This is where a generated search column's fingerprint lives.
@@ -1051,7 +1071,7 @@ export function diffPlanAgainstCatalogue(
             const fk = column.foreignKey;
             if (!fk) continue;
             const name = `${fk.schema}.${fk.table}.${fk.constraintName}`;
-            if (knownConstraints.has(name) || plannedConstraints.has(name)) continue;
+            if (knownConstraints.has(name) || plannedConstraints.has(name) || existing.links?.has(linkKey(fk))) continue;
             plannedConstraints.add(name);
             actions.push({ kind: "add-constraint", target: name, sql: `${fk.sql};` });
         }

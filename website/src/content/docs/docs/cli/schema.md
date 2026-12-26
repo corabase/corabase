@@ -21,10 +21,10 @@ This page covers every CLI command involved in that pipeline.
 A table change reaches PostgreSQL three ways:
 
 - **Boot, on its own.** The backend applies the additive part at every start (`CORABASE_MIGRATE_ON_BOOT=ensure`, the default): missing tables, columns, enum types and row-level security policies. Under `cora dev` an added table or column needs nothing else. Boot never drops, renames or narrows.
-- **`cora db push`, in development.** It syncs the schema straight to the database, drops and renames included, behind its [destructive-change gate](#cora-db-push). Use it on a database you do not migrate.
+- **`cora db push`, in development.** It syncs the schema straight to the database, drops included, behind its [destructive-change gate](#cora-db-push). Use it on a database you do not migrate.
 - **`cora db generate` + `cora db migrate`, in production.** Each change is a reviewed SQL file in version control, applied in order.
 
-Moving a database boot or `db push` has already set up onto migrations takes one baseline, because it already holds the tables the first migration creates. `cora db migrate` reads that before it runs anything, stops, and prints the `cora db migrate --baseline <version>` to run with the version filled in; see [Baselining a database Corabase has already booted](#baselining-a-database-corabase-has-already-booted). The other way round, `db push` on a database that records migrations says so in one line: the next migration that makes the same change stops on `already exists`.
+Moving a database boot or `db push` has already set up onto migrations takes one baseline, because it already holds the tables the first migration creates. `cora db migrate` reads that before it runs anything, stops, and prints the `cora db migrate --baseline <version>` to run with the version filled in; see [Baselining a database Corabase has already booted](/docs/cli/migrations/#baselining-a-database-corabase-has-already-booted). The other way round, `db push` on a database that records migrations says so in one line: the next migration that makes the same change stops on `already exists`.
 
 ## The Pipeline
 
@@ -136,8 +136,7 @@ cora schema introspect
   `col.vector({ dimensions })`, identity and serial keys, defaults — spelled as
   Drizzle spells them. A type no builder names becomes
   `col.custom({ dataType: "<sql type>" })`, which Corabase serves as the
-  driver returns it; `db generate` and `db push` refuse it until the planner
-  can plan it
+  driver returns it and does not check
 - Declares the foreign-key column, the `belongsTo` on it and the reverse
   `hasMany` on the target; a junction table becomes a `manyToMany`, its own
   columns the `pivot`
@@ -152,7 +151,7 @@ cora schema introspect
 - Turns a CHECK it can read (`total >= 0`) into the column's `.validate()`, and leaves the constraint itself in the database, where the push after it keeps it. Every CHECK is also listed under "Not carried over" with its SQL: a push into a *new* database creates the validation, not the constraint
 - Declares each plain index (columns only, btree, gin or brin, no predicate) in the table's `indexes`. An index on a foreign-key column alone is left to the relation, which creates one
 - With `--from supabase`, translates Supabase's conventions for a database you are leaving: a column default of `auth.uid()` becomes `.onCreateUser()` (the server writes the caller's id), a column holding a Supabase user id (that default, or a foreign key to `auth.users`) becomes `col.text().userId()`, as `cora.users.id` and `cora.uid()` are text, and a policy `TO authenticated` / `TO anon` loses the role (a Corabase database has neither) and requires a signed-in / signed-out caller instead; a policy only for `service_role` is dropped. Each change is noted at the top of the table's file. Without the flag these are left as they are (Corabase running on the same database beside Supabase still needs them), and the run says when it saw them
-- Ends with what it did **not** carry over: functions, triggers, extensions, CHECKs, indexes `indexes` cannot spell, foreign keys over several columns or into another schema. The SQL that recreates each one Postgres can print is written to `backend/sql/_introspected-left-behind.sql`, a draft: review it, make it safe to run again, and rename it without the leading `_`, and `cora db push` and every deploy apply it whenever it changed
+- Ends with what it did **not** carry over: functions, triggers, extensions, CHECKs, indexes `indexes` cannot spell, foreign keys over several columns or into another schema, and settings a table file has no word for: inheritance, `UNLOGGED`, a collation, a domain's rules, a deferred or `NOT VALID` constraint, `GENERATED ALWAYS`. It says for each what `db push` does with it. The SQL that recreates each one Postgres can print is written to `backend/sql/_introspected-left-behind.sql`, a draft: review it, make it safe to run again, and rename it without the leading `_`, and `cora db push` and every deploy apply it whenever it changed
 - Reminds you that `DATABASE_URL` still names the database it read: in a migration that is the source, and a `db push` now would write into it
 - In a headless project, replaces the scaffold's `ai-instructions.md` ("the database is the schema") with the backend-only schema-in-code rules while the file is exactly as the scaffold wrote it; an edited one is left alone, and the command says which of its rules no longer hold
 - Puts what it could not state exactly in a comment at the top of the table's file and on the terminal — a closed set of strings on a text column, a generated column whose expression it did not read, a custom type — with what a push would do to it
@@ -204,10 +203,13 @@ cora db push
   before the drop of a CHECK or EXCLUDE constraint the database holds: no row
   is lost, but from then on the database accepts the rows it refused.
   It asks on a terminal, where Ctrl-C or Ctrl-D answers no, and refuses
-  otherwise; `--allow-destructive` applies it anyway. `--yes` still does too in
-  this release, with a deprecation warning; from the next release it approves
-  only pushes that destroy nothing. A push that
+  otherwise; `--allow-destructive` applies it anyway. `--yes` does not.
+  A plan that drops or changes something the project does not declare stops the
+  push, and no flag approves it. So does a plan Corabase could not read in full, or a statement in it that it does not know. A push that
   stops there drops its scratch `<db>_dev_diff` database on the way out
+- Runs the plan in one transaction, so a push that fails changes nothing. New enum labels are the
+  exception: PostgreSQL refuses a label in the transaction that adds it, so they are committed
+  first. If the rest fails they stay, and the next push goes on from there
 - Switches row-level security on for every declared table, junctions included, right after the
   schema change and before any step that can fail, so a push that stops part-way leaves a new table
   denying every request rather than open to it
@@ -220,8 +222,8 @@ cora db push
   by hand (`ALTER TABLE … DROP CONSTRAINT …`). Triggers and functions you wrote
   are not touched either
 - Matches the
-  name of everything it leaves alone exactly, a `.`, `[`, `]` or `*` in it
-  included
+  name of everything it leaves alone exactly, a `.`, a comma, a quote or a bracket in it included
+- Leaves an enum in place when a table you do not declare still uses it, and says which
 - Builds any
   [foreign-key index Corabase derives](/docs/backend/indexes#foreign-keys-are-indexed-for-you)
   that an existing table is missing **before** planning, with
@@ -281,9 +283,10 @@ nothing. The directory carries its own `.gitignore` and is never committed.
 | `triggers.sql` | `cora.set_updated_at()` and the `BEFORE UPDATE` triggers behind `.onUpdateNow()` |
 
 Atlas manages the first and nothing else, so `db push` and the boot-time schema
-ensure apply the other four themselves. A **migration-only** deployment — one
-that runs `db migrate` and never `db push` — has to fold those four into a
-migration by hand; `db generate` says so when a change is invisible to Atlas.
+ensure apply the other four themselves. `db migrate` applies the policies too, once
+the last migration has run. A **migration-only** deployment — one that runs
+`db migrate` and never `db push` — folds the other three into a migration by hand;
+`db generate` says so when a change is invisible to Atlas.
 
 A project that committed these files to `drizzle/` under an earlier release has
 those copies deleted on its first run, and the command names each one so you can
@@ -295,103 +298,21 @@ A rule without an explicit `name` compiles to `<table>_<op>_<hash>`, where the h
 
 That used to matter a great deal: Postgres ORs `PERMISSIVE` policies together, so a superseded `USING (cora.uid() IS NOT NULL)` kept granting everything no matter how tight its replacement was. Tightening a rule had no effect, and push reported success.
 
-`db push` now reconciles this: it drops generated policies that no longer match any rule, and reports — without dropping — any custom-named policy your tables don't describe, since those are indistinguishable from SQL someone wrote deliberately.
+`db push`, `db migrate` and a start now reconcile this: they drop every policy Corabase wrote that no longer matches a rule, also one a rule gave its own `name`. A policy written by hand is reported, not dropped. When an old policy cannot be dropped, `db push` applies none and exits 1.
 
 To audit a database that was pushed before this landed, run `cora doctor --policies`. It works as a CI gate: it exits non-zero on drift, and also when it could not run the check at all — no `DATABASE_URL`, a `--schema-dir` path that does not resolve, a `pg_policies` read the CI role is not granted. A gate that could not look has not passed.
 
-`doctor` and `db push` tell the two kinds of orphan apart. A policy with a generated name was superseded, and the next push drops it. Any other name was written by hand or by another tool and is still in force: describe it in its table's `rls` to keep it (Studio's RLS view imports it), or drop it with `cora db push --prune-policies` if it is stale.
+`doctor` and `db push` tell the two kinds of orphan apart. A policy with a generated name, or with Corabase's mark in its comment, was superseded, and the next push drops it. Any other was written by hand or by another tool and is still in force: describe it in its table's `rls` to keep it (Studio's RLS view imports it), or drop it with `cora db push --prune-policies` if it is stale.
 :::
 
 :::caution
-`db push` modifies the database directly. Use it only in development. For production, use `db generate` + `db migrate` to create reviewable migration files.
+`db push` changes the database directly and leaves no migration file to review. For changes to your own tables in production, use `db generate` + `db migrate`. An upgrade guide may still ask for `cora db push` on production: with `CORABASE_PROVISION=false`, it is what brings Corabase's own tables, roles and grants up to date. It also applies every change to your own tables that is still waiting, so run it with `--dry-run` first. If you work with migrations, `cora db migrate` brings Corabase's own part up to date too.
 :::
 
-### `cora db generate`
+### `cora db generate` and `cora db migrate`
 
-Generate SQL migration files from schema changes:
-
-```bash
-cora db generate
-```
-
-**What it does:**
-- Compares the Drizzle schema against the state the migrations in `drizzle/migrations/` build, not against your database
-- Produces timestamped SQL migration files in `backend/drizzle/migrations/`
-- Files can be reviewed, edited, and committed to version control
-- Names every
-  statement in the new migration that destroys data, using the check `db push`
-  runs before it applies: a dropped table, column, schema, view or type, a
-  `TRUNCATE`, a column type change that can lose values, a primary key
-  change, or the drop of a CHECK or EXCLUDE constraint the database holds. It
-  still writes the file and exits 0, so it warns and does not refuse.
-- Ends on what to
-  do next: `cora db migrate`, and for a project's first migration, the
-  `--baseline <version>` a database boot has already set up needs instead. A
-  later migration gets no baseline line, since a destructive one baselined would
-  skip its `DROP`, and a run that writes no migration says only that.
-
-**A CHECK a migration of yours added is dropped by the next one.** `db generate`
-diffs your migration files, not the database, and Atlas has no way to leave an
-object out of that diff. So a CHECK or EXCLUDE constraint that you wrote into a
-migration by hand, and that no table can declare, comes back as
-`ALTER TABLE … DROP CONSTRAINT …` in the next migration it writes, folded into
-the same statement as the real change. The report above names that drop when
-the database already holds the constraint; it does not take it out of the
-file. Delete the clause before `cora db migrate`, or let
-`cora db migrate --refuse-destructive` stop on it. `db push` reads the
-database and keeps the constraint.
-
-The generated migrations are plain SQL files — you can inspect and modify them before applying.
-
-### `cora db migrate`
-
-Run all pending migrations:
-
-```bash
-cora db migrate
-```
-
-**What it does:**
-- Reads `drizzle/migrations/` for unapplied migrations
-- Applies them in order to the database
-- Tracks which migrations have been applied
-- Stamps the
-  row-level security policies the way `db push` and the server's boot do, so
-  the first boot after a migrate leaves them alone instead of re-creating every
-  one. A migration was written from the tables of its day, so a policy is
-  stamped only when it is exactly what its rule makes now: migrate makes it
-  again from its rule under another name, in a transaction it rolls back, and
-  compares what Postgres stored, as `db push --dry-run` does. A policy that
-  differs gets no stamp, and the next boot re-applies its table
-
-`--refuse-destructive`
-makes it refuse instead. It dry-runs the pending migrations first. If any
-statement destroys data, by the same check `db push` and `db generate` use, it
-lists those statements and exits 1. It applies nothing, not even the files
-before that statement. Without the flag, `db migrate` behaves as before and
-applies every pending file:
-
-```bash
-cora db migrate --refuse-destructive
-```
-
-A migration that rebuilds a search column drops it first, so this flag refuses
-that migration too. Read the list it prints, then run `cora db migrate`
-without the flag to apply it.
-
-#### Baselining a database Corabase has already booted
-
-Every Corabase boot ensures the schema, and `cora db push` applies it directly. So a database that has ever run either one already has the tables and types the first migration would create. On such a database with no migration history, `cora db migrate` runs nothing: it names the tables already there and the command to run, with the newest migration's version filled in. It does not record the baseline itself.
-
-Nothing is wrong with the migration — the database was provisioned another way. Record where it already is, once; the same command runs the migrations after it, and every later `cora db migrate` is an ordinary one:
-
-```bash
-cora db migrate --baseline 20260906101530
-```
-
-The version is the numeric prefix of the migration file that describes what is in the database *now*. That migration and everything before it are recorded as applied; everything after it runs. Boot never drops or renames, so if one of those migrations does, baseline at the version before it. On a database nothing has ever booted against, no baseline is needed — migrate straight away.
-
-The same happens later in the ordinary loop: edit a table while `cora dev` runs, and boot adds the column before `cora db generate` writes the migration that adds it, so `cora db migrate` stops on `column … already exists (42701)`. Baseline that migration the same way. `--baseline` works on a database that already records migrations: it marks everything up to the version as applied with `atlas migrate set`, and says so, or says there is nothing to record when the history already reaches it. A version no file in `drizzle/migrations` has is refused before anything runs, naming the versions there are.
+Write a change to a SQL file, and apply the files in order. They have a page of their own, with
+baselining and how to rename a column: [Migrations](/docs/cli/migrations/).
 
 ### `cora db branch`
 
@@ -553,27 +474,7 @@ cora schema generate
 cora db push
 ```
 
-## Production Workflow
-
-The safe, reviewable workflow for production:
-
-```bash
-# 1. Edit a table in backend/schema/
-# 2. Generate the Drizzle schema
-cora schema generate
-
-# 3. Generate SQL migration files
-cora db generate
-
-# 4. Review the generated SQL in backend/drizzle/migrations/
-# 5. Commit the migration to version control
-git add backend/drizzle/migrations/
-
-# 6. Apply in production
-#    A database Corabase has already booted needs a baseline the first time —
-#    see "Baselining a database Corabase has already booted" above.
-cora db migrate
-```
+For production, see [Migrations](/docs/cli/migrations/#production-workflow).
 
 ## Troubleshooting
 

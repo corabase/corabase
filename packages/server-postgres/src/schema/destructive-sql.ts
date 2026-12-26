@@ -30,7 +30,7 @@
  * without Atlas or a database.
  */
 
-import { warnDeprecated } from "@corabase/common";
+import { readSql, withoutSpans } from "../utils/sql-lexer";
 import type { ExistingConstraint } from "./undeclarable-constraints";
 
 /**
@@ -48,22 +48,46 @@ const DESTRUCTIVE_PATTERNS: { label: string; re: RegExp }[] = [
 ];
 
 /**
- * Split a SQL script into individual statements, dropping blank lines and
- * `--` comment lines. Deliberately simple: Atlas emits one plain statement
- * per `;`, without string literals that contain semicolons in a schema DDL
- * plan, so a naive split is safe and keeps this dependency-free.
+ * The blocks `db generate` writes into a migration beside what Atlas planned.
+ * Each names a `DROP` in the statements it may run, of a view or a policy it
+ * writes again or of its own notes, and none loses a row: read as destructive,
+ * they made `cora db migrate --refuse-destructive` refuse a migration that only
+ * widened a column, or any migration of a project with a view.
+ */
+const OWN_BLOCK_RE = /^DO \$cora_(?:views|release|restore|finish|sequence)\$/;
+
+/** A statement whose strings are values: a default, a comment, a label. One that can run a string is not here. */
+const STRINGS_ARE_VALUES_RE = /^(?:ALTER|COMMENT|INSERT|CREATE(?!\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b))\b/i;
+
+/** What of `statement` can name an operation: a default that says "drop table 5 off" drops nothing. */
+const wordsOf = (statement: string): string =>
+    withoutSpans(statement, STRINGS_ARE_VALUES_RE.test(statement) ? ["string", "quoted-identifier", "line-comment", "block-comment"] : []);
+
+/**
+ * Split a SQL script into individual statements, without its comments. Read
+ * as Postgres reads it: a `;` or a line of dashes inside a literal is part of
+ * the statement, so a multi-line default never hides what follows it.
  */
 export function splitSqlStatements(sql: string): string[] {
-    // Strip full-line SQL comments so a commented-out DROP never trips the
-    // detector, then split on semicolons.
-    const withoutComments = sql
-        .split("\n")
-        .filter((line) => !line.trim().startsWith("--"))
-        .join("\n");
-    return withoutComments
-        .split(";")
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0);
+    const statements: string[] = [];
+    let current = "";
+    for (const { kind, start, end } of readSql(sql).spans) {
+        const text = sql.slice(start, end);
+        if (kind === "line-comment" || kind === "block-comment") {
+            current += " ";
+        } else if (kind === "code") {
+            const [first, ...rest] = text.split(";");
+            current += first;
+            for (const part of rest) {
+                statements.push(current);
+                current = part;
+            }
+        } else {
+            current += text;
+        }
+    }
+    statements.push(current);
+    return statements.map((s) => s.trim()).filter((s) => s.length > 0);
 }
 
 /** `->`, the marker Atlas prints in front of the first line of every statement. */
@@ -117,9 +141,10 @@ interface ReadPlan {
  * both sections was a second bug, counting every destructive statement twice.
  *
  * So the report is read as a report: a statement is a `->` line and the lines
- * indented under it, up to the next `--` heading, `->`, blank line or rule;
- * only the first section that holds a `->` is read; and `;` plays no part,
- * because a default like `'a;b'` contains one.
+ * indented under it, up to the next `--` heading, `->`, blank line or rule
+ * outside a literal (a default of several lines may hold any of them); only
+ * the first section that holds a `->` is read; and `;` plays no part, because
+ * a default like `'a;b'` contains one.
  *
  * Plain SQL — a migration file, or an Atlas that printed SQL — has no `->`
  * and is split the old way.
@@ -127,20 +152,36 @@ interface ReadPlan {
 function readPlan(plan: string): ReadPlan {
     if (PLAN_SYNCED_RE.test(plan)) return { statements: [] };
     const lines = plan.split(/\r?\n/);
-    if (!lines.some(line => PLAN_MARKER_RE.test(line))) return { statements: splitSqlStatements(plan) };
-
     const heading = PLAN_HEADING_RE.exec(plan);
+    const marker = lines.findIndex(line => PLAN_MARKER_RE.test(line));
+    // Without Atlas's heading, an arrow inside a literal is plain SQL's own.
+    if (marker === -1 || (!heading && readSql(lines.slice(0, marker).join("\n")).doubt)) {
+        return { statements: splitSqlStatements(plan) };
+    }
+
     const statements: string[] = [];
     let current: string[] | null = null;
+    let indent = "";
     const flush = () => {
         if (current) statements.push(current.join("\n").trim().replace(/;\s*$/, "").trimEnd());
         current = null;
     };
 
+    // Atlas indents every later line of a statement to its first, inside a
+    // literal too: taken off, because `db push` runs what this reads.
+    const dedent = (line: string): string => line.startsWith(indent) ? line.slice(indent.length) : line;
+
     for (const line of lines) {
+        // Inside a literal nothing is a marker: a default of several lines may
+        // hold a blank one, a rule or an arrow, and a DROP after it.
+        if (current && readSql(current.join("\n")).doubt) {
+            current.push(dedent(line));
+            continue;
+        }
         if (PLAN_MARKER_RE.test(line)) {
             flush();
             current = [line.replace(PLAN_MARKER_RE, "")];
+            indent = " ".repeat(line.length - current[0].length);
             continue;
         }
         // A section heading sits in column 0 and is neither a marker nor a
@@ -158,7 +199,7 @@ function readPlan(plan: string): ReadPlan {
             flush();
             continue;
         }
-        current.push(line);
+        current.push(dedent(line));
     }
     flush();
 
@@ -172,6 +213,25 @@ function readPlan(plan: string): ReadPlan {
  */
 export function extractPlanStatements(plan: string): string[] {
     return readPlan(plan).statements;
+}
+
+/**
+ * `plan` with what Corabase changes in it: `without` some of Atlas's
+ * statements, and `add`ing its own after them, in the shape {@link readPlan}
+ * reads. A plan that could not be read in full stays as it is, for the gate to
+ * say so.
+ */
+export function amendPlan(plan: string, { without = [], add = [] }: { without?: readonly string[]; add?: readonly string[] }): string {
+    const read = readPlan(plan);
+    if ((without.length === 0 && add.length === 0) || (read.announced !== undefined && read.announced !== read.statements.length)) return plan;
+    const all = [...read.statements.filter(statement => !without.includes(statement)), ...add];
+    if (all.length === 0) return "Schema is synced, no changes to be made\n";
+    return [
+        `Planning migration statements (${all.length} in total):`,
+        "",
+        ...all.map(statement => `    -> ${statement.split("\n").join("\n       ")};`),
+        ""
+    ].join("\n");
 }
 
 /**
@@ -235,7 +295,8 @@ export const COLUMN_TYPES_SQL = `
  * does not list is flagged: not knowing what a column is means not knowing
  * whether the change keeps its values.
  *
- * `constraints` are the CHECK and EXCLUDE constraints the database holds now.
+ * `constraints` are the CHECK, EXCLUDE, UNIQUE and foreign key constraints the
+ * database holds now.
  * A `DROP CONSTRAINT` of one of them is flagged; of any other constraint (a
  * foreign key, a `UNIQUE`) it is not, as before.
  */
@@ -248,23 +309,23 @@ export function detectDestructiveStatements(
     const { statements, announced } = readPlan(planSql);
     // Fail closed on a plan this could not read. Atlas says how many statements
     // it planned; reading a different number means its rendering changed under
-    // us, and a gate that has not read the plan cannot call it safe. Reported
-    // as one more destructive finding, so it takes the same road: a prompt on
-    // a terminal, a refusal elsewhere, `--allow-destructive` to go ahead.
+    // us, and a gate that has not read the plan cannot call it safe, nor can
+    // anybody approve what it did not show: `db push` stops there.
     if (announced !== undefined && announced !== statements.length) {
         found.push({
             statement: `Planning migration statements (${announced} in total)`,
             kind: "UNREADABLE PLAN",
-            detail: `Atlas announced ${announced} statement(s) and ${statements.length} could be read — `
-                + "read the plan yourself before allowing it"
+            detail: `Atlas announced ${announced} statement(s) and ${statements.length} could be read`
         });
     }
     for (const statement of statements) {
+        if (OWN_BLOCK_RE.test(statement)) continue;
         // One finding per statement, under the label that says the most, with
         // everything else it does in the detail: Atlas folds a key change, a
         // retype and a drop into one `ALTER TABLE`, and a reader shown only
         // the first would approve the rest unread.
-        const dropped = DESTRUCTIVE_PATTERNS.find(({ re }) => re.test(statement));
+        const words = wordsOf(statement);
+        const dropped = DESTRUCTIVE_PATTERNS.find(({ re }) => re.test(words));
         const rekeyed = describePrimaryKeyChange(statement);
         const lossy = parseColumnTypeChanges(statement)
             .map(change => ({ change, from: currentTypeOf(change, columnTypes) }))
@@ -306,24 +367,22 @@ const unquote = (ident: string): string =>
  * Split an `ALTER TABLE`'s clause list on its top-level commas — the ones
  * outside parentheses and quotes, so `TYPE numeric(10, 2)` stays one clause.
  */
-function splitClauses(body: string): string[] {
+export function splitClauses(body: string): string[] {
     const clauses: string[] = [];
     let depth = 0;
-    let quote: string | undefined;
     let start = 0;
-    for (let i = 0; i < body.length; i++) {
-        const ch = body[i];
-        if (quote) {
-            if (ch === quote) quote = undefined;
-        } else if (ch === "\"" || ch === "'") {
-            quote = ch;
-        } else if (ch === "(") {
-            depth++;
-        } else if (ch === ")") {
-            depth--;
-        } else if (ch === "," && depth === 0) {
-            clauses.push(body.slice(start, i).trim());
-            start = i + 1;
+    for (const span of readSql(body).spans) {
+        if (span.kind !== "code") continue;
+        for (let i = span.start; i < span.end; i++) {
+            const ch = body[i];
+            if (ch === "(") {
+                depth++;
+            } else if (ch === ")") {
+                depth--;
+            } else if (ch === "," && depth === 0) {
+                clauses.push(body.slice(start, i).trim());
+                start = i + 1;
+            }
         }
     }
     clauses.push(body.slice(start).trim());
@@ -421,8 +480,8 @@ function describePrimaryKeyChange(statement: string): string | undefined {
  * `undefined` when it drops none.
  *
  * Matched by name on the statement's table, in its schema when the plan names
- * one (Atlas always does). A constraint the catalogue does not list as a CHECK
- * or an EXCLUDE — a foreign key, a `UNIQUE`, the primary key — is not this.
+ * one (Atlas always does). A constraint the catalogue read does not list, such
+ * as the primary key, is not this.
  */
 function describeConstraintDrops(statement: string, constraints: readonly ExistingConstraint[]): string | undefined {
     if (constraints.length === 0) return undefined;
@@ -434,8 +493,13 @@ function describeConstraintDrops(statement: string, constraints: readonly Existi
     const clauses = splitClauses(alter[3]);
     // A foreign key dropped and added back under its name in the same
     // statement is a changed key (its `ON DELETE`, its target), not a lost one.
+    // A UNIQUE is replaced under the name `.unique()` gives it.
     const readded = new Set(clauses.flatMap(clause => {
         const added = /^ADD\s+CONSTRAINT\s+("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)/i.exec(clause.trim());
+        return added ? [unquote(added[1])] : [];
+    }));
+    const unique = new Set(clauses.flatMap(clause => {
+        const added = /^ADD\s+(?:CONSTRAINT\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)\s+)?UNIQUE\s*\(\s*("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)\s*\)/i.exec(clause.trim());
         return added ? [unquote(added[1])] : [];
     }));
     for (const clause of clauses) {
@@ -444,8 +508,9 @@ function describeConstraintDrops(statement: string, constraints: readonly Existi
         const name = unquote(drop[1]);
         const constraint = constraints.find(c => c.table === table && c.name === name
             && (schema === undefined || c.schema === schema)
-            && !(c.kind === "foreign key" && readded.has(name)));
-        if (constraint) lost.push(`${constraint.kind === "check" ? "CHECK" : constraint.kind === "foreign key" ? "FOREIGN KEY" : "EXCLUDE"} "${name}"`);
+            && !(c.kind === "foreign key" && readded.has(name))
+            && !(c.kind === "unique" && c.column && unique.has(c.column)));
+        if (constraint) lost.push(`${constraint.kind.toUpperCase()} "${name}"`);
     }
     if (lost.length === 0) return undefined;
     const subject = schema ? `${schema}.${table}` : table;
@@ -604,67 +669,80 @@ export function describeDestructiveFindings(found: readonly DestructiveStatement
 
 /**
  * What to do first when a dropped column was in fact renamed. A renamed column
- * is planned as one dropped and one added, so its values go with the old name
- * unless they are copied before the push.
+ * is planned as one dropped and one added, so its values go with the old name.
+ *
+ * A plan that adds the new column too is one the database does not have yet:
+ * renaming the old one there keeps the values and leaves nothing to drop. One
+ * that only drops follows a boot that added the new column beside it, and the
+ * values are copied over. In a migration the file is where the rename goes.
+ *
+ * A name left open is written without quotes: `"<new column>"` is one Postgres
+ * takes, and pasted as it stood it renamed the column to that.
  */
-export function renamedColumnHint(found: readonly DestructiveStatement[]): string[] {
+export function renamedColumnHint(found: readonly DestructiveStatement[], where: "database" | "migration" = "database"): string[] {
+    const renames: string[] = [];
     const updates = found.filter(item => item.kind === "DROP COLUMN").flatMap(item => {
         const table = /\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?((?:"(?:[^"]|"")+"|\w+)(?:\.(?:"(?:[^"]|"")+"|\w+))?)/i.exec(item.statement)?.[1];
         if (!table) return [];
-        return Array.from(item.statement.matchAll(/\bDROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?("(?:[^"]|"")+"|\w+)/gi),
-            match => `         UPDATE ${table} SET "<new column>" = ${match[1]};`);
+        const columns = (verb: string) => Array.from(
+            withoutSpans(item.statement, ["string"]).matchAll(new RegExp(`\\b${verb}\\s+COLUMN\\s+(?:IF\\s+(?:NOT\\s+)?EXISTS\\s+)?("(?:[^"]|"")+"|\\w+)`, "gi")),
+            match => match[1]
+        );
+        // One dropped and added under its own name is made anew, as a column
+        // that becomes a generated one is: no rename keeps its values.
+        const remade = columns("DROP").filter(column => columns("ADD").includes(column));
+        const dropped = columns("DROP").filter(column => !remade.includes(column));
+        const added = columns("ADD").filter(column => !remade.includes(column));
+        if (added.length === 0) return dropped.map(column => `         UPDATE ${table} SET <new column> = ${column};`);
+        const single = dropped.length === 1 && added.length === 1;
+        const to = single ? `${added[0]};` : `<new column>; -- one of ${added.join(", ")}`;
+        renames.push(...dropped.map(column => `         ALTER TABLE ${table} RENAME COLUMN ${column} TO ${to}`));
+        if (single) renames.push(...renamedEnum(found, item.statement, dropped[0], added[0]));
+        return [];
     });
-    if (updates.length === 0) return [];
+    const intro = "       A renamed column is planned as a drop, and its values go with it. If you renamed one,";
+    const withType = renames.some(line => line.includes(" ALTER TYPE "));
     return [
-        "",
-        "       A renamed column is planned as a drop, and its values go with it. If you renamed one,",
-        "       copy them into the new column first (`cora dev` has already added it), then push again:",
-        ...updates
+        ...(renames.length > 0 ? ["", intro, where === "migration"
+            ? `       put the rename in the migration file, in place of that drop and add${withType ? ", and of the type's CREATE and DROP" : ""}:`
+            : "       rename it in the database first, then push again:", ...renames] : []),
+        ...(updates.length > 0 ? ["", intro, "       copy them into the new column first (`cora dev` has already added it), then push again:", ...updates] : [])
     ];
+}
+
+/**
+ * The rename of an enum column's type, which is named after the column. Left at
+ * its old name the next push retypes the column, and a migration drops the type
+ * while the renamed column still is of it.
+ */
+function renamedEnum(found: readonly DestructiveStatement[], statement: string, dropped: string, added: string): string[] {
+    const bare = (name: string): string => name.replace(/^"|"$/g, "").replace(/""/g, "\"");
+    const quoted = '"(?:[^"]|"")+"';
+    const type = new RegExp(`\\bADD\\s+COLUMN\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?${quoted}\\s+(?:${quoted}\\.)?(${quoted})`, "i").exec(statement)?.[1];
+    if (!type || !bare(type).endsWith(`_${bare(added)}`)) return [];
+    const before = `${bare(type).slice(0, -bare(added).length)}${bare(dropped)}`;
+    return found.filter(item => item.kind === "DROP TYPE").flatMap(item => {
+        const old = new RegExp(`\\bDROP\\s+TYPE\\s+(?:IF\\s+EXISTS\\s+)?((?:${quoted}\\.)?(${quoted}))`, "i").exec(item.statement);
+        return old && bare(old[2]) === before ? [`         ALTER TYPE ${old[1]} RENAME TO ${type};`] : [];
+    });
 }
 
 export type PushDecision = "apply" | "confirm" | "refuse";
 
 /**
- * The flag that opted a push into destructive changes, as it was given —
- * `--allow-destructive`, or its alias `--yes` / `-y` — or `undefined` for
- * none. The line that says why a destructive push went ahead names the one
- * the user typed: "because --allow-destructive was passed" to someone who
- * typed `--yes` reads like a flag they never set.
+ * What a refused push says to whoever passed `--yes`. Until 0.44 it was an
+ * alias of `--allow-destructive`; it means "take the defaults" everywhere
+ * else, and agents pass it by reflex, so one habitual flag dropped a column.
  */
-export function destructiveOptInFlag(args: { "--allow-destructive"?: boolean; "--yes"?: boolean }): "--allow-destructive" | "--yes" | undefined {
-    if (args["--allow-destructive"] === true) return "--allow-destructive";
-    if (args["--yes"] === true) return "--yes";
-    return undefined;
-}
-
-/**
- * What a destructive push approved by `--yes` says, once per process.
- *
- * `--yes` is an alias of `--allow-destructive` on `db push`, and nothing else
- * spells it that way: on `cora init` it means "take the defaults", and an
- * agent passes it by reflex to get past prompts — so one habitual flag
- * dropped a column ("Proceeding because --yes was passed" → DROP COLUMN). It
- * keeps working for one release, as the deprecate-before-removing rule asks,
- * and says what changes next.
- */
-export const YES_APPROVES_DESTRUCTIVE_DEPRECATION =
-    "`cora db push --yes` approved a change that destroys data. Next release, --yes will only approve " +
-    "non-destructive pushes; pass --allow-destructive to apply destructive changes.";
-
-/**
- * Warn — once per process, through `warnDeprecated` — when it was `--yes`, not
- * `--allow-destructive`, that let destructive statements through.
- */
-export function warnIfYesApprovedDestructive(optIn: "--allow-destructive" | "--yes" | undefined, destructiveCount: number): void {
-    if (optIn !== "--yes" || destructiveCount === 0) return;
-    warnDeprecated("db push --yes approves destructive changes", YES_APPROVES_DESTRUCTIVE_DEPRECATION);
-}
+export const YES_DOES_NOT_APPROVE_DESTRUCTIVE =
+    "--yes does not approve a change that destroys data (until 0.44 it did). Read the plan, then pass --allow-destructive.";
 
 /**
  * Decide how `db push` should proceed given the plan's destructiveness and
  * the invocation context.
  *
+ *  - A plan that could not be read in full → `refuse`, whatever was approved:
+ *    what was not read may drop a table no declared one resembles.
  *  - No destructive statements → `apply` (safe to auto-approve).
  *  - Destructive + `--allow-destructive` → `apply` (operator opted in).
  *  - Destructive + interactive TTY → `confirm` (prompt before applying).
@@ -675,7 +753,9 @@ export function decidePushSafety(opts: {
     destructiveCount: number;
     allowDestructive: boolean;
     interactive: boolean;
+    unreadable?: boolean;
 }): PushDecision {
+    if (opts.unreadable) return "refuse";
     if (opts.destructiveCount === 0) return "apply";
     if (opts.allowDestructive) return "apply";
     return opts.interactive ? "confirm" : "refuse";

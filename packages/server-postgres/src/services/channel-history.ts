@@ -32,7 +32,7 @@
 
 import { sql } from "drizzle-orm";
 import type { ChannelHistoryEntry, ChannelRetentionRule } from "@corabase/types";
-import { logger } from "@corabase/server";
+import { leavesUnanswered, logger } from "@corabase/server";
 import { revokeInternalTableSql } from "@corabase/common";
 import { drizzleDdlBootstrapper } from "../schema/drizzle-ddl";
 import type { PgSqlDatabase } from "../interfaces";
@@ -148,6 +148,11 @@ export class ChannelHistoryStore {
     private lastPruned = new Map<string, number>();
     private nextPruneSweepAt = 0;
     private tablesReady = false;
+    /**
+     * Whether the last {@link ensureTables} failed for want of an answer, so
+     * that it is worth another try.
+     */
+    unanswered = false;
 
     constructor(private db: PgSqlDatabase<Record<string, unknown>>, rules: ChannelRetentionRule[] = []) {
         this.rules = rules.filter(rule => {
@@ -195,7 +200,15 @@ export class ChannelHistoryStore {
         // the same and the stakes are the same: the two `REVOKE`s at the end are
         // what keep retained broadcasts off the end-user role, and a lost create
         // race used to skip them.
-        const ddl = drizzleDdlBootstrapper(this.db, "channel-history");
+        this.unanswered = false;
+        const noteFailure = (error: unknown) => { if (leavesUnanswered(error)) this.unanswered = true; };
+        const ddl = drizzleDdlBootstrapper(this.db, "channel-history", noteFailure);
+        const revoke = (table: string) => ddl.step(`${table} revoke`, () =>
+            this.db.execute(sql.raw(revokeInternalTableSql("cora", table))).catch((error: unknown) => {
+                noteFailure(error);
+                throw error;
+            })
+        );
 
         await ddl.ensureObject("cora schema", "CREATE SCHEMA IF NOT EXISTS cora");
 
@@ -245,17 +258,10 @@ export class ChannelHistoryStore {
             ddl.isReadable("cora.channel_messages"),
             ddl.isReadable("cora.channel_cursors")
         ]);
-        if (messagesReady) {
-            await ddl.step("channel_messages revoke", () =>
-                this.db.execute(sql.raw(revokeInternalTableSql("cora", "channel_messages")))
-            );
-        }
-        if (cursorsReady) {
-            await ddl.step("channel_cursors revoke", () =>
-                this.db.execute(sql.raw(revokeInternalTableSql("cora", "channel_cursors")))
-            );
-        }
+        if (messagesReady) await revoke("channel_messages");
+        if (cursorsReady) await revoke("channel_cursors");
 
+        if (this.unanswered) return;
         if (!messagesReady || !cursorsReady) {
             // Left un-ready on purpose so the next call retries. Announcing
             // "ready" here is what would turn a half-created schema into replays

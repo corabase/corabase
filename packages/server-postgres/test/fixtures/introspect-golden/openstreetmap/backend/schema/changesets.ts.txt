@@ -40,7 +40,11 @@ export const changesets = defineTable("changesets", {
         nodes: rel.hasMany(() => nodes),
         relations: rel.hasMany(() => relations),
         ways: rel.hasMany(() => ways),
-        users: rel.manyToMany(() => users, { through: "changesets_subscribers", targetKey: "subscriber_id" })
+        users: rel.manyToMany(() => users, {
+            through: "changesets_subscribers",
+            targetKey: "subscriber_id",
+            onDelete: "no action"
+        })
     },
     rls: "admin-only"
 });

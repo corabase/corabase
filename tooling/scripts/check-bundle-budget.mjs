@@ -186,9 +186,16 @@ export function eagerChunks(distDir) {
  */
 export const FORBIDDEN_IN_EAGER = [
     {
-        test: /packages\/app\/src\/locales\/(?!en\.ts)[^/]+$/,
-        label: "a translation other than English",
-        why: "CorabaseI18nProvider fetches the other six when their language is picked"
+        test: /packages\/app\/src\/locales\/(?!en_start\.ts|en\.ts)[^/]+$/,
+        label: "a translation other than English, or the words of Studio's tools",
+        why: "CorabaseI18nProvider fetches the other six when their language is picked, and CorabaseStudio en_studio.ts " +
+            "beside the first tool opened"
+    },
+    {
+        test: /packages\/client\/src\/offline(-store)?\.ts$/,
+        label: "the client's offline engine or its store",
+        why: "createCorabaseClient fetches them when offline is on; the store needs a chunk of its own, or it travels " +
+            "with the modules the engine shares with the client"
     },
     {
         test: /packages\/app\/src\/debug\//,
@@ -312,6 +319,12 @@ export const PROBES = {
                 label: "json-logic-js",
                 why: "only the panel's condition evaluator (@corabase/cms-types) uses it; nothing a client SDK bundle " +
                     "reaches may import it"
+            },
+            {
+                test: /packages\/client\/dist\/offline-(?:store-)?[\w-]{8}\.js$/,
+                label: "the client's offline engine or its store",
+                why: "a client without `offline` never runs them; packages/client/vite.config.ts builds the store as a " +
+                    "chunk of its own, or it comes with the modules the engine shares with the client"
             }
         ]
     },
@@ -334,6 +347,46 @@ export const PROBES = {
                     "file per module (preserveModules), or a static import of a single-file `index.js` brings them along"
             }
         ]
+    },
+    // What a scaffolded project's page downloads. `app/frontend` cannot say:
+    // it takes the packages from source and groups its chunks by hand, and
+    // looked fine at 10 files while a scaffold's sign-in page fetched 67.
+    "scaffold": {
+        packages: ["studio", "cms", "app", "ui", "client", "common", "utils", "types", "cms-types"],
+        source: (root) => {
+            const dist = (pkg, file) => JSON.stringify(path.join(root, "packages", pkg, "dist", file));
+            return [
+                `import { Corabase, CorabaseAuth, useCorabaseAuthController } from ${dist("app", "index.es.js")};`,
+                `import { CorabaseCMS, CorabaseShell } from ${dist("cms", "index.js")};`,
+                `import { ErrorBoundary } from ${dist("ui", "index.es.js")};`,
+                `import { CorabaseStudio } from ${dist("studio", "index.es.js")};`,
+                `import { createCorabaseClient } from ${dist("client", "index.es.js")};`,
+                `globalThis.__corabaseProbe = [Corabase, CorabaseAuth, useCorabaseAuthController, CorabaseCMS, ` +
+                    `CorabaseShell, ErrorBoundary, CorabaseStudio, createCorabaseClient];`
+            ].join("\n");
+        },
+        external: [/^react($|\/)/, /^react-dom($|\/)/],
+        // The scaffold's own config: its plugin and its `manualChunks`.
+        root: path.join("app", "frontend"),
+        config: async (root) => {
+            const plugin = await import(pathToFileURL(path.join(root, "packages", "app", "dist", "vitePlugin.js")).href);
+            return { plugins: [plugin.corabaseBackendGuard()], manualChunks: plugin.corabaseManualChunks };
+        },
+        maxFiles: 12,
+        forbidden: [
+            {
+                test: /node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?fuse\.js\//,
+                label: "fuse.js",
+                why: "only the icon search and a table's search use it; the app dist must stay one file per module " +
+                    "(preserveModules), or `util/icon_list` brings it to the sign-in page"
+            },
+            {
+                test: /packages\/app\/dist\/locales\/(?!en_start\.)/,
+                label: "a translation other than English, or the words of Studio's tools",
+                why: "CorabaseI18nProvider fetches the other six when their language is picked, and CorabaseStudio " +
+                    "en_studio beside the first tool opened"
+            }
+        ]
     }
 };
 
@@ -348,12 +401,13 @@ async function measureProbe(name) {
     const clientDir = path.join(ROOT, "packages", "client");
     const vite = await import(pathToFileURL(createRequire(path.join(clientDir, "package.json")).resolve("vite")).href);
     const id = `rebase-${name}-probe`;
+    const { plugins = [], manualChunks } = await probe.config?.(ROOT) ?? {};
     const result = await vite.build({
         configFile: false,
         logLevel: "silent",
-        root: clientDir,
+        root: probe.root ? path.join(ROOT, probe.root) : clientDir,
         cacheDir: path.join(os.tmpdir(), id),
-        plugins: [{
+        plugins: [...plugins, {
             name: id,
             resolveId: (source) => (source === id ? `\0${id}` : null),
             load: (moduleId) => (moduleId === `\0${id}` ? probe.source(ROOT) : null)
@@ -367,7 +421,11 @@ async function measureProbe(name) {
             rollupOptions: {
                 input: id,
                 external: probe.external,
-                output: { entryFileNames: `${name}.js`, chunkFileNames: "[name].js" }
+                output: {
+                    entryFileNames: `${name}.js`,
+                    chunkFileNames: probe.maxFiles ? "[name]-[hash].js" : "[name].js",
+                    ...(manualChunks && { manualChunks })
+                }
             }
         }
     });
@@ -403,6 +461,11 @@ async function measureProbe(name) {
                 if (rule.test.test(normalized)) failures.add(`${bold(rule.label)} is in the bundle: ${rule.why}.`);
             }
         }
+    }
+    if (probe.maxFiles && eager.length > probe.maxFiles) {
+        failures.add(`${bold(`${eager.length} files`)} are loaded at start, and at most ${probe.maxFiles} may be: ` +
+            `a module the first screen shares with a lazy one is a file of its own again ` +
+            `(packages/app/src/chunk_groups.ts).`);
     }
     const measured = { chunks: byKey, totalBytes, totalGzipBytes };
     Object.defineProperty(measured, "forbidden", { value: { failures: [...failures], warnings: [] }, enumerable: false });

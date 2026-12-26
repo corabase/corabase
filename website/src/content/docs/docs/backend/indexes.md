@@ -100,6 +100,24 @@ Writing the Postgres default down explicitly is free: the derived name hashes
 the *effective* order, so adding `direction: "asc"` to a column that was already
 ascending is not a redefinition and rebuilds nothing.
 
+Every sort Corabase sends ends in the primary key, descending, so that pages do
+not repeat or skip rows that share a value. When many rows share one (a status, a
+category, a day), an index on the column alone leaves Postgres to read and sort
+all of the first value's rows for one page. Put the key in the index too:
+
+```ts
+indexes: [
+    // Descending: read backwards, both columns run the right way.
+    { columns: ["status", "id"], reason: "sort by status, descending" },
+    // Ascending: the key still descends.
+    { columns: ["status", { column: "id", direction: "desc" }], reason: "sort by status, ascending" },
+]
+```
+
+On 300,000 rows with four values, the first page of 25 read 75,001 rows (46 ms)
+with an index on the column, and 25 rows (under 0.1 ms) with the key in it. A
+column whose values hardly repeat, such as a creation time, does not need this.
+
 The cap is five keys. Postgres allows thirty-two; past four the trailing columns
 are dead weight on every write, and the declaration is usually someone hoping a
 query gets faster by accretion. Payload columns that are not searched belong in
@@ -210,9 +228,11 @@ is a different object, so it is created and the old one dropped.
 
 Two consequences worth stating:
 
-- **Changing a declaration is a DROP and a CREATE**, emitted bare — no
-  `CONCURRENTLY`, and a window with no index in between. Fine on a development
-  database; on a large live table, apply it at a time you choose.
+- **Changing a declaration builds one index and drops another.** `cora db push`
+  builds the new one first, with `CONCURRENTLY`, then drops the old one. A
+  `unique` index is built inside the push's transaction, and a migration from
+  `cora db generate` states both bare, so writes to the table wait for the
+  build: on a large live table, apply those at a time you choose.
 - The name is [a frozen derived name](/docs/architecture/schema-as-code). It is
   in `contracts/derived-names.txt` and cannot change across releases.
 
@@ -380,6 +400,10 @@ build them differently:
   itself adds gets its index from Atlas along with the column, before anything
   is in it. `--dry-run` builds nothing: it names the indexes a real push would
   build first, and the plan it prints lists them, since they do not exist yet.
+  <span class="since-badge" data-since="0.44">Since 0.44</span> An index you [declare](#the-shape) on a table that already has its rows is
+  built ahead in the same way, unless it is `unique`: Atlas builds that one, so
+  that repeated values undo the whole push. An index a failed build left
+  `INVALID` is dropped and built again, and `--dry-run` names it.
 
 ## What is refused, and when
 

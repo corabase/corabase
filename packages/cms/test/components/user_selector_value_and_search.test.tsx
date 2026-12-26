@@ -41,7 +41,7 @@ const AUTH = { getAuthToken: async () => "token" };
 
 jest.mock("@corabase/app", () => ({
     apiBaseOf: () => API_BASE,
-    useTranslation: () => ({ t: (key: string) => key }),
+    useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english,
     useCorabaseClient: () => CLIENT,
     useAuthController: () => AUTH,
     UserDisplay: ({ user }: { user: { uid: string, displayName?: string | null } }) =>
@@ -147,6 +147,46 @@ describe("UserSelector type-ahead", () => {
         expect(listRequests(urls).length - before).toBe(1);
     });
 
+    it("has the first user found under Enter, in a box with a name", async () => {
+        mockFetch(async (url) => ({ users: url.includes("search=") ? [user("u-9", "Grace Hopper")] : [user("u-1", "Ada Lovelace")] }));
+        const picked = jest.fn();
+        render(<UserSelector onValueChange={picked}/>);
+        await act(async () => { fireEvent.click(screen.getByRole("button")); });
+        await waitFor(() => expect(screen.getByRole("option").textContent).toBe("Ada Lovelace"));
+
+        const box = screen.getByRole("combobox", { name: "Search users..." });
+        await act(async () => { fireEvent.change(box, { target: { value: "grace" } }); });
+        await act(async () => { jest.runOnlyPendingTimers(); });
+        await waitFor(() => expect(screen.getByRole("option").textContent).toBe("Grace Hopper"));
+        await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+        expect(picked).toHaveBeenCalledWith("u-9");
+    });
+
+    it("picks nobody on Enter until the users of the text typed are here", async () => {
+        const pending: Array<(body: unknown) => void> = [];
+        mockFetch((url) => url.includes("search=")
+            ? new Promise(resolve => { pending.push(resolve); })
+            : Promise.resolve({ users: [user("u-1", "Ada Lovelace"), user("u-2", "Anna Winlock")] }));
+        const picked = jest.fn();
+        render(<UserSelector onValueChange={picked}/>);
+        await act(async () => { fireEvent.click(screen.getByRole("button")); });
+        await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+
+        const box = screen.getByRole("combobox");
+        await act(async () => { fireEvent.change(box, { target: { value: "an" } }); });
+        // Before the request is out, and while it is.
+        await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+        await act(async () => { jest.runOnlyPendingTimers(); });
+        expect(pending).toHaveLength(1);
+        await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+        expect(picked).not.toHaveBeenCalled();
+
+        // The first one found, not the one both lists have.
+        await act(async () => { pending[0]({ users: [user("u-2", "Anna Winlock"), user("u-1", "Ada Lovelace")] }); });
+        await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+        expect(picked.mock.calls).toEqual([["u-2"]]);
+    });
+
     it("ignores a response that a later search has superseded", async () => {
         const pending: Array<(body: unknown) => void> = [];
         mockFetch((url) => {
@@ -239,5 +279,81 @@ describe("UserSelector fetches its list on open", () => {
 
         await waitFor(() => expect(screen.getByTestId("user").textContent).toBe("Grace Hopper"));
         expect(listRequests(urls)).toHaveLength(0);
+    });
+});
+
+describe("UserSelector closed from its list", () => {
+
+    afterEach(() => {
+        delete (globalThis as { fetch?: unknown }).fetch;
+    });
+
+    const open = async () => {
+        mockFetch(async () => ({ users: [user("u-1", "Ada Lovelace")] }));
+        render(<><UserSelector/><input aria-label="next field"/></>);
+        const trigger = screen.getByRole("button");
+        await act(async () => { fireEvent.click(trigger); });
+        const search = screen.getByPlaceholderText("Search users...");
+        act(() => search.focus());
+        return { trigger, search };
+    };
+
+    it("gives the focus back to the field", async () => {
+        const { trigger, search } = await open();
+        fireEvent.keyDown(search, { key: "Escape" });
+        await waitFor(() => expect(document.activeElement).toBe(trigger));
+    });
+
+    it("leaves the focus where a press outside put it", async () => {
+        await open();
+        const next = document.querySelector<HTMLInputElement>("input[aria-label='next field']");
+        if (!next) throw new Error("no field after the picker");
+        fireEvent.mouseDown(next);
+        act(() => next.focus());
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+        expect(document.activeElement).toBe(next);
+    });
+});
+
+describe("UserSelector's clear button", () => {
+
+    afterEach(() => {
+        delete (globalThis as { fetch?: unknown }).fetch;
+    });
+
+    // It was inside the trigger, which is a button: a screen reader reads a
+    // button's contents as its name and stops there.
+    it("is beside the trigger, and clears without opening the list", async () => {
+        mockFetch(async () => ({ users: [user("u-1", "Ada Lovelace")] }));
+        const Field = () => {
+            const [value, setValue] = React.useState<string | null>("u-1");
+            return <UserSelector value={value} onValueChange={setValue}/>;
+        };
+        render(<Field/>);
+        await waitFor(() => expect(screen.getByTestId("user")).toBeTruthy());
+
+        const trigger = screen.getByRole("button", { name: "Ada Lovelace" });
+        const clear = screen.getByRole("button", { name: "Clear" });
+        expect(trigger.contains(clear)).toBe(false);
+
+        clear.focus();
+        await act(async () => { fireEvent.click(clear); });
+        expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+        expect(trigger.getAttribute("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(trigger);
+    });
+
+    it("leaves the rest of the field to open and close the list", async () => {
+        mockFetch(async () => ({ users: [user("u-1", "Ada Lovelace")] }));
+        render(<UserSelector value="u-1"/>);
+        const shown = await screen.findByTestId("user");
+        const trigger = screen.getByRole("button", { name: "Ada Lovelace" });
+        for (const expanded of ["true", "false"]) {
+            await act(async () => {
+                fireEvent.mouseDown(shown);
+                fireEvent.click(shown);
+            });
+            expect(trigger.getAttribute("aria-expanded")).toBe(expanded);
+        }
     });
 });

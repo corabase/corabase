@@ -69,7 +69,7 @@ function Form({ entityId, status, onReady }: { entityId?: string; status: "new" 
 describe("the record form's notices, in Spanish", () => {
     it("says a missing record does not exist", async () => {
         render(<Form entityId="missing" status="existing"/>);
-        expect((await screen.findAllByText("Esta entidad no existe en la base de datos")).length).toBeGreaterThan(0);
+        expect((await screen.findAllByText("Este registro no existe en la base de datos")).length).toBeGreaterThan(0);
         expect(screen.queryByText("This entity does not exist yet")).toBeNull();
     });
 
@@ -79,7 +79,7 @@ describe("the record form's notices, in Spanish", () => {
         await act(async () => {
             await ctx!.submit();
         });
-        expect(screen.getByText("Corrija los errores resaltados antes de guardar")).toBeTruthy();
+        expect(screen.getByText("Corrige los errores resaltados antes de guardar")).toBeTruthy();
         expect(screen.queryByText("Please fix the highlighted errors before saving.")).toBeNull();
     });
 });

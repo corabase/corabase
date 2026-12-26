@@ -12,7 +12,10 @@ import type {
     StorageOptions,
     StringValidation,
     ValidationInput,
-    VectorIndexOptions
+    VectorDistanceName,
+    VectorIndexDefinition,
+    VectorIndexOptions,
+    VectorMetric
 } from "./column_options";
 import { normalizeColumnAccess, normalizeStorage, normalizeValidation } from "./column_options";
 import type { ColumnTransform } from "./hooks";
@@ -45,8 +48,8 @@ export const DRIZZLE_REFUSALS = {
     timePrecision: "Corabase does not state a time's precision: leave `precision` out, or write `col.custom({ dataType: \"time(3)\" })`.",
     /** `col.numeric({ mode: "string" | "bigint" })`: our value is a JSON number. */
     numericMode: "Corabase reads and writes numeric as a JSON number: leave `mode` out or write `mode: \"number\"`. For exact decimals kept as text write `col.text()`.",
-    /** `col.bigint({ mode: "bigint" })`: our value is a JSON number. */
-    bigintMode: "Corabase serves bigint as a JSON number: write `{ mode: \"number\" }`. For exact 64-bit values write `col.numeric()` or `col.text()`.",
+    /** `col.bigint({ mode: "bigint" })`: our value is a JSON number, or its digits past 2^53. */
+    bigintMode: "Corabase serves bigint as a JSON number, and past 2^53 as a string of its digits: write `{ mode: \"number\" }`. For a value that is always text write `col.text()`.",
     /** `col.varchar("name")` / `col.varchar({ enum })` without a length. */
     varcharLength: "`col.varchar()` needs a length (a bare varchar is unbounded in Postgres and Drizzle): write `col.varchar({ length: 255 })`, or `col.text()` for text of any length.",
     /** `col.char("name")` / `col.char({ enum })` without a length. */
@@ -183,7 +186,7 @@ export interface ColumnDef {
      * user's id).
      */
     semantic?: "geopoint" | "user";
-    vectorIndex?: VectorIndexOptions | false;
+    vectorIndex?: VectorIndexDefinition | false;
     /** The shape of a `json`/`jsonb` document. */
     json?: JsonShapeDef;
     /** For an array column: the definition of each item. */
@@ -303,7 +306,7 @@ export class ColumnBuilder<TData, TKind extends BuilderKind = BuilderKind, F ext
     /** Type-level only: the flags. */
     declare readonly $flags: F;
 
-    readonly brand = COLUMN_BRAND;
+    readonly brand: typeof COLUMN_BRAND | "corabase.column" = COLUMN_BRAND;
 
     constructor(
         /** Everything this column has been told. */
@@ -769,7 +772,10 @@ export interface NumericConfig {
 
 /** What `col.bigint()` / `col.bigserial()` take besides the name. */
 export interface BigintConfig {
-    /** `"number"`: the value is a JSON number. Drizzle's `"bigint"` mode is refused. */
+    /**
+     * `"number"`: the value is a JSON number, and past 2^53, where a number would
+     * be its neighbour, the string of its digits. Drizzle's `"bigint"` mode is refused.
+     */
     mode: "number" | Refusal["bigintMode"];
 }
 
@@ -998,6 +1004,14 @@ function time(first?: string | TimeConfig, second?: TimeConfig): ColumnBuilder<s
     return new ColumnBuilder<string, "time">(namedDef({ kind: "time" }, name, "time"));
 }
 
+/** The index's metrics under the names a descriptor has: `inner_product` is `ip` there. */
+function vectorIndexDefinition(index: VectorIndexOptions): VectorIndexDefinition {
+    const { metric } = index;
+    const named = (name: VectorDistanceName): VectorMetric => name === "inner_product" ? "ip" : name;
+    if (metric === undefined) return { ...index, metric };
+    return { ...index, metric: typeof metric === "string" ? named(metric) : metric.map(named) };
+}
+
 function vector(config: VectorConfig): ColumnBuilder<number[], "vector">;
 function vector(name: string, config: VectorConfig): ColumnBuilder<number[], "vector">;
 function vector(this: Refusal["vectorPositional"], dimensions: number, ...rest: unknown[]): never;
@@ -1012,7 +1026,7 @@ function vector(this: unknown, first: unknown, second?: unknown): ColumnBuilder<
     }
     const def = namedDef({ kind: "vector", dimensions }, name, "vector");
     if (index === false) def.vectorIndex = false;
-    else if (typeof index === "object" && index !== null) def.vectorIndex = { ...index };
+    else if (typeof index === "object" && index !== null) def.vectorIndex = vectorIndexDefinition(index);
     else if (index !== undefined) throw new Error("`col.vector({ index })` takes index options or `false`.");
     return new ColumnBuilder<number[], "vector">(def);
 }
@@ -1073,7 +1087,7 @@ function simple<D, K extends ColumnKind>(kind: K & BuilderKind, type: ColumnType
  */
 export const col = {
     /** `UUID`. */
-    uuid: simple<string, "uuid">("uuid", { kind: "uuid" }),
+    uuid: /* @__PURE__ */ simple<string, "uuid">("uuid", { kind: "uuid" }),
     /** `TEXT`. `col.text({ enum: [...] })` accepts only those values. */
     text,
     /** `VARCHAR(n)`: `col.varchar({ length: n })`. */
@@ -1086,10 +1100,10 @@ export const col = {
      */
     enum: enumColumn,
     /** `SMALLINT`. */
-    smallint: simple<number, "smallint">("smallint", { kind: "smallint" }),
+    smallint: /* @__PURE__ */ simple<number, "smallint">("smallint", { kind: "smallint" }),
     /** `INTEGER`. */
-    integer: simple<number, "integer">("integer", { kind: "integer" }),
-    /** `BIGINT`, read and written as a JavaScript number: `col.bigint({ mode: "number" })`. */
+    integer: /* @__PURE__ */ simple<number, "integer">("integer", { kind: "integer" }),
+    /** `BIGINT`, read and written as a JavaScript number, past 2^53 as its digits: `col.bigint({ mode: "number" })`. */
     bigint,
     /** `SMALLSERIAL`. Prefer `col.smallint().generatedByDefaultAsIdentity()` in a new schema. */
     smallserial(name?: string): ColumnBuilder<number, "smallserial", WithDefault<InitialColumnFlags>> {
@@ -1102,15 +1116,15 @@ export const col = {
     /** `BIGSERIAL`: `col.bigserial({ mode: "number" })`. Prefer an identity column in a new schema. */
     bigserial,
     /** `REAL`. */
-    real: simple<number, "real">("real", { kind: "real" }),
+    real: /* @__PURE__ */ simple<number, "real">("real", { kind: "real" }),
     /** `DOUBLE PRECISION`. */
-    doublePrecision: simple<number, "doublePrecision">("doublePrecision", { kind: "doublePrecision" }),
+    doublePrecision: /* @__PURE__ */ simple<number, "doublePrecision">("doublePrecision", { kind: "doublePrecision" }),
     /** `NUMERIC`, `NUMERIC(p)` or `NUMERIC(p, s)`: `col.numeric({ precision, scale })`. A JSON number. */
     numeric,
     /** Drizzle's alias of `col.numeric()`. */
     decimal,
     /** `BOOLEAN`. */
-    boolean: simple<boolean, "boolean">("boolean", { kind: "boolean" }),
+    boolean: /* @__PURE__ */ simple<boolean, "boolean">("boolean", { kind: "boolean" }),
     /** `TIMESTAMPTZ`: `col.timestamp({ withTimezone: true })`. An ISO string on the wire. */
     timestamp,
     /** `DATE`. `YYYY-MM-DD` on the wire. */
@@ -1131,8 +1145,8 @@ export const col = {
      * creates none.
      */
     vector,
-    /** `BYTEA`. Base64 on the wire. */
-    bytea: simple<string, "bytea">("bytea", { kind: "bytea" }),
+    /** `BYTEA`. Base64 text, in what a read serves and in what a write takes. */
+    bytea: /* @__PURE__ */ simple<string, "bytea">("bytea", { kind: "bytea" }),
     /** A point on Earth, stored as `JSONB` `{ latitude, longitude }`. */
     geopoint(name?: string): ColumnBuilder<JsonGeoPoint, "geopoint"> {
         const def = namedDef({ kind: "jsonb" }, name, "geopoint");
@@ -1161,25 +1175,25 @@ export const col = {
      */
     custom,
     /** Refused: write `col.custom({ dataType: "interval" })`. */
-    interval: unsupported("interval"),
+    interval: /* @__PURE__ */ unsupported("interval"),
     /** Refused: write `col.custom({ dataType: "inet" })`. */
-    inet: unsupported("inet"),
+    inet: /* @__PURE__ */ unsupported("inet"),
     /** Refused: write `col.custom({ dataType: "cidr" })`. */
-    cidr: unsupported("cidr"),
+    cidr: /* @__PURE__ */ unsupported("cidr"),
     /** Refused: write `col.custom({ dataType: "macaddr" })`. */
-    macaddr: unsupported("macaddr"),
+    macaddr: /* @__PURE__ */ unsupported("macaddr"),
     /** Refused: write `col.custom({ dataType: "macaddr8" })`. */
-    macaddr8: unsupported("macaddr8"),
+    macaddr8: /* @__PURE__ */ unsupported("macaddr8"),
     /** Refused: write `col.custom({ dataType: "point" })`. */
-    point: unsupported("point"),
+    point: /* @__PURE__ */ unsupported("point"),
     /** Refused: write `col.custom({ dataType: "line" })`. */
-    line: unsupported("line"),
+    line: /* @__PURE__ */ unsupported("line"),
     /** Refused: write `col.custom({ dataType: "halfvec" })`. */
-    halfvec: unsupported("halfvec"),
+    halfvec: /* @__PURE__ */ unsupported("halfvec"),
     /** Refused: write `col.custom({ dataType: "sparsevec" })`. */
-    sparsevec: unsupported("sparsevec"),
+    sparsevec: /* @__PURE__ */ unsupported("sparsevec"),
     /** Refused: write `col.custom({ dataType: "bit" })`. */
-    bit: unsupported("bit")
+    bit: /* @__PURE__ */ unsupported("bit")
 };
 
 /**

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e97a8cedce6374d
+sourceHash: b8b0ce53ece5b24c
 title: Globale Backend-Hooks
 sidebar_label: Globale Hooks
 description: "Wenden Sie übergreifende Lifecycle-Hooks auf Serverebene auf jede Tabelle an: Exportieren Sie Hooks aus backend/hooks.ts in derselben TableHooks-Struktur, die auch die tabelleneigenen Hooks verwenden."
@@ -11,7 +11,7 @@ Corabase führt Tabellen-Hooks auf zwei Ebenen aus, beide vom Typ `TableHooks` a
 `@corabase/server/schema`:
 
 - **[Tabellen-Hooks](/docs/collections/callbacks)**: Der `hooks`-Schlüssel eines `defineTable`. Sie werden nur für diese Tabelle ausgeführt.
-- **Globale Hooks**: Exportiert als `hooks` aus `backend/hooks.ts`. Sie werden bei **jeder** Tabelle auf jedem Datenpfad ausgelöst (REST-API, WebSocket / Realtime, MCP, serverseitiges `corabase.dataAsAdmin`). Der einzige Writer, den sie nicht erfassen, ist das Auth-System: Registrierung (Sign-up), OAuth-Anmeldung und die Benutzerverwaltung des Admins schreiben Benutzerzeilen direkt und führen stattdessen die [Auth-Hooks](/docs/backend/authentication/) (`afterUserCreate`, …) aus.
+- **Globale Hooks**: Exportiert als `hooks` aus `backend/hooks.ts`. Sie werden bei **jeder** Tabelle auf jedem Datenpfad ausgelöst (REST-API, WebSocket / Realtime, MCP, serverseitiges `corabase.dataAsAdmin`). Der einzige Writer, den sie nicht erfassen, ist das Auth-System: Registrierung (Sign-up), OAuth-Anmeldung und die Benutzerverwaltung des Admins schreiben Benutzerzeilen direkt und führen stattdessen die [Auth-Hooks](/docs/backend/authentication/) (`afterUserCreate`, …) aus. Eine Many-to-many-Verknüpfung führt die Hooks der Zeile aus, der sie gehört: siehe [Relationen](/docs/collections/relations/#manytomany--through-a-junction).
 
 Verwenden Sie globale Hooks für:
 - **Row-Scoping** — `beforeQuery` auf jeder Tabelle, sodass Lesezugriffe eines Mandanten zentral an einer Stelle statt pro Tabelle eingegrenzt werden. Siehe [`beforeQuery`](/docs/collections/callbacks#beforequery).
@@ -146,6 +146,8 @@ Jeder Hook empfängt ein einzelnes Props-Objekt. Gemeinsame Felder:
 In früheren Versionen hieß es, dass `afterSave` und `afterDelete` "nach dem Commit der Transaktion ausgeführt werden" und "die HTTP-Antwort nicht blockieren". Beides war nie der Fall. Code, der basierend auf diesem Satz geschrieben wurde – beispielsweise ein Webhook-Aufruf in `afterSave` –, hielt eine Datenbanktransaktion für die Dauer eines HTTP-Roundtrips offen und rollte die Zeile jedes Mal zurück, wenn die Gegenseite nicht erreichbar war.
 :::
 
+Ein Datenbankfehler innerhalb eines Hooks ist keine Ablehnung durch den Hook. Fällt die Datenbank aus, läuft eine Anweisung in ein Timeout oder lehnt ein Constraint etwas ab, das der Hook geschrieben hat, wird der Schreibvorgang zurückgerollt, und der Aufrufer erhält die eigene Antwort dieses Fehlers (`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), sodass ein Client, der es bei einem Ausfall erneut versucht, das weiterhin tut. Fangen Sie den Fehler ab und werfen Sie einen eigenen, um mit `CALLBACK_REJECTED` zu antworten.
+
 ### Wann `afterSaveError` ausgeführt wird
 
 Er meldet ein Speichern, das **an der Datenbank oder danach** fehlgeschlagen ist – ab dem INSERT- oder UPDATE-Statement. Ein Speichervorgang, der vor diesem Punkt abgelehnt wurde, hat die Datenbank nie erreicht, sodass der Hook nicht darüber informiert wird.
@@ -155,7 +157,7 @@ Er meldet ein Speichern, das **an der Datenbank oder danach** fehlgeschlagen ist
 | Die Datenbank lehnt das Statement ab: Verletzung eines Unique- oder Foreign-Keys, ein Check-Constraint oder Trigger, eine Row-Level-Security-Richtlinie (`WRITE_DENIED`) | Eine Ablehnung durch `beforeSave` — der Hook, der abgelehnt hat, weiß bereits Bescheid |
 | `afterRead` oder `afterSave` wirft einen Fehler (der Aufrufer erhält `CALLBACK_REJECTED`) | Eine vor dem Treiber abgelehnte Anfrage: Validierung (`VALIDATION_*`), ein Feld, das der Aufrufer nicht schreiben darf, fehlende Berechtigung |
 | Der Verlaufseintrag kann nicht erfasst werden | Eine Zeile, die der Aufrufer nicht adressieren kann (`404`), ein Mandanten-Stempel, den er nicht setzen darf |
-| | Der Commit wird abgelehnt, nachdem das Speichern zurückgekehrt ist: `TRANSACTION_ABORTED` (ein fehlgeschlagenes Statement, das ein Hook abgefangen hat) oder ein bei `COMMIT` geprüfter Deferred Constraint |
+| | Der Commit wird abgelehnt, nachdem das Speichern zurückgekehrt ist: `TRANSACTION_ABORTED` (ein fehlgeschlagenes Statement, das ein Hook abgefangen hat; ein 503, wenn die Datenbank es gar nicht annehmen konnte: Festplatte voll, Deadlock, Zeitüberschreitung) oder ein bei `COMMIT` geprüfter Deferred Constraint |
 | | Ein Löschvorgang — es gibt kein Gegenstück für Deletes |
 
 Bei einem Bulk- oder `_batch`-Schreibvorgang wird er für die Zeile ausgeführt, die fehlgeschlagen ist; die Zeilen davor werden mit dem Batch zurückgerollt und nicht gemeldet.
@@ -259,7 +261,7 @@ export const hooks: TableHooks = {
 };
 ```
 
-Beachten Sie die Vor- und Nachteile: Kann der Audit-Eintrag nicht geschrieben werden, findet auch der Löschvorgang nicht statt. Für einen Audit-Trail ist dies normalerweise das gewünschte Verhalten. Sollte dies nicht der Fall sein, fangen Sie den Fehler im Hook ab und vermerken Sie dies in einem Kommentar.
+Beachten Sie die Vor- und Nachteile: Kann der Audit-Eintrag nicht geschrieben werden, findet auch der Löschvorgang nicht statt. Für einen Audit-Trail ist dies normalerweise das gewünschte Verhalten. Sollte dies nicht der Fall sein, fangen Sie den Fehler im Hook ab und vermerken Sie dies in einem Kommentar. Ein Schreibvorgang, den ein Hook über `context.data` ausführt, wird bei einem Fehler vollständig zurückgenommen, samt der Arbeit, den Jobs, Webhooks und Events seiner Hooks. Ein Hook kann den Fehler also abfangen und weitermachen.
 
 ### Tabellenspezifische Logik
 

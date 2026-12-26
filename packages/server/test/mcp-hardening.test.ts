@@ -1130,6 +1130,37 @@ describe("dynamic client registration", () => {
         }
     });
 
+    describe("when the registered-client cap is reached", () => {
+        const HOUR = 3_600_000;
+        /** 5,000 anonymous registrations, `ageMs` old. */
+        const flood = async (store: ReturnType<typeof buildApp>["store"], ageMs: number) => {
+            const now = jest.spyOn(Date, "now").mockReturnValue(Date.now() - ageMs);
+            for (let i = 0; i < 5_000; i++) {
+                await store.registerClient({
+                    clientId: `mcp_flood${i}`, clientSecretHash: null, clientName: "x", redirectUris: [REDIRECT],
+                    grantTypes: ["authorization_code"], scope: "data:read", tokenEndpointAuthMethod: "none"
+                });
+            }
+            now.mockRestore();
+        };
+
+        it("still connects a new client, and keeps the one a person uses", async () => {
+            const { app, store } = buildApp();
+            const connected = await connectedClient(app);
+            await flood(store, 2 * HOUR);
+
+            const { res, body } = await registerClient(app);
+            expect([res.status, body.error_description]).toEqual([201, undefined]);
+            expect((await refreshWith(app, connected.clientId, connected.refreshToken)).status).toBe(200);
+        });
+
+        it("refuses while every registration is recent enough to be waiting for its consent", async () => {
+            const { app, store } = buildApp();
+            await flood(store, 60_000);
+            expect((await registerClient(app)).res.status).toBe(400);
+        });
+    });
+
     it("refuses a client asking for a grant we do not issue", async () => {
         const { app } = buildApp();
         const res = await app.request("/api/oauth/register", {
@@ -1481,8 +1512,8 @@ describe("list_tables names the tables; describe_table gives one's schema", () =
 
         expect(row.required).toContain("title");
         expect(create.required).toEqual(["title"]);
-        expect(row.properties.status.enum).toEqual(["draft", "published"]);
-        expect(create.properties.status.enum).toEqual(["draft", "published"]);
+        expect(row.properties.status.enum).toEqual(["draft", "published", null]);
+        expect(create.properties.status.enum).toEqual(["draft", "published", null]);
         expect(row.properties.authorId.description).toContain("authors");
         expect(Object.keys(create.properties)).toEqual(expect.arrayContaining(["authorId", "author"]));
         expect(Object.keys(create.properties)).not.toContain("created_at");

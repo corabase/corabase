@@ -91,6 +91,10 @@ export function evaluatePolicy(expr: PolicyExpression, ctx: PolicyEvalContext): 
         case "raw":
             // Arbitrary SQL cannot be evaluated client-side — never guess.
             return "unknown";
+        default:
+            // A kind this build does not have, from a newer server. Left out,
+            // it read as neither false nor unknown, and `and` granted the row.
+            return "unknown";
     }
 }
 
@@ -145,6 +149,9 @@ function resolveOperand(operand: PolicyOperand, ctx: PolicyEvalContext): Resolve
             // not know the column's type. A second implementation of a cast
             // that is subtly wrong is worse than no answer: it would render a
             // row the database refuses, or hide one it would have allowed.
+            return { known: false };
+        default:
+            // An operand of a newer server: see `evaluatePolicy`.
             return { known: false };
     }
 }

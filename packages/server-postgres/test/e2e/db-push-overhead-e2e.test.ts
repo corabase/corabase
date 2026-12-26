@@ -152,19 +152,22 @@ describe("db push overhead E2E", () => {
     }
 
     /**
-     * One of ours, and Atlas's own: it connects twice per plan, and a push
-     * that changes something plans twice (the dry-run the destructive gate
-     * reads, then the apply). 21 and 16 before the steps shared a connection.
+     * One for every step, one for the provisioning lock, and Atlas's own two
+     * for its plan. 21 and 16 before the steps shared a connection.
+     *
+     * The lock cannot share: only an open transaction keeps it behind a pooler
+     * that hands the server connection on after each one, and the steps begin
+     * and commit theirs, and build indexes CONCURRENTLY outside any.
      */
-    it("opens one connection of its own, however many steps it runs", async () => {
+    it("opens one connection for its steps and one for its lock, however many steps it runs", async () => {
         const fresh = await push();
         expect(fresh.result.exitCode, fresh.result.all).toBe(0);
-        expect(fresh.toApp.length, fresh.toApp.join("\n")).toBeLessThanOrEqual(5);
+        expect(fresh.toApp.length, fresh.toApp.join("\n")).toBeLessThanOrEqual(4);
 
         const unchanged = await push();
         expect(unchanged.result.exitCode, unchanged.result.all).toBe(0);
         expect(unchanged.result.all).toContain("Schema is synced");
-        expect(unchanged.toApp.length, unchanged.toApp.join("\n")).toBeLessThanOrEqual(3);
+        expect(unchanged.toApp.length, unchanged.toApp.join("\n")).toBeLessThanOrEqual(4);
     }, 180_000);
 
     it("starts no generator process: both generators run in the driver", async () => {
@@ -206,10 +209,10 @@ describe("db push overhead E2E", () => {
      * that already exists — every table of a project upgraded across the
      * release that derives them. Left to Atlas it is a plain `CREATE INDEX`
      * inside the push's transaction, holding the table's writes for the whole
-     * build. The push builds it CONCURRENTLY before Atlas plans, so Atlas
-     * finds it and plans nothing; a dry-run only names it.
+     * build. The push builds it CONCURRENTLY before it applies the plan, and
+     * takes it out of the plan; a dry-run only names it.
      */
-    it("builds a missing foreign-key index ahead of the plan, and a dry-run only names it", async () => {
+    it("builds a missing foreign-key index ahead of the apply, and a dry-run only names it", async () => {
         const derivedIndex = async (): Promise<string | undefined> => (await admin.query<{ name: string }>(
             "SELECT indexname AS name FROM pg_indexes WHERE tablename = 'posts' AND indexname LIKE 'posts_author_id_ix_%'"
         )).rows[0]?.name;
@@ -227,14 +230,45 @@ describe("db push overhead E2E", () => {
 
         const real = await push();
         expect(real.result.exitCode, real.result.all).toBe(0);
-        expect(real.result.all).toMatch(/Building 1 foreign-key index/);
-        // Atlas found it already there: its plan was empty, so no apply ran.
+        expect(real.result.all).toMatch(/Building 1 index\(es\) on existing tables first/);
+        // Nothing was left of the plan, so no apply ran.
         expect(real.result.all).toContain("Schema is synced");
         const { rows } = await admin.query<{ valid: boolean }>(
             "SELECT i.indisvalid AS valid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1",
             [name]
         );
         expect(rows).toEqual([{ valid: true }]);
+    }, 240_000);
+
+    it("builds nothing for a push that is refused, and the index once it is confirmed", async () => {
+        const indexes = async () => (await admin.query<{ name: string }>(
+            "SELECT indexname AS name FROM pg_indexes WHERE tablename = 'posts' ORDER BY 1"
+        )).rows.map(({ name }) => name);
+        const postsFile = path.join(schemaDir, "posts.ts");
+        expect((await push()).result.exitCode).toBe(0);
+        const all = await indexes();
+        const derived = all.find(name => name.startsWith("posts_author_id_ix_"));
+        await admin.query(`DROP INDEX "public"."${derived}"`);
+        const without = await indexes();
+        try {
+            // A column goes, which needs confirming.
+            fs.writeFileSync(postsFile, POSTS_TS.replace("        title: col.text(),\n", ""));
+
+            const refused = await push();
+            expect(refused.result.exitCode, refused.result.all).not.toBe(0);
+            expect(refused.result.all).toContain("destructive changes require confirmation");
+            expect(refused.result.all).not.toContain("Building");
+            expect(await indexes()).toEqual(without);
+
+            const confirmed = await push(["--allow-destructive"]);
+            expect(confirmed.result.exitCode, confirmed.result.all).toBe(0);
+            // Built without holding the table's writes, so the plan is the column alone.
+            expect(confirmed.result.all).toContain("Building 1 index(es) on existing tables first");
+            expect(confirmed.result.all).toContain("Applying 1 statement(s)");
+            expect(await indexes()).toEqual(all);
+        } finally {
+            fs.writeFileSync(postsFile, POSTS_TS);
+        }
     }, 240_000);
 
     /**

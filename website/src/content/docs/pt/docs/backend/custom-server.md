@@ -1,5 +1,5 @@
 ---
-sourceHash: 3dad9aecdafb8b9b
+sourceHash: a3e6381a4d1fad60
 title: Integração de Servidor Personalizado
 sidebar_label: Servidor Personalizado
 description: Construa o backend do Corabase a partir de partes públicas em seu próprio servidor — createCorabaseBackend, seus grupos de rotas, mount, attachRealtime e start — ou incorpore o driver Postgres no Express.
@@ -154,7 +154,10 @@ app.use("/*", cors({
 }));
 app.use("/*", secureHeaders());
 
-const server = createServer({ maxHeaderSize: 64 * 1024 }, getRequestListener(app.fetch));
+// Idle connections outlive the proxy's own (nginx: one minute, Caddy: two), or a
+// request it sends as this side closes one is lost. Raise it for a proxy that keeps
+// them longer: Google Cloud's load balancer does so for ten minutes.
+const server = createServer({ maxHeaderSize: 64 * 1024, keepAliveTimeout: 130_000 }, getRequestListener(app.fetch));
 const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL });
 
 const backend = await createCorabaseBackend({

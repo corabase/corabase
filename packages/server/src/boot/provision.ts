@@ -68,6 +68,7 @@ export interface ProvisionTarget {
     bootstrapper: Pick<
         BackendBootstrapper,
         | "verifyConnection"
+        | "holdProvisioningLock"
         | "ensureTableSchema"
         | "ensureTablePolicies"
         | "ensureRlsRuntime"
@@ -225,6 +226,24 @@ export const PROVISIONING_OFF_SKIP_REASON =
 export async function verifyProvisioningConnection(target: ProvisionTarget): Promise<void> {
     if (!target.bootstrapper.verifyConnection) return;
     await target.bootstrapper.verifyConnection(target.driverResult);
+}
+
+/**
+ * The provisioning locks one boot holds, one per database, taken in the order
+ * the sources are declared in, which is the same in every replica.
+ */
+export class ProvisioningLocks {
+    private readonly held: (() => Promise<void>)[] = [];
+
+    async take(target: ProvisionTarget): Promise<void> {
+        const release = await target.bootstrapper.holdProvisioningLock?.(target.driverResult, this);
+        if (release) this.held.push(release);
+    }
+
+    /** Whatever the boot came to: built, or thrown part-way. */
+    async release(): Promise<void> {
+        for (const release of this.held.splice(0).reverse()) await release();
+    }
 }
 
 /**

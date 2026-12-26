@@ -1,5 +1,5 @@
 import type { AdminCollection, Property } from "@corabase/cms-types";
-import type { EntityStatus } from "@corabase/types";
+import type { RowStatus } from "@corabase/types";
 import type { ResolvedFormField, ResolvedFormSection } from "@corabase/app";
 import React, { useMemo, useRef } from "react";
 import { getFormFieldKeys, resolveFormLayout, useTranslation } from "@corabase/app";
@@ -17,7 +17,7 @@ const UPDATED_KEYS = ["updated_at", "updatedAt", "modified_at"];
 export interface EntityFormSkeletonProps {
     collection: AdminCollection;
     /** Which record is loading: decides, as it does for the form, what the rail holds. */
-    status?: EntityStatus;
+    status?: RowStatus;
     /** The surface the record opens in; a dialog pads its column tighter. */
     openRowMode?: string;
     /** The editable form, or the read-only record (`RowViewBinding`). */

@@ -1,5 +1,5 @@
 ---
-sourceHash: ab3c71f571077cdf
+sourceHash: d41630a7f529b416
 title: Configuration du stockage
 sidebar_label: Configuration du stockage
 description: Configurez les backends de stockage sur système de fichiers local, compatibles S3 ou GCS/Firebase Storage pour les téléversements de fichiers, les images et les médias.
@@ -37,7 +37,7 @@ const backend = await initializeCorabaseBackend({
 });
 ```
 
-Le stockage local conserve les métadonnées de chaque objet à côté de celui-ci, sous la forme `<key>.metadata.json` ; par conséquent, une clé dont le dernier segment se termine par `.metadata.json` est refusée avec l'erreur `400 INVALID_STORAGE_KEY` sur toutes les routes. S3 et GCS conservent les métadonnées sur l'objet et acceptent n'importe quelle clé. Sur un système de fichiers insensible à la casse (macOS et Windows par défaut), `Avatar.png` et `avatar.png` représentent un seul fichier local mais deux objets sur S3, GCS ou un disque Linux ; le serveur émet donc un avertissement au démarrage lorsque le dossier de stockage se trouve sur un tel système.
+Le stockage local conserve les métadonnées de chaque objet à côté de celui-ci, sous la forme `<key>.metadata.json` ; par conséquent, une clé dont le dernier segment se termine par `.metadata.json` est refusée avec l'erreur `400 INVALID_STORAGE_KEY` sur toutes les routes. De même une clé dont un nom de fichier ou de dossier dépasse 241 octets, ou qui demande un dossier là où se trouve déjà un fichier, ou l'inverse. Un dossier n'est pas un objet : supprimez ses fichiers, et il disparaît avec le dernier. S3 et GCS conservent les métadonnées sur l'objet et acceptent n'importe quelle clé. Sur un système de fichiers insensible à la casse (macOS et Windows par défaut), `Avatar.png` et `avatar.png` représentent un seul fichier local mais deux objets sur S3, GCS ou un disque Linux ; le serveur émet donc un avertissement au démarrage lorsque le dossier de stockage se trouve sur un tel système.
 
 ### Stockage S3
 
@@ -153,15 +153,14 @@ GET /api/storage/file/products/laptop.jpg?width=300&format=webp
 
 ### Paramètres pris en charge
 
-- `width`, `height` : Limites de redimensionnement, `1`–`4096` (l'image n'est jamais agrandie).
+- `width`, `height` : Limites de redimensionnement, `1`–`4096` (l'image n'est jamais agrandie). Elles comptent la photo telle qu'on la voit : l'orientation EXIF de l'appareil est appliquée d'abord.
 - `quality` : `1`–`100`.
 - `format` : Convertit le format de l'image. Formats pris en charge : `webp`, `jpeg`, `png`, `avif`.
 - `fit` : `cover`, `contain`, `fill`, `inside` ou `outside`.
 
 Un paramètre hors de ces limites produit une erreur **400**, et non une valeur tronquée silencieusement — auparavant, `?width=99999` renvoyait une image de 4096px et `?format=tiff` une image webp, sans avertissement.
 
-Les aperçus d'images stockées dans le panneau d'administration utilisent ce point de terminaison : un affichage en tableau ou en carte demande un rendu webp d'environ deux fois sa taille d'affichage (96–800px) plutôt que l'original. Les fichiers SVG et GIF sont toujours affichés tels quels.
-`sharp` est optionnel : sans lui, une requête de transformation renvoie l'original, et le backend avertit une seule fois d'exécuter `pnpm add sharp` dans `backend/`.
+Les aperçus d'images stockées dans le panneau d'administration utilisent ce point de terminaison : un affichage en tableau ou en carte demande un rendu webp d'environ deux fois sa taille d'affichage (96–800px) plutôt que l'original. Les fichiers SVG et GIF sont toujours affichés tels quels. Un fichier stocké qui est endommagé, vide, n'est pas une image ou dépasse 50 mégapixels répond `415 UNSUPPORTED_MEDIA_TYPE`. `sharp` est optionnel : sans lui, une requête de transformation renvoie l'original, et le backend avertit une seule fois d'exécuter `pnpm add sharp` dans `backend/`.
 
 ### Performance et mise en cache LRU
 
@@ -293,11 +292,13 @@ export const voice = bucket("voice", { engine: "s3", orphanSweep: { olderThanHou
 export const media = bucket("media", { orphanSweep: true }); // a week, daily at 04:17 UTC
 ```
 
-Chaque balayage déclaré constitue une tâche cron, nommée `storage-orphan-sweep-<bucket>` (`storage-orphan-sweep-default` pour le bucket par défaut). Elle exécute l'analyse sous-jacente à `cora storage orphans --delete`. Cette analyse parcourt chaque ligne de chaque table ainsi que chaque entrée d'historique, et conserve :
+Chaque balayage déclaré constitue une tâche cron, nommée `storage-orphan-sweep-<bucket>` (`storage-orphan-sweep-default` pour le bucket par défaut). Elle exécute l'analyse sous-jacente à `cora storage orphans --delete`. Cette analyse parcourt chaque ligne de chaque table, y compris celles que le backend ne sert pas et celles de Corabase, ainsi que chaque entrée d'historique, et conserve :
 
-- un fichier qui demeure référencé par un quelconque élément ;
+- un fichier qui demeure référencé par un quelconque élément, y compris dans du JSON, du Markdown, une liste ou une URL ;
 - un fichier plus récent que `olderThanHours` (au minimum 24 heures, une semaine par défaut) ;
-- tous les fichiers, lors de cette exécution, si une table ne peut pas être lue.
+- tous les fichiers, lors de cette exécution, si une table ne peut pas être lue. L'exécution nomme la table.
+
+Elle ne voit pas ce qui est en dehors de cette base de données. Un appareil hors ligne peut détenir une écriture qui nomme un nouveau fichier : gardez donc `olderThanHours` au-dessus du temps pendant lequel un appareil peut rester absent. Si une autre application ou une branche de base de données utilise le même bucket, n'activez pas le nettoyage : ses fichiers semblent inutilisés vus d'ici.
 
 Elle vérifie ensuite une nouvelle fois chaque fichier juste avant de procéder à sa suppression. Définissez `schedule` avec une expression cron (UTC) pour modifier sa fréquence d'exécution. S'agissant d'une tâche cron, elle s'exécute sur une seule instance par intervalle. L'historique d'exécution consigne le nombre de fichiers supprimés et conservés, et le traitement peut être suspendu ou déclenché manuellement depuis la liste cron de l'administration. Elle requiert un bucket pris en charge par ce backend : un bucket avec `transport: "direct"` est refusé au démarrage avec un avertissement.
 

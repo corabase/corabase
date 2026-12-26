@@ -169,5 +169,7 @@ export interface RowCustomViewParams<M extends Record<string, unknown> = Record<
     modifiedValues?: RowValues<M>;
     formContext: FormContext<M>;
     parentCollectionSlugs?: string[];
+    parentRowIds?: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds?: string[];
 }

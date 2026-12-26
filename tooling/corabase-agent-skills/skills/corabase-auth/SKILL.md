@@ -299,6 +299,10 @@ session keeps all of them. Accounts created with
 `POST /api/admin/users` are stored verified. A custom auth repository without
 `unlinkUserIdentity` refuses such a proof with `409 UNVERIFIED_IDENTITIES`.
 
+A sign-in through a provider fills the account's `displayName` and `photoURL`
+only where they are empty. It never overwrites a stored one, so a name or photo
+the person chose stays, and a later change at the provider is not copied.
+
 > **IMPORTANT FOR AGENTS:** A second account is **never** silently created for
 > an email that already exists. If asked "does signing in with Google create a
 > duplicate user?", the answer is no — it either links (the provider verified
@@ -319,8 +323,24 @@ attach a provider whose email differs from the account's.
 
 Unlike sign-in, linking here does **not** require a verified email and does not
 require the emails to match — on sign-in the provider's email is the only
-evidence tying the identity to an account, whereas here the caller has already
-proven ownership by holding a valid session.
+evidence tying the identity to an account, whereas here the caller proves
+ownership: the provider signs in from then on, so a session alone is not
+enough. The account gives its current password; one without a password has
+signed in within the last 10 minutes. A guest is asked for nothing.
+
+```typescript
+// On the page: the SDK proves the password, then links.
+await client.auth.linkProvider("google", { idToken }, { password });
+
+// By redirect: prove it before leaving, keep the proof with the flow's `state`.
+const { linkProof } = await client.auth.startProviderLink("github", { password });
+sessionStorage.setItem("linkProof", linkProof);
+// …back from the provider, within 10 minutes and in the same session:
+await client.auth.linkProvider("github", { code, redirectUri }, { linkProof });
+```
+
+`startProviderLink` is `POST /api/auth/link/{provider}/start` with `{ password? }`.
+Refusals are under "What asks who is asking" below.
 
 - `409 IDENTITY_ALREADY_LINKED` if that provider identity belongs to another user.
 - Idempotent (`alreadyLinked: true`) if already linked to the caller.
@@ -378,13 +398,13 @@ The `AuthHooks` interface lets you customize specific behaviors of the built-in 
 | `validatePasswordStrength` | `(password: string) => PasswordValidationResult` | Min 8 chars, 1 uppercase, 1 lowercase, 1 digit | Return `{ valid: boolean, errors: string[] }`. |
 | `verifyCredentials` | `(email, password, repo: AuthRepository) => Promise<UserData \| null>` | `getUserByEmail` + `verifyPassword` | Override the entire login credential check. Return user or `null`. |
 | `onAuthenticated` | `(user: UserData, method: AuthMethod) => Promise<void>` | — | Called after **any** successful auth event. Fire-and-forget. |
-| `beforeUserCreate` | `(data: CreateUserData) => Promise<CreateUserData>` | Passthrough | Modify or reject user creation. Throw to abort. |
+| `beforeUserCreate` | `(data: CreateUserData) => Promise<CreateUserData>` | Passthrough | Modify or reject user creation. Throw to abort. With `requireEmailVerification`, registration calls it for an address that has an account too, so that a refusal does not say which do: judge and shape the data here, and do what belongs to a created account in `afterUserCreate`. |
 | `afterUserCreate` | `(user: UserData) => Promise<void>` | — | Called after user creation. Fire-and-forget. |
 | `beforeLogin` | `(email: string, method: AuthMethod) => Promise<void>` | — | Pre-login validation. Throw to reject (e.g. account lockout). |
 | `afterLogout` | `(userId: string) => Promise<void>` | — | Post-logout cleanup. Fire-and-forget. |
 | `onMfaVerified` | `(userId: string, factorId: string) => Promise<void>` | — | Called after successful MFA verification. Fire-and-forget. |
 | `customizeAccessToken` | `(claims: Record<string, unknown>, user: UserData) => Promise<Record<string, unknown>>` | — | Modify JWT access token claims before signing. |
-| `transformAuthResponse` | `(response: AuthResponsePayload, context: TransformAuthResponseContext) => Promise<AuthResponsePayload>` | — | Transform the auth response before sending to client. Runs in-request (not fire-and-forget). Errors are caught and logged; untransformed response returned as fallback. |
+| `transformAuthResponse` | `(response: AuthResponsePayload, context: TransformAuthResponseContext) => Promise<AuthResponsePayload>` | — | Transform the auth response before sending to client. Runs in-request (not fire-and-forget). Must return the response with `tokens.accessToken`. If it throws or returns anything else, the sign-in is refused (500, or the `ApiError` it threw) and its session ended; a failed refresh keeps the session. A hook that only adds extras must catch its own errors and return `response`. |
 | `onPasswordReset` | `(userId: string) => Promise<void>` | — | Called after successful password reset. Fire-and-forget. |
 | `beforeUserDelete` | `(userId: string) => Promise<void>` | — | Throw to prevent deletion. |
 | `afterUserDelete` | `(userId: string) => Promise<void>` | — | Post-deletion cleanup. Fire-and-forget. |
@@ -519,7 +539,7 @@ Corabase supports Multi-Factor Authentication via TOTP (Time-based One-Time Pass
 
 ### MFA Flow
 
-1. **Enroll** — `POST /api/auth/mfa/enroll` returns a TOTP secret, URI (for QR), and — with the account's first factor only — 10 recovery codes.
+1. **Enroll** — `POST /api/auth/mfa/enroll` returns a TOTP secret, URI (for QR), and — with the account's first factor only — 10 recovery codes. The first factor asks for the current `password` (see "What asks who is asking" below).
 2. **Verify enrollment** — `POST /api/auth/mfa/verify` with a 6-digit TOTP code to confirm the factor.
 3. **Challenge on login** — Once an account has a verified factor, a sign-in (password, OAuth, magic link, OTP, …) issues **no session**: it answers `401 MFA_REQUIRED` with `details.mfaToken` and `details.factors`. Call `POST /api/auth/mfa/challenge` with `Authorization: Bearer <mfaToken>` (or a live session, to step it up).
 4. **Complete challenge** — `POST /api/auth/mfa/challenge/verify` with TOTP or recovery code, same bearer. Returns the session's tokens at `aal2`.
@@ -528,7 +548,7 @@ Corabase supports Multi-Factor Authentication via TOTP (Time-based One-Time Pass
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/auth/mfa/enroll` | Required | Start enrollment. Returns `{ factor, totp: { secret, uri, qrUri }, recoveryCodes }` (`201`); `recoveryCodes` is `null` once the account already has a verified factor. |
+| `POST` | `/api/auth/mfa/enroll` | Required | Start enrollment. Body: `{ friendlyName?, issuer?, password }`: the current password for the first factor; another factor needs an `aal2` session instead. Returns `{ factor, totp: { secret, uri, qrUri }, recoveryCodes }` (`201`); `recoveryCodes` is `null` once the account already has a verified factor. |
 | `POST` | `/api/auth/mfa/verify` | Required | Verify enrollment with `{ factorId, code }` (6-digit TOTP). |
 | `POST` | `/api/auth/mfa/recovery-codes` | `aal2` session | Replace the recovery codes with ten new ones. |
 | `POST` | `/api/auth/mfa/challenge` | `mfaToken` or session | Create challenge with `{ factorId }`. Returns `{ challengeId, factorId, expiresAt }`. Challenge expires in 5 minutes. |
@@ -621,7 +641,7 @@ A request the key lacks a scope for answers `403 SCOPE_MISSING` with `details.re
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/auth/keys` | The caller's own keys. |
-| `POST` | `/api/auth/keys` | `{ name, scopes, expires_at? }` — no `roles`, no `rate_limit` (400). |
+| `POST` | `/api/auth/keys` | `{ name, scopes, expires_at?, password? }` — no `roles`, no `rate_limit` (400). Needs a sign-in within the last 10 minutes, or the account's current `password`. |
 | `DELETE` | `/api/auth/keys/:id` | Revoke one of the caller's own. |
 | `GET` | `/api/auth/scopes` | Every scope this backend knows (`ScopeSummary[]`) and the ones the caller holds. |
 
@@ -758,12 +778,52 @@ All auth endpoints are mounted under `/api/auth`. Admin endpoints are under `/ap
 | `GET` | `/auth/me` | Required | Get current user profile + roles. |
 | `PATCH` | `/auth/me` | Required | Update profile. Body: `{ displayName?, photoURL? }`. |
 | `POST` | `/auth/change-password` | Required | Change password. Body: `{ oldPassword, newPassword }`. Invalidates all sessions. |
+| `POST` | `/auth/change-email` | Required | Ask to move the account to another address. Body: `{ newEmail, password }`: a link goes to the new address, a notice to the current one. `password` is the current one; an account without one must have signed in within the last 10 minutes. See below. |
+| `POST` | `/auth/confirm-email-change` | No | Follow that link. Body: `{ token }`. Sessions stay; provider sign-ins the old address vouched for are detached (`removedProviders`). |
 | `POST` | `/auth/send-verification` | Required | Send email verification link. Requires email service. |
-| `POST` | `/auth/link/{provider}` | Required | Link an OAuth provider to the current account. Body: the provider's sign-in payload (e.g. `{ idToken }`). `409 IDENTITY_ALREADY_LINKED` if it belongs to another user. |
+| `POST` | `/auth/link/{provider}` | Required | Link an OAuth provider to the current account. Body: the provider's sign-in payload (e.g. `{ idToken }`), and the `linkProof` of the route below; an account without a password that signed in within the last 10 minutes needs none. `409 IDENTITY_ALREADY_LINKED` if it belongs to another user. |
+| `POST` | `/auth/link/{provider}/start` | Required | Show who is asking before a provider is linked. Body: `{ password? }`. Returns `{ linkProof, expiresAt }`, good for this session and provider for 10 minutes. |
 | `GET` | `/auth/sessions` | Required | List active sessions (refresh tokens). |
 | `DELETE` | `/auth/sessions` | Required | Revoke all sessions (remote logout). |
-| `DELETE` | `/auth/sessions/:id` | Required | Revoke a specific session. |
-| `POST` | `/auth/anonymous/link` | Required | Upgrade anonymous → permanent. Body: `{ email, password }`. |
+| `DELETE` | `/auth/sessions/:id` | Required | Revoke a specific session. Also cancels a change of email address waiting on its link, which that session may have asked for. |
+| `POST` | `/auth/anonymous/link` | Required | Upgrade anonymous → permanent, same id and rows. Body: `{ email, password }`. With `requireEmailVerification` it upgrades nothing yet: see below. |
+
+**Upgrading a guest under `requireEmailVerification`** answers
+`{ success, confirmationRequired: true, message }`, as `/auth/register` does,
+whether or not the address has an account. The guest keeps its session, id and
+rows, stays a guest (`/auth/me` shows the address as `pendingEmail`), and
+becomes the account when the mailed link is followed: from the guest's own
+session, or on any device with the password (`POST /auth/verify-email
+{ token, password }`), which signs in there. The link lives 24 hours and a new
+request replaces it. `client.auth.linkAnonymous()` returns what `signUp()` does:
+check `confirmationRequired` before reading `user`. Linking a provider that
+vouches for its address (`linkProvider`) upgrades the guest at once.
+
+### What asks who is asking
+
+A session alone is not enough for what would outlast it: a stolen one could
+otherwise be made into lasting access.
+
+| Action | SDK | Needs |
+|---|---|---|
+| Change the email address | `client.auth.changeEmail(newEmail, { password })` | the current password; without one, a sign-in within 10 minutes |
+| Turn on the first second factor | `client.auth.mfa.enroll({ password })` | the same |
+| Link a provider | `client.auth.linkProvider(id, payload, { password })` | the same |
+| Create a personal API key | `client.personalKeys.createKey(data, { password })` | a sign-in within 10 minutes, or the current password |
+| Approve a device (`cora auth login`) | `client.auth.approveDeviceLogin(code, { password })` | the same |
+
+Try the call, and ask when it is refused with `403 REAUTHENTICATION_REQUIRED`:
+only the server knows whether the account has a password. `details.needs`:
+
+| `details.needs` | Ask the person for |
+|---|---|
+| `"password"` | their current password, then call again with it (a wrong one is `401 INVALID_CREDENTIALS`) |
+| `"recent_sign_in"` | a new sign-in: the account has no password, and this session began more than 10 minutes ago. A token refresh does not count; a device sign-in counts only for creating a key |
+
+An account with a verified second factor also needs a session that presented it
+(`403 AAL2_REQUIRED`). So does connecting an MCP client: the consent page asks
+for the code when the session has not given it. Password attempts count with those on `/auth/change-password`: 10
+per account every 15 minutes, together.
 
 ### Auth Response Format
 
@@ -1291,12 +1351,18 @@ A role nobody declares (e.g. `editor`) holds no admin-plane scope but still mean
 | `POST/PUT/DELETE /api/admin/users…`, `POST /api/admin/users/:uid/reset-password` | `users:write` |
 | `/api/admin/schema-editor` | `schema:read` (GET) / `schema:write` (POST) |
 | `/api/admin/schema/status`, `/plan`, `/api/admin/rls-audit`, `/api/meta/contract` | `schema:read` |
-| `/api/admin/schema/apply` | `schema:write` (and a person, unless machine apply is on) |
+| `/api/admin/schema/apply` | `schema:read` and `schema:write` (and a person, unless machine apply is on) |
 | `/api/admin/cron` | `cron:read` (GET) / `cron:write` (trigger, PUT) |
 | `/api/admin/backups` | `backups:read` |
 | `/api/admin/logs` | `logs:read` |
 | `/api/admin/api-keys` | `keys:read` (GET) / `keys:write` — never an API key |
 | SQL editor / branches over the socket | `database:read` (catalogue, list) / `database:write` (`EXECUTE_SQL`, create/delete branch) |
+
+An administrator who changes a user's email (either door: the route above or the
+users table through the data API) leaves the new address unverified unless they
+send `emailVerified: true` through the data API. Links mailed to the old address
+stop working, provider sign-ins the old address vouched for are detached, and
+the user's sessions stay.
 
 `GET /api/admin/roles` → `{ roles: RoleSummary[] }` (`admin`, the declared roles with source `"code"`, and the roles made at runtime); `client.admin.listRoles()`. Beside the declared roles, a project on built-in auth keeps roles made at runtime in `cora.roles` (Studio's Roles tool, or `POST/PUT/DELETE /api/admin/roles`, which need `users:write`). The rules: a declared role wins — it grants what the code says even where a row shares its name, and cannot be created, edited or replaced through `/api/admin/roles`; the caller must hold every scope the role lists, before and after the change (`403 ROLE_EXCEEDS_CALLER`; an admin holds every scope); a runtime role lists only scopes that exist and no data-plane scope, and a stored row's other scopes grant nothing (the boot says so). The old role-CRUD shape (`isAdmin`/`defaultPermissions`/`collectionPermissions`) no longer exists. A missing scope anywhere → `403 SCOPE_MISSING` with `details.requiredScope`.
 

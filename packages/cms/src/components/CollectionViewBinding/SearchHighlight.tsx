@@ -125,18 +125,37 @@ export function Highlighted({ text, terms, className }: { text: string; terms: s
 const fold = (value: string): string =>
     value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
+/**
+ * `text` folded, and where in `text` each of the folded characters begins.
+ *
+ * Folding changes the length: an accent that is a character of its own goes,
+ * and a Korean syllable becomes its letters. One end more than there are
+ * characters, which is that of the text.
+ */
+function foldWithPositions(text: string): { folded: string, positions: number[] } {
+    let folded = "";
+    const positions: number[] = [];
+    let at = 0;
+    for (const character of text) {
+        const part = character < "\u0080" ? character.toLowerCase() : fold(character);
+        for (let i = 0; i < part.length; i++) positions.push(at);
+        folded += part;
+        at += character.length;
+    }
+    positions.push(at);
+    return { folded, positions };
+}
+
 interface Segment { text: string; hit: boolean }
 
 /**
  * Split `text` into hit / non-hit runs.
  *
  * Matches on the *folded* form but slices the original, so the marked text
- * keeps its accents and case — `Gestión`, not `gestion`. Folding is
- * length-preserving for the diacritics this handles, which is what makes the
- * indices transferable; a fold that changed length would misalign the slices.
+ * keeps its accents and case — `Gestión`, not `gestion`.
  */
 export function splitOnTerms(text: string, terms: string[]): Segment[] {
-    const haystack = fold(text);
+    const { folded: haystack, positions } = foldWithPositions(text);
     const needles = terms.map(fold).filter(t => t.length >= 2);
     if (needles.length === 0) return [{ text, hit: false }];
 
@@ -149,8 +168,17 @@ export function splitOnTerms(text: string, terms: string[]): Segment[] {
             const at = haystack.indexOf(needle, from);
             if (at === -1) break;
             const before = at === 0 ? " " : haystack[at - 1];
-            if (!/[\p{L}\p{N}]/u.test(before)) bounds.push([at, at + needle.length]);
-            from = at + needle.length;
+            const end = at + needle.length;
+            // A vowel sign is part of its word: `\p{M}`.
+            if (!/[\p{L}\p{N}\p{M}]/u.test(before)) {
+                // Up to where the next character begins: an accent, or the rest
+                // of a syllable, belongs to the last one found.
+                // Looked for from here: a long text holds a common word thousands of times.
+                let next = end;
+                while (next < positions.length - 1 && positions[next] === positions[end - 1]) next++;
+                bounds.push([positions[at], positions[next]]);
+            }
+            from = end;
         }
     }
     if (bounds.length === 0) return [{ text, hit: false }];

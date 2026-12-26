@@ -1,5 +1,5 @@
 ---
-sourceHash: 2346803487d40c4a
+sourceHash: fb029dec63827066
 title: Exécution sur une base de données existante ou partagée
 sidebar_label: Base de données existante ou partagée
 description: Exécutez Corabase sur une base de données PostgreSQL dont il n'est pas propriétaire — un cluster partagé avec d'autres applications, un second projet Corabase, Supabase ou une base de données verrouillée par un DBA — avec les paramètres rls, cora doctor --database et cora db request-role migrate.
@@ -137,6 +137,10 @@ politiques généré par `cora db generate`, et la CLI ne peut pas lire le code
 du driver ; définissez donc ces options sur la déclaration ou dans
 l'environnement. Un démarrage qui ne les trouve que dans le code du driver
 refusera de s'exécuter.
+
+Avec `grants: "schema"`, le rôle des requêtes atteint aussi les tables que vous n'avez pas déclarées, partitions comprises, et Corabase n'écrit aucune sécurité au niveau des lignes sur celles-ci. Aucune route de l'API ne les sert, mais le SQL exécuté en tant qu'appelant (`getSql`) les lit. Activez-y vous-même la sécurité au niveau des lignes, ou utilisez `grants: "managed"`.
+
+Si deux backends partagent une base de données et déclarent la même table avec des règles différentes, le dernier démarré décide. Pour garder une politique écrite par Corabase qui n'est plus dans vos règles, retirez sa marque avec `COMMENT ON POLICY <policy> ON <table> IS NULL` : elle est alors à vous, et Corabase n'y touche plus.
 
 Au démarrage, la ligne qui indique comment les requêtes sont isolées liste chaque
 paramètre qui n'est pas à sa valeur par défaut. Un paramètre qui vous délègue une

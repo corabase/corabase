@@ -181,14 +181,14 @@ describe("the doctor's word for a policy no table describes", () => {
 
     it("does not call a hand-written policy left behind by a push, nor tell its author to drop it", () => {
         const report = formatPolicyDrift(drift([ref("orders_owner")]));
-        expect(report).not.toMatch(/left behind by an earlier push/i);
+        expect(report).not.toMatch(/left behind when its rule was changed or removed/i);
         expect(report).toContain("written by hand or by another tool");
         expect(report).toContain("`rls` in backend/schema");
     });
 
     it("says a superseded generated policy is what the next push drops", () => {
         const report = formatPolicyDrift(drift([ref("orders_select_1a2b3c4")]));
-        expect(report).toMatch(/left behind by an earlier push/);
+        expect(report).toMatch(/left behind when its rule was changed or removed/);
         expect(report).toMatch(/next `cora db push` drops it/);
     });
 });

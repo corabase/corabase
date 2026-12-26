@@ -1,5 +1,5 @@
 ---
-sourceHash: 05f4c58f92b20282
+sourceHash: a936434125982f9a
 title: Edición de esquemas en vivo
 description: "Cree y modifique tablas en un backend en ejecución: la edición se escribe en backend/schema, se confirma primero en su repositorio y luego se aplica."
 ---
@@ -37,12 +37,12 @@ de ediciones, cada una identificando su tabla por slug. El tipo es `TablePatch`,
 | `createTable` | un nuevo `backend/schema/<name>.ts` que contiene la tabla, exportado desde `index.ts` |
 | `deleteTable` | elimina el archivo y su exportación |
 | `addColumn` `{ key, column, before? }` | una columna, antes de la indicada por `before`, o al final |
-| `changeColumn` `{ key, column }` | reescribe la cadena del builder de una columna; si tiene un `.transform()` definido, se conserva |
+| `changeColumn` `{ key, column }` | reescribe las llamadas que cambian en la cadena del builder de una columna; todo lo demás se conserva, incluidos un `.transform()` y los comentarios |
 | `renameColumn` `{ key, to, column }` | renombra la clave, conservando la columna SQL |
 | `removeColumn` `{ key }`, `moveColumn` `{ key, before? }` | elimina o reordena una columna |
 | `addRelation`, `changeRelation` `{ name, relation }`, `removeRelation` `{ name }` | una entrada `rel.*`; el `target` de la relación es un slug |
 | `setRls` `{ rls }` | la postura: `"admin-only"`, `"external"`, `"unmanaged"`, `"inherit"` o una lista de reglas |
-| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule }`, `removeRule` `{ index }` | una regla de la lista |
+| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule, expected? }`, `removeRule` `{ index, expected? }` | una regla de la lista. Con `expected`, la regla que viste en esa posición, la edición se rechaza cuando ahora hay otra |
 | `setOption` `{ option, value }` | `description`, `tenant`, `softDelete`, `history`, `search`, `indexes`, `strictWrites`, `defaultPolicies` o `metadata`; `null` la elimina |
 
 Una columna viaja como su definición —el tipo de Postgres como `{ kind: … }` y los
@@ -366,10 +366,7 @@ cambio.
 
 ## Cuando el archivo cambió durante la edición
 
-Una edición se prepara a partir de los archivos tal como están. Si uno de ellos cambia en el
-disco antes de que se aplique la edición (un guardado en el IDE, otro proceso), la operación apply
-no escribe nada y responde con 409 `SCHEMA_EDIT_STALE_FILE`. Realice la edición nuevamente
-sobre el archivo tal como está ahora.
+Una edición se prepara a partir de los archivos tal como están. Si uno de ellos cambia en el disco antes de que se aplique la edición (un guardado en el IDE, otro proceso), la operación apply no escribe nada y responde con 409 `SCHEMA_EDIT_STALE_FILE`. Realice la edición nuevamente sobre el archivo tal como está ahora. Una edición de una regla cuyo `expected` ya no coincide responde lo mismo.
 
 ## Dónde funciona esto
 
@@ -384,6 +381,8 @@ código fuente determina dónde se ejecuta:
   `CORABASE_LIVE_SCHEMA_REPOSITORY` para un bundle): el código fuente se lee desde
   GitHub y el cambio se confirma de vuelta allí, por lo que se ejecuta en cualquier lugar,
   incluida producción. Esta es la opción de activación para un bundle compilado.
+
+Una edición en vivo solo cambia la base de datos predeterminada. Un cambio en una tabla de otra base de datos se rechaza, y puede confirmarse solo como código fuente para que el siguiente arranque lo aplique.
 
 | Despliegue | Funciona |
 |---|---|
@@ -430,7 +429,7 @@ El proceso que aplicó el cambio lo sirve de inmediato: sus rutas REST, los
 descriptores de `GET /api/schema/tables` y el panel de administración incorporan
 la edición sin reiniciar. Otras réplicas, y este proceso tras un reinicio, servirán las
 tablas con las que se compiló el bundle hasta que su pipeline compile y despliegue el
-commit.
+commit. Una columna que acabas de hacer privada todavía se puede leer a través de ellos hasta entonces.
 
 Por lo tanto, un cambio espera a que el anterior sea servido. Un cambio planificado contra
 tablas respecto a las cuales el repositorio ya va por delante generaría commits de archivos de esquema

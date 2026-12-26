@@ -1,5 +1,5 @@
 ---
-sourceHash: 17072ccc3889ed35
+sourceHash: 9e713e16dd274a26
 title: Hooks de tabela
 sidebar_label: Hooks de tabela
 description: "Execute código no servidor em cada etapa do ciclo de vida de uma tabela com hooks: restrinja leituras, mascare campos, valide e complete gravações, reaja a salvamentos e exclusões e transforme colunas individuais."
@@ -51,8 +51,8 @@ opcional e o formulário do painel permite que um registro seja criado sem ela.
 :::note[Vindo de collections?]
 Os hooks de tabela são os `callbacks` de servidor de uma collection, com o mesmo
 ciclo de vida. Cada hook recebe o descritor da tabela como `table`, e `afterRead`
-e os hooks de exclusão recebem a linha como `values`. O guia de atualização desta
-versão lista as renomeações.
+e os hooks de exclusão recebem a linha como `values`. [Atualizando de 0.30 para 0.31](/docs/upgrading/0-30-to-0-31/)
+lista as renomeações.
 :::
 
 ## Os hooks
@@ -118,17 +118,17 @@ export const tickets = defineTable("tickets", {
 - **Ele só pode restringir.** `filter` aceita os mesmos filtros de campo que uma
   consulta aceita; `logical` aceita um grupo `or`/`and` para um escopo como
   "meu, ou compartilhado comigo", ainda aplicado com AND como um todo.
-- **Ele é executado em todos os caminhos de leitura**: listagem, uma busca única
-  (get), contagem (count), agregação, busca textual, leitura vetorial, listagem de
-  caminho aninhado, a re-busca em tempo real por trás de um `.listen()` e as
-  linhas carregadas para uma relação ou um `?include=`, onde é o hook da tabela
-  de **destino** que se aplica.
+- **Ele é executado em todos os caminhos de leitura**: listagem, uma busca única (get), contagem (count), agregação, busca textual, leitura vetorial, listagem de caminho aninhado, a re-busca em tempo real por trás de um `.listen()` e as linhas carregadas para uma relação ou um `?include=`, onde é o hook da tabela de **destino** que se aplica. Em um caminho aninhado (`/tickets/2/labels`), o hook da linha acima também é executado: se ele oculta o ticket 2, o caminho responde como se o ticket não existisse, em leituras e escritas.
 - **Um filtro que não puder ser compilado recusa a requisição.** Informar uma
   coluna que a tabela não possui resulta em um 400, nunca em uma condição
   descartada.
 - **Uma gravação em uma linha que ele exclui resulta em 404.** Uma atualização ou
   exclusão direcionada a uma linha fora do escopo é recusada antes da gravação.
-  Recusar uma gravação com base em seu conteúdo é função do `beforeSave`.
+- **Uma gravação que deixaria uma linha fora do escopo é recusada** com 403
+  `WRITE_DENIED`, exceto em dois casos: um vínculo editado pelo outro lado
+  (`PATCH /projects/2 { tasks: [1] }`), e uma criação com `Prefer: return=minimal` em uma tabela cujo `rls`
+  permite que quem chama adicione linhas, mas não as leia. Use `rls` para um limite
+  que também precise valer ali.
 
 A verificação de unicidade por trás de `.unique()` não é restringida: se fosse
 restringida, ela responderia "único" para um valor que uma linha oculta já possui.

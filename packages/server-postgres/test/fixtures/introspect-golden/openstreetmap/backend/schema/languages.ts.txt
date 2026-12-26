@@ -1,10 +1,6 @@
 import { defineTable, col, rel } from "@corabase/server/schema";
 import { diaryEntries } from "./diary_entries";
 
-// ⚠ Not reproduced exactly by `cora db push` — read before pushing:
-//   - "code" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "english_name" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "native_name" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
 export const languages = defineTable("languages", {
     columns: {
         code: col.text().primaryKey(),

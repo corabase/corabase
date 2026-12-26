@@ -1,5 +1,5 @@
 ---
-sourceHash: 9821c17375b5e1fd
+sourceHash: 457f0b22323e875e
 title: Paginação
 sidebar_label: Paginação
 description: Paginar uma tabela com limit/offset, números de página ou um cursor keyset — e quando cada um deixa de ser correto.
@@ -111,8 +111,8 @@ const { data, meta } = await client.data.orders.find({ limit: 100, count: "none"
 meta.hasMore; // exact
 ```
 
-Sem uma contagem, não há total a ser informado: via HTTP `meta.total` fica ausente
-e, em processo, corresponde às linhas até o final da página (`offset` mais a
+Sem uma contagem, não há total a ser informado: via HTTP `meta.total` é
+`undefined`, e o seu editor o marca como obsoleto em uma leitura assim. Em processo, ele corresponde às linhas até o final da página (`offset` mais a
 página). Via HTTP utiliza-se `?count=none`; `?count=exact` é o padrão, e qualquer
 outro valor resulta em um 400 `INVALID_COUNT`. `iterate()` e `findAll()` enviam esse parâmetro
 automaticamente em cada página, já que uma iteração contínua (walk) não relata um total.

@@ -1,10 +1,11 @@
 import { PgTable, AnyPgColumn, getTableConfig } from "drizzle-orm/pg-core";
-import { and, eq, getTableColumns, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, or, sql, type SQL } from "drizzle-orm";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
-import type { TableDescriptor } from "@corabase/types";
+import { undeclaredColumnsOf } from "../schema/undeclared-columns";
+import { reservedUserIdProblem, type TableDescriptor } from "@corabase/types";
 import { keyAddressInfoOf } from "@corabase/common";
-import { ApiError } from "@corabase/server";
+import { ApiError, logger } from "@corabase/server";
 
 // Row identity is derived on both sides of the wire — the driver parses an
 // incoming address into key columns, the admin derives one from a served row —
@@ -95,6 +96,27 @@ export function rowIdentityCondition(
 }
 
 /**
+ * The condition that names every row `ids` address, and no row for no ids.
+ *
+ * One `IN` list where one column is the key. Postgres compares a list of
+ * equalities one by one with each row it reads by another index (the owner's,
+ * say, for the caller who owns most of the table), and looks an `IN` list up
+ * in a hash.
+ */
+export function rowsIdentityCondition(
+    table: PgTable,
+    idInfoArray: PrimaryKeyInfo[],
+    ids: readonly string[],
+    collectionPath: string
+): SQL {
+    const columns = primaryKeyColumns(table, idInfoArray, collectionPath);
+    if (columns.length === 1 && ids.length > 1) {
+        return inArray(columns[0], ids.map(id => parseIdValues(id, idInfoArray)[idInfoArray[0].fieldName]));
+    }
+    return or(...ids.map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath))) ?? sql`false`;
+}
+
+/**
  * The columns of a table's composite primary-key constraint, or `[]`.
  *
  * Fails open for anything that is not a real Drizzle table — a test double, a
@@ -131,15 +153,39 @@ function columnFieldName(table: PgTable, column: AnyPgColumn): string {
 /**
  * The runtime table a data path addresses (`registry.tableAt`): a root by
  * slug or SQL name, or the target of a walk through relations. Throws, naming
- * the path and every table this driver serves, when the root names none.
+ * the path, when the root names none.
  */
 export function requireTableAt(path: string, registry: PostgresTableRegistry): RuntimeTable {
     const table = registry.tableAt(path);
     if (!table) {
-        const served = registry.tables().map(candidate => candidate.slug).join(", ");
-        throw new Error(`Table not found: ${path}. Served tables: [${served}]`);
+        // To the log and not in the error, whose text the socket hands its
+        // caller outside production.
+        logger.warn(`Table not found: ${path}. Served tables: [${registry.tables().map(candidate => candidate.slug).join(", ")}]`);
+        throw new Error(`Table not found: ${path}.`);
     }
     return table;
+}
+
+/**
+ * Refuse a write that would put an account under a reserved id (`service`,
+ * `anonymous`, `anon`, `default`, or one that reads as them): hooks, policies
+ * and the server trust those names. Every caller is refused, the trusted plane
+ * included. Does nothing for a table that is not the users table.
+ *
+ * `rowId` is the id of the row an update is for. Sent back unchanged it is
+ * accepted, so an account stored under such an id can still be edited.
+ */
+export function assertAccountId(
+    values: Record<string, unknown>,
+    descriptor: TableDescriptor | undefined,
+    rowId?: string | number
+): void {
+    if (!descriptor?.auth) return;
+    for (const key of descriptor.primaryKey) {
+        if (rowId !== undefined && descriptor.primaryKey.length === 1 && values[key] === rowId) continue;
+        const problem = reservedUserIdProblem(values[key]);
+        if (problem) throw ApiError.badRequest(`The id ${JSON.stringify(values[key])} ${problem}. Give the account another id.`, "INVALID_ID");
+    }
 }
 
 /**
@@ -170,7 +216,7 @@ export function requireTableAt(path: string, registry: PostgresTableRegistry): R
  *
  * It also gives `strictWrites: false` a truthful implementation. The flag is
  * documented for "a column that really does exist which the config never
- * declared", and skipping the config check alone could not deliver that: the
+ * declared" — so the table handed in may be the stored one (`tableToWrite`) — and skipping the config check alone could not deliver that: the
  * value was dropped a layer later regardless. Skipping the config check and
  * keeping this one does exactly what the flag says — the column must exist,
  * the property need not.
@@ -179,8 +225,12 @@ export function assertWritableColumns(
     values: Record<string, unknown>,
     table: PgTable,
     collectionPath: string,
-    descriptor?: TableDescriptor
+    descriptor?: TableDescriptor,
+    /** The id of the row being updated; see {@link assertAccountId}. */
+    rowId?: string | number
 ): void {
+    assertAccountId(values, descriptor, rowId);
+
     // A rollup column is kept by a trigger on its child table. Drizzle sees an
     // ordinary column, so only the descriptor knows; refused for every caller,
     // the trusted plane included, the way a generated column is. A value
@@ -443,8 +493,17 @@ export function primaryKeyColumns(
  * between two parameters — "a filter that names nothing" without the 400 —
  * and `__proto__` crashed the builder into a 500. Only an own, object-valued
  * property is a column.
+ *
+ * Nor is one the table does not declare (`undeclaredColumnsOf`): this answers
+ * for the names a request sends. A relation finds the column it joins on with
+ * {@link columnNamed} or `columnOfTable`.
  */
 export function columnAtKey(table: PgTable<any>, key: string): AnyPgColumn | undefined {
+    return undeclaredColumnsOf(table).has(key) ? undefined : anyColumnAtKey(table, key);
+}
+
+/** {@link columnAtKey}, for a name the table definitions give rather than a request. */
+export function anyColumnAtKey(table: PgTable<any>, key: string): AnyPgColumn | undefined {
     if (!Object.prototype.hasOwnProperty.call(table, key)) return undefined;
     const value: unknown = table[key as keyof typeof table];
     return typeof value === "object" && value !== null ? value as AnyPgColumn : undefined;
@@ -460,9 +519,10 @@ export function columnAtKey(table: PgTable<any>, key: string): AnyPgColumn | und
  * the column name. Looking the step's name up as a key therefore found
  * nothing on every booted table, and a `via` relation loaded nothing at all.
  *
- * The key first, as the step may already name one; then the column whose SQL
- * name it is. `undefined` when the table has neither, which the caller turns
- * into an error naming the step.
+ * The column whose SQL name it is first: with `a` stored as "b" and `b` as "a",
+ * the step's `a` is the column `a`. Then the key, as a step may name one.
+ * `undefined` when the table has neither, which the caller turns into an error
+ * naming the step.
  */
 export function columnNamed(table: PgTable, name: string): AnyPgColumn | undefined {
     const columns: Record<string, AnyPgColumn> | undefined = getTableColumns(table);
@@ -471,8 +531,13 @@ export function columnNamed(table: PgTable, name: string): AnyPgColumn | undefin
         // are all there is to go by.
         return (table[name as keyof typeof table] as AnyPgColumn | undefined) || undefined;
     }
-    if (Object.prototype.hasOwnProperty.call(columns, name)) return columns[name];
-    return Object.values(columns).find(column => column.name === name);
+    return Object.values(columns).find(column => column.name === name)
+        ?? (Object.prototype.hasOwnProperty.call(columns, name) ? columns[name] : undefined);
+}
+
+/** A key that names a row: not absent, and not the empty string a form sends. `0` is one. */
+export function isPresentKey(id: string | number | undefined | null): id is string | number {
+    return id !== undefined && id !== null && id !== "";
 }
 
 /**

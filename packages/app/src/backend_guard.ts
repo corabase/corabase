@@ -58,6 +58,7 @@
 import fs from "fs";
 import path from "path";
 import type { Plugin, ResolvedConfig } from "vite";
+import { corabaseManualChunks, withCorabaseChunkGroups } from "./chunk_groups.ts";
 
 /** The name the guard registers under, and the prefix of what it reports. */
 export const BACKEND_GUARD_PLUGIN_NAME = "corabase-backend-guard";
@@ -391,6 +392,13 @@ function backendGuardPlugin(options: CorabaseBackendGuardOptions, inWorker: bool
             const backendSegment = `[\\\\/](?:${names.join("|")})(?:[\\\\/?#]|$)`;
             idFilter.id = new RegExp(backendSegment, "i");
             transformFilter.id = new RegExp(`^(?![\\s\\S]*[\\\\/]node_modules[\\\\/])|${backendSegment}`, "i");
+        },
+        // Not the guard's business, but the guard is the one plugin every
+        // project's config has (`cora build` asks for it), so this is how a
+        // project gets the chunks its `manualChunks: corabaseManualChunks`
+        // means without editing its config.
+        outputOptions(outputOptions) {
+            return withCorabaseChunkGroups(outputOptions, corabaseManualChunks, this.meta.rolldownVersion);
         },
         async resolveId(source, importer, resolveOptions) {
             if (realBackend === undefined || importer === undefined || resolveOptions?.ssr) return null;

@@ -20,6 +20,7 @@ import {
     keyValues,
     success,
     fail,
+    refuseEmptyName,
     reportError,
     type CloudClient,
     cloudRows,
@@ -363,6 +364,7 @@ export function resolveDeploymentIdArg(rawArgs: string[], command: string) {
         command,
         maxPositionals: 1
     });
+    refuseEmptyName("The deployment's id", positionals[0]);
     return { flags,
 id: positionals[0] };
 }

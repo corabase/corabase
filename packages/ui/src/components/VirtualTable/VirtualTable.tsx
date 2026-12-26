@@ -1,6 +1,7 @@
 
 
-import React, { createContext, forwardRef, RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, forwardRef, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 import { deepEqual as equal, shallowEqual } from "fast-equals"
 
@@ -24,6 +25,7 @@ import { VirtualTableCell } from "./VirtualTableCell";
 import { CenteredView } from "../CenteredView";
 import { Typography } from "../Typography";
 import { cls } from "../../util/cls";
+import { isKeyHandled } from "../../util/keys";
 import { useDebounceCallback } from "../../hooks/useDebounceCallback";
 import { useUiLabels } from "../../hooks/UiLabelsContext";
 import {
@@ -36,11 +38,14 @@ import {
     useSensors
 } from "@dnd-kit/core";
 import { arrayMove, horizontalListSortingStrategy, SortableContext } from "@dnd-kit/sortable";
+import { ColumnFill, drawnColumns } from "./columnFill";
 import { columnClipVar, columnShiftVar, columnTransitionVar, columnWidth } from "./columnVars";
 
 
 /** The body a table with no rows keeps, for its empty, loading or error view. */
 const EMPTY_BODY_HEIGHT = 240;
+
+const neverChanges = () => () => undefined;
 
 /** Room for a horizontal scrollbar under the last row, where one is drawn. */
 const SCROLLBAR_ALLOWANCE = 16;
@@ -198,7 +203,16 @@ position });
         }
 
         const tableRef = useRef<HTMLDivElement>(null);
-        const endReachCallbackThreshold = useRef<number>(0);
+
+        // Whether more rows were asked for at this length. `open` asks at the
+        // next end reached; `asked` waits for the answer; `settled` is a load
+        // that ended without a new row. Scrolling up from there makes it a
+        // `retry`, which the next scroll down asks for: an empty or failed page
+        // is read again once per gesture, never in a loop.
+        const endAsk = useRef<"open" | "asked" | "settled" | "retry">("open");
+        // The end was reached while a load ran, which the owner would ignore.
+        const endReachedWhileLoading = useRef(false);
+        const lastScrollOffset = useRef(0);
 
         const debouncedScroll = useDebounceCallback(onScrollProp, 200);
 
@@ -245,13 +259,17 @@ position });
         // rows above a restored position read for nothing.
         const pendingInitialScroll = useRef(initialScroll > 0 ? initialScroll : undefined);
 
-        // Set initial scroll position
+        // The offset this mount started with, once, when there are rows to
+        // scroll over. The prop goes on changing after that: callers read it
+        // back from where `onScroll` keeps it, so following it took the table
+        // back to where it was a moment ago, under whoever was scrolling it.
+        const restoreTo = useRef(initialScroll);
         useEffect(() => {
-            if (tableRef.current && initialScroll) {
-                const { scrollLeft } = tableRef.current;
-                tableRef.current.scrollTo(scrollLeft, initialScroll);
-            }
-        }, [tableRef, initialScroll]);
+            const offset = restoreTo.current;
+            if (!tableRef.current || !offset || !data?.length) return;
+            restoreTo.current = 0;
+            tableRef.current.scrollTo(tableRef.current.scrollLeft, offset);
+        });
 
     // Removed redundant ResizeObserver to prevent performance issues and UI flickering.
 
@@ -260,7 +278,6 @@ position });
         // reads: a page scrolling around a table re-rendered all of it on
         // every frame, and its own scroll read its box on every event.
         const [measureRef, bounds] = useMeasure({
-            polyfill: ResizeObserver,
             // This is important for handling zooming in react-flow
             offsetSize: true
         });
@@ -272,6 +289,38 @@ position });
             rootRef.current = element;
             measureRef(element);
         }, [measureRef]);
+
+        // Which cells a row draws first, and when it draws the others.
+        const [columnFill] = useState(() => new ColumnFill());
+        // No wider than the page before it is measured. On a server, and while
+        // its markup is taken over, there is no page: every cell is drawn.
+        const hydrating = useSyncExternalStore(neverChanges, () => false, () => true);
+        columnFill.setWidth(bounds.width || (hydrating ? 0 : document.documentElement.clientWidth));
+        useLayoutEffect(() => {
+            columnFill.moveTo(tableRef.current?.scrollLeft ?? 0);
+        }, [columnFill, bounds.width, rowHeight]);
+        useEffect(() => () => columnFill.dispose(), [columnFill]);
+        const onScrollCapture = useCallback((event: React.UIEvent) => {
+            const scroller = tableRef.current;
+            // Not something that scrolls inside a cell.
+            if (!scroller || event.target !== scroller) return;
+            columnFill.scrolled();
+            columnFill.moveTo(scroller.scrollLeft);
+        }, [columnFill]);
+        // Tab goes to the next control there is, so all of them must be there.
+        const onKeyDownCapture = useCallback((event: React.KeyboardEvent) => {
+            if (event.key === "Tab" && columnFill.unfilled) flushSync(() => columnFill.fillAll());
+        }, [columnFill]);
+        // Also for a Tab that comes in from elsewhere on the page: backwards,
+        // it stopped in the middle of the last row.
+        useEffect(() => {
+            const onKeyDown = (event: KeyboardEvent) => {
+                if (event.key !== "Tab" || isKeyHandled(event) || !columnFill.unfilled) return;
+                flushSync(() => columnFill.fillAll());
+            };
+            document.addEventListener("keydown", onKeyDown);
+            return () => document.removeEventListener("keydown", onKeyDown);
+        }, [columnFill]);
 
         const onColumnResizeEndInternal = useCallback((params: OnVirtualTableColumnResizeParams) => {
             setColumns(columns.map((column) => column.key === params.column.key ? params.column : column));
@@ -291,7 +340,7 @@ position });
         }, [filterInput]);
 
         const scrollToTop = useCallback(() => {
-            endReachCallbackThreshold.current = 0;
+            endAsk.current = "open";
             if (tableRef.current) {
                 tableRef.current.scrollTo(tableRef.current?.scrollLeft, 0);
             }
@@ -346,14 +395,38 @@ position });
             scrollToTop();
         }, [checkFilterCombination, onFilterUpdate, onResetPagination, onSortByUpdate, scrollToTop, sortBy, sortIndex]);
 
-        const maxScroll = Math.max((data?.length ?? 0) * rowHeight - bounds.height, 0);
+        const rowCount = data?.length ?? 0;
+        const maxScroll = Math.max(rowCount * rowHeight - bounds.height, 0);
 
-        const onEndReachedInternal = useCallback((scrollOffset: number) => {
-            if (onEndReached && (data?.length ?? 0) > 0 && scrollOffset > endReachCallbackThreshold.current + endOffset) {
-                endReachCallbackThreshold.current = scrollOffset;
-                onEndReached();
+        const askForMore = useCallback(() => {
+            if (!onEndReached || rowCount === 0 || endAsk.current === "asked" || endAsk.current === "settled") return;
+            if (loading) {
+                endReachedWhileLoading.current = true;
+                return;
             }
-        }, [data?.length, onEndReached]);
+            endAsk.current = "asked";
+            onEndReached();
+        }, [rowCount, onEndReached, loading]);
+
+        // Another length, sort or filter is another end to reach. By value: an
+        // owner may pass a new, equal sort with every frame of data.
+        const askedFor = useRef({ rowCount, sortBy, filter: filterInput });
+        useEffect(() => {
+            const next = { rowCount, sortBy, filter: filterInput };
+            if (!equal(askedFor.current, next)) endAsk.current = "open";
+            askedFor.current = next;
+        }, [rowCount, sortBy, filterInput]);
+
+        const wasLoading = useRef(loading);
+        useEffect(() => {
+            const ended = wasLoading.current && !loading;
+            wasLoading.current = loading;
+            if (!ended) return;
+            if (endAsk.current === "asked") endAsk.current = "settled";
+            const waiting = endReachedWhileLoading.current;
+            endReachedWhileLoading.current = false;
+            if (waiting && !error && lastScrollOffset.current >= maxScroll - endOffset) askForMore();
+        }, [loading, error, maxScroll, endOffset, askForMore]);
 
         const onScroll = useCallback(({
             scrollDirection,
@@ -365,6 +438,8 @@ position });
             scrollUpdateWasRequested: boolean;
         }) => {
             if (scrollOffset > 0) pendingInitialScroll.current = undefined;
+            lastScrollOffset.current = scrollOffset;
+            if (scrollDirection === "backward" && endAsk.current === "settled") endAsk.current = "retry";
             if (onScrollProp) {
                 debouncedScroll({
                     scrollDirection,
@@ -372,9 +447,11 @@ position });
                     scrollUpdateWasRequested
                 })
             }
-            if (!scrollUpdateWasRequested && (scrollOffset >= maxScroll - endOffset))
-                onEndReachedInternal(scrollOffset);
-        }, [maxScroll, onEndReachedInternal]);
+            // Offset 0 is the list reporting itself as it mounts, not a scroll.
+            const endReached = !scrollUpdateWasRequested && scrollOffset > 0 && scrollOffset >= maxScroll - endOffset;
+            if (endReached && (endAsk.current !== "retry" || scrollDirection === "forward"))
+                askForMore();
+        }, [maxScroll, endOffset, askForMore, onScrollProp, debouncedScroll]);
 
         const lastReportedRange = useRef<{ start: number; end: number } | undefined>(undefined);
         const onItemsRendered = useCallback(({
@@ -401,7 +478,7 @@ position });
 
         const onFilterUpdateInternal = useCallback((column: VirtualTableColumn, filterForProperty?: [VirtualTableWhereFilterOp, unknown]) => {
 
-            endReachCallbackThreshold.current = 0;
+            endAsk.current = "open";
             const filter = filterRef.current;
             let newFilterValue: VirtualTableFilterValues<string> = filter ? { ...filter } : {};
 
@@ -419,7 +496,7 @@ position });
         }, [checkFilterCombination, onFilterUpdate, sortBy]);
 
         const labels = useUiLabels();
-        const empty = !loading && (data?.length ?? 0) === 0;
+        const empty = (data?.length ?? 0) === 0;
         const customView = (error && (data?.length ?? 0) === 0)
             ? <CenteredView maxWidth={"2xl"}
                 className="flex flex-col gap-2">
@@ -469,8 +546,9 @@ position });
                 onColumnsOrderChange(newColumns);
             } : undefined,
             draggingColumnId,
+            columnFill,
             extraData
-        }), [data, rowHeight, cellRenderer, columns, onRowClick, customView, onColumnResizeEndInternal, filterInput, onColumnSort, onFilterUpdateInternal, sortIndex, hoverRow, createFilterField, rowClassName, endAdornment, AddColumnComponent, onColumnsOrderChange, draggingColumnId, extraData]);
+        }), [data, rowHeight, cellRenderer, columns, onRowClick, customView, onColumnResizeEndInternal, filterInput, onColumnSort, onFilterUpdateInternal, sortIndex, hoverRow, createFilterField, rowClassName, endAdornment, AddColumnComponent, onColumnsOrderChange, draggingColumnId, columnFill, extraData]);
 
         // The height the table takes when nothing gives it one: its header and
         // every row — or room for the empty, loading or error view — plus a
@@ -479,13 +557,20 @@ position });
         // (grow) or scrolls inside it (shrink, capped at 100%); in one without
         // — a page, a panel with only a max-height — a short table is as tall
         // as its rows.
-        const rowCount = data?.length ?? 0;
         const bodyHeight = rowCount > 0
             ? (rowCount + (endAdornment ? 1 : 0)) * rowHeight
             : EMPTY_BODY_HEIGHT;
         const columnsWidth = columns.reduce((sum, column) => sum + column.width, 0);
         const scrollbarHeight = bounds.width > 0 && columnsWidth > bounds.width ? SCROLLBAR_ALLOWANCE : 0;
         const contentHeight = headerHeight + bodyHeight + scrollbarHeight;
+
+        // Rows that leave room below them cannot be scrolled, so the end would
+        // never be reached. Only where the table was given that room: one as
+        // tall as its rows has none, and would ask until everything was read.
+        const roomBelowRows = bounds.height > contentHeight;
+        useEffect(() => {
+            if (roomBelowRows && !loading && !error) askForMore();
+        }, [roomBelowRows, loading, error, askForMore]);
 
         // Get sortable column keys (excluding frozen columns)
         const sortableColumnKeys = columns
@@ -495,6 +580,8 @@ position });
         const tableContent = (
             <div
                 ref={setRootRef}
+                onScrollCapture={onScrollCapture}
+                onKeyDownCapture={onKeyDownCapture}
                 style={{
                     height: contentHeight,
                     maxHeight: "100%",
@@ -527,6 +614,7 @@ position });
         if (onColumnsOrderChange) {
             return (
                 <DndContext
+                    accessibility={{ screenReaderInstructions: { draggable: labels.dragInstructions } }}
                     sensors={sensors}
                     collisionDetection={closestCenter}
                     onDragStart={handleDragStart}
@@ -597,6 +685,7 @@ type VirtualTableRowRendererProps = {
     /** A column is being dragged: every unfrozen cell follows its header's offset. */
     dragActive: boolean;
     includeAddColumn: boolean;
+    columnFill: ColumnFill;
     extraData?: unknown;
 };
 
@@ -627,8 +716,25 @@ const VirtualTableRowRenderer = React.memo(function VirtualTableRowRenderer({
     cellRenderer,
     dragActive,
     includeAddColumn,
+    columnFill,
     extraData
 }: VirtualTableRowRendererProps) {
+    // The cells drawn so far; `undefined` once they all are.
+    const [drawn, setDrawn] = useState(() => drawnColumns(columns, columnFill.span()));
+    const [columnsAtFirst] = useState(columns);
+    // Before paint, so that a row mounted while the table moved is not seen
+    // without the cells it moved to.
+    useLayoutEffect(() => {
+        if (!drawn) return undefined;
+        // Resized, reordered or replaced: `drawn` was for the others.
+        if (columns !== columnsAtFirst) {
+            setDrawn(undefined);
+            return undefined;
+        }
+        return columnFill.track(drawn.span,
+            (span) => setDrawn((before) => before && drawnColumns(columns, span, before)));
+    }, [columnFill, columns, columnsAtFirst, drawn]);
+
     return (
         <VirtualTableRow
             rowData={rowData}
@@ -690,7 +796,7 @@ const VirtualTableRowRenderer = React.memo(function VirtualTableRowRenderer({
                             transition: followsDrag ? `var(${columnTransitionVar(columnIndex)}, none)` : undefined
                         }}
                     >
-                        {cell}
+                        {!drawn || dragActive || drawn.keys.has(column.key) ? cell : null}
                     </div>
                 );
             })}
@@ -712,6 +818,7 @@ function areRowRendererPropsEqual(a: VirtualTableRowRendererProps, b: VirtualTab
         a.headerHeight === b.headerHeight &&
         a.dragActive === b.dragActive &&
         a.includeAddColumn === b.includeAddColumn &&
+        a.columnFill === b.columnFill &&
         shallowEqual(a.style, b.style) &&
         equal(a.extraData, b.extraData) &&
         equal(a.rowData, b.rowData);
@@ -756,6 +863,7 @@ function MemoizedList({
                 endAdornment,
                 draggingColumnId,
                 AddColumnComponent,
+                columnFill,
                 extraData
             }) => {
 
@@ -787,6 +895,7 @@ function MemoizedList({
                     // component is created once, and a closure would keep the
                     // first value for the life of the list.
                     includeAddColumn={Boolean(AddColumnComponent)}
+                    columnFill={columnFill}
                     extraData={extraData}/>;
             }}
         </VirtualListContext.Consumer>;
@@ -809,18 +918,19 @@ function MemoizedList({
 const SafeLinkRenderer: React.FC<{
     text: string;
 }> = ({ text }) => {
+    const labels = useUiLabels();
     const urlRegex = /https?:\/\/[^\s]+/g;
     const urls = text.match(urlRegex) || [];
     const parts = text.split(urlRegex);
 
     return (
-        <div className={"break-all"}>
+        <div className={"break-words"}>
             {parts.map((part, i) => (
                 <React.Fragment key={i}>
                     {part}
                     {urls[i] && (
                         <>
-                            <a href={urls[i]} className="underline" target="_blank" rel="noopener noreferrer">Link</a>
+                            <a href={urls[i]} className="underline" target="_blank" rel="noopener noreferrer">{labels.link}</a>
                             <br/>
                         </>
                     )}

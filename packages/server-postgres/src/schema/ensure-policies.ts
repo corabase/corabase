@@ -21,9 +21,8 @@
  * and still queues for an ACCESS EXCLUSIVE lock), and each policy is a `DROP
  * POLICY IF EXISTS` immediately followed by a `CREATE POLICY`, so re-applying
  * asserts exactly the declared state. It adds
- * and replaces; it never drops data. (It does not *reconcile* — a policy a
- * previous push left behind under an old name is not removed here; that stays a
- * `db push` / `db migrate` concern, alongside destructive schema changes.)
+ * and replaces; it never drops data. A policy Corabase wrote for a rule the
+ * table no longer has is dropped with it.
  *
  * ## A table whose policies are already the declared ones is left alone
  *
@@ -47,9 +46,7 @@
  *
  * A policy without a stamp — written by `db push`, by hand, or by a release
  * that predates stamps — counts as different, so the first boot after either
- * re-applies its table once and stamps it. Nothing else reads the comment:
- * drift checks, `doctor`, rls-check and Studio compare names, roles, commands
- * and clauses, never descriptions.
+ * re-applies its table once and stamps it.
  *
  * Unlike table creation, a failure here is not fatal: RLS stays enabled, so a
  * table whose policies could not be applied fails **closed** (denies) rather
@@ -61,10 +58,12 @@
  */
 import { createHash } from "node:crypto";
 import { CORABASE_ADMIN_ROLE, type CompiledTable } from "@corabase/types";
-import { ADMIN_REQUEST_POLICY_SUFFIX, toPostgresIdentifier } from "@corabase/utils";
-import { planTablePolicies, type TablePolicyPlan } from "./generate-postgres-ddl-logic";
-import { isDerivedJunctionPolicyName, isGeneratedPolicyName } from "../security/policy-drift";
+import { policyTableFromDescriptor } from "@corabase/common";
+import { toPostgresIdentifier } from "@corabase/utils";
+import { planTablePolicies, type PolicyPlanOptions, type TablePolicyPlan } from "./generate-postgres-ddl-logic";
+import { isGeneratedPolicyName, isPolicyStamp, isWrittenByCorabase, POLICY_STAMP_PREFIX } from "../security/policy-drift";
 import { describeDriverError, type Queryable } from "./ensure-tables";
+import { extractPgError } from "../utils/pg-error-utils";
 import { assertSafeIdentifier } from "./plan/diff-plan";
 import { quoteSqlLiteral } from "./generate-postgres-ddl-logic";
 import { revokeUserRoleSql } from "../security/rls-enforcement";
@@ -92,10 +91,10 @@ export interface PolicyEnsureResult {
     /** Declared tables absent from the database — left to a real migration. */
     skipped: { table: string; reason: string }[];
     /**
-     * Tables that have RLS on but did not get every policy. They deny — RLS
-     * with no matching policy is deny-all — so they are safe but not servable.
+     * Tables that have RLS on but did not get every policy. Each says what is
+     * in force meanwhile: never a grant the table no longer declares.
      */
-    failures: { table: string; error: string }[];
+    failures: PolicyFailure[];
     /**
      * Tables RLS could not be enabled on, whose DML grant was withdrawn instead.
      *
@@ -106,10 +105,13 @@ export interface PolicyEnsureResult {
      * failing leaves RLS *off*, and the schema-wide grant to the user role has
      * already been made by `ensureRlsEnforcement`, so the table is readable and
      * writable by every authenticated request with no row filtering at all.
+     *
+     * `rlsOn` marks a table closed for another reason: RLS is on, and a policy
+     * on it grants what the table does not declare and could not be removed.
      */
-    unsecured: { table: string; error: string; grantWithdrawn: boolean }[];
+    unsecured: { table: string; error: string; grantWithdrawn: boolean; rlsOn?: true }[];
     /**
-     * Generated policies removed because no current rule produces them.
+     * Policies of Corabase's removed because no current rule produces them.
      *
      * A policy's name embeds a hash of the rule's semantics, so editing a rule
      * does not update a policy — it creates a new one and abandons the old.
@@ -147,11 +149,51 @@ export interface PolicyEnsureResult {
      */
     rulesDropped: { table: string; policies: string[] }[];
     /**
+     * The policies of rules with a `name` that no rule makes any more, dropped
+     * from a table that still has rules. A generated name says "a rule was
+     * edited" and nothing to anybody; a name somebody gave is one they will
+     * look for, on a table another server may declare differently.
+     */
+    namedDropped: { table: string; policies: { name: string; restrictive: boolean }[] }[];
+    /**
      * Tables that had row-level security OFF and this run switched on —
      * schema-qualified. On an adopted database these are the user's own tables,
      * whose every row was reachable until now, so the boot names them.
      */
     rlsEnabled: string[];
+    /**
+     * Declared policies the database held with another definition, each put
+     * back to what its rule makes. Somebody may have changed one for a reason.
+     */
+    repaired: RepairedPolicy[];
+}
+
+/** One policy a run put back. See {@link describeRepaired}. */
+export interface RepairedPolicy {
+    /** `schema.table`. */
+    table: string;
+    name: string;
+    /**
+     * `altered`: the stamp says today's rule wrote it, so it was changed in
+     * the database. `unstamped`: nothing says who wrote it. `changed`: its rule
+     * changed since the stamp, and whether the policy did too is unknown.
+     */
+    why: "altered" | "unstamped" | "changed";
+    /** The definition it had, as `CREATE POLICY` spells it after the table's name. */
+    was: string;
+}
+
+/** A table with RLS on that did not get every declared policy. See {@link describePolicyFailure}. */
+export interface PolicyFailure {
+    table: string;
+    /** Each policy that failed, with Postgres's own answer. */
+    error: string;
+    /** Declared policies the table is without: the rows only they allow are refused. */
+    missing: string[];
+    /** Policies of a declared rule left as the database had them. */
+    kept: string[];
+    /** Declared restrictive policies with a stand-in that passes no row. */
+    denying: string[];
 }
 
 const isCreatePolicy = (statement: string): boolean => /^\s*CREATE POLICY/i.test(statement);
@@ -184,38 +226,34 @@ const plannedPolicyNames = (plan: TablePolicyPlan): Set<string> => {
 };
 
 /**
- * Generated policies on this table that the current plan does not produce.
+ * Policies Corabase wrote on this table that the current plan does not produce.
  *
  * Scoped hard, because dropping a policy is destructive: only this one table,
- * only names matching the generated `<table>_<op>_<sha1>` shape or a derived
- * junction rule's (`<table>_default_edge_…`), and only names absent from the plan. A hand-written policy, or one belonging to another
- * table, is never touched — `isGeneratedPolicyName` is the same predicate `db
- * push` uses to draw that line.
+ * only policies `isWrittenByCorabase` recognises — by the stamp, or by a name
+ * only a rule compiles to — and only names absent from the plan. A hand-written
+ * policy, or one belonging to another table, is never touched; `db push` draws
+ * the line with the same predicate.
  *
- * Computed from the names read before anything is applied. The plan only ever
- * drops and re-creates its own names, so "present before, not planned" is the
- * same set the old read-after-apply found.
+ * Computed from the policies read before anything is applied. The plan only
+ * ever drops and re-creates its own names, so "present before, not planned" is
+ * the same set the old read-after-apply found.
  */
-const orphansOf = (plan: TablePolicyPlan, present: readonly string[]): string[] => {
+const orphansOf = (plan: TablePolicyPlan, live: ReadonlyMap<string, LivePolicy>): string[] => {
     const expected = plannedPolicyNames(plan);
     // An admin-request companion not planned is dropped too: it is planned only
     // where the boot made its role safe, and must not outlive that check.
-    return present.filter(name => !expected.has(name)
-        && (isGeneratedPolicyName(name, plan.table) || isDerivedJunctionPolicyName(name, plan.table) || ADMIN_REQUEST_POLICY_SUFFIX.test(name)));
+    return [...live]
+        .filter(([name, policy]) => !expected.has(name)
+            && isWrittenByCorabase({ name, table: plan.table, stamped: isPolicyStamp(policy.stamp) }))
+        .map(([name]) => name);
 };
+
+/** The policies a table has without a rule of its own: the administrators', a self-read, a tenant's gate. */
+const isInjectedPolicyName = (name: string, table: string): boolean => name.startsWith(`${table}_`)
+    && /^(default_|require_admin_write_|tenant_scope)/.test(name.slice(table.length + 1));
 
 const dropPolicySql = (plan: TablePolicyPlan, name: string): string =>
     `DROP POLICY IF EXISTS "${name}" ON "${plan.schema}"."${plan.table}"`;
-
-/**
- * What every policy stamp starts with. See {@link policyStampSql}.
- *
- * Frozen, though it predates the rename to Corabase: every database carries
- * it on every policy, and an instance of the previous release reads a stamp it
- * does not recognise as a policy to replace, so both versions replacing each
- * other's stamps would churn every policy on every boot of a rolling deploy.
- */
-export const POLICY_STAMP_PREFIX = "rebase:";
 
 const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -238,6 +276,19 @@ const liveDefinitionSql = (p: string): string =>
     `concat_ws(E'\\n', ${p}.polcmd::text, ${p}.polpermissive::text, ${p}.polroles::text, ` +
     `coalesce(pg_get_expr(${p}.polqual, ${p}.polrelid), '-'), ` +
     `coalesce(pg_get_expr(${p}.polwithcheck, ${p}.polrelid), '-'))`;
+
+/**
+ * The same, for comparing what two policies do: an ALL or UPDATE policy that
+ * states no `WITH CHECK` is checked by its `USING`, and Corabase writes both.
+ * Not what a stamp is taken over, which vouches for the definition as stored.
+ */
+const effectiveDefinitionSql = (p: string): string =>
+    `concat_ws(E'\\n', ${p}.polcmd::text, ${p}.polpermissive::text, ${p}.polroles::text, ` +
+    `coalesce(pg_get_expr(${p}.polqual, ${p}.polrelid), '-'), ` +
+    `coalesce(pg_get_expr(${p}.polwithcheck, ${p}.polrelid), CASE WHEN ${p}.polcmd IN ('*', 'w') THEN pg_get_expr(${p}.polqual, ${p}.polrelid) END, '-'))`;
+
+/** SQL: the hash of what the `pg_policy` row aliased `p` says, which its stamp is taken over. */
+export const LIVE_POLICY_HASH_SQL = sha256Sql(liveDefinitionSql("p"));
 
 /** The stamp a policy rendered as `renderedHash` carries when its stored definition hashes to `liveHash`. */
 const stampOf = (renderedHash: string, liveHash: string): string =>
@@ -286,6 +337,10 @@ interface LivePolicy {
     stamp: string | null;
     /** Hex SHA-256 of {@link liveDefinitionSql}. */
     live: string;
+    /** Hex SHA-256 of {@link effectiveDefinitionSql}. */
+    effective: string;
+    /** ANDed over the grants, so dropping it opens the table. */
+    restrictive: boolean;
 }
 
 /**
@@ -298,10 +353,12 @@ async function readLivePolicies(client: Queryable, schemas: string[]): Promise<M
     if (schemas.length === 0) return policies;
     const inList = schemas.map(schema => `'${assertSafeIdentifier(schema, "schema name")}'`).join(", ");
     const { rows } = await client.query<{
-        schemaname: string; tablename: string; policyname: string; stamp?: string | null; live?: string | null;
+        schemaname: string; tablename: string; policyname: string; stamp?: string | null; live?: string | null; effective?: string | null; restrictive?: boolean;
     }>(
         `SELECT n.nspname AS schemaname, c.relname AS tablename, p.polname AS policyname,
-                obj_description(p.oid, 'pg_policy') AS stamp, ${sha256Sql(liveDefinitionSql("p"))} AS live
+                obj_description(p.oid, 'pg_policy') AS stamp, ${sha256Sql(liveDefinitionSql("p"))} AS live,
+                ${sha256Sql(effectiveDefinitionSql("p"))} AS effective,
+                NOT p.polpermissive AS restrictive
          FROM pg_policy p
          JOIN pg_class c ON c.oid = p.polrelid
          JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -310,7 +367,9 @@ async function readLivePolicies(client: Queryable, schemas: string[]): Promise<M
     for (const row of rows) {
         const key = `${row.schemaname}.${row.tablename}`;
         if (!policies.has(key)) policies.set(key, new Map());
-        policies.get(key)!.set(row.policyname, { stamp: row.stamp ?? null, live: row.live ?? "" });
+        policies.get(key)!.set(row.policyname, {
+            stamp: row.stamp ?? null, live: row.live ?? "", effective: row.effective ?? row.live ?? "", restrictive: row.restrictive === true
+        });
     }
     return policies;
 }
@@ -319,12 +378,17 @@ async function readLivePolicies(client: Queryable, schemas: string[]): Promise<M
  * Whether every policy the plan declares is on the table, stamped for exactly
  * the statement the plan would run and exactly the definition it holds now.
  */
-const policiesAreCurrent = (plan: TablePolicyPlan, present: Map<string, LivePolicy>): boolean => {
+const policiesAreCurrent = (plan: TablePolicyPlan, present: ReadonlyMap<string, LivePolicy>): boolean =>
+    currentPolicies(plan, present).size === renderedHashes(plan).size;
+
+/** The names of the declared policies {@link policiesAreCurrent} holds of, each on its own. */
+const currentPolicies = (plan: TablePolicyPlan, present: ReadonlyMap<string, LivePolicy>): Set<string> => {
+    const current = new Set<string>();
     for (const [name, renderedHash] of renderedHashes(plan)) {
         const policy = present.get(name);
-        if (!policy || policy.stamp !== stampOf(renderedHash, policy.live)) return false;
+        if (policy && policy.stamp === stampOf(renderedHash, policy.live)) current.add(name);
     }
-    return true;
+    return current;
 };
 
 /**
@@ -358,17 +422,68 @@ export async function readPolicyStamps(
     for (const plan of plans) {
         const present = live.get(plan.qualified);
         if (!present) continue;
-        const table = new Map<string, PolicyStampState>();
-        for (const [name, renderedHash] of renderedHashes(plan)) {
-            const policy = present.get(name);
-            if (!policy) continue;
-            table.set(name, policy.stamp === null || !policy.stamp.startsWith(POLICY_STAMP_PREFIX)
-                ? "unstamped"
-                : policy.stamp === stampOf(renderedHash, policy.live) ? "current" : "stale");
-        }
-        states.set(plan.qualified, table);
+        states.set(plan.qualified, policyStampStates(plan, new Map([...present].map(([name, { stamp, live: hash }]) => [name, { comment: stamp, live: hash }]))));
     }
     return states;
+}
+
+/** The {@link PolicyStampState} of each policy of `plan` that `present` has, by its comment and {@link LIVE_POLICY_HASH_SQL}. */
+export function policyStampStates(
+    plan: TablePolicyPlan,
+    present: ReadonlyMap<string, { comment: string | null; live: string }>
+): Map<string, PolicyStampState> {
+    const states = new Map<string, PolicyStampState>();
+    for (const [name, renderedHash] of renderedHashes(plan)) {
+        const policy = present.get(name);
+        if (!policy) continue;
+        states.set(name, !isPolicyStamp(policy.comment) ? "unstamped"
+            : policy.comment === stampOf(renderedHash, policy.live) ? "current" : "stale");
+    }
+    return states;
+}
+
+/**
+ * What a declared policy's stamp says when Postgres has just stored `made` for
+ * its rule and the policy holds something else.
+ */
+const whyDifferent = (stamp: string | null, renderedHash: string, made: string): RepairedPolicy["why"] =>
+    !isPolicyStamp(stamp) ? "unstamped" : stamp === stampOf(renderedHash, made) ? "altered" : "changed";
+
+/** The definition of the `pg_policies` row aliased `p`, as `CREATE POLICY` spells it. */
+const spelledSql = (p: string): string => {
+    // Postgres leaves the outer parentheses off a constant or a call.
+    const clause = (keyword: string, column: string): string =>
+        `'${keyword} ' || CASE WHEN left(${p}.${column}, 1) = '(' THEN ${p}.${column} ELSE '(' || ${p}.${column} || ')' END`;
+    return `concat_ws(' ', CASE WHEN ${p}.permissive = 'RESTRICTIVE' THEN 'AS RESTRICTIVE' END, 'FOR ' || ${p}.cmd, ` +
+        `'TO ' || array_to_string(${p}.roles, ', '), ${clause("USING", "qual")}, ${clause("WITH CHECK", "with_check")})`;
+};
+
+/** The declared policies of `work` the database holds otherwise than their stamp vouches for, spelled out. */
+async function readSuspects(client: Queryable, work: readonly TableWork[]): Promise<(Omit<RepairedPolicy, "why"> & { before: LivePolicy; rendered: string })[]> {
+    const suspects = work.flatMap(({ plan, live }) => {
+        const current = currentPolicies(plan, live);
+        return [...renderedHashes(plan)].flatMap(([name, rendered]) => {
+            const before = live.get(name);
+            return before && !current.has(name) ? [{ table: plan.qualified, name, before, rendered }] : [];
+        });
+    });
+    if (suspects.length === 0) return [];
+    const { rows } = await client.query<{ key: string; was: string }>(
+        `SELECT p.schemaname || '.' || p.tablename || '.' || p.policyname AS key, ${spelledSql("p")} AS was FROM pg_policies p ` +
+        `WHERE p.schemaname || '.' || p.tablename IN (${[...new Set(suspects.map(({ table }) => quoteSqlLiteral(table)))].join(", ")})`
+    );
+    const was = new Map(rows.map(row => [row.key, row.was]));
+    return suspects.map(suspect => ({ ...suspect, was: was.get(`${suspect.table}.${suspect.name}`) ?? "" }));
+}
+
+/** A declared policy whose stamp does not vouch for it, and what trying its rule showed. */
+export interface ProbedPolicy {
+    /** Whether the rule makes what the database holds, a `WITH CHECK` that only repeats `USING` said or not. */
+    same: boolean;
+    why: RepairedPolicy["why"];
+    /** What the rule makes, and what the database holds, as `CREATE POLICY` spells them. */
+    declared: string;
+    stored: string;
 }
 
 /** The name a probed policy is made under, in a transaction nothing commits. */
@@ -395,8 +510,25 @@ export async function probeRenderedPolicies(
     client: Queryable,
     compiledTables: readonly CompiledTable[],
     policies: readonly { schema: string; table: string; name: string }[],
-    options: { searchPath?: string; adminRoleAvailable?: boolean } = {}
+    options: ProbeOptions = {}
 ): Promise<Map<string, boolean>> {
+    return new Map([...await probePolicies(client, compiledTables, policies, options)].map(([key, { same }]) => [key, same]));
+}
+
+export interface ProbeOptions {
+    searchPath?: string;
+    adminRoleAvailable?: boolean;
+    /** How long each may wait for its table's lock, with whoever comes after it. Default two seconds. */
+    lockTimeoutMs?: number;
+}
+
+/** {@link probeRenderedPolicies}, with what each rule makes and what the database holds. */
+export async function probePolicies(
+    client: Queryable,
+    compiledTables: readonly CompiledTable[],
+    policies: readonly { schema: string; table: string; name: string }[],
+    options: ProbeOptions = {}
+): Promise<Map<string, ProbedPolicy>> {
     const statements = new Map<string, string>();
     for (const plan of planTablePolicies(compiledTables, { adminRoleAvailable: options.adminRoleAvailable })) {
         for (const statement of plan.policyStatements) {
@@ -404,7 +536,7 @@ export async function probeRenderedPolicies(
             if (name) statements.set(`${plan.schema}.${plan.table}.${name}`, statement.trim());
         }
     }
-    const answers = new Map<string, boolean>();
+    const answers = new Map<string, ProbedPolicy>();
     for (const policy of policies) {
         const key = `${policy.schema}.${policy.table}.${policy.name}`;
         const statement = statements.get(key);
@@ -412,18 +544,28 @@ export async function probeRenderedPolicies(
         const probe = statement.replace(/^(\s*CREATE POLICY\s+)"[^"]+"/i, `$1"${PROBE_POLICY}"`);
         const target = `"${policy.schema.replace(/"/g, '""')}"."${policy.table.replace(/"/g, '""')}"`;
         // Literals rather than parameters: a boot's `Queryable` takes none.
-        const definition = (name: string): string =>
-            `(SELECT ${liveDefinitionSql("p")} FROM pg_policy p ` +
-            `WHERE p.polrelid = ${quoteSqlLiteral(target)}::regclass AND p.polname = ${quoteSqlLiteral(name)})`;
+        const read =
+            `SELECT p.polname AS name, ${sha256Sql(liveDefinitionSql("p"))} AS live, ${sha256Sql(effectiveDefinitionSql("p"))} AS effective, obj_description(p.oid, 'pg_policy') AS stamp, ` +
+            `(SELECT ${spelledSql("v")} FROM pg_policies v WHERE v.schemaname = ${quoteSqlLiteral(policy.schema)} ` +
+            `AND v.tablename = ${quoteSqlLiteral(policy.table)} AND v.policyname = p.polname) AS spelled ` +
+            `FROM pg_policy p WHERE p.polrelid = ${quoteSqlLiteral(target)}::regclass ` +
+            `AND p.polname IN (${quoteSqlLiteral(PROBE_POLICY)}, ${quoteSqlLiteral(policy.name)})`;
         try {
             await client.query("BEGIN");
-            await client.query("SET LOCAL lock_timeout = '2s'");
+            await client.query(`SET LOCAL lock_timeout = '${options.lockTimeoutMs ?? 2000}ms'`);
             if (options.searchPath) await client.query(`SET LOCAL search_path TO ${options.searchPath}`);
             await client.query(probe);
-            const { rows } = await client.query<{ same: boolean | null }>(
-                `SELECT ${definition(PROBE_POLICY)} IS NOT DISTINCT FROM ${definition(policy.name)} AS same`
-            );
-            if (typeof rows[0]?.same === "boolean") answers.set(key, rows[0].same);
+            const { rows } = await client.query<{ name: string; live: string; effective: string; stamp: string | null; spelled: string }>(read);
+            const made = rows.find(row => row.name === PROBE_POLICY);
+            const held = rows.find(row => row.name === policy.name);
+            if (made && held) {
+                answers.set(key, {
+                    same: made.effective === held.effective,
+                    why: whyDifferent(held.stamp, sha256Hex(statement), made.live),
+                    declared: made.spelled,
+                    stored: held.spelled
+                });
+            }
         } catch {
             // Not probed; see above.
         } finally {
@@ -441,23 +583,56 @@ export async function probeRenderedPolicies(
  * table names were used — and it carries the one fact that lets a boot leave an
  * already-locked table alone: `relrowsecurity`.
  *
- * Presence is still decided by `information_schema.columns`, as it was: the
- * same relations (views included, which have no RLS and are closed by revoking,
- * exactly as before) and the same privilege filter.
+ * Tables and views (which have no RLS and are closed by revoking). From the
+ * catalogue: `information_schema` lists only what this login was granted, and a
+ * declared table the request role reaches and this login does not was reported
+ * as absent, not as open.
  */
-async function readTableSecurity(client: Queryable, schemas: string[]): Promise<Map<string, { rls: boolean }>> {
-    const tables = new Map<string, { rls: boolean }>();
+async function readTableSecurity(client: Queryable, schemas: string[]): Promise<Map<string, TableSecurity>> {
+    const tables = new Map<string, TableSecurity>();
     if (schemas.length === 0) return tables;
     const inList = schemas.map(schema => `'${assertSafeIdentifier(schema, "schema name")}'`).join(", ");
-    const { rows } = await client.query<{ table_schema: string; table_name: string; rls: boolean | null }>(
-        `SELECT t.table_schema, t.table_name, c.relrowsecurity AS rls
-         FROM (SELECT DISTINCT table_schema, table_name FROM information_schema.columns
-               WHERE table_schema IN (${inList})) t
-         JOIN pg_namespace n ON n.nspname = t.table_schema
-         JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = t.table_name`
+    const { rows } = await client.query<{ table_schema: string; table_name: string; rls: boolean | null; ids?: Record<string, string> | null }>(
+        `SELECT n.nspname AS table_schema, c.relname AS table_name, c.relrowsecurity AS rls,
+                (SELECT json_object_agg(a.attname, CASE t.typname WHEN 'uuid' THEN 'uuid' ELSE 'bigint' END)
+                 FROM pg_attribute a JOIN pg_type d ON d.oid = a.atttypid JOIN pg_type t ON t.oid = coalesce(nullif(d.typbasetype, 0), d.oid)
+                 WHERE a.attrelid = c.oid AND a.attnum > 0 AND t.typname IN ('uuid', 'int2', 'int4', 'int8')) AS ids
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.relkind IN ('r', 'p', 'v', 'f') AND n.nspname IN (${inList})`
     );
-    for (const row of rows) tables.set(`${row.table_schema}.${row.table_name}`, { rls: row.rls === true });
+    for (const row of rows) {
+        tables.set(`${row.table_schema}.${row.table_name}`, { rls: row.rls === true, ...(row.ids === undefined ? {} : { ids: row.ids ?? {} }) });
+    }
     return tables;
+}
+
+/** What {@link readTableSecurity} says of one table. */
+interface TableSecurity {
+    rls: boolean;
+    /** Its uuid columns and its integer ones, a domain by what it is over. */
+    ids?: Record<string, string>;
+}
+
+/**
+ * The columns declared `uuid` or an integer that the database holds as
+ * another type, as `PlanOptions.comparedAsText` names them.
+ *
+ * A boot never changes a column's type; it warns (`column-type-drift`) and
+ * serves the table. An owner rule compares such a column with the caller's id
+ * cast to the declared type, and `text = uuid` is no operator: the policy was
+ * refused after the one before it had been dropped, and nobody but an
+ * administrator reached a row. As text it compares with every type.
+ */
+function heldAsAnotherType(compiledTables: readonly CompiledTable[], tables: ReadonlyMap<string, TableSecurity>): Set<string> {
+    const held = new Set<string>();
+    for (const { descriptor } of compiledTables) {
+        const ids = tables.get(`${descriptor.schema}.${descriptor.table}`)?.ids;
+        if (!ids) continue;
+        for (const { column, claimCast } of Object.values(policyTableFromDescriptor(descriptor).columns)) {
+            if ((claimCast === "uuid" || claimCast === "bigint") && ids[column] !== claimCast) held.add(`${descriptor.schema}.${descriptor.table}.${column}`);
+        }
+    }
+    return held;
 }
 
 /**
@@ -610,10 +785,12 @@ async function declaredTablesPresent(
 interface TableWork {
     plan: TablePolicyPlan;
     rlsOn: boolean;
+    /** The policies the table had, by name, before anything was applied. */
+    live: ReadonlyMap<string, LivePolicy>;
     orphans: string[];
     /** Whether the policy names on the table differ from the plan's. */
     rulesChanged: boolean;
-    /** Whether the plan holds no generated rule of its own, so the orphans are every rule the table had. */
+    /** Whether the plan holds no rule of the table's own, so the orphans are every rule the table had. */
     declaresNoRule: boolean;
 }
 
@@ -648,9 +825,14 @@ type AtomicOutcome =
  * applied again one statement at a time — so a rule that cannot be created (a
  * function a migration has not added yet) leaves the table in a deny-leaning
  * partial state rather than rolling back to the old, possibly looser,
- * policies. Deny-leaning holds for restrictive rules too: they are applied
- * first, and one that cannot be created is replaced by a restrictive policy
- * that passes nothing, never left out from under the grants.
+ * policies. First every grant the table no longer declares goes, and the old
+ * text of every one it edits, whatever becomes of the ones that replace them;
+ * a table one of the former cannot be removed from has the user role's privileges
+ * taken back. Then the restrictive policies change, all at once; one that cannot
+ * be created is replaced by a restrictive policy that passes nothing, never left
+ * out from under the grants. The new grants come last, so what is committed at
+ * any moment is within the old rules or within the new ones. Policies already as declared are not touched, so a rule that did not
+ * change keeps serving through another's failure.
  *
  * ## Lock budget
  *
@@ -687,10 +869,11 @@ export async function ensureTablePolicies(
 ): Promise<PolicyEnsureResult> {
     const result: PolicyEnsureResult = {
         policiesApplied: 0, tablesSecured: 0, unchanged: 0, skipped: [], failures: [], unsecured: [],
-        orphansDropped: 0, deferred: [], rulesDropped: [], rlsEnabled: []
+        orphansDropped: 0, deferred: [], rulesDropped: [], namedDropped: [], rlsEnabled: [], repaired: []
     };
 
-    let plans = planTablePolicies(compiledTables, { adminRequestRoleAvailable: options.adminRequestRoleAvailable });
+    let written: PolicyPlanOptions = { adminRequestRoleAvailable: options.adminRequestRoleAvailable };
+    let plans = planTablePolicies(compiledTables, written);
     if (plans.length === 0) return result;
     // The server-or-admin policies are written `TO cora_admin`
     // (`rls.adminPolicies: "adminRole"`), and CREATE POLICY refuses a role that
@@ -703,7 +886,8 @@ export async function ensureTablePolicies(
     // (`adminRoleAvailable: false`), and gets the same: an existing
     // `cora_admin` — another project's, a privileged push's — is not enough.
     if (options.adminRoleAvailable === false) {
-        plans = planTablePolicies(compiledTables, { adminRoleAvailable: false });
+        written = { adminRoleAvailable: false };
+        plans = planTablePolicies(compiledTables, written);
     } else if (plans.some(plan => plan.policies.some(policy => policy.adminTarget))) {
         const run = async (text: string) => (await client.query<Record<string, unknown>>(text)).rows;
         const available = await ensureAdminPolicyRole(run).then(() => true, (err: unknown) => {
@@ -711,12 +895,17 @@ export async function ensureTablePolicies(
                 "the server-or-admin policies stay TO public, and signed-in users' owner-scoped reads keep scanning");
             return false;
         });
-        if (!available) plans = planTablePolicies(compiledTables, { adminRoleAvailable: false });
+        if (!available) {
+            written = { adminRoleAvailable: false };
+            plans = planTablePolicies(compiledTables, written);
+        }
     }
     const lock = resolveBootLockOptions(options);
 
     const schemas = Array.from(new Set(plans.map(p => p.schema)));
     const tables = await readTableSecurity(client, schemas);
+    const comparedAsText = heldAsAnotherType(compiledTables, tables);
+    if (comparedAsText.size > 0) plans = planTablePolicies(compiledTables, { ...written, comparedAsText });
     const livePolicies = await readLivePolicies(client, schemas);
 
     const work: TableWork[] = [];
@@ -731,7 +920,7 @@ export async function ensureTablePolicies(
         }
         const live = livePolicies.get(plan.qualified) ?? new Map<string, LivePolicy>();
         const present = [...live.keys()];
-        const orphans = orphansOf(plan, present);
+        const orphans = orphansOf(plan, live);
         // Already exactly what the plan would leave: nothing to run, no lock to take.
         if (table.rls && orphans.length === 0 && policiesAreCurrent(plan, live)) {
             result.tablesSecured++;
@@ -740,12 +929,14 @@ export async function ensureTablePolicies(
         }
         const presentSet = new Set(present);
         const rulesChanged = orphans.length > 0 || [...plannedPolicyNames(plan)].some(name => !presentSet.has(name));
-        const declaresNoRule = ![...plannedPolicyNames(plan)].some(name => isGeneratedPolicyName(name, plan.table));
-        work.push({ plan, rlsOn: table.rls, orphans, rulesChanged, declaresNoRule });
+        const declaresNoRule = [...plannedPolicyNames(plan)].every(name => isInjectedPolicyName(name, plan.table));
+        work.push({ plan, rlsOn: table.rls, live, orphans, rulesChanged, declaresNoRule });
     }
     if (result.unchanged > 0) {
         log?.(`${result.unchanged} table(s) already have exactly the declared policies; left as they are`);
     }
+
+    const suspects = await readSuspects(client, work);
 
     // Until the handle refuses a multi-statement string (an extended-protocol
     // driver), after which every table goes one statement at a time.
@@ -797,6 +988,15 @@ export async function ensureTablePolicies(
         await giveUp(client, table, lastError.get(table) ?? "", lock, result);
     }
 
+    if (suspects.length > 0) {
+        const now = await readLivePolicies(client, schemas);
+        for (const { table, name, was, before, rendered } of suspects) {
+            const after = now.get(table)?.get(name);
+            // Not put back, which its table's failure says; or the same as it was.
+            if (!after || after.stamp !== stampOf(rendered, after.live) || after.effective === before.effective) continue;
+            result.repaired.push({ table, name, was, why: whyDifferent(before.stamp, rendered, after.live) });
+        }
+    }
     return result;
 }
 
@@ -843,6 +1043,28 @@ export function describeRulesDropped(dropped: { table: string; policies: string[
         "If the rules were removed on purpose, this is that change.";
 }
 
+/** The warning a boot gives for one entry of {@link PolicyEnsureResult.namedDropped}. */
+export function describeNamedDropped(dropped: PolicyEnsureResult["namedDropped"][number]): string {
+    const names = (policies: readonly { name: string }[]): string => policies.map(({ name }) => `"${name}"`).join(", ");
+    const gates = dropped.policies.filter(({ restrictive }) => restrictive);
+    return `🔐 [rls] Dropped ${names(dropped.policies)} from "${dropped.table}": Corabase wrote ` +
+        `${dropped.policies.length === 1 ? "it" : "them"} for a rule this server's schema no longer has.` +
+        (gates.length > 0 ? ` ${names(gates)} ${gates.length === 1 ? "was" : "were"} restrictive, so rows ${gates.length === 1 ? "it" : "they"} kept out can be reached now.` : "") +
+        " If another server declares this table with that rule, give both the same schema: each start applies its own.";
+}
+
+/** The line a boot gives for one entry of {@link PolicyEnsureResult.repaired}. */
+export function describeRepaired({ table, name, why, was }: RepairedPolicy): string {
+    if (why === "changed") {
+        return `🔐 [rls] Replaced the policy "${name}" on "${table}": its rule, or the policy itself, has changed since Corabase wrote it. It was: ${was}`;
+    }
+    return `🔐 [rls] Put back the policy "${name}" on "${table}": ` +
+        (why === "altered"
+            ? "it had been altered by hand since Corabase wrote it."
+            : "the database defined it otherwise than its rule, and it carried no stamp of Corabase's.") +
+        ` It was: ${was}. If that was on purpose, say it in the table's \`rls\`: every start applies what the table declares.`;
+}
+
 /**
  * The warning a boot gives for {@link PolicyEnsureResult.rlsEnabled}: the
  * tables it switched row-level security on for, by name.
@@ -859,11 +1081,18 @@ export function describeRlsEnabled(tables: readonly string[]): string {
         "The policies are the `rls` of each table in backend/schema. This happens once: RLS stays on.";
 }
 
-/** The orphans just dropped, when they were every rule the table had. See {@link PolicyEnsureResult.rulesDropped}. */
+/** The orphans just dropped, as {@link PolicyEnsureResult.rulesDropped} or {@link PolicyEnsureResult.namedDropped}. */
 function recordRulesDropped(result: PolicyEnsureResult, table: TableWork): void {
     if (table.declaresNoRule && table.orphans.length > 0) {
         result.rulesDropped.push({ table: table.plan.qualified, policies: [...table.orphans].sort() });
+        return;
     }
+    const named = table.orphans.filter(name => !isWrittenByCorabase({ name, table: table.plan.table }));
+    if (named.length === 0) return;
+    result.namedDropped.push({
+        table: table.plan.qualified,
+        policies: named.sort().map(name => ({ name, restrictive: table.live.get(name)?.restrictive === true }))
+    });
 }
 
 function record(result: PolicyEnsureResult, table: TableWork, log?: (message: string) => void): void {
@@ -893,6 +1122,8 @@ async function applyEachStatement(
 ): Promise<void> {
     const { plan } = table;
     const run = (sql: string) => client.query(lock ? atomicBatch([sql], lock.lockTimeoutMs) : sql);
+    const together = (statements: readonly string[]) =>
+        client.query(lock ? atomicBatch(statements, lock.lockTimeoutMs) : asOneStatement(statements));
 
     // Enabling RLS is its own step, because its failure is the opposite of
     // every other failure here. Once RLS is on, anything that goes wrong
@@ -907,63 +1138,132 @@ async function applyEachStatement(
     result.tablesSecured++;
     if (!table.rlsOn) result.rlsEnabled.push(plan.qualified);
 
-    // The restrictive gates go in before any grant, and a gate that cannot be
-    // created is replaced by one that passes nothing. A restrictive policy is
-    // ANDed over the permissive ones, so a missing gate is not a denial: the
-    // grants made beside it would answer alone, and a tenancy or admin-write
-    // gate that failed to apply let every grant through it.
-    let created = 0;
-    let gateError: string | undefined;
-    for (const policy of plan.policies.filter(p => p.restrictive)) {
+    const close = async (error: string): Promise<void> => {
+        result.tablesSecured--;
+        const closed = await withdrawGrant(client, plan, error);
+        if (!closed.locked) {
+            result.unsecured.push({ table: plan.qualified, error: closed.error, grantWithdrawn: closed.grantWithdrawn, rlsOn: true });
+        }
+    };
+    const current = currentPolicies(plan, table.live);
+    const errors: string[] = [];
+    const failure: PolicyFailure = { table: plan.qualified, error: "", missing: [], kept: [], denying: [] };
+    const created = new Set<string>();
+    const pending = plan.policies.filter(policy => !current.has(toPostgresIdentifier(policy.name)));
+
+    // What is committed at each step is what requests meet, so the order keeps
+    // every one of them within the old rules or within the new ones: the old
+    // grants go first, then the gates change, then the new grants come.
+    //
+    // A grant left beside a missing new one would go on admitting everyone the
+    // edit was to keep out, so one the table no longer declares goes whatever
+    // follows, and so does the old text of one it still does. An old gate under
+    // a grant's name is no grant: it goes as that grant comes, below.
+    const isGrant = (name: string): boolean => table.live.get(name)?.restrictive === false;
+    const retiredGrants = table.orphans.filter(isGrant);
+    const edited = pending.filter(policy => !policy.restrictive && isGrant(toPostgresIdentifier(policy.name)));
+    for (const name of retiredGrants) {
         try {
-            for (const statement of policy.statements) await run(statement);
-            result.policiesApplied++;
-            created++;
+            await dropRetrying(() => run(dropPolicySql(plan, name)), lock);
+            result.orphansDropped++;
         } catch (err) {
-            gateError ??= `${policy.name}: ${describeDriverError(err)}`;
+            await close(`policy ${name}, which the table no longer declares, could not be dropped: ${describeDriverError(err)}`);
+            return;
+        }
+    }
+    for (const [at, policy] of edited.entries()) {
+        try {
+            await dropRetrying(() => run(dropPolicySql(plan, toPostgresIdentifier(policy.name))), lock);
+        } catch (err) {
+            // Nothing new is in place yet, and nothing goes in beside a grant
+            // of the old rules: what is left is theirs.
+            const kept = edited.slice(at).map(({ name }) => name);
+            result.failures.push({
+                ...failure,
+                error: `policy ${policy.name}: ${describeDriverError(err)}`,
+                missing: pending.filter(p => !p.restrictive && !kept.includes(p.name)).map(({ name }) => name),
+                kept: [...kept, ...pending.filter(p => p.restrictive && table.live.has(toPostgresIdentifier(p.name))).map(({ name }) => name)]
+            });
+            return;
+        }
+    }
+
+    // A restrictive policy is ANDed over the permissive ones, so a missing gate
+    // is not a denial: the grants beside it answer alone. All of them change in
+    // one transaction, or each is first replaced by one that passes nothing and
+    // stays so where the gate itself cannot be created.
+    const gates = pending.filter(policy => policy.restrictive);
+    if (gates.length > 0) {
+        try {
+            await together(gates.flatMap(policy => policy.statements));
+            for (const policy of gates) created.add(toPostgresIdentifier(policy.name));
+        } catch (err) {
             try {
-                for (const statement of policy.denying ?? []) await run(statement);
+                await together(gates.flatMap(policy => policy.denying ?? []));
             } catch (denyErr) {
-                // Neither the gate nor its stand-in is in place, so the grants
-                // already on the table answer alone: closed the way a table RLS
-                // cannot be enabled on is.
-                result.tablesSecured--;
-                const closed = await withdrawGrant(client, plan,
-                    `restrictive policy ${gateError}; its denying stand-in failed too: ${describeDriverError(denyErr)}`);
-                if (!closed.locked) {
-                    result.unsecured.push({ table: plan.qualified, error: closed.error, grantWithdrawn: closed.grantWithdrawn });
-                }
+                // Neither the gates nor their stand-ins are in place, so the
+                // grants already on the table answer alone: closed the way a
+                // table RLS cannot be enabled on is.
+                await close(`restrictive policy ${gates.map(({ name }) => name).join(", ")}: ${describeDriverError(err)}; ` +
+                    `its denying stand-in failed too: ${describeDriverError(denyErr)}`);
                 return;
+            }
+            for (const policy of gates) {
+                try {
+                    await together(policy.statements);
+                    created.add(toPostgresIdentifier(policy.name));
+                } catch (gateErr) {
+                    errors.push(`restrictive policy ${policy.name}: ${describeDriverError(gateErr)}`);
+                    failure.denying.push(policy.name);
+                }
             }
         }
     }
 
-    try {
-        for (const policy of plan.policies.filter(p => !p.restrictive)) {
-            for (const statement of policy.statements) await run(statement);
-            result.policiesApplied++;
-            created++;
+    // One policy's failure is its own: the rest still land, the
+    // administrators' among them.
+    for (const policy of pending.filter(p => !p.restrictive)) {
+        const name = toPostgresIdentifier(policy.name);
+        try {
+            await together(policy.statements);
+            created.add(name);
+        } catch (err) {
+            errors.push(`policy ${policy.name}: ${describeDriverError(err)}`);
+            // Refused, it is not there, unless another server has just made it
+            // or its name is still an old gate's.
+            const stands = table.live.get(name)?.restrictive === true || extractPgError(err)?.code === DUPLICATE_OBJECT;
+            (stands ? failure.kept : failure.missing).push(policy.name);
         }
-        if (gateError) throw new Error(`restrictive policy ${gateError}; it denies every row until it can be created`);
-        for (const name of table.orphans) {
-            await run(dropPolicySql(plan, name));
-            result.orphansDropped++;
+    }
+    result.policiesApplied += created.size;
+
+    // A gate the table no longer declares narrows whatever is granted, so it
+    // goes last, and only from a table that got everything it declares.
+    if (errors.length === 0) {
+        for (const name of table.orphans.filter(name => !isGrant(name))) {
+            try {
+                await run(dropPolicySql(plan, name));
+                result.orphansDropped++;
+            } catch (err) {
+                errors.push(`policy ${name}, which the table no longer declares, could not be dropped: ${describeDriverError(err)}`);
+                failure.kept.push(name);
+            }
         }
-        recordRulesDropped(result, table);
-        log?.(`${plan.qualified}: RLS enabled, ${created} policy(ies) applied` +
-            (table.orphans.length > 0 ? `, ${table.orphans.length} orphan(s) dropped` : ""));
-    } catch (err) {
-        result.failures.push({
-            table: plan.qualified,
-            error: describeDriverError(err)
-        });
-        return;
+        if (errors.length === 0) recordRulesDropped(result, table);
     }
 
-    // Only once every policy is in. A stamp that cannot be written costs the
-    // next boot a re-apply of this table — what every boot did before stamps —
-    // so it is reported, not failed.
-    const stamp = policyStampSql(plan);
+    if (errors.length > 0) {
+        result.failures.push({ ...failure, error: errors.join("; ") });
+    } else {
+        log?.(`${plan.qualified}: RLS enabled, ${created.size} policy(ies) applied` +
+            (table.orphans.length > 0 ? `, ${table.orphans.length} orphan(s) dropped` : ""));
+    }
+
+    // Each policy made here, so the next boot leaves it alone and only the
+    // failed ones are tried again. A stamp that cannot be written costs that
+    // boot a re-apply — what every boot did before stamps — so it is
+    // reported, not failed.
+    const stamp = policyStampSql(plan, created);
     if (!stamp) return;
     try {
         await run(stamp);
@@ -971,6 +1271,42 @@ async function applyEachStatement(
         log?.(`${plan.qualified}: policies applied, but not stamped (${describeDriverError(err)}); ` +
             "the next boot applies them again");
     }
+}
+
+/** The statements as one, for a handle that takes no more: all of them commit, or none. */
+const asOneStatement = (statements: readonly string[]): string =>
+    `DO $cora_policies$ BEGIN\n${statements.map(sql => `EXECUTE ${quoteSqlLiteral(sql)};`).join("\n")}\nEND $cora_policies$`;
+
+/** `CREATE POLICY` of a name the table has: another server made it since our DROP. */
+const DUPLICATE_OBJECT = "42710";
+
+/** Run a drop that must happen, waiting out another session's lock as the whole table's transaction does. */
+async function dropRetrying(drop: () => Promise<unknown>, lock: ResolvedBootLockOptions | undefined): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await drop();
+            return;
+        } catch (err) {
+            if (!lock || !isLockTimeout(err) || attempt >= lock.attempts) throw err;
+            await sleep(lock.backoffMs(attempt));
+        }
+    }
+}
+
+/**
+ * The warning a boot gives for one entry of {@link PolicyEnsureResult.failures}:
+ * what is in force on the table until its policies can be applied.
+ */
+export function describePolicyFailure(failure: PolicyFailure): string {
+    const list = (names: readonly string[]) => names.map(name => `"${name}"`).join(", ");
+    const effects = [
+        ...(failure.denying.length > 0
+            ? [`${list(failure.denying)} is replaced by a policy that passes no row, so every request it covers is refused`] : []),
+        ...(failure.missing.length > 0 ? [`the rows only ${list(failure.missing)} would allow are refused`] : []),
+        ...(failure.kept.length > 0 ? [`${list(failure.kept)} stays as the database had it`] : [])
+    ];
+    return `🔐 [rls] Could not apply every policy of "${failure.table}": ${failure.error}. ` +
+        `RLS is on, and until a boot applies them ${effects.join("; ")}. Its other policies are in force.`;
 }
 
 /**

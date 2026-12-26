@@ -1,5 +1,5 @@
 ---
-sourceHash: 1a23311806c5dc31
+sourceHash: 3c62796b6010adc3
 title: Almacenamiento y subida de archivos
 sidebar_label: Almacenamiento y subida de archivos
 description: Añade campos de subida de archivos a tus colecciones, gestiona archivos de forma programática y enruta subidas a diferentes backends de almacenamiento.
@@ -17,22 +17,18 @@ Corabase proporciona compatibilidad integrada para la subida de archivos en form
 
 ## Campos de subida de archivos
 
-Un campo de archivo es una propiedad de tipo string con un bloque `storage`, o un array de ellos para varios archivos. [Campos de subida de archivos](/docs/collections/file-uploads/) explica cómo declarar uno: cada opción de `storage` y cuáles de ellas aplica el servidor en lugar de solo el cargador del panel.
+Un campo de archivo es una columna `col.storage()`, con `.multiple()` para varios archivos. [Campos de subida de archivos](/docs/collections/file-uploads/) explica cómo declarar uno: cada opción de `storage` y cuáles de ellas aplica el servidor en lugar de solo el cargador del panel.
 
 ## Almacenamiento multibackend
 
-Cuando tu backend tiene configurados múltiples backends de almacenamiento (por ejemplo, local + S3 + GCS), puedes enrutar propiedades individuales a backends específicos utilizando `storageSource`:
+Cuando tu backend tiene configurados múltiples backends de almacenamiento (por ejemplo, local + S3 + GCS), puedes enviar los archivos de cada columna a uno de ellos con `source`, la clave del bucket en `backend/resources.ts`:
 
 ```typescript
-image: {
-    type: "string",
-    name: "Product Image",
-    storage: {
-        storageSource: "firebase",     // Routes to the "firebase" backend
-        storagePath: "products/{id}",
-        acceptedFiles: ["image/*"],
-    }
-}
+image: col.storage({
+    source: "firebase",     // the bucket called "firebase"
+    path: "products/{id}/",
+    accept: ["image/*"],
+}),
 ```
 
 ### Fuentes directas del frontend
@@ -55,12 +51,12 @@ import type { CorabaseStorageSource } from "@corabase/app";
 
 | Propiedad | Tipo | Descripción |
 |-----------|------|-------------|
-| `key` | `string` | Identificador único; debe coincidir con `storageSource` en las configuraciones de propiedades |
+| `key` | `string` | Identificador único; debe coincidir con el `source` de la columna |
 | `engine` | `string` | Nombre del motor de almacenamiento (por ejemplo, `"firebase"`, `"gcs"`, `"s3"`) |
 | `transport` | `"server" \| "direct"` | `"server"` actúa como proxy a través del backend; `"direct"` sube desde el navegador |
 | `source` | `StorageSource` | Implementación de `StorageSource` del lado del cliente (obligatorio para el transporte `"direct"`) |
 
-El sistema resuelve automáticamente la fuente correcta para cada propiedad: las propiedades de la colección con `storageSource: "firebase"` utilizarán la fuente directa correspondiente, mientras que las propiedades sin `storageSource` (o con `transport: "server"`) pasarán como proxy a través del backend de Corabase.
+El sistema resuelve automáticamente la fuente correcta para cada columna: una con `source: "firebase"` utiliza la fuente directa correspondiente, y las que no tienen `source` (o con `transport: "server"`) pasarán como proxy a través del backend de Corabase.
 
 ## Hook useStorageSource
 

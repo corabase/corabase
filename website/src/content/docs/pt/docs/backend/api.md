@@ -1,5 +1,5 @@
 ---
-sourceHash: 46713d35d5da5c94
+sourceHash: ddd893f0a0b319c7
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST gerados automaticamente para cada tabela, com filtragem, ordenação, paginação e inclusão de relações.
@@ -138,7 +138,7 @@ Pelo mesmo motivo, `page` e `offset` juntos resultam em um 400 `PAGE_WITH_OFFSET
 
 ### Omitindo a contagem
 
-`meta.total` é um `COUNT(*)` sobre todas as linhas correspondentes — em uma tabela grande, a maior parte do custo de uma requisição de listagem. `?count=none` (`GET /api/data/orders?count=none`) o ignora: sem `meta.total`, enquanto `meta.hasMore` permanece exato (a leitura solicita uma linha além da página). `?count=exact` é o padrão; qualquer outro valor resulta em um 400 `INVALID_COUNT`. Uma leitura com `?distinct=true` nunca é contada, nem uma busca vetorial com um `vectorThreshold` (consulte [Busca vetorial](/docs/backend/vector-search/)).
+`meta.total` é um `COUNT(*)` sobre todas as linhas correspondentes — em uma tabela grande, a maior parte do custo de uma requisição de listagem. `?count=none` (`GET /api/data/orders?count=none`) o ignora: sem `meta.total`, enquanto `meta.hasMore` permanece exato (a leitura solicita uma linha além da página). `?count=exact` é o padrão; qualquer outro valor resulta em um 400 `INVALID_COUNT`. Uma página com menos linhas que o seu `limit` é o fim da listagem, então o total dela não exige `COUNT(*)`, a menos que um hook `beforeQuery` seja executado. Uma leitura com `?distinct=true` nunca é contada, nem uma busca vetorial com um `vectorThreshold` (consulte [Busca vetorial](/docs/backend/vector-search/)).
 
 ### Paginação por cursor
 
@@ -245,10 +245,11 @@ Toda falha, de qualquer rota, retorna em um único envelope:
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | A requisição está malformada ou solicita algo impossível |
 | 401 | `UNAUTHORIZED` | Nenhuma credencial, ou uma credencial que não identifica ninguém |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | Uma credencial que identifica alguém sem a permissão necessária |
-| 404 | `NOT_FOUND` | O recurso solicitado não existe |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | A linha, ou a tabela, não existe |
 | 409 | `CONFLICT` | O estado está em conflito — uma chave duplicada, uma árvore suja |
 | 501 | varia | O recurso existe, mas **não está configurado** nesta implantação |
-| 503 | `SERVICE_UNAVAILABLE` | Uma dependência está fora do ar; a requisição nunca chegou a ela |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Uma dependência está fora do ar ou não pode atender a requisição agora. Nada foi armazenado; envie de novo |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | A conexão com o banco de dados caiu durante o commit de uma escrita. Ela pode ter sido armazenada |
 
 Um recurso ausente porque esta implantação não o habilitou responde 501 com um código e um motivo, não 404 — um 404 inexplicado em uma rota que a UI acabou de chamar parece uma implantação com problemas.
 
@@ -286,7 +287,7 @@ GET /api/data/articles?include=*
 GET /api/data/articles?include=comments.author
 ```
 
-Um nome que não seja uma relação da tabela resulta em um **400 `UNKNOWN_RELATION`**, em qualquer nível. Anteriormente isso era ignorado, o que retornava 200 com o campo simplesmente ausente — indistinguível de uma linha que genuinamente não possui linha relacionada, fazendo com que um erro de digitação parecesse dados vazios. Um caminho com mais de três saltos resulta em `INCLUDE_TOO_DEEP`. Um nome é a chave exata da relação em `relations` da tabela; grafias em slug e snake_case que versões mais antigas também tentavam usar não são aceitas. Linhas relacionadas retornam no [`orderBy`](/docs/collections/relations/) declarado da relação quando a requisição não especifica nenhum, e uma chave estrangeira gerada por uma relação em uma coluna `bigint` ou `numeric` é servida como um número.
+Um nome que não seja uma relação da tabela resulta em um **400 `UNKNOWN_RELATION`**, em qualquer nível. Anteriormente isso era ignorado, o que retornava 200 com o campo simplesmente ausente — indistinguível de uma linha que genuinamente não possui linha relacionada, fazendo com que um erro de digitação parecesse dados vazios. Um caminho com mais de três saltos resulta em `INCLUDE_TOO_DEEP`. Um nome é a chave exata da relação em `relations` da tabela; grafias em slug e snake_case que versões mais antigas também tentavam usar não são aceitas. Linhas relacionadas retornam no [`orderBy`](/docs/collections/relations/) declarado da relação quando a requisição não especifica nenhum, e uma chave estrangeira gerada por uma relação em uma coluna `bigint` ou `numeric` é servida como um número. Um `bigint` acima de 2⁵³ − 1 é servido como uma string com seus dígitos, aqui e em todo lugar, e é aceito de volta assim. Um `numeric` é um número, exato até cerca de 15 dígitos significativos. Com mais do que isso ele é arredondado, e enviar a linha inteira de volta grava o valor arredondado: omita esse campo na escrita ou envie seus dígitos como uma string.
 
 ### Restringindo uma relação
 
@@ -344,7 +345,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Cada hook é aguardado com await, e uma exceção (throw) em qualquer um deles desfaz toda a escrita:
 
 1. **`beforeSave`, `beforeDelete`** são executados antes da escrita. Eles podem alterar os valores recebidos, validar ou recusar a requisição lançando um erro — o chamador recebe **400 `CALLBACK_REJECTED`** e nada é gravado.
-2. **`afterSave`, `afterDelete`** são executados após a escrita, mas *antes* do commit. Um throw reverte a linha e responde com o mesmo 400, com `details.stage` indicando o hook. Eles mantêm a transação aberta enquanto são executados, o que os torna o lugar inadequado para webhooks ou qualquer outra chamada de rede — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) explica onde esse trabalho deve ser feito.
+2. **`afterSave`, `afterDelete`** são executados após a escrita, mas *antes* do commit. Um throw reverte a linha e responde com o mesmo 400, com `details.stage` indicando o hook. (Uma [falha do banco de dados](/docs/backend/hooks#blocking-vs-async-semantics) dentro de um hook mantém o próprio código.) Eles mantêm a transação aberta enquanto são executados, o que os torna o lugar inadequado para webhooks ou qualquer outra chamada de rede — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) explica onde esse trabalho deve ser feito.
 
 ## Endpoints do sistema
 
@@ -359,7 +360,7 @@ Cada hook é aguardado com await, e uma exceção (throw) em qualquer um deles d
 
 ## OpenAPI / Swagger
 
-A especificação OpenAPI é gerada automaticamente a partir das suas tabelas: ela descreve os endpoints list, query, count, aggregate, read, create, update, delete e bulk de cada tabela que o backend serve, suas rotas aninhadas e `_batch`, com seus parâmetros de consulta e esquemas de resposta. Não se trata de um mapa completo de toda a superfície HTTP — as rotas de auth, storage, functions e cron estão documentadas apenas neste site — e colunas marcadas como `.private()` são omitidas. A `description` de uma tabela e o `.describe()` de uma coluna são suas descrições.
+A especificação OpenAPI é gerada automaticamente a partir das suas tabelas: ela descreve os endpoints list, query, count, aggregate, read, create, update, delete e bulk de cada tabela que o backend serve, suas rotas aninhadas, o histórico e `_batch`, e as [RPCs](/docs/backend/rpc/) que quem chama pode invocar, com seus parâmetros de consulta e esquemas de resposta. Não se trata de um mapa completo de toda a superfície HTTP — as rotas de auth, storage, functions e cron estão documentadas apenas neste site — e colunas marcadas como `.private()` são omitidas. A `description` de uma tabela e o `.describe()` de uma coluna são suas descrições.
 
 Para uma tabela com [`softDelete`](/docs/collections/soft-delete/), a especificação indica que uma exclusão, individual ou em lote, move a linha para a lixeira, e documenta `?hard=true` em ambas as exclusões e `?deleted=include|only` na listagem, na leitura individual, na contagem e na agregação. O explorador de API do Studio envia apenas os parâmetros nomeados na especificação; portanto, é isso que permite a ele expurgar uma linha ou listar a lixeira.
 

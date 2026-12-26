@@ -254,6 +254,25 @@ function freezeRecord(value: unknown): void {
     if (isRecord(value) && !("$$typeof" in value)) Object.freeze(value);
 }
 
+function validateCustomization(slug: unknown, options: unknown): void {
+    if (typeof slug !== "string" || slug.length === 0) {
+        throw new Error("`customizeTable(slug, options)` needs the slug of the table it customizes as its first argument.");
+    }
+    validateOptions(options, `customizeTable("${slug}")`, true);
+}
+
+/**
+ * A mistake in an options object throws while the app's modules load, before
+ * React draws anything: the page stayed white, with the reason in the console
+ * alone. Vite's dev server keeps an overlay for such errors and shows only its
+ * own, so the mistake is handed to it. No other server defines the element.
+ */
+function showInDevOverlay(error: unknown): void {
+    if (typeof customElements === "undefined" || typeof document === "undefined") return;
+    const Overlay = customElements.get("vite-error-overlay");
+    if (Overlay) document.body.appendChild(new Overlay(error));
+}
+
 /**
  * State what a table's default collection should look like in the panel.
  *
@@ -285,11 +304,12 @@ export function customizeTable<T extends CustomizableTable | undefined = undefin
     slug: TableSlug<T>,
     options: NoInfer<TableCustomizationOptions<T>>
 ): TableCustomization<T> {
-    if (typeof slug !== "string" || slug.length === 0) {
-        throw new Error("`customizeTable(slug, options)` needs the slug of the table it customizes as its first argument.");
+    try {
+        validateCustomization(slug, options);
+    } catch (error) {
+        showInDevOverlay(error);
+        throw error;
     }
-    const where = `customizeTable("${slug}")`;
-    validateOptions(options, where, true);
 
     const fields: unknown = options.fields;
     if (isRecord(fields)) {

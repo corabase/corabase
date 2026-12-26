@@ -129,6 +129,16 @@ describe("a filter value that is missing", () => {
         expect(() => normalizeInclude({ comments: { where: JSON.parse("{\"status\":[\"~~\",\"x\"]}") } })).toThrow(/Unknown filter operator/);
     });
 
+    it("leaves a null out of a list, which SQL's `NOT IN` answers with no row", () => {
+        const compiled = (operator: "in" | "not-in", value: unknown[]) => {
+            const [condition] = DrizzleConditionBuilder.buildFilterConditions({ status: [operator, value] }, posts, "posts");
+            return dialect.sqlToQuery(condition);
+        };
+        expect(compiled("not-in", ["a", null])).toEqual(compiled("not-in", ["a"]));
+        expect(compiled("in", ["a", null])).toEqual(compiled("in", ["a"]));
+        expect(compiled("not-in", [null]).sql).toBe('"posts"."status" IS NOT NULL');
+    });
+
     it("still reads `null` as a null test", () => {
         const [condition] = DrizzleConditionBuilder.buildFilterConditions({ ownerId: ["!=", null] }, posts, "posts");
         expect(dialect.sqlToQuery(condition).sql).toBe('"posts"."owner_id" IS NOT NULL');

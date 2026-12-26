@@ -314,6 +314,45 @@ describe("Subscription resilience", () => {
             expect(onUpdate2).toHaveBeenCalledWith([{ id: "p1" }], undefined);
         });
 
+        // The server's refetch failed: the rows cached here are from before the
+        // change it was for. A second listener was handed them as current.
+        it.each(["collection", "row"] as const)("a %s that had loaded and then failed is asked for again by the next listener, not served from the cache", async (kind) => {
+            const client = createClient();
+            jest.advanceTimersByTime(20);
+            const ws = getWs();
+            const frame = kind === "collection" ? "subscribe_collection" : "subscribe_one";
+            const deliver = (subscriptionId: string, title: string) => ws.onmessage!({
+                data: JSON.stringify(kind === "collection"
+                    ? { type: "collection_update", subscriptionId, rows: [{ id: 1, title }] }
+                    : { type: "single_update", subscriptionId, row: { id: 1, title } })
+            });
+            const listen = () => {
+                const heard: string[] = [];
+                const onError = (error: Error) => heard.push(`error ${Reflect.get(error, "code")}`);
+                if (kind === "collection") client.listenCollection({ path: "posts" }, (rows) => heard.push(String(rows[0].title)), onError);
+                else client.listenOne({ path: "posts", id: 1 }, (row) => heard.push(String(row?.title)), onError);
+                return heard;
+            };
+
+            const first = listen();
+            await flush();
+            const id = subscribeFrames(ws, frame)[0].payload.subscriptionId;
+            deliver(id, "before");
+            ws.onmessage!({ data: JSON.stringify({ type: "error", subscriptionId: id, payload: { error: { message: "busy", code: "DATABASE_UNAVAILABLE" } } }) });
+
+            const second = listen();
+            await flush();
+            expect(second).toEqual([]);
+            expect(subscribeFrames(ws, frame)).toHaveLength(2);
+
+            // Held up past the watchdog, the subscribe still has an answer to
+            // come, and both listeners are there for it.
+            jest.advanceTimersByTime(31_000);
+            deliver(id, "after");
+            expect(first).toEqual(["before", "error DATABASE_UNAVAILABLE", "error SUBSCRIPTION_TIMEOUT", "after"]);
+            expect(second).toEqual(["error SUBSCRIPTION_TIMEOUT", "after"]);
+        });
+
         it("does not swallow a subscription error carrying a non-string payload", () => {
             // A malformed frame must still reach the listener: throwing inside
             // the message handler would be caught by the onmessage try/catch and
@@ -462,6 +501,124 @@ describe("Subscription resilience", () => {
 
             expect(onError).toHaveBeenCalled();
             expect(onError.mock.calls[0][0]).toMatchObject({ code: "SUBSCRIPTION_TIMEOUT" });
+        });
+    });
+
+    // -----------------------------------------------------------------------
+    // Not now, said by a server whose socket is healthy
+    // -----------------------------------------------------------------------
+    describe.each(["listenCollection", "listenOne"] as const)("%s, refused for now on a healthy socket", (kind) => {
+        const type = kind === "listenCollection" ? "subscribe_collection" : "subscribe_one";
+        const hold = (client: CorabaseWebSocketClient) => {
+            const onUpdate = jest.fn();
+            const onError = jest.fn();
+            const stop = kind === "listenCollection"
+                ? client.listenCollection({ path: "products" }, onUpdate, onError)
+                : client.listenOne({ path: "products", id: "p1" }, onUpdate, onError);
+            return { onUpdate, onError, stop };
+        };
+        const connected = () => {
+            const client = createClient();
+            jest.advanceTimersByTime(10);
+            return { client, ws: getWs() };
+        };
+        const lastId = (ws: MockWebSocket): string => subscribeFrames(ws, type).at(-1).payload.subscriptionId;
+        /** Refused before the realtime service saw the frame: by request id alone, and nothing is held for it. */
+        const turnAway = (ws: MockWebSocket, code: string) =>
+            ws.onmessage!({ data: JSON.stringify({ type: "ERROR", requestId: lastId(ws), payload: { error: { message: code, code } } }) });
+        /** A read that failed, of a subscription the server holds and reads again by itself. */
+        const failRead = (ws: MockWebSocket, code: string) =>
+            ws.onmessage!({ data: JSON.stringify({ type: "error", subscriptionId: lastId(ws), payload: { error: { message: code, code } } }) });
+        const answer = (ws: MockWebSocket) => ws.onmessage!({ data: JSON.stringify(kind === "listenCollection"
+            ? { type: "collection_update", subscriptionId: lastId(ws), rows: [{ id: "p1" }] }
+            : { type: "single_update", subscriptionId: lastId(ws), row: { id: "p1" } }) });
+
+        it.each(["RATE_LIMITED", "DATABASE_UNAVAILABLE", "ROLE_LOOKUP_FAILED"])("%s: is asked for again until it is answered, and its listener told once", (code) => {
+            const { client, ws } = connected();
+            const { onUpdate, onError } = hold(client);
+            const askedAt: number[] = [];
+            const start = Date.now();
+            for (let asked = 1; asked <= 8; asked++) {
+                for (let waited = 0; subscribeFrames(ws, type).length < asked && waited < 31_000; waited += 50) jest.advanceTimersByTime(50);
+                expect(subscribeFrames(ws, type)).toHaveLength(asked);
+                askedAt.push(Date.now() - start);
+                turnAway(ws, code);
+            }
+            for (let i = 1; i < askedAt.length; i++) expect(askedAt[i] - askedAt[i - 1]).toBeGreaterThanOrEqual(200);
+            expect(onError).toHaveBeenCalledTimes(1);
+
+            jest.advanceTimersByTime(31_000);
+            answer(ws);
+            expect(onUpdate).toHaveBeenCalledTimes(1);
+            const asked = subscribeFrames(ws, type).length;
+            jest.advanceTimersByTime(300_000);
+            expect(subscribeFrames(ws, type)).toHaveLength(asked);
+        });
+
+        it("a failed send is made again", async () => {
+            const { client, ws } = connected();
+            ws.send = () => { throw new Error("send failed"); };
+            hold(client);
+            await flush();
+            ws.send = MockWebSocket.prototype.send.bind(ws);
+            jest.advanceTimersByTime(2_000);
+            expect(subscribeFrames(ws, type)).toHaveLength(1);
+        });
+
+        it("is not asked for again when the server holds it and reads again by itself", () => {
+            const { client, ws } = connected();
+            const { onUpdate, onError } = hold(client);
+            failRead(ws, "DATABASE_UNAVAILABLE");
+            jest.advanceTimersByTime(300_000);
+            expect(subscribeFrames(ws, type)).toHaveLength(1);
+            answer(ws);
+            expect(onUpdate).toHaveBeenCalledTimes(1);
+            expect(onError).toHaveBeenCalledTimes(1);
+        });
+
+        it("is not asked for again when the server has not answered: its answer is still to come", () => {
+            const { client, ws } = connected();
+            const { onUpdate, onError } = hold(client);
+            jest.advanceTimersByTime(300_000);
+            expect(onError).toHaveBeenCalledTimes(1);
+            expect(subscribeFrames(ws, type)).toHaveLength(1);
+            answer(ws);
+            expect(onUpdate).toHaveBeenCalledTimes(1);
+        });
+
+        it.each(["SCOPE_MISSING", "INVALID_LIMIT"])("%s is final", (code) => {
+            const { client, ws } = connected();
+            hold(client);
+            turnAway(ws, code);
+            jest.advanceTimersByTime(300_000);
+            expect(subscribeFrames(ws, type)).toHaveLength(1);
+        });
+
+        it("is not asked for again once nobody listens, nor twice when somebody else starts to", () => {
+            const { client, ws } = connected();
+            const first = hold(client);
+            turnAway(ws, "RATE_LIMITED");
+            const second = hold(client);
+            expect(subscribeFrames(ws, type)).toHaveLength(2);
+            jest.advanceTimersByTime(20_000);
+            expect(subscribeFrames(ws, type)).toHaveLength(2);
+
+            turnAway(ws, "RATE_LIMITED");
+            first.stop();
+            second.stop();
+            jest.advanceTimersByTime(300_000);
+            expect(subscribeFrames(ws, type)).toHaveLength(2);
+        });
+
+        it("is asked for once by the next socket, not by the wait of the last", () => {
+            const { client, ws } = connected();
+            hold(client);
+            turnAway(ws, "RATE_LIMITED");
+            ws.close();
+            for (let waited = 0; waited < 10_000; waited += 50) jest.advanceTimersByTime(50);
+            expect(getWs()).not.toBe(ws);
+            expect(subscribeFrames(ws, type)).toHaveLength(1);
+            expect(subscribeFrames(getWs(), type)).toHaveLength(1);
         });
     });
 

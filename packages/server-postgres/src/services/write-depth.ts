@@ -30,6 +30,8 @@ export interface WriteFrame {
     readonly parent: WriteFrame | undefined;
     /** The hook running right now — what a nested write was started from. */
     stage: string | undefined;
+    /** When the outermost write last began a write under it. One object for the whole chain. */
+    readonly progress: { at: number };
 }
 
 /**
@@ -42,14 +44,19 @@ type GlobalWithFrames = typeof globalThis & { [FRAME_SLOT]?: AsyncLocalStorage<W
 const frames: AsyncLocalStorage<WriteFrame> =
     ((globalThis as GlobalWithFrames)[FRAME_SLOT] ??= new AsyncLocalStorage<WriteFrame>());
 
-/** Run one write as a frame, refusing it when the chain is already too deep. */
+/**
+ * Run one write as a frame, refusing it when the chain is already too deep.
+ * `parent`: the write it was started from, when that is not the one running —
+ * a request that writes two rows writes them side by side.
+ */
 export function inWriteFrame<T>(
     path: string,
     operation: "save" | "delete",
-    fn: (frame: WriteFrame) => Promise<T>
+    fn: (frame: WriteFrame) => Promise<T>,
+    parent: WriteFrame | undefined = frames.getStore()
 ): Promise<T> {
-    const parent = frames.getStore();
-    const frame: WriteFrame = { path, operation, depth: (parent?.depth ?? 0) + 1, parent, stage: undefined };
+    const frame: WriteFrame = { path, operation, depth: (parent?.depth ?? 0) + 1, parent, stage: undefined, progress: parent?.progress ?? { at: 0 } };
+    frame.progress.at = Date.now();
     if (frame.depth > MAX_WRITE_DEPTH) {
         return Promise.reject(recursionError(frame));
     }
@@ -63,6 +70,11 @@ export function inWriteFrame<T>(
  */
 export function currentWriteDepth(): number {
     return frames.getStore()?.depth ?? 0;
+}
+
+/** The write the code running now belongs to, or `undefined` outside any. */
+export function currentWriteFrame(): WriteFrame | undefined {
+    return frames.getStore();
 }
 
 /**

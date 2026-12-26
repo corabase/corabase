@@ -20,7 +20,8 @@ export const customers = defineTable("customers", {
         orders: rel.hasMany(() => orders),
         customer_demographics: rel.manyToMany(() => customerDemographics, {
             through: "customer_customer_demo",
-            targetKey: "customer_type_id"
+            targetKey: "customer_type_id",
+            onDelete: "no action"
         })
     },
     rls: "admin-only"

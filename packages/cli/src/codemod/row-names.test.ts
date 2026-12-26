@@ -29,11 +29,12 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 const rewrite = (text: string, file = "x.tsx") => rewriteRowNamesInSource(text, file, tsm);
 
 describe("the map", () => {
-    it("has the 113 renamed exports and the 6 renamed options, and no two old names become one", () => {
-        expect(Object.keys(ROW_RENAMED_EXPORTS)).toHaveLength(113);
+    it("has the renamed exports and the 6 renamed options, and only the deprecated spellings of RowForm share its names", () => {
         expect(Object.keys(ROW_RENAMED_OPTION_KEYS)).toHaveLength(6);
-        const targets = [...Object.values(ROW_RENAMED_EXPORTS), ...Object.values(ROW_RENAMED_OPTION_KEYS)];
+        const { EntityFormPanel, EntityFormPanelProps, EntityFormPanelSavedParams, ...rest } = ROW_RENAMED_EXPORTS;
+        const targets = [...Object.values(rest), ...Object.values(ROW_RENAMED_OPTION_KEYS)];
         expect(new Set(targets).size).toBe(targets.length);
+        expect([EntityFormPanel, EntityFormPanelProps, EntityFormPanelSavedParams]).toEqual(["RowForm", "RowFormProps", "OnSavedParams"]);
         expect(ROW_RENAMED_EXPORTS.RecordForm).toBe("RowForm");
         expect(ROW_RENAMED_EXPORTS.Entity).toBe("AdminRow");
         expect(ROW_RENAMED_EXPORTS.EntityForm).toBe("AdminRowForm");

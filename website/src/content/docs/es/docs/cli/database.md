@@ -1,5 +1,5 @@
 ---
-sourceHash: d2ee2226398604bd
+sourceHash: 5d2d07c4f33120b9
 title: Comandos de Base de Datos
 sidebar_label: Comandos de Base de Datos
 description: Los comandos cora db — push, generate y migrate, copias de seguridad y restauraciones, obtención de copias, la cadena de conexión, la base de datos de desarrollo administrada y ramas.
@@ -25,7 +25,7 @@ propietario absoluto; consulte [Running on an existing or shared database](/docs
 
 ### `cora db push`
 
-Envía los cambios de esquema directamente a la base de datos (solo en desarrollo):
+Envía los cambios de esquema directamente a la base de datos, sin archivo de migración:
 
 ```bash
 cora db push
@@ -63,7 +63,7 @@ el directorio con `createPostgresAdapter({ sqlDir: "backend/sql" })`. No se apli
 con `CORABASE_PROVISION=false` o `CORABASE_MIGRATE_ON_BOOT=none`.
 
 :::caution
-`db push` modifica la base de datos directamente sin archivos de migración. Use `db generate` + `db migrate` para producción.
+`db push` cambia la base de datos directamente y no deja ningún archivo de migración que revisar. Para los cambios de sus propias tablas en producción, use `db generate` + `db migrate`. Una guía de actualización puede pedir aun así `cora db push` en producción: con `CORABASE_PROVISION=false`, es lo que pone al día las tablas, los roles y los permisos propios de Corabase. También aplica todos los cambios de sus propias tablas que sigan pendientes, así que ejecútelo antes con `--dry-run`. Si trabaja con migraciones, `cora db migrate` también pone al día la parte de Corabase.
 :::
 
 ### `cora db generate`
@@ -97,7 +97,7 @@ cora db migrate --baseline <version>
 
 La versión es el prefijo numérico del archivo de migración; `db generate` imprime el
 comando con dicho valor completado. Consulte
-[`--baseline`](/docs/cli/schema/#cora-db-migrate) para una base de datos que ya
+[`--baseline`](/docs/cli/migrations/#cora-db-migrate) para una base de datos que ya
 registra migraciones.
 
 Después de eso, `db migrate` aplica lo que el arranque no ha aplicado, y en una base
@@ -293,6 +293,16 @@ transacción y crea el esquema de compatibilidad `rebase`; antes comprueba que `
 existe o puede crearse, y se niega imprimiendo el SQL que hay que ejecutar cuando no es así,
 antes de cambiar nada. En una base de datos que ya está en `cora` solo pone al día el
 esquema de compatibilidad.
+
+Un esquema `rebase` sin ninguna tabla o función propia de Corabase dentro se toma por el de otra aplicación
+y no se toca, con un aviso. Si es tuyo, cámbiale el nombre y haz push de nuevo:
+
+```sql
+-- Only if there is already a new `cora`, without users:
+ALTER SCHEMA cora RENAME TO cora_unused;
+
+ALTER SCHEMA rebase RENAME TO cora;
+```
 
 `--revert` es el camino de vuelta, para volver a la 0.39: elimina el esquema de
 compatibilidad (se niega, y los nombra, si algo tuyo depende de él), renombra `cora` a

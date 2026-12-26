@@ -86,7 +86,7 @@ describe("the collection editor's edits, applied by the schema editor", () => {
         rules[1] = { operations: ["insert", "update"], roles: ["editor", "reviewer"] };
         after.securityRules = rules;
         const { schema } = splitEdit({ before, after, table: posts });
-        expect(schema).toEqual([{ op: "replaceRule", table: "posts", index: 1, rule: { operations: ["insert", "update"], roles: ["editor", "reviewer"] } }]);
+        expect(schema).toEqual([{ op: "replaceRule", table: "posts", index: 1, rule: { operations: ["insert", "update"], roles: ["editor", "reviewer"] }, expected: { operations: ["insert", "update"], roles: ["editor"] } }]);
 
         const original = readSchemaFile(fixture.dir, "posts.ts");
         await editor.apply(schema);

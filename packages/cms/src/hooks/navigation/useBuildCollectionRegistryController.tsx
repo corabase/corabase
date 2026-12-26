@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { getParentReferencesFromPath as commonGetParentReferencesFromPath, removeInitialAndTrailingSlashes } from "@corabase/app";
 import { UserConfigurationPersistence, resolveAdminCollection, AdminCollection, CollectionRegistryController, CollectionRegistry, getSubcollections, RowReference } from "@corabase/cms-types";
 import { mergeDeep } from "@corabase/utils";
+import { deepEqual } from "fast-equals";
 import { userPreferencesOverlay } from "./user_preferences_overlay";
 
 export function useBuildCollectionRegistryController(props: {
@@ -18,6 +19,15 @@ export function useBuildCollectionRegistryController(props: {
     // effect in useResolvedCollections runs.
     if (dataSources) collectionRegistryRef.current.setDataSources(dataSources);
     const [initialised, setInitialised] = useState(false);
+
+    // What `getCollection` last answered for each registered collection, with
+    // the signed-in user's preferences and without. A view keeps what it read
+    // or drew for as long as its collection is the same object. Keyed by the
+    // registered object: one declared anew is another.
+    const [answered] = useState(() => ({
+        plain: new WeakMap<AdminCollection, Answer>(),
+        own: new WeakMap<AdminCollection, Answer>()
+    }));
 
     const getCollection = useCallback((
         slugOrPath: string,
@@ -62,9 +72,13 @@ export function useBuildCollectionRegistryController(props: {
         const userOverride = includeUserOverride && collection
             ? userPreferencesOverlay(userConfigPersistence?.getTablePreferences(slugOrPath), new Set(Object.keys(collection.properties ?? {})))
             : undefined;
-        const overriddenCollection = collection ? mergeDeep(collection, userOverride ?? {}) : undefined;
+        if (!collection) return undefined;
 
-        if (!overriddenCollection) return undefined;
+        const answers = userOverride ? answered.own : answered.plain;
+        const last = answers.get(collection);
+        if (last && deepEqual(last.userOverride, userOverride)) return last.collection;
+
+        const overriddenCollection = mergeDeep(collection, userOverride ?? {});
 
         let result: Partial<AdminCollection> | undefined = overriddenCollection;
         const subcollections = "subcollections" in overriddenCollection ? overriddenCollection.subcollections : undefined;
@@ -81,10 +95,12 @@ export function useBuildCollectionRegistryController(props: {
         // Flatten the admin block: everything downstream of here is the panel's
         // view model, not the authoring shape. Applied after the user-override
         // merge so an override of a presentation field still wins.
-        return resolveAdminCollection({ ...overriddenCollection,
+        const answer = resolveAdminCollection({ ...overriddenCollection,
 ...result } as AdminCollection);
+        answers.set(collection, { userOverride, collection: answer });
+        return answer;
 
-    }, [userConfigPersistence]);
+    }, [userConfigPersistence, answered]);
 
     const getRawCollection = useCallback((slugOrPath: string): AdminCollection | undefined => {
         const registry = collectionRegistryRef.current;
@@ -163,7 +179,9 @@ export function useBuildCollectionRegistryController(props: {
         return paths;
     }, []);
 
-    const collections = collectionRegistryRef.current.getCollections().map(resolveAdminCollection);
+    // The registry hands out one list until a collection is registered.
+    const registered = collectionRegistryRef.current.getCollections();
+    const collections = useMemo(() => registered.map(resolveAdminCollection), [registered]);
 
     // Determine initialised automatically based on whether collections exist,
     // though the NavigationStateController also plays a role in overall init
@@ -198,6 +216,8 @@ export function useBuildCollectionRegistryController(props: {
         convertIdsToPaths
     ]);
 }
+
+type Answer = { userOverride: Record<string, unknown> | undefined; collection: AdminCollection };
 
 /**
  * The collections and record ids a path runs through, whether it ends at a

@@ -538,6 +538,25 @@ checkDrain("unsplit", single);
 checkDrain("split", split);
 checkDrain("static", withStatic);
 
+/** However long the preStop sleep, the drain after it has to fit before the SIGKILL. */
+{
+    const preStop = 60;
+    const drainSeconds = 15;
+    const slow = render([
+        "--set", `preStopDrainSeconds=${preStop}`,
+        "--set-json", 'staticApps=[{"name":"admin","path":"/admin","image":{"repository":"example/admin","tag":"1.4.0"}}]'
+    ]);
+    check("contract", slow.ok, `preStopDrainSeconds=${preStop} does not render:\n${slow.out}`);
+    for (const name of deploymentNames(slow.out)) {
+        const doc = slow.out.split(/^---$/m).find(d =>
+            /^kind:\s*Deployment\s*$/m.test(d) && new RegExp(`name:\\s*${name}\\s*$`, "m").test(d)) ?? "";
+        const grace = Number(doc.match(/terminationGracePeriodSeconds:\s*(\d+)/)?.[1] ?? 30);
+        check("contract", grace >= preStop + drainSeconds,
+            `${name} is killed ${grace}s after it is told to stop, but preStopDrainSeconds=${preStop} plus the ` +
+            `runtime's ${drainSeconds}s drain need ${preStop + drainSeconds}s: in-flight responses are truncated.`);
+    }
+}
+
 if (split.ok) {
     // Every unit, not just the api: a worker that restart-loops on a database
     // blip is the same bug in a process nobody is watching.
@@ -809,6 +828,92 @@ for (const { label, args, owner } of schemaOwnershipCases) {
     }
 }
 
+// ── 2i. what a hook reads exists when it runs ────────────────────────────────
+/**
+ * Helm creates nothing of a release until its pre-install hooks have finished.
+ * The migration Job is one, and it named the release's own Secret and
+ * ServiceAccount: on a first install its pod could never be created, and
+ * `helm install` with the documented values sat until it timed out. Every
+ * manifest was right on its own, so only the order can say it.
+ *
+ * So each hook Job may read only what is there before it: a Secret or
+ * ServiceAccount rendered as a hook of the same events and a lower weight, or
+ * one this chart does not render at all (the operator's own).
+ */
+function hookOf(doc) {
+    const events = /helm\.sh\/hook:\s*(\S+)/.exec(doc)?.[1];
+    const weight = Number(/helm\.sh\/hook-weight:\s*"?(-?\d+)/.exec(doc)?.[1] ?? 0);
+    return events ? { events, weight } : undefined;
+}
+const hookCases = [
+    { label: "default", args: [] },
+    { label: "bundle by URL with a token", args: ["--set", "bundle.mode=url", "--set", "bundle.url=https://example.com/b.tgz", "--set", "bundle.token=t"] },
+    { label: "existingSecret", args: ["--set", "existingSecret=ops-managed"], operators: ["ops-managed"] },
+    { label: "own ServiceAccount", args: ["--set", "serviceAccount.create=false", "--set", "serviceAccount.name=ops-sa"], operators: ["ops-sa"] }
+];
+for (const { label, args, operators = [] } of hookCases) {
+    const rendered = render(args);
+    if (!rendered.ok) {
+        problems.push(`hooks (${label}): does not render:\n${rendered.out}`);
+        continue;
+    }
+    const docs = rendered.out.split(/^---$/m);
+    const job = docs.find(d => /^kind:\s*Job\s*$/m.test(d));
+    const jobHook = job && hookOf(job);
+    if (!jobHook) {
+        problems.push(`hooks (${label}): the migration Job is not a hook`);
+        continue;
+    }
+    const secrets = [...job.matchAll(/secretKeyRef:\s*\n\s+name:\s*(\S+)/g)].map(m => ["Secret", m[1]]);
+    const accounts = [...job.matchAll(/serviceAccountName:\s*(\S+)/g)].map(m => ["ServiceAccount", m[1]]);
+    check(`hooks (${label})`, secrets.length > 0 && accounts.length === 1, "could not read what the Job refers to");
+    const needed = new Map([...secrets, ...accounts].map(([kind, name]) => [`${kind} ${name}`, { kind, name }]));
+    for (const { kind, name } of needed.values()) {
+        if (operators.includes(name)) continue;
+        const doc = docs.find(d => new RegExp(`^kind:\\s*${kind}\\s*$`, "m").test(d) && new RegExp(`^  name:\\s*${name}\\s*$`, "m").test(d));
+        const hook = doc && hookOf(doc);
+        check(`hooks (${label})`, hook && hook.events === jobHook.events && hook.weight < jobHook.weight,
+            `the migration Job reads the ${kind} ${name}, which does not exist yet when a first install runs it`);
+    }
+}
+
+// ── 2j. a value reaches the process as it was written ────────────────────────
+/** Values an operator writes unquoted, through a values file, where YAML makes every number a float. */
+{
+    const values = JSON.stringify({ env: { ACCOUNT_ID: 481234567890, RATIO: 0.5, SMALL: 7 } });
+    const rendered = render(["--set-json", `config=${values}`, "--set", "split=true", "--set", "functions.enabled=true",
+        "--set", "ingress.trustedProxyHops=2"]);
+    if (!rendered.ok) {
+        problems.push(`values: does not render:\n${rendered.out}`);
+    } else {
+        for (const unit of ["api", "functions"]) {
+            const env = envOf(rendered.out, `corabase-corabase-${unit}`) ?? {};
+            check("values", env.ACCOUNT_ID === "481234567890" && env.RATIO === "0.5" && env.SMALL === "7",
+                `config.env numbers reach ${unit} as ${env.ACCOUNT_ID}, ${env.RATIO}, ${env.SMALL}`);
+            check("values", env.TRUSTED_PROXY_HOPS === "2",
+                `ingress.trustedProxyHops=2 reaches ${unit} as TRUSTED_PROXY_HOPS=${env.TRUSTED_PROXY_HOPS}`);
+        }
+    }
+    const zero = render(["--set", "ingress.trustedProxyHops=0"]);
+    check("values", envOf(zero.out, "corabase-corabase-api")?.TRUSTED_PROXY_HOPS === "0",
+        "ingress.trustedProxyHops=0 is read as unset, so the runtime trusts a header nobody in front of it writes");
+
+    // A tag that is not a version is a tag all the same.
+    const url = ["--set", "bundle.mode=url", "--set", "bundle.url=https://example.com/b.tgz", "--set", "image.repository=corabase/server"];
+    const latest = render([...url, "--set", "image.tag=latest"]);
+    check("values", latest.ok, `image.tag=latest does not render:\n${latest.out}`);
+    // A version pinned by its digest, as Renovate writes it, is still a version.
+    const digest = `@sha256:${"a".repeat(64)}`;
+    const pinned = render([...url, "--set", `image.tag=0.43.1${digest}`]);
+    check("values", pinned.ok, `a tag pinned by digest does not render:\n${pinned.out}`);
+    check("values", !render([...url, "--set", `image.tag=0.16.0${digest}`]).ok, "0.16.0 pinned by digest renders with bundle.mode=url, which it cannot serve");
+    // The Job unpacks and installs the same bundle the units do.
+    const fetched = render(url);
+    const job = fetched.out.split(/^---$/m).find(d => /^kind:\s*Job\s*$/m.test(d)) ?? "";
+    check("values", (job.match(/ephemeral-storage: 6Gi/g) ?? []).length === 2,
+        "with bundle.mode=url the migration Job installs the bundle too, and asks for no disk to do it");
+}
+
 // ── 3. every refusal is reachable ────────────────────────────────────────────
 
 /**
@@ -879,6 +984,8 @@ const REFUSAL_CASES = [
     // rather than at the sign-in form.
     ["no admin and no self-registration", ["--set", "config.adminEmail="]],
     ["an admin password too short to be created", ["--set", "config.adminPassword=short"]],
+    // `--set` and a values file both turn an all-digit value into a number.
+    ["a secret YAML reads as a number", ["--set", "config.adminPassword=123456789012345"]],
     ["topology variable in config.env", ["--set", "config.env.CORABASE_ROLE=worker"]],
     // Every pod a Deployment runs would provision, exit 0 and be restarted.
     ["provision-only in config.env", ["--set-string", "config.env.CORABASE_PROVISION_ONLY=true"]],

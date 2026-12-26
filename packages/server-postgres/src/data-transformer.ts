@@ -1,8 +1,8 @@
 import { isPrototypePollutingKey } from "@corabase/utils";
-import { ApiError } from "@corabase/server";
+import { ApiError, base64Of, bytesOf, BYTES_TAKEN } from "@corabase/server";
 import type { ColumnDescriptor, ColumnType, JsonShape, TableDescriptor } from "@corabase/types";
 import { columnTypeLabel } from "@corabase/types";
-import { valueCodecOf, valueCodecOfType, type ValueCodec } from "@corabase/common";
+import { applyCreateDefaults, valueCodecOf, valueCodecOfType, type ValueCodec } from "@corabase/common";
 import type { RuntimeTable } from "./model/runtime-table";
 
 /**
@@ -347,6 +347,47 @@ function serializeVector(value: unknown, label: string): number[] {
 }
 
 /**
+ * A `bytea` as the driver takes it: the bytes the value stands for, or a 400.
+ * Postgres reads any text as the bytes of its letters, so what is not
+ * understood here would be stored as something nobody sent.
+ */
+export function serializeBytes(value: unknown, label: string): Buffer {
+    const bytes = bytesOf(value);
+    if (bytes) return bytes;
+    throw ApiError.badRequest(
+        `${label} holds bytes and takes ${BYTES_TAKEN}, but received ` +
+        `${typeof value === "string" ? "text that is neither" : describeValue(value)}.`,
+        "VALIDATION_INVALID_VALUE"
+    );
+}
+
+/** A `bytea` default as declared, which is Postgres's own text of one, as its bytes. */
+function bytesOfDefault(text: string): Buffer {
+    if (text.startsWith("data:application/octet-stream;base64,")) {
+        const bytes = bytesOf(text);
+        if (bytes) return bytes;
+    }
+    if (text.startsWith("\\x")) return Buffer.from(text.slice(2).replace(/\s/g, ""), "hex");
+    return Buffer.concat(text.split(/(\\\\|\\[0-3][0-7]{2})/).map((part, i) => {
+        if (i % 2 === 0) return Buffer.from(part, "utf8");
+        return Buffer.from([part === "\\\\" ? 0x5c : parseInt(part.slice(1), 8)]);
+    }));
+}
+
+/**
+ * `applyCreateDefaults`, with the default of a `bytea` as a caller would have
+ * sent it: what a `beforeSave` hook is handed is what a read serves.
+ */
+export function fillCreateDefaults(table: TableDescriptor, values: Record<string, unknown>): Record<string, unknown> {
+    const filled = applyCreateDefaults(table, values);
+    for (const { key, type } of table.columns) {
+        const value = filled[key];
+        if (type.kind === "bytea" && values[key] === undefined && typeof value === "string") filled[key] = base64Of(bytesOfDefault(value));
+    }
+    return filled;
+}
+
+/**
  * A value of one codec family as it is written, for the families that need no
  * shape: a column's own value or a native array's item.
  */
@@ -366,14 +407,8 @@ function serializeScalar(value: unknown, codec: ValueCodec, label: string): unkn
             return serializeGeopoint(value, label);
         case "vector":
             return serializeVector(value, label);
-        case "bytea": {
-            const decoded = tryDecodeBase64DataUrl(value);
-            return decoded ?? value;
-        }
-        case "text": {
-            const decoded = tryDecodeBase64DataUrl(value);
-            return decoded ?? value;
-        }
+        case "bytea":
+            return serializeBytes(value, label);
         default:
             return value;
     }
@@ -448,8 +483,7 @@ function serializeJsonValue(value: unknown, shape: JsonShape, label: string): un
  *   array's element type;
  * - a JSON document walked by its shape (`serializeJsonValue`);
  * - a vector checked to be a list of numbers (400 otherwise);
- * - a `data:application/octet-stream;base64,` URL on `bytea` or text decoded
- *   to bytes.
+ * - a `bytea`'s base64 as its bytes (400 for what is none).
  *
  * `key` is only used to phrase errors. Without it the one trace a bad value
  * left in the log of a thousand-row import named nothing at all.
@@ -469,16 +503,5 @@ export function serializeColumnToServer(value: unknown, column: ColumnDescriptor
         default:
             return serializeScalar(value, codec, label);
     }
-}
-
-/**
- * Try to decode a `data:application/octet-stream;base64,...` data URL string
- * into a Buffer. Returns null if the value is not a matching data URL.
- */
-function tryDecodeBase64DataUrl(value: unknown): Buffer | null {
-    if (typeof value !== "string") return null;
-    if (!value.startsWith("data:application/octet-stream;base64,")) return null;
-    const base64Data = value.split(",")[1];
-    return base64Data ? Buffer.from(base64Data, "base64") : null;
 }
 

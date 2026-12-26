@@ -256,6 +256,41 @@ describe("useTableDescriptors", () => {
 });
 
 describe("useTableDescriptors after the backend comes back", () => {
+    it("asks nothing for a view that opens beside one that has the caller's tables, and shows them", async () => {
+        const { schema, tables } = fakeSchema(async () => [table("posts")]);
+        const client = { schema };
+        const signedIn = auth(user("u1", ["admin"]));
+        const seen: Record<string, TableDescriptorsState> = {};
+        const Reader = ({ name }: { name: string }) => { seen[name] = useTableDescriptors(); return null; };
+        const page = (view: string | undefined, panel = true) => (
+            <CorabaseClientInstanceContext.Provider value={client}>
+                <AuthControllerContext.Provider value={signedIn}>
+                    {panel && <Reader name="panel"/>}
+                    {view && <Reader key={view} name={view}/>}
+                </AuthControllerContext.Provider>
+            </CorabaseClientInstanceContext.Provider>
+        );
+        const { rerender } = render(page(undefined));
+        await waitFor(() => expect(seen.panel.status).toBe("ready"));
+
+        rerender(page("policies"));
+        await waitFor(() => expect(seen.policies.status).toBe("ready"));
+        expect(slugs(seen.policies)).toEqual(["posts"]);
+        expect(tables).toHaveBeenCalledTimes(1);
+
+        // Asking again is still a request, and a view opened after it has the newer answer.
+        tables.mockImplementation(async () => [table("posts"), table("tags")]);
+        act(() => seen.policies.reload());
+        await waitFor(() => expect(slugs(seen.policies)).toEqual(["posts", "tags"]));
+        expect(tables).toHaveBeenCalledTimes(2);
+
+        // With nobody left to hear of a change, the next one asks.
+        rerender(page(undefined, false));
+        rerender(page("schema", false));
+        await waitFor(() => expect(seen.schema.status).toBe("ready"));
+        expect(tables).toHaveBeenCalledTimes(3);
+    });
+
     it("asks again when the socket reconnects, and shows the table that appeared", async () => {
         // `cora dev` restarts the backend after a table file changes; the page
         // showed the new table only after a manual reload.

@@ -27,19 +27,19 @@ export function UnsavedChangesDialog({
             }}
             open={open}
         >
-            <DialogTitle variant={"h6"}>{title}</DialogTitle>
+            <DialogTitle variant={"h6"} hidden={!title}>{title || t("unsaved_changes_title")}</DialogTitle>
             <DialogContent>
 
                 <Typography>
-                    {body ?? t("unsaved_changes")}
+                    {body ?? t("unsaved_changes_in_entity")}
                 </Typography>
 
             </DialogContent>
             <DialogActions>
                 <Button variant="text"
-                    onClick={handleCancel} autoFocus> {t("cancel")} </Button>
+                    onClick={handleCancel} autoFocus> {t("keep_editing")} </Button>
                 <Button
-                    onClick={handleOk}> {t("ok")} </Button>
+                    onClick={handleOk}> {t("leave_without_saving")} </Button>
             </DialogActions>
         </Dialog>
     );

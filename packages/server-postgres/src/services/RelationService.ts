@@ -7,6 +7,7 @@ import { joinConditions, type JoinStep } from "@corabase/types";
 import type { RelationOfKind } from "@corabase/common";
 import { DrizzleConditionBuilder, joinColumn } from "../utils/drizzle-conditions";
 import {
+    idCanAddressTable,
     requireTableAt,
     parseIdValues,
     buildCompositeId,
@@ -29,13 +30,15 @@ import {
 import type { RuntimeTable } from "../model/runtime-table";
 import { stripUnreadable, toRestRow } from "./row-pipeline";
 import { hiddenColumnsOption } from "./hidden-columns";
+import { undeclaredColumnsOf } from "../schema/undeclared-columns";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { NestedPathHop } from "./nested-path";
 import { bindThroughJunction, readPivotColumns } from "./junction-writes";
 // A soft-deleted row must not come back through a relation either: a deleted
 // comment reappearing under its post is the same bug as one reappearing in the
 // listing. See `soft-delete.ts`.
-import { andSoftDelete, softDeleteCondition } from "./soft-delete";
+import { andSoftDelete, softDeleteCondition, type WithDeleted } from "./soft-delete";
+import { visibleParents } from "./parent-visibility";
 import { beforeQueryCondition, type ReadCallContextProvider } from "./read-scope";
 
 /**
@@ -243,6 +246,23 @@ function rankedKeyFields(
     return fields;
 }
 
+/** What a joined read keeps of its ranked keys: the total, where the window asks for one. */
+function rankedColumns(ranked: Record<string, SQL.Aliased<unknown>>, window: RelatedRowWindow): Record<string, SQL.Aliased<unknown>> {
+    return window.totals ? { total: ranked.total } : { rank: ranked.rank };
+}
+
+/**
+ * One parent's related rows, each target once, where it first appears.
+ *
+ * A join has a row per path: a `via` chain reaches one target along several,
+ * and a junction without a key on its pair may link one twice. The nested
+ * listing, `_count` and a limit's rank all count the target once.
+ */
+function eachOnce<T extends { id: string | number }>(rows: T[]): T[] {
+    const seen = new Set<string>();
+    return rows.filter(({ id }) => !seen.has(String(id)) && seen.add(String(id)));
+}
+
 /**
  * Record one parent's total from a ranked row, for {@link RelatedRowWindow.totals}.
  *
@@ -308,6 +328,22 @@ const VIA_SOURCE = "__via_src";
 /** The alias of the `index`-th intermediate step of a `via` read. */
 function viaStepAlias(index: number): string {
     return `__via_j${index}`;
+}
+
+/** A number with a fraction, as an address made of a row spells it. */
+const FRACTION = /^-?\d+(\.\d+|(\.\d+)?e[+-]?\d+)$/i;
+
+/**
+ * The key columns of a row that was read, from the address made of them.
+ *
+ * `parseIdValues` reads what a request names, where a numeric key is an
+ * integer. A row may hold a fraction there, which is compared as the text it is.
+ */
+function keyOfRow(address: string | number, keys: PrimaryKeyInfo[]): Record<string, string | number> {
+    const text = keys.map((key): PrimaryKeyInfo => ({ ...key, type: "string" }));
+    const parts = parseIdValues(address, text);
+    return parseIdValues(address, keys.map((key, i) =>
+        key.type === "number" && FRACTION.test(String(parts[key.fieldName])) ? text[i] : key));
 }
 
 /**
@@ -466,6 +502,25 @@ export class RelationService {
     }
 
     /**
+     * The columns of the target an include's `fields` leaves to read: those it
+     * names, the key, and what the loader groups the rows by. Every other one
+     * was read from the table, decoded for each row and then dropped.
+     * `undefined`, every column, for an include that names none.
+     */
+    private includedColumns(
+        targetTable: PgTable,
+        targetPks: PrimaryKeyInfo[],
+        fields: readonly string[] | undefined,
+        groupedBy?: string
+    ): Record<string, AnyPgColumn> | undefined {
+        if (!fields || fields.length === 0) return undefined;
+        const keep = new Set([...fields, ...targetPks.map(pk => pk.fieldName), ...(groupedBy ? [groupedBy] : [])]);
+        return Object.fromEntries(
+            Object.entries<AnyPgColumn>(getTableColumns(targetTable)).filter(([key]) => keep.has(key))
+        );
+    }
+
+    /**
      * One target row, as the {@link RelatedRow} everything here returns: its
      * values rendered by `render` (see {@link restRendering}) — the row the
      * target's own REST route serves, its field access applied.
@@ -498,7 +553,7 @@ export class RelationService {
         target: RuntimeTable,
         targetTable: PgTable
     ): (row: Record<string, unknown>) => Record<string, unknown> {
-        const hidden = Object.keys(hiddenColumnsOption(getTableColumns(targetTable), target.descriptor) ?? {});
+        const hidden = Object.keys(hiddenColumnsOption(getTableColumns(targetTable), target.descriptor, undeclaredColumnsOf(targetTable)) ?? {});
         return (row) => {
             if (hidden.length === 0) return toRestRow(row, target, this.registry);
             const visible = { ...row };
@@ -527,12 +582,12 @@ export class RelationService {
         };
 
         if (parentPks.length === 1) {
-            const values = parentIds.map(id => parseIdValues(id, parentPks)[parentPks[0].fieldName]);
+            const values = parentIds.map(id => keyOfRow(id, parentPks)[parentPks[0].fieldName]);
             return inArray(columnFor(parentPks[0].fieldName), values);
         }
 
         const perParent = parentIds.map(id => {
-            const values = parseIdValues(id, parentPks);
+            const values = keyOfRow(id, parentPks);
             return and(...parentPks.map(pk => eq(columnFor(pk.fieldName), values[pk.fieldName])));
         });
         return or(...perParent) as SQL;
@@ -619,7 +674,7 @@ export class RelationService {
             // string from a URL, and comparing "7" against an integer column is
             // how this returns nothing at all.
             for (const id of parentIds) {
-                const value = parseIdValues(id, parentPks)[parentPks[0].fieldName];
+                const value = keyOfRow(id, parentPks)[parentPks[0].fieldName];
                 keyByParentId.set(String(id), value);
                 parentIdByKey.set(String(value), id);
             }
@@ -727,18 +782,13 @@ export class RelationService {
                 andSoftDelete(relatedNarrowing, target, targetTable)
             ));
 
-            if (options.limit) {
-                query = query.limit(options.limit);
-            }
-
-            const results = await query;
-
+            // The limit is on related rows, and the join has one per path.
             const rows: RelatedRow<M>[] = [];
-            for (const row of results as Array<Record<string, unknown>>) {
+            for (const row of await query as Array<Record<string, unknown>>) {
                 rows.push(this.toRelatedRow<M>(rowOf(row, path.endName), target, targetPks, render));
             }
-
-            return rows;
+            const once = eachOnce(rows);
+            return options.limit ? once.slice(0, options.limit) : once;
         }
 
         // The query builder compares the target's foreign key against a value,
@@ -918,11 +968,15 @@ export class RelationService {
      *
      * A nested address like `authors/1/posts/43` used to resolve to the target
      * table and then match on the primary key alone, so the parent segment
-     * decided nothing. Reads, updates and deletes now all gate on this.
+     * decided nothing. Reads, updates and deletes now all gate on this. Under a
+     * parent the caller cannot see, nothing is; see `parent-visibility.ts`.
      */
-    async isRelated(hop: NestedPathHop, targetId: string | number): Promise<boolean> {
+    async isRelated(hop: NestedPathHop, targetId: string | number, withDeleted?: WithDeleted): Promise<boolean> {
         const targetTable = catalogueTableOf(this.registry, hop.target);
         const targetPks = keysOfTable(this.registry, hop.target);
+        // An id either key cannot hold names no row.
+        if (!idCanAddressTable(targetId, targetTable, targetPks)
+            || !idCanAddressTable(hop.parentId, catalogueTableOf(this.registry, hop.parent), keysOfTable(this.registry, hop.parent))) return false;
         const parsedTargetId = parseIdValues(targetId, targetPks);
 
         const identity: SQL[] = targetPks.map(pk => {
@@ -932,6 +986,9 @@ export class RelationService {
             }
             return eq(column, parsedTargetId[pk.fieldName]);
         });
+
+        const parents = await visibleParents(this.registry, this.callContext, hop, withDeleted);
+        if (parents) identity.push(parents);
 
         return (await this.countRelatedRows(hop.parent, hop.parentId, hop.relation, identity)) > 0;
     }
@@ -957,6 +1014,8 @@ export class RelationService {
              * row rather than selecting it again.
              */
             parentRows?: Record<string, unknown>[];
+            /** The include's own `fields` — see {@link includedColumns}. */
+            fields?: readonly string[];
         }
     ): Promise<Map<string, RelatedRow<Record<string, unknown>>>> {
         if (parentIds.length === 0) return new Map();
@@ -966,7 +1025,7 @@ export class RelationService {
         const render = this.restRendering(target, targetTable);
         const targetIdInfo = targetPks[0];
 
-        const parsedParentIds = parentIds.map(id => parseIdValues(id, parentPks)[parentPks[0].fieldName]);
+        const parsedParentIds = parentIds.map(id => keyOfRow(id, parentPks)[parentPks[0].fieldName]);
 
         // Soft delete and the target's own `beforeQuery`, once, for every
         // branch below: folded into `narrow`, they compose with the include's
@@ -1001,7 +1060,6 @@ export class RelationService {
         // Owning relation: the parent rows hold the foreign key. Read each
         // parent's key, fetch the targets in ONE query, map back by key.
         if (relation.kind === "belongsTo") {
-            this.assertSingleKeyAddressable(parent, parentPks, relation.localKey);
             // The catalogue table and the rows are keyed by the column's key.
             const localKeyField = relation.localField;
             const localKeyCol = parentTable[localKeyField as keyof typeof parentTable] as AnyPgColumn;
@@ -1028,33 +1086,32 @@ export class RelationService {
             };
 
             const toRead: (string | number)[] = [];
+            const keyColumns = Object.fromEntries(parentPks.map(pk =>
+                [pk.fieldName, parentTable[pk.fieldName as keyof typeof parentTable] as AnyPgColumn]));
             parentIds.forEach((parentId, i) => {
                 const row = options?.parentRows?.[i];
                 if (row && Object.prototype.hasOwnProperty.call(row, localKeyField)) {
                     remember(String(parentId), row[localKeyField]);
                 } else {
-                    toRead.push(parsedParentIds[i]);
+                    toRead.push(parentId);
                 }
             });
 
             if (toRead.length > 0) {
                 const fkRows = await this.db
-                    .select({
-                        parentId: parentIdCol,
-                        fkValue: localKeyCol
-                    })
+                    .select({ key: keyColumns, fkValue: localKeyCol })
                     .from(parentTable)
-                    .where(inArray(parentIdCol, toRead));
+                    .where(this.parentKeyCondition(parentTable, parentPks, toRead));
                 for (const row of fkRows) {
-                    remember(String(row.parentId), row.fkValue);
+                    remember(buildCompositeId(row.key, parentPks), row.fkValue);
                 }
             }
 
             if (uniqueFkValues.length === 0) return new Map();
 
             // Step 2: Fetch all target rows in ONE query
-            const targetResults = await this.db
-                .select()
+            const columns = this.includedColumns(targetTable, targetPks, options?.fields);
+            const targetResults = await (columns ? this.db.select(columns) : this.db.select())
                 .from(targetTable)
                 .where(narrowed(inArray(targetIdField, uniqueFkValues), narrowTarget));
 
@@ -1096,7 +1153,10 @@ export class RelationService {
             : parsedParentIds;
         if (matchValues.length === 0) return new Map();
 
-        let query = this.db.select().from(targetTable).$dynamic();
+        const columns = pointsBack(relation)
+            ? this.includedColumns(targetTable, targetPks, options?.fields, columnKeyOf(target, relation.foreignKey))
+            : undefined;
+        let query = (columns ? this.db.select(columns) : this.db.select()).from(targetTable).$dynamic();
 
         query = applyDynamicRelationQuery(
             query,
@@ -1155,7 +1215,9 @@ export class RelationService {
         relation: RelationDescriptor,
         /** An extra condition on the target — see {@link batchFetchRelatedEntities}. */
         narrow?: SQL,
-        window?: RelatedRowWindow
+        window?: RelatedRowWindow,
+        /** The include's own `fields` — see {@link includedColumns}. */
+        fields?: readonly string[]
     ): Promise<Map<string, RelatedRow<Record<string, unknown>>[]>> {
         if (parentIds.length === 0) return new Map();
 
@@ -1163,7 +1225,7 @@ export class RelationService {
         const { target, targetTable, targetPks, targetIdField, parentTable, parentPks, parentIdCol } = this.ends(parent, relation);
         const render = this.restRendering(target, targetTable);
 
-        const parsedParentIds = parentIds.map(id => parseIdValues(id, parentPks)[parentPks[0].fieldName]);
+        const parsedParentIds = parentIds.map(id => keyOfRow(id, parentPks)[parentPks[0].fieldName]);
 
         // Soft delete and the target's own `beforeQuery`, once, for every
         // branch below — see {@link batchFetchRelatedEntities}.
@@ -1210,7 +1272,7 @@ export class RelationService {
                 resultMap.set(parentId, arr);
             }
 
-            return resultMap;
+            return new Map([...resultMap].map(([parentId, rows]) => [parentId, eachOnce(rows)]));
         }
 
         if (relation.kind === "manyToMany") {
@@ -1227,6 +1289,12 @@ export class RelationService {
             // SELECT target.*, junction.* FROM junction
             // INNER JOIN target ON junction.targetKey = target.id
             // WHERE junction.sourceKey IN (parentIds)
+            const columns = this.includedColumns(targetTable, targetPks, fields);
+            // As a plain joined select returns them: each table's under its name.
+            const selected = columns && {
+                [relation.through.table]: getTableColumns(junctionTable),
+                [target.descriptor.table]: columns
+            };
             const scope = narrowed(inArray(sourceJunctionCol, parsedParentIds), narrowTarget);
             const order = relatedRowOrder(targetTable, [targetIdField], window?.orderBy);
 
@@ -1243,16 +1311,16 @@ export class RelationService {
                     .innerJoin(targetTable, eq(targetJunctionCol, targetIdField))
                     .where(scope)
                     .as(RANKED);
-                results = await this.db
-                    .select()
+                results = await (selected
+                    ? this.db.select({ ...selected, [RANKED]: rankedColumns(ranked, window) })
+                    : this.db.select())
                     .from(junctionTable)
                     .innerJoin(targetTable, eq(targetJunctionCol, targetIdField))
                     .innerJoin(ranked, and(eq(sourceJunctionCol, ranked.k0), eq(targetJunctionCol, ranked.k1)))
                     .where(lte(ranked.rank, window.limit))
                     .orderBy(ranked.rank);
             } else {
-                const query = this.db
-                    .select()
+                const query = (selected ? this.db.select(selected) : this.db.select())
                     .from(junctionTable)
                     .innerJoin(targetTable, eq(targetJunctionCol, targetIdField))
                     .where(scope);
@@ -1275,7 +1343,7 @@ export class RelationService {
                 resultMap.set(parentId, arr);
             }
 
-            return resultMap;
+            return new Map([...resultMap].map(([parentId, rows]) => [parentId, eachOnce(rows)]));
         }
 
         // A `belongsTo` is to-one: it has no list of rows to load.
@@ -1296,6 +1364,8 @@ export class RelationService {
         const foreignKeyField = columnKeyOf(target, relation.foreignKey);
         const foreignKeyColumn = targetTable[foreignKeyField as keyof typeof targetTable] as AnyPgColumn | undefined;
 
+        const columns = this.includedColumns(targetTable, targetPks, fields, foreignKeyField);
+
         let results: unknown[];
         if (window?.limit !== undefined && foreignKeyColumn) {
             // The relation's own condition, the include's `where`, the soft
@@ -1306,14 +1376,15 @@ export class RelationService {
                 parentIdCol, targetIdField, this.registry, narrowTarget ? [narrowTarget] : []
             );
             const ranked = rankedQuery.as(RANKED);
-            results = await this.db
-                .select()
+            results = await (columns
+                ? this.db.select({ [target.descriptor.table]: columns, [RANKED]: rankedColumns(ranked, window) })
+                : this.db.select())
                 .from(targetTable)
                 .innerJoin(ranked, and(...targetKeys.map((key, i) => eq(key, ranked[`k${i}`])))!)
                 .where(lte(ranked.rank, window.limit))
                 .orderBy(ranked.rank);
         } else {
-            let query = this.db.select().from(targetTable).$dynamic();
+            let query = (columns ? this.db.select(columns) : this.db.select()).from(targetTable).$dynamic();
             query = applyDynamicRelationQuery(
                 query, query, relation, matchValues, targetTable, parentTable,
                 parentIdCol, targetIdField, this.registry, narrowTarget ? [narrowTarget] : []

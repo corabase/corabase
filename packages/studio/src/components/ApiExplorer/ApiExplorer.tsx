@@ -19,6 +19,8 @@ import { parseOpenApiSpec } from "./parseSpec";
 import { AdminRequestError } from "../../utils/adminFetch";
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { LoadFailureView } from "../load-failure-view";
+import { SidebarToggle, useNarrowView } from "../SidebarPanels";
+import { TranslatedAround } from "../TranslatedAround";
 
 /** A response that parsed, but not into a specification: there is no server text to show. */
 const UNREADABLE_SPEC: LoadFailure = { kind: "unavailable", detail: "", retryable: true };
@@ -45,6 +47,9 @@ export function ApiExplorer() {
     const [selectedEndpoint, setSelectedEndpoint] = useState<ParsedEndpoint | null>(null);
     const [sidebarFilter, setSidebarFilter] = useState("");
     const [tryItOpen, setTryItOpen] = useState(false);
+    const [viewRef, narrow] = useNarrowView();
+    /** In a narrow view: the endpoint list is shown, in place of the endpoint. */
+    const [sideOpen, setSideOpen] = useState(false);
 
     // Fetch OpenAPI spec
     useEffect(() => {
@@ -117,8 +122,9 @@ allEndpoints: [] };
             <div className="flex items-center justify-center h-full w-full p-8">
                 <Alert color="warning">
                     <Typography variant="body2">
-                        No API URL configured. Ensure your app provides an{" "}
-                        <code className="font-mono text-xs">apiUrl</code>.
+                        <TranslatedAround sentence="studio_api_explorer_no_url" gap="setting">
+                            <code className="font-mono text-xs">apiUrl</code>
+                        </TranslatedAround>
                     </Typography>
                 </Alert>
             </div>
@@ -130,7 +136,7 @@ allEndpoints: [] };
             <div className="flex flex-col items-center justify-center h-full w-full gap-4">
                 <CircularProgress size="medium"/>
                 <Typography variant="body2" className="text-text-secondary dark:text-text-secondary-dark animate-pulse">
-                    Loading API specification…
+                    {t("studio_api_explorer_loading")}
                 </Typography>
             </div>
         );
@@ -165,21 +171,30 @@ allEndpoints: [] };
     };
 
     return (
-        <div className="flex h-full w-full overflow-hidden">
+        <div ref={viewRef} className={cls("flex h-full w-full overflow-hidden", narrow && "flex-col")}>
+            {narrow && (
+                <SidebarToggle
+                    label={spec.info?.title ?? t("studio_api_explorer_reference")}
+                    open={sideOpen}
+                    onOpenChange={setSideOpen}
+                />
+            )}
             {/* ── Sidebar ──────────────────────────────────────── */}
             <div
                 className={cls(
-                    "w-72 min-w-[272px] flex flex-col h-full overflow-hidden border-r",
+                    "flex flex-col overflow-hidden",
+                    narrow ? "flex-1 min-h-0" : "w-72 min-w-[272px] h-full border-r",
                     defaultBorderMixin,
-                    "bg-surface-sheet"
+                    "bg-surface-sheet",
+                    narrow && !sideOpen && "hidden"
                 )}
             >
                 {/* Header */}
                 <div className={cls("h-12 px-4 border-b bg-surface-sheet flex items-center justify-between gap-2 shrink-0", defaultBorderMixin)}>
                     <div className="flex items-center gap-2 min-w-0">
-                        <BookOpenIcon size={iconSize.medium} className="text-primary dark:text-primary-dark shrink-0" />
+                        <BookOpenIcon size={iconSize.medium} className="text-primary shrink-0" />
                         <Typography variant="subtitle2" className="font-semibold truncate">
-                            {spec.info?.title ?? "API Reference"}
+                            {spec.info?.title ?? t("studio_api_explorer_reference")}
                         </Typography>
                     </div>
                     {spec.info?.version && (
@@ -192,7 +207,7 @@ allEndpoints: [] };
                 {/* Search */}
                 <div className={cls("p-2 border-b shrink-0", defaultBorderMixin)}>
                     <SearchBar
-                        placeholder="Filter endpoints…"
+                        placeholder={t("studio_api_explorer_filter")}
                         size="small"
                         onTextSearch={(val) => setSidebarFilter(val ?? "")}
                     />
@@ -216,9 +231,11 @@ allEndpoints: [] };
                                         variant="text"
                                         color="neutral"
                                         fullWidth
+                                        aria-current={isSelected ? "true" : undefined}
                                         onClick={() => {
                                             setSelectedEndpoint(ep);
                                             setTryItOpen(false);
+                                            setSideOpen(false);
                                         }}
                                         className={cls(
                                             "!justify-between !px-2.5 !py-1.5 !text-left !text-sm",
@@ -231,7 +248,7 @@ allEndpoints: [] };
                                         <span
                                             className={cls(
                                                 "text-[10px] font-semibold uppercase shrink-0",
-                                                METHOD_COLORS[ep.method] ?? "text-text-secondary"
+                                                METHOD_COLORS[ep.method] ?? "text-text-secondary dark:text-text-secondary-dark"
                                             )}
                                         >
                                             {ep.method}
@@ -246,14 +263,14 @@ allEndpoints: [] };
                             variant="body2"
                             className="text-center text-text-secondary dark:text-text-secondary-dark py-8"
                         >
-                            No endpoints match
+                            {t("studio_api_explorer_no_match")}
                         </Typography>
                     )}
                 </div>
             </div>
 
             {/* ── Main content ─────────────────────────────────── */}
-            <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <div className={cls("flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden", narrow && sideOpen && "hidden")}>
                 {selectedEndpoint ? (
                     <>
                         {/* Top bar */}
@@ -279,11 +296,12 @@ allEndpoints: [] };
                             </div>
                             <Button
                                 variant={tryItOpen ? "filled" : "outlined"}
+                                aria-pressed={tryItOpen}
                                 size="small"
                                 onClick={() => setTryItOpen((v) => !v)}
                                 startIcon={<PlayIcon/>}
                             >
-                                Try It
+                                {t("studio_api_explorer_try_it")}
                             </Button>
                         </div>
 
@@ -306,7 +324,7 @@ allEndpoints: [] };
                 ) : (
                     <div className="flex items-center justify-center h-full">
                         <Typography variant="body2" className="text-text-secondary dark:text-text-secondary-dark">
-                            Select an endpoint from the sidebar
+                            {t("studio_api_explorer_select")}
                         </Typography>
                     </div>
                 )}

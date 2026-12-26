@@ -17,6 +17,8 @@ function rotl(value: number, n: number): number {
     return (value << n) | (value >>> (32 - n));
 }
 
+const encoder = new TextEncoder();
+
 /**
  * SHA-1 digest of a string, hex-encoded.
  *
@@ -24,18 +26,17 @@ function rotl(value: number, n: number): number {
  * passed to `hash.update(str)`.
  */
 export function sha1Hex(input: string): string {
-    const bytes: number[] = Array.from(new TextEncoder().encode(input));
-    const bitLength = bytes.length * 8;
+    const text = encoder.encode(input);
+    const bitLength = text.length * 8;
 
     // Padding: 0x80, then zeroes up to 56 bytes mod 64, then the length as a
     // 64-bit big-endian integer.
-    bytes.push(0x80);
-    while (bytes.length % 64 !== 56) bytes.push(0);
-
-    const hi = Math.floor(bitLength / 0x100000000);
-    const lo = bitLength >>> 0;
-    bytes.push((hi >>> 24) & 0xff, (hi >>> 16) & 0xff, (hi >>> 8) & 0xff, hi & 0xff);
-    bytes.push((lo >>> 24) & 0xff, (lo >>> 16) & 0xff, (lo >>> 8) & 0xff, lo & 0xff);
+    const bytes = new Uint8Array(Math.ceil((text.length + 9) / 64) * 64);
+    bytes.set(text);
+    bytes[text.length] = 0x80;
+    const length = new DataView(bytes.buffer, bytes.length - 8);
+    length.setUint32(0, Math.floor(bitLength / 0x100000000));
+    length.setUint32(4, bitLength >>> 0);
 
     let h0 = 0x67452301;
     let h1 = 0xefcdab89;
@@ -43,7 +44,7 @@ export function sha1Hex(input: string): string {
     let h3 = 0x10325476;
     let h4 = 0xc3d2e1f0;
 
-    const w = new Array<number>(80);
+    const w = new Int32Array(80);
 
     for (let offset = 0; offset < bytes.length; offset += 64) {
         for (let i = 0; i < 16; i++) {

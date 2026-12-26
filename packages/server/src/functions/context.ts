@@ -112,7 +112,9 @@ export function getUser(c: CtxLike): FunctionUser | undefined {
         ? record.roles.filter((role): role is string => typeof role === "string")
         : [];
 
-    return { ...record,
+    // The token's own claims beside the identity, which they never replace.
+    return { ...(typeof record.claims === "object" ? record.claims : {}),
+        ...record,
         uid,
         roles } as FunctionUser;
 }
@@ -269,8 +271,10 @@ export function requireDriver(c: CtxLike): DataDriver {
  * Rows the caller's policies hide are not there, whatever the query asks
  * for. The query text is yours; their input goes in `params`, never into the
  * text — a statement that could change the session (and with it whose rows
- * these are) is refused with `SQL_NOT_ALLOWED`. Per-field `access` rules,
- * read hooks, validation and save hooks do not run: they are the SDK's.
+ * these are) is refused with `SQL_NOT_ALLOWED`. A column the caller may not
+ * read (`.private()`, `.access({ read })`) is left out of the rows, unless the
+ * query wraps it: a view, a function, a cast or a whole-row reference returns
+ * it. Read hooks, validation and save hooks do not run: they are the SDK's.
  *
  * For owner-level SQL that sees every row, `corabase.sql` — server work only.
  */

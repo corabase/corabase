@@ -25,17 +25,21 @@ interface UseProseMirrorProps {
     handleImageUpload?: (file: File) => Promise<string>;
     /** See {@link RichTextEditorProps.resolveImageSrc}. */
     resolveImageSrc?: ImageSrcResolver;
+    /** What an empty paragraph says. */
+    placeholder: string;
 }
 
-export function useProseMirror({ initialContent, editable = true, handleImageUpload, resolveImageSrc }: UseProseMirrorProps) {
+export function useProseMirror({ initialContent, editable = true, handleImageUpload, resolveImageSrc, placeholder }: UseProseMirrorProps) {
     // The view is built once, so the plugin holds a function that reads the
     // latest resolver rather than the first one — storage sources can arrive
     // after the editor mounts.
     const resolveImageSrcRef = useRef(resolveImageSrc);
     resolveImageSrcRef.current = resolveImageSrc;
+    const placeholderRef = useRef(placeholder);
+    placeholderRef.current = placeholder;
 
     const plugins = [
-        ...getCorePlugins(),
+        ...getCorePlugins(() => placeholderRef.current),
         columnResizing(),
         tableEditing(),
         trailingNodePlugin,

@@ -1,11 +1,12 @@
 import type { SubscriptionAuthContext } from "./services/realtimeService";
 import { BranchingUnsupportedError } from "./services/BranchService";
 import { saveStatusOf } from "./services/save-status";
-import { invalidValueRefusal } from "./utils/pg-error-utils";
+import { databaseStateRefusal, invalidValueRefusal } from "./utils/pg-error-utils";
 import { windowOffset } from "./services/read-window";
 import { SQL_RESULT_BYTE_BUDGET, SqlResultTooLargeError } from "./services/sql-script";
 import { effectiveSqlRole, sqlRoleRanAs } from "./PostgresBackendDriver";
 import { assertReadRequestReadable } from "./services/read-field-access";
+import { leaveWithClient } from "./leave-with-client";
 import { isNestedPath, resolveNestedPath } from "./services/nested-path";
 import type { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import type { RuntimeTable } from "./model/runtime-table";
@@ -15,7 +16,7 @@ import { deserializeFilter, redactSqlLiterals, relationOf, UnknownFilterOperator
 import { budgetSendBuffers, reapSilentSockets, terminateIfBacklogged } from "./services/socket-liveness";
 import { closerOf, noteServerClose, socketStats } from "./services/socket-stats";
 import { DEFAULT_HEARTBEAT_INTERVAL_MS, HEARTBEAT_FRAME, LEGACY_SOCKET_OPT_IN_PARAM, SOCKET_OPT_IN_PARAM, helloFrame, requestedOptIns, startHeartbeats, type SocketOptIn } from "./socket-opt-ins";
-import { ANONYMOUS_USER_ID, hasAdminRole, isSQLAdmin, isSchemaAdmin, resolveClientListLimit, ListLimitError, scopeGrants, scopesForRoles, type AccessModel, type AdminScope } from "@corabase/types";
+import { ANONYMOUS_USER_ID, hasAdminRole, isReservedUserId, isSQLAdmin, isSchemaAdmin, resolveClientListLimit, ListLimitError, scopeGrants, scopesForRoles, type AccessModel, type AdminScope } from "@corabase/types";
 import type { CallerCredential, User } from "@corabase/types";
 
 import { WebSocketServer, WebSocket, type RawData } from "ws";
@@ -38,7 +39,16 @@ import { logger, getAccessModel, decideImpersonation, isDatabaseUnreachable, DAT
  */
 export interface SocketRealtimeService {
     addClient(clientId: string, ws: WebSocket): void;
-    rescopeClient(clientId: string, authContext: SubscriptionAuthContext): Promise<void>;
+    /**
+     * Re-judge what a socket holds open as the identity it has now. `refuse`
+     * is given when that identity's credential narrows it, and says which of
+     * the frames that opened them it may no longer send.
+     */
+    rescopeClient(
+        clientId: string,
+        authContext: SubscriptionAuthContext,
+        refuse?: (type: string, payload: Record<string, unknown>) => { code?: string; message: string } | undefined
+    ): Promise<void>;
     handleClientMessage(clientId: string, message: WebSocketMessage, authContext?: SubscriptionAuthContext): Promise<void> | void;
     /**
      * What the client opted into when it opened the socket (see
@@ -157,9 +167,31 @@ interface WsUserIdentity {
 }
 
 /**
+ * A data frame says which table it is about, and which row or field where it
+ * is about one. One that does not is the client's mistake, answered as a 400
+ * before anything reads the missing part.
+ */
+function assertFrameAddressed(type: string, payload: unknown): void {
+    const field = (from: unknown, key: string): unknown =>
+        typeof from === "object" && from !== null ? Reflect.get(from, key) : undefined;
+    const at = type === "DELETE" ? "row." : "";
+    const address = type === "DELETE" ? field(payload, "row") : payload;
+    if (typeof field(address, "path") !== "string") {
+        throw ApiError.badRequest(`A ${type} frame names its table in \`${at}path\`.`);
+    }
+    if (type === "DELETE" || type === "FETCH_ONE") {
+        const id = field(address, "id");
+        if (id === undefined || id === null) throw ApiError.badRequest(`A ${type} frame names its row in \`${at}id\`.`);
+    }
+    if (type === "CHECK_UNIQUE_FIELD" && typeof field(payload, "name") !== "string") {
+        throw ApiError.badRequest("A CHECK_UNIQUE_FIELD frame names its field in `name`.");
+    }
+}
+
+/**
  * The uid the service key authenticates as, here and through the built-in
- * auth adapter — which is how the socket tells that credential apart from a
- * person's session.
+ * auth adapter. The socket tells that credential apart by the key itself:
+ * nobody else is let in under this uid.
  */
 const SERVICE_KEY_UID = "service";
 
@@ -477,9 +509,12 @@ export const PUBLIC_TYPES = new Set([
     "CHECK_UNIQUE_FIELD"
 ]);
 
+/** Those of {@link PUBLIC_TYPES} that write nothing, and so end with their socket while they wait for a connection. */
+const READS_ROWS = new Set(["FETCH_COLLECTION", "FETCH_ONE", "COUNT", "CHECK_UNIQUE_FIELD"]);
+
 /**
  * Refuse a path whose collection — its first segment, for a nested path — this
- * server does not have, with the answer REST gives (`NOT_FOUND`).
+ * server does not have, with the answer REST gives (`TABLE_NOT_FOUND`).
  */
 function assertKnownCollection(
     registry: Pick<PostgresTableRegistry, "tableNamed"> | undefined,
@@ -488,7 +523,7 @@ function assertKnownCollection(
     if (!registry || typeof path !== "string") return;
     const root = path.split("/").find(segment => segment !== "");
     if (root !== undefined && !registry.tableNamed(root)) {
-        throw ApiError.notFound(`Unknown table '${root}'.`);
+        throw ApiError.notFound(`Unknown table '${root}'.`, "TABLE_NOT_FOUND");
     }
 }
 
@@ -507,6 +542,22 @@ function extractErrorMessage(error: unknown): string {
         return (error as { message: string }).message;
     }
     return String(error);
+}
+
+/**
+ * What Postgres said beside its message, for the console that ran the
+ * statement: where in the text it stopped (characters, from 1), and the
+ * detail and hint it gave. `undefined` for an error that is not Postgres's.
+ */
+function sqlErrorDetails(error: unknown): Record<string, string | number> | undefined {
+    if (typeof error !== "object" || error === null) return undefined;
+    if ("cause" in error && error.cause) return sqlErrorDetails(error.cause);
+    const details: Record<string, string | number> = {};
+    if ("code" in error && typeof error.code === "string" && /^[0-9A-Z]{5}$/.test(error.code)) details.sqlState = error.code;
+    if ("position" in error && Number(error.position) > 0) details.position = Number(error.position);
+    if ("detail" in error && typeof error.detail === "string") details.detail = error.detail;
+    if ("hint" in error && typeof error.hint === "string") details.hint = error.hint;
+    return Object.keys(details).length > 0 ? details : undefined;
 }
 
 /**
@@ -648,6 +699,8 @@ function withDecodedFilter(request: FetchCollectionProps): FetchCollectionProps 
 export type SocketDataDriver = DataDriver & {
     readonly registry?: PostgresTableRegistry;
     withAuth?(user: User): Promise<DataDriver>;
+    /** The driver of the database a path's table is in, when there are several. */
+    driverServing?(path: string): SocketDataDriver;
 };
 
 /**
@@ -675,7 +728,9 @@ export interface PostgresWebSocketOptions extends RealtimeSocketOptions {
  * per connection, which a caller multiplied by opening more.
  */
 export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
-    const { server, realtimeService, driver, auth: authConfig, authAdapter, ...options } = socket;
+    const { server, realtimeService, driver: socketDriver, auth: authConfig, authAdapter, ...options } = socket;
+    const driverOf = (path: unknown): SocketDataDriver =>
+        typeof path === "string" && socketDriver.driverServing ? socketDriver.driverServing(path) : socketDriver;
     // Session map scoped to this factory invocation — prevents stale sessions
     // leaking across hot reloads or multiple factory calls.
     const clientSessions = new Map<string, ClientSession>();
@@ -826,10 +881,12 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
                 throw error;
             }
             if (!adapterUser) return { refused: "Invalid or expired token" };
+            const isServiceKey = adapterUser.uid === SERVICE_KEY_UID
+                && Boolean(authAdapter.serviceKey) && safeCompare(token, authAdapter.serviceKey ?? "");
+            // As the HTTP routes answer (`admittedAdapterUser` in the server).
+            if (adapterUser.uid === SERVICE_KEY_UID && !isServiceKey) return { refused: "Invalid or expired token" };
             return {
-                // The built-in adapter verifies the service key as its own
-                // identity rather than as a person.
-                credential: adapterUser.uid === SERVICE_KEY_UID ? "service-key" : "session",
+                credential: isServiceKey ? "service-key" : "session",
                 user: {
                     uid: adapterUser.uid,
                     roles: adapterUser.roles,
@@ -865,7 +922,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
         // there is no account store on this path to ask. Verified with the
         // backend's own keys when the server handed them over.
         const jwtPayload = await verifySessionToken(token);
-        if (!jwtPayload) return { refused: "Invalid or expired token" };
+        if (!jwtPayload || isReservedUserId(jwtPayload.uid)) return { refused: "Invalid or expired token" };
         return {
             credential: "session",
             user: {
@@ -899,6 +956,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
             credential: caller.credential,
             caller: caller.user,
             resolveUser: authAdapter?.resolveUser ? authAdapter.resolveUser.bind(authAdapter) : undefined,
+            accessModel: accessModel(),
             audit
         });
         if ("refused" in decision) return { refused: decision.refused.message, code: decision.refused.code };
@@ -910,17 +968,114 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
                 isAdmin: hasAdminRole(target.roles),
                 isAnonymous: target.isAnonymous === true,
                 ...(target.claims ? { claims: target.claims } : {}),
+                ...(target.scopes ? { scopes: target.scopes } : {}),
                 impersonator: decision.impersonator
             }
         };
+    }
+
+    /**
+     * A narrowed session's scopes, held against every table a data frame
+     * reaches through a relation: an `include`, a filter path or a
+     * relation-aggregate sort on a read, a relation key in a SAVE's values.
+     * The rule REST applies, from the same functions. Silent when the path
+     * names no served table: the driver answers that.
+     */
+    const assertFrameRelationScopes = (
+        held: readonly string[],
+        frameType: string,
+        // The frame's JSON as the client sent it, read defensively.
+        frame: (Partial<Pick<FetchCollectionProps, "path" | "filter" | "logical" | "orderBy" | "include">> & { values?: unknown; name?: unknown }) | undefined
+    ): void => {
+        if (typeof frame !== "object" || frame === null || typeof frame.path !== "string") return;
+        const registry = driverOf(frame.path).registry;
+        if (!registry) return;
+        let table: TableDescriptor | undefined;
+        try {
+            table = registry.tableAt(frame.path)?.descriptor;
+        } catch {
+            // A malformed nested path: the driver refuses it with its own message.
+            return;
+        }
+        if (!table) return;
+        const lookup = registry.relatedTables();
+        if (frameType === "SAVE") {
+            const values = frame.values;
+            if (typeof values === "object" && values !== null && !Array.isArray(values)) {
+                assertRelationWriteScopes(held, { ...values }, table, lookup);
+            }
+            return;
+        }
+        if (frameType === "CHECK_UNIQUE_FIELD") {
+            if (typeof frame.name === "string") assertRelationReadScopes(held, { where: { [frame.name]: true } }, table, lookup);
+            return;
+        }
+        assertRelationReadScopes(held, {
+            where: typeof frame.filter === "object" && frame.filter !== null ? frame.filter : undefined,
+            logical: frame.logical,
+            orderBy: frame.orderBy,
+            include: frame.include
+        }, table, lookup);
+    };
+
+    /**
+     * What a narrowed session's scopes refuse of a frame: the data scope for
+     * the collection it addresses, and channels, which no scope covers. A
+     * table it reaches through a relation is refused by a thrown `ApiError`.
+     */
+    function frameScopeRefusal(user: WsUserIdentity | undefined, type: string, payload: unknown): { code: string; message: string } | undefined {
+        const held = user?.scopes;
+        if (!held) return undefined;
+        const dataScope = DATA_VERB_SCOPES.get(type);
+        if (dataScope) {
+            const collection = frameCollection(type, payload);
+            if (!scopeGrants(held, dataScope, collection)) {
+                const wanted = collection ? `${dataScope}:${collection}` : dataScope;
+                return { code: "SCOPE_MISSING", message: `This API key does not hold the "${wanted}" scope` };
+            }
+            if (typeof payload === "object" && payload !== null) assertFrameRelationScopes(held, type, payload);
+        } else if (CHANNEL_MESSAGE_TYPES.has(type)) {
+            return { code: "SCOPE_MISSING", message: "An API key cannot use channels" };
+        }
+        return undefined;
+    }
+
+    /**
+     * Re-judge what a socket holds open as the session it has now: its
+     * identity, and — for a credential that narrows it — its scopes, by the
+     * check the frame that opened each one passed. A key's scopes decide
+     * nothing about who it reads as, so a change to them alone left every
+     * subscription it had opened running.
+     */
+    function rescopeHeld(clientId: string, session: ClientSession): Promise<void> {
+        const user = session.user;
+        if (!user?.scopes) return realtimeService.rescopeClient(clientId, sessionAuthContext(session));
+        return realtimeService.rescopeClient(clientId, sessionAuthContext(session), (type, payload) => {
+            try {
+                return frameScopeRefusal(user, type, payload);
+            } catch (error) {
+                if (error instanceof ApiError) return error;
+                throw error;
+            }
+        });
+    }
+
+    /**
+     * Its timer is put back as one the process waits for, only to be cleared:
+     * Node keeps the list an unref'd timer was in until the instant it was set
+     * for, one for each socket that ever signed in within a token's lifetime.
+     */
+    function stopExpiry(session: Pick<ClientSession, "expiryTimer">): void {
+        session.expiryTimer?.ref?.();
+        clearTimeout(session.expiryTimer);
+        session.expiryTimer = undefined;
     }
 
     /** Stop honouring the session at the instant its token expires. */
     function scheduleExpiry(clientId: string, token: string): void {
         const session = clientSessions.get(clientId);
         if (!session) return;
-        if (session.expiryTimer) clearTimeout(session.expiryTimer);
-        session.expiryTimer = undefined;
+        stopExpiry(session);
         const expiresAt = jwtExpiryMs(token);
         if (expiresAt === undefined) return;
         // `setTimeout` overflows past 2^31-1 ms (~24.8 days) and fires at once;
@@ -946,8 +1101,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
     function endSession(clientId: string, code: string, message: string): void {
         const session = clientSessions.get(clientId);
         if (!session) return;
-        if (session.expiryTimer) clearTimeout(session.expiryTimer);
-        session.expiryTimer = undefined;
+        stopExpiry(session);
         session.user = undefined;
         session.credential = undefined;
         session.authenticated = !requireAuth;
@@ -1013,7 +1167,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
         }
         if (identityFingerprint(outcome.user) !== identityFingerprint(session.user)) {
             session.user = outcome.user;
-            await realtimeService.rescopeClient(clientId, sessionAuthContext(session));
+            await rescopeHeld(clientId, session);
         }
         return "live";
     }
@@ -1157,6 +1311,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
         let bytesIn = 0;
         /** Who it signed in as last, kept after a session that ended forgets it. */
         let lastUid: string | undefined;
+        const gone = new AbortController();
         socketStats.noteOpened();
         logger.info("[WebSocket Server] Socket opened", {
             clientId,
@@ -1190,8 +1345,9 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
             });
             wsDebug(`WebSocket client disconnected: ${clientId}`);
             const session = clientSessions.get(clientId);
-            if (session?.expiryTimer) clearTimeout(session.expiryTimer);
+            if (session) stopExpiry(session);
             clientSessions.delete(clientId);
+            gone.abort();
         });
 
         // What the client opted into on its URL, answered with a `hello`
@@ -1225,6 +1381,12 @@ fetchAllowanceAt: Date.now() });
         // frame can only ever stop a run its own socket started.
         const sqlRuns = new Map<string, AbortController>();
 
+        // By subscription id, the last subscribe still waiting on the data
+        // rate limiter: what the socket says next about that id waits for it,
+        // or an unsubscribe would find nothing to end and the subscription
+        // open after it, for good.
+        const subscribing = new Map<string, Promise<void>>();
+
         // A frame over `maxPayload` is refused by `ws` as an `error` on this
         // socket, then closed with 1009. An `error` with no listener is thrown
         // by the emitter — out of the process — so the socket that set the
@@ -1243,6 +1405,7 @@ fetchAllowanceAt: Date.now() });
             bytesIn += inBytes;
             socketStats.noteFrameIn(inBytes);
             let requestId: string | undefined;
+            let subscribed: (() => void) | undefined;
             try {
                 if (!clientSessions.get(clientId)?.authenticated && frameBytes(message) > MAX_UNAUTHENTICATED_FRAME_BYTES) {
                     noteServerClose(ws, "oversized_frame");
@@ -1356,8 +1519,8 @@ fetchAllowanceAt: Date.now() });
                     // A lookup for an impersonation that throws is refused
                     // with the answer it carries when it has one, and is never
                     // authenticated as the caller. A store that cannot answer
-                    // at all — the database unreachable — is said as that, in
-                    // an `ERROR`: an `AUTH_ERROR` would tell the SDK the token
+                    // at all — the database unreachable, or with no connection
+                    // free — is said as that, in an `ERROR`: an `AUTH_ERROR` would tell the SDK the token
                     // is bad and send it to refresh a session that is fine.
                     // Any other throw is an invalid token, as it always was:
                     // there is no session yet to keep.
@@ -1366,7 +1529,7 @@ fetchAllowanceAt: Date.now() });
                         resolved = await resolveIdentity(token, impersonate, impersonate === undefined ? undefined : { door: "socket", clientId });
                     } catch (error) {
                         const declared = declaredErrorAnswer(error);
-                        if ((declared && declared.status === 503) || isDatabaseUnreachable(error)) {
+                        if ((declared && declared.status === 503) || isDatabaseUnreachable(error) || databaseStateRefusal(error)) {
                             const unavailable = storeUnavailableAnswer(error);
                             sendError("ERROR", unavailable.code, unavailable.message);
                             return;
@@ -1428,7 +1591,7 @@ fetchAllowanceAt: Date.now() });
                             // refresh, a demotion, another account — is read
                             // as the identity it has now, before it is told
                             // the sign-in took.
-                            await realtimeService.rescopeClient(clientId, sessionAuthContext(session));
+                            await rescopeHeld(clientId, session);
                         }
                         wsDebug(`[WS] replying AUTH_SUCCESS for requestId ${requestId}`);
                         ws.send(JSON.stringify({
@@ -1498,65 +1661,11 @@ roles: verifiedUser.roles }
                         return;
                     }
                 }
-                /**
-                 * A narrowed session's scopes, held against every table a data
-                 * frame reaches through a relation: an `include`, a filter
-                 * path or a relation-aggregate sort on a read, a relation key
-                 * in a SAVE's values. The rule REST applies, from the same
-                 * functions. Silent when the path names no served table: the
-                 * driver answers that.
-                 */
-                const assertFrameRelationScopes = (
-                    held: readonly string[],
-                    frameType: string,
-                    // The frame's JSON as the client sent it, read defensively.
-                    frame: (Partial<Pick<FetchCollectionProps, "path" | "filter" | "logical" | "orderBy" | "include">> & { values?: unknown; name?: unknown }) | undefined
-                ): void => {
-                    if (typeof frame !== "object" || frame === null || typeof frame.path !== "string") return;
-                    const registry = driver.registry;
-                    if (!registry) return;
-                    let table: TableDescriptor | undefined;
-                    try {
-                        table = registry.tableAt(frame.path)?.descriptor;
-                    } catch {
-                        // A malformed nested path: the driver refuses it with its own message.
-                        return;
-                    }
-                    if (!table) return;
-                    const lookup = registry.relatedTables();
-                    if (frameType === "SAVE") {
-                        const values = frame.values;
-                        if (typeof values === "object" && values !== null && !Array.isArray(values)) {
-                            assertRelationWriteScopes(held, { ...values }, table, lookup);
-                        }
-                        return;
-                    }
-                    if (frameType === "CHECK_UNIQUE_FIELD") {
-                        if (typeof frame.name === "string") assertRelationReadScopes(held, { where: { [frame.name]: true } }, table, lookup);
-                        return;
-                    }
-                    assertRelationReadScopes(held, {
-                        where: typeof frame.filter === "object" && frame.filter !== null ? frame.filter : undefined,
-                        logical: frame.logical,
-                        orderBy: frame.orderBy,
-                        include: frame.include
-                    }, table, lookup);
-                };
-                const narrowedScopes = clientSessions.get(clientId)?.user?.scopes;
-                if (narrowedScopes) {
-                    const dataScope = DATA_VERB_SCOPES.get(type);
-                    if (dataScope) {
-                        const collection = frameCollection(type, payload);
-                        if (!scopeGrants(narrowedScopes, dataScope, collection)) {
-                            const wanted = collection ? `${dataScope}:${collection}` : dataScope;
-                            sendError("ERROR", "SCOPE_MISSING", `This API key does not hold the "${wanted}" scope`);
-                            return;
-                        }
-                        assertFrameRelationScopes(narrowedScopes, type, payload);
-                    } else if (CHANNEL_MESSAGE_TYPES.has(type)) {
-                        sendError("ERROR", "SCOPE_MISSING", "An API key cannot use channels");
-                        return;
-                    }
+                const judgedAs = clientSessions.get(clientId)?.user;
+                const refusedScope = frameScopeRefusal(judgedAs, type, payload);
+                if (refusedScope) {
+                    sendError("ERROR", refusedScope.code, refusedScope.message);
+                    return;
                 }
 
                 // A data frame is a data-API request by another door, and
@@ -1569,8 +1678,19 @@ roles: verifiedUser.roles }
                 // A subscribe and a history read are reads too, and count the
                 // same way once the socket's own allowance is spent — see
                 // SOCKET_FETCH_ALLOWANCE for why a socket has one.
+                const subscriptionId: unknown = type === "unsubscribe" || type === "subscribe_collection" || type === "subscribe_one"
+                    ? payload?.subscriptionId
+                    : undefined;
+                const earlier = typeof subscriptionId === "string" ? subscribing.get(subscriptionId) : undefined;
                 if (options?.dataRateLimit && (PUBLIC_TYPES.has(type)
                     || (FETCHING_REALTIME_TYPES.has(type) && !spendFetchAllowance(clientId)))) {
+                    if (typeof subscriptionId === "string") {
+                        const turn = new Promise<void>(resolve => { subscribed = resolve; });
+                        subscribing.set(subscriptionId, turn);
+                        void turn.then(() => {
+                            if (subscribing.get(subscriptionId) === turn) subscribing.delete(subscriptionId);
+                        });
+                    }
                     // An impersonating socket is the administrator's traffic,
                     // and counts in their bucket, not the impersonated user's.
                     const sessionUser = clientSessions.get(clientId)?.user;
@@ -1584,6 +1704,11 @@ roles: verifiedUser.roles }
                         return;
                     }
                 }
+                if (earlier) await earlier;
+
+                const driver = PUBLIC_TYPES.has(type)
+                    ? driverOf(type === "DELETE" ? payload?.row?.path : payload?.path)
+                    : socketDriver;
 
                 /**
                  * Apply the REST layer's write checks to a socket payload.
@@ -1728,7 +1853,10 @@ roles: verifiedUser.roles }
                     }
                     const table = driver.registry?.tableAt(request.path)?.descriptor;
                     const onConflict = table
-                        ? resolveConflictTarget(request.onConflict, table, { where: "`onConflict`" })
+                        ? resolveConflictTarget(request.onConflict, table, {
+                            where: "`onConflict`",
+                            viewer: { roles: clientSessions.get(clientId)?.user?.roles ?? ["anon"] }
+                        })
                         : undefined;
                     return { upsert: true, ...(onConflict && { onConflict }) };
                 };
@@ -1752,7 +1880,10 @@ roles: verifiedUser.roles }
                                 ...(who.claims ? { claims: who.claims } : {}),
                                 ...(credential ? { credential } : {})
                             };
-                            return await driver.withAuth(userForAuth);
+                            const scoped = await driver.withAuth(userForAuth);
+                            // A write is made whoever is there to hear of it.
+                            if (READS_ROWS.has(type)) leaveWithClient(scoped, () => gone.signal);
+                            return scoped;
                         } catch (e) {
                             logger.error("Failed to create RLS scoped delegate for WS request", { error: e });
                             throw new Error("Internal authentication error");
@@ -1766,6 +1897,7 @@ roles: verifiedUser.roles }
                 // plain error — `INTERNAL_ERROR`, logged as an incident, its
                 // message replaced in production.
                 if (PUBLIC_TYPES.has(type)) {
+                    assertFrameAddressed(type, payload);
                     assertKnownCollection(driver.registry, type === "DELETE" ? payload?.row?.path : payload?.path);
                 }
 
@@ -1896,6 +2028,9 @@ colors: true }));
                             ? await createUserThroughAuthTable(authAdapter, usersCollection, (values ?? {}) as Record<string, unknown>, caller, write)
                             : undefined;
                         const row = created ? { ...created.row, ...created.delivery } : await write(values);
+                        if (userAdmin?.prepareUserUpdates) {
+                            await userAdmin.finalizeUserUpdates?.([{ uid: String(request.id), values: values as Record<string, unknown> }]);
+                        }
                         wsDebug("💾 [WebSocket Server] SAVE_ENTITY result:", inspect(row, { depth: null,
 colors: true }));
                         const response = {
@@ -2100,8 +2235,12 @@ colors: true }));
                             }
                             // This is a query execution error (e.g., syntax error, permission denied).
                             // We return it cleanly to the client without logging a server stack trace.
-                            const errMsg = extractErrorMessage(sqlError);
-                            sendError("ERROR", "SQL_ERROR", errMsg);
+                            const details = sqlErrorDetails(sqlError);
+                            ws.send(JSON.stringify({
+                                type: "ERROR",
+                                requestId,
+                                payload: { error: { message: extractErrorMessage(sqlError), code: "SQL_ERROR", ...(details && { details }) } }
+                            }));
                         } finally {
                             if (cancel && requestId && sqlRuns.get(requestId) === cancel) sqlRuns.delete(requestId);
                         }
@@ -2302,13 +2441,42 @@ colors: true }));
                         // Attach auth context from the WS session so RLS-aware
                         // refetches read as the same principal the request
                         // frames do.
-                        const authContext = sessionAuthContext(clientSessions.get(clientId));
+                        //
+                        // The identity may have changed while the frame waited
+                        // on the rate limiter: what it opens is judged as the
+                        // one it is opened under, or a sweep that ran in
+                        // between would have ended everything but this.
+                        const session = clientSessions.get(clientId);
+                        const openedAs = session?.user;
+                        if (openedAs !== judgedAs) {
+                            // Ended: the socket was told, and is closing.
+                            if (judgedAs && !openedAs) return;
+                            const refused = frameScopeRefusal(openedAs, type, payload);
+                            if (refused) {
+                                sendError("ERROR", refused.code, refused.message);
+                                return;
+                            }
+                        }
+                        const authContext = sessionAuthContext(session);
+                        if ((type === "subscribe_collection" || type === "subscribe_one") && !payload) {
+                            throw ApiError.badRequest(`A ${type} frame names what it subscribes to in \`payload\`.`);
+                        }
                         // Let RealtimeService handle these messages
-                        await realtimeService.handleClientMessage(clientId, {
+                        const handled = realtimeService.handleClientMessage(clientId, {
                             type,
                             payload,
                             subscriptionId: payload?.subscriptionId
                         }, authContext);
+                        // It is held from here on; its first read is not waited
+                        // for, so that an unsubscribe still calls it off.
+                        subscribed?.();
+                        await handled;
+                        // A channel authorizer can answer after the identity it
+                        // was asked about changed, and join a channel the
+                        // re-judging of that change never saw.
+                        if (session?.user && session.user !== openedAs && CHANNEL_MESSAGE_TYPES.has(type)) {
+                            await rescopeHeld(clientId, session);
+                        }
                         break;
                     }
 
@@ -2374,6 +2542,7 @@ code: "BRANCHING_UNSUPPORTED" } }
                 // answers 400 INVALID_FILTER_VALUE.
                 const answer = declaredErrorAnswer(error)
                     ?? (isDatabaseUnreachable(error) ? declaredErrorAnswer(ApiError.databaseUnavailable()) : undefined)
+                    ?? declaredErrorAnswer(databaseStateRefusal(error))
                     ?? declaredErrorAnswer(invalidValueRefusal(error));
                 if (answer) {
                     const line = `[WebSocket Server] Refused: ${answer.code} ${answer.message}`;
@@ -2411,6 +2580,8 @@ code: "BRANCHING_UNSUPPORTED" } }
                     }
                 };
                 ws.send(JSON.stringify(errorResponse));
+            } finally {
+                subscribed?.();
             }
         }));
     });

@@ -123,6 +123,22 @@ describe("LogsExplorer", () => {
         expect(screen.getByText(/No log entries yet/)).toBeTruthy();
     });
 
+    it("says so when Hide noise leaves out every entry there is", async () => {
+        const { stream } = renderStreaming();
+        const probe = (id: number) => entry(id, "GET /api/health 200 1ms", {
+            metadata: { method: "GET", path: "/api/health", status: 200, latencyMs: 1 }
+        });
+        stream.push(frame("snapshot", { entries: [probe(1), probe(2)], total: 2 }));
+
+        // A fresh server's log is its health checks, and the pane was blank.
+        expect(await screen.findByText(/Every entry so far is routine/)).toBeTruthy();
+        expect(screen.queryByText(/No log entries yet/)).toBeNull();
+
+        stream.push(frame("append", { entries: [entry(3, "a line worth reading")] }));
+        expect(await screen.findByText("a line worth reading")).toBeTruthy();
+        expect(screen.queryByText(/Every entry so far is routine/)).toBeNull();
+    });
+
     it("says it shows only the instance serving it, and names that instance", async () => {
         // The log lives in each server process's memory. With two replicas,
         // "Live" alone read as the whole backend's log.

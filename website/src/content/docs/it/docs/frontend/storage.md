@@ -1,5 +1,5 @@
 ---
-sourceHash: 1a23311806c5dc31
+sourceHash: 3c62796b6010adc3
 title: Storage e caricamento file
 sidebar_label: Storage e caricamento file
 description: Aggiungi campi per il caricamento file alle tue collezioni, gestisci i file a livello programmatico e instrada i caricamenti verso diversi backend di storage.
@@ -17,22 +17,18 @@ Corabase offre supporto integrato per il caricamento di file nei moduli delle co
 
 ## Campi di caricamento file
 
-Un campo file è una proprietà di tipo stringa con un blocco `storage`, o un array di essi per gestire più file. La sezione [Campi di caricamento file](/docs/collections/file-uploads/) illustra come dichiararne uno: ogni opzione di `storage` e quali di esse vengono applicate dal server anziché solo dall'uploader del pannello.
+Un campo file è una colonna `col.storage()`, con `.multiple()` per più file. La sezione [Campi di caricamento file](/docs/collections/file-uploads/) illustra come dichiararne uno: ogni opzione di `storage` e quali di esse vengono applicate dal server anziché solo dall'uploader del pannello.
 
 ## Storage multi-backend
 
-Quando il tuo backend ha più backend di storage configurati (es. locale + S3 + GCS), puoi instradare le singole proprietà verso backend specifici utilizzando `storageSource`:
+Quando il tuo backend ha più backend di storage configurati (es. locale + S3 + GCS), puoi inviare i file di ogni colonna a uno di essi con `source`, la chiave del bucket in `backend/resources.ts`:
 
 ```typescript
-image: {
-    type: "string",
-    name: "Product Image",
-    storage: {
-        storageSource: "firebase",     // Routes to the "firebase" backend
-        storagePath: "products/{id}",
-        acceptedFiles: ["image/*"],
-    }
-}
+image: col.storage({
+    source: "firebase",     // the bucket called "firebase"
+    path: "products/{id}/",
+    accept: ["image/*"],
+}),
 ```
 
 ### Sorgenti dirette frontend
@@ -55,12 +51,12 @@ import type { CorabaseStorageSource } from "@corabase/app";
 
 | Proprietà | Tipo | Descrizione |
 |----------|------|-------------|
-| `key` | `string` | Identificatore univoco — deve corrispondere a `storageSource` nelle configurazioni delle proprietà |
+| `key` | `string` | Identificatore univoco — deve corrispondere al `source` della colonna |
 | `engine` | `string` | Nome dell'engine di storage (ad es. `"firebase"`, `"gcs"`, `"s3"`) |
 | `transport` | `"server" \| "direct"` | `"server"` fa da proxy tramite il backend; `"direct"` carica direttamente dal browser |
 | `source` | `StorageSource` | Implementazione client-side di `StorageSource` (richiesta per il transport `"direct"`) |
 
-Il sistema risolve automaticamente la sorgente corretta per ciascuna proprietà: le proprietà delle collezioni con `storageSource: "firebase"` utilizzeranno la sorgente diretta corrispondente, mentre le proprietà senza `storageSource` (o con `transport: "server"`) faranno da proxy attraverso il backend di Corabase.
+Il sistema risolve automaticamente la sorgente corretta per ciascuna colonna: una con `source: "firebase"` utilizza la sorgente diretta corrispondente, e quelle senza `source` (o con `transport: "server"`) faranno da proxy attraverso il backend di Corabase.
 
 ## Hook useStorageSource
 

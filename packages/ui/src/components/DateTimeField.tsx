@@ -57,6 +57,8 @@ export type DateTimeFieldProps = {
      * form draws the label itself and passes `label={undefined}`.
      */
     "aria-label"?: string;
+    /** The id of the text that describes the control — the error under it, a hint. */
+    "aria-describedby"?: string;
 };
 
 /** The parts `<input type="date">` / `"datetime-local"` values are built from. */
@@ -145,7 +147,8 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
     inputRef: inputRefProp,
     timezone,
     locale,
-    "aria-label": ariaLabel
+    "aria-label": ariaLabel,
+    "aria-describedby": ariaDescribedBy
 }) => {
     const inputRef = useRef<HTMLInputElement>(null);
     const labels = useUiLabels();
@@ -162,6 +165,8 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
     const labelId = `${inputId}-label`;
     const [internalValue, setInternalValue] = useState<string>("");
     const [isTyping, setIsTyping] = useState(false);
+    /** The text the field held as it was entered, and the date that text stands for. */
+    const enteredWith = useRef<{ text: string; value: Date } | undefined>(undefined);
     const invalidValue = value !== undefined && value !== null && (!(value instanceof Date) || isNaN(value.getTime()));
 
     // The calendar/clear adornments are IconButtons. Left at their default
@@ -219,6 +224,16 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
         return (tzDate.getTime() - utcDate.getTime()) / 60000;
     };
 
+    /**
+     * The input has no value. One typed in part (a day the month before it does
+     * not have, a segment deleted) has none either, and is not an emptied one:
+     * until it is a date the field has the one it was entered with.
+     */
+    const reportNoText = (input: HTMLInputElement) => {
+        const next = input.validity.badInput ? enteredWith.current?.value ?? null : null;
+        if (next?.getTime() !== value?.getTime()) onChange?.(next);
+    };
+
     // Handle input value change - convert from display timezone to UTC
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const inputValue = e.target.value;
@@ -226,7 +241,14 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
         setIsTyping(true);
 
         if (!inputValue) {
-            onChange?.(null);
+            reportNoText(e.target);
+            return;
+        }
+
+        // The text says less than the date: no seconds, or no time of day. Put
+        // back as it was, it is that date and not one read from the text.
+        if (enteredWith.current?.text === inputValue) {
+            onChange?.(enteredWith.current.value);
             return;
         }
 
@@ -307,10 +329,15 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
     const handleFocus = () => {
         setFocused(true);
         setIsTyping(true);
-        setInternalValue(valueAsInputValue(value ?? null, mode, timezone));
+        const text = valueAsInputValue(value ?? null, mode, timezone);
+        setInternalValue(text);
+        enteredWith.current = value && text ? { text, value } : undefined;
     };
 
-    const handleBlur = () => {
+    const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+        // Emptied segment by segment: the browser reports the first one only,
+        // when the date was still there in part.
+        if (!e.target.value) reportNoText(e.target);
         setFocused(false);
         setIsTyping(false);
     };
@@ -366,6 +393,7 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
                     type={mode === "date_time" ? "datetime-local" : mode === "time" ? "time" : "date"}
                     lang={locale}
                     aria-invalid={error || undefined}
+                    aria-describedby={ariaDescribedBy}
                     value={isTyping ? internalValue : displayValue}
                     onChange={handleInputChange}
                     onFocus={handleFocus}
@@ -374,7 +402,8 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
                     className={cls(
                         "w-full outline-hidden bg-transparent leading-normal text-sm px-3",
                         // Room for the adornments drawn over the input's right end.
-                        pickerButton ? (clearable ? "pr-14" : "pr-12") : (clearable ? "pr-12" : ""),
+                        // The clear button is there only while there is a date to clear.
+                        clearable && value ? "pr-24" : clearable ? "pr-14" : pickerButton ? "pr-12" : "",
                         "rounded-lg",
                         {
                             "min-h-[28px]": size === "smallest",
@@ -395,7 +424,7 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
                 />
                 {pickerButton && <IconButton
                     size={adornmentSize}
-                    aria-label={mode === "time" ? labels.openTimePicker : "Open calendar"}
+                    aria-label={mode === "time" ? labels.openTimePicker : labels.openCalendar}
                     disabled={disabled}
                     onClick={(e) => {
                         e.stopPropagation();
@@ -414,7 +443,7 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
                 {clearable && value && (
                     <IconButton
                         size={adornmentSize}
-                        aria-label="Clear date"
+                        aria-label={labels.clearDate}
                         disabled={disabled}
                         onClick={handleClear}
                         className="absolute right-14 top-1/2 transform -translate-y-1/2 text-surface-accent-400 "
@@ -428,10 +457,10 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
                     <AlertCircleIcon size={iconSize.small} color={"error"}/>
                     <div className="pl-2">
                         <Typography variant={"body2"}>
-                            Invalid date value for this field
+                            {labels.invalidDate}
                         </Typography>
                         <Typography variant={"body2"}>
-                            {`The provided value is: ${JSON.stringify(value)}`}
+                            {labels.providedValue(JSON.stringify(value))}
                         </Typography>
                     </div>
                 </div>

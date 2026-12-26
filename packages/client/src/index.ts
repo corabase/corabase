@@ -6,8 +6,8 @@ import { createCron, CreateCronOptions } from "./cron";
 import { createBackups } from "./backups";
 import { createSchema } from "./schema";
 import { createApiKeys, CreateApiKeysOptions, createPersonalKeys, CreatePersonalKeysOptions } from "./api-keys";
-import { TableClient, createTableClient, invalidBulkBody } from "./table";
-import { createFunctionsClient } from "./functions";
+import { TableClient, createTableClient, invalidBulkBody, unexpectedResponse } from "./table";
+import { createFunctionsClient, payloadBody } from "./functions";
 import { createRpcCall, type RpcCall } from "./rpc";
 import { createPushClient, type PushClient } from "./push";
 import { createStorage } from "./storage";
@@ -60,7 +60,7 @@ export type { CorabaseErrorCode } from "@corabase/types";
 // Query + table types (annotate SDK results; construct via the fluent API).
 export type { CorabaseClientConfig, RealtimeClientOptions, FindParams } from "./transport";
 export type { TableClient, RestoreOptions, TrashClient } from "./table";
-export type { FindResult, SDKTableClient, SDKQueryBuilderInterface, PaginationMeta } from "@corabase/types";
+export type { FindResult, UncountedFindResult, SDKTableClient, SDKQueryBuilderInterface, PaginationMeta } from "@corabase/types";
 
 // Pagination: `iterate()` / `findAll()` parameter types and the error a walk
 // throws instead of quietly returning a truncated answer.
@@ -185,9 +185,11 @@ export type {
     StorageSource,
     ClientStorageSource,
     ClientUploadFileProps,
+    UploadColumnContext,
     UploadFileResult
 } from "@corabase/types";
 export type { OfflineStore, OfflineCacheEntry, OfflineCacheRecord, PendingMutation, MutationRollback } from "./offline-store";
+export type { QueuedMutation } from "./queued-mutation";
 export { MemoryOfflineStore } from "./offline-store";
 
 export interface CreateCorabaseClientOptions extends CorabaseClientConfig {
@@ -289,7 +291,9 @@ type TypedDataLayer<DB> = {
     // `createCorabaseClient<Database>`, to throw UNKNOWN_TABLE (or 404)
     // at runtime. Only the by-slug `table<M>()` overload is kept, and
     // `batch`, without which the result is no `CorabaseClient<DB>`.
-    string extends keyof DB ? CorabaseSdkData : Pick<CorabaseSdkData, "table"> & Pick<CorabaseSdkData<DB>, "batch">
+    // `unknown` is untyped too: it is what `const c: CorabaseClient =
+    // createCorabaseClient(…)` infers, from the annotation's own default.
+    [unknown] extends [DB] ? CorabaseSdkData : string extends keyof DB ? CorabaseSdkData : Pick<CorabaseSdkData, "table"> & Pick<CorabaseSdkData<DB>, "batch">
 );
 
 /**
@@ -299,7 +303,7 @@ type TypedDataLayer<DB> = {
  * capabilities populated and the `data` layer narrowed to provide
  * typed table accessors when a `DB` schema generic is supplied.
  */
-export type CreateCorabaseClientResult<DB = Record<string, unknown>> = Omit<CorabaseClient<DB>, "data" | "email" | "simulate"> & {
+export type CreateCorabaseClientResult<DB = Record<string, unknown>> = Omit<CorabaseClient<DB>, "data" | "email" | "simulate" | "auth"> & {
     /**
      * A client whose data requests run with simulated access — as a role, a
      * uid holding a role, or a service key — for an administrator checking
@@ -342,6 +346,10 @@ export type CreateCorabaseClientResult<DB = Record<string, unknown>> = Omit<Cora
     setOnUnauthorized: (handler: () => Promise<boolean>) => void;
     /** The token the next request would carry, resolved as it would be. */
     resolveToken: () => Promise<string | null>;
+    /** The base URL this client was given, without a trailing slash. */
+    baseUrl: string;
+    /** The path the API is mounted under, `"/api"` unless `apiPath` said otherwise. */
+    apiPath: string;
     auth: ReturnType<typeof createAuth>;
     admin: ReturnType<typeof createAdmin>;
     cron: ReturnType<typeof createCron>;
@@ -364,6 +372,12 @@ export type CreateCorabaseClientResult<DB = Record<string, unknown>> = Omit<Cora
     rpc: RpcCall;
     /** Web Push from the browser: subscribe and unsubscribe through a service worker. Needs `push: true` on the backend. */
     push: PushClient;
+    /**
+     * The realtime connection: {@link CorabaseWebSocket.state} and
+     * {@link CorabaseWebSocket.onStateChange} say where it is. The members only
+     * `CorabaseWebSocketClient` has are this SDK's own plumbing, outside the 1.0
+     * promise.
+     */
     ws?: CorabaseWebSocketClient;
     /**
      * Broadcast and presence channels.
@@ -656,6 +670,7 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
             if (!ws) return;
             if (event === "SIGNED_OUT") {
                 realtimeUid = null;
+                for (const channel of realtimeChannels.values()) channel.accountChanged();
                 // Not permanent: the client stays usable, and a later subscribe
                 // should reconnect anonymously. It also drops what the socket
                 // cached, so none of it is replayed to whoever comes next.
@@ -673,16 +688,17 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
                     // the socket rather than re-authenticate it: a new socket
                     // starts with nothing on the server, authenticates as this
                     // account on open, and re-sends every live subscription and
-                    // channel as it. Only when there was a socket, for the same
-                    // reason as below.
-                    const switched = realtimeUid !== null;
-                    realtimeUid = uid;
-                    const hadSocket = ws.hasSocket;
-                    ws.disconnect();
+                    // channel as it. Not without a socket and anything listened
+                    // to, for the same reason as below.
+                    //
                     // What was asked before anyone was known to be signed in
                     // (a page load, the session still being restored) waits on.
-                    if (switched) ws.refuseQueuedRequests();
-                    if (hadSocket) ws.ensureConnected();
+                    if (realtimeUid !== null) {
+                        ws.refuseQueuedRequests();
+                        for (const channel of realtimeChannels.values()) channel.accountChanged();
+                    }
+                    realtimeUid = uid;
+                    ws.changeIdentity();
                     return;
                 }
                 // Only re-authenticate a socket that already exists. Signing in
@@ -783,6 +799,9 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
         offlineManager.holdScope();
         auth.onAuthStateChange((event, session) => {
             offlineManager.setScope(event === "SIGNED_OUT" ? undefined : session?.user?.uid);
+            // A session comes from the server's answer, so it is there.
+            if (session) offlineManager.serverAnswered();
+            if (event === "SIGNED_IN") offlineManager.credentialsChanged();
         });
         void auth.isInitialized().then(() => {
             const uid = auth.getSession()?.user?.uid;
@@ -800,28 +819,21 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
             // could not. Success announces the session, which confirms the
             // user (or switches to whoever it really is); a refusal means
             // there is no session, and the device is signed out.
-            let confirming = false;
-            const confirm = () => {
-                if (confirming || auth.getSession()) return;
-                confirming = true;
-                auth.refreshSession().catch((error: unknown) => {
+            offlineManager.confirmUserWith(async () => {
+                if (auth.getSession()) return;
+                try {
+                    await auth.refreshSession();
+                } catch (error) {
                     // Not a rate limit or another tab's rotation: those say
                     // nothing about whether there is a session.
                     const refused = error instanceof CorabaseApiError
                         && error.status !== undefined && error.status >= 400 && error.status < 500
                         && error.status !== 408 && error.status !== 425 && error.status !== 429
                         && error.code !== "TOKEN_ALREADY_USED";
-                    if (refused && !auth.getSession()) offlineManager.setScope(undefined);
-                }).finally(() => {
-                    confirming = false;
-                });
-            };
-            offlineManager.api.onStatusChange((status) => {
-                if (status.online && status.unverifiedUser) confirm();
+                    if (!refused) throw error;
+                    if (!auth.getSession()) offlineManager.setScope(undefined);
+                }
             });
-            // A read made while unconfirmed reached the server — the
-            // connection is back even when the status never said it was gone.
-            offlineManager.onReachedUnconfirmed(confirm);
         }
     }
 
@@ -833,13 +845,12 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
      * token does not say whose it is, and a new socket carries nothing the
      * previous identity held — on the server or in this client's cache. It
      * authenticates on open with the token HTTP now sends and re-sends every
-     * live subscription and channel as it. With no socket there is nothing to
-     * do: one opened later authenticates itself.
+     * live subscription and channel as it. With no socket and nothing listened
+     * to there is nothing to do: one opened later authenticates itself.
      */
     function credentialChanged(): void {
-        if (!ws?.hasSocket) return;
-        ws.disconnect();
-        ws.ensureConnected();
+        offlineManager?.credentialsChanged();
+        ws?.changeIdentity();
     }
 
     const tableClients = new Map<string, TableClient<Record<string, unknown>>>();
@@ -887,11 +898,13 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
             })
             : operations;
 
-        return transport.request<BatchResult>("/data/_batch", {
+        const result = await transport.request<BatchResult | undefined>("/data/_batch", {
             method: "POST",
             body: JSON.stringify({ operations: wire }),
             ...(Object.keys(headers).length > 0 ? { headers } : {})
         });
+        if (!Array.isArray(result?.data)) throw unexpectedResponse(undefined, "batch()", result ? 200 : 204, "a `data` list");
+        return result;
     };
 
     const dataTarget = { table, batch } as Record<string, unknown>;
@@ -1102,7 +1115,7 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
             // a function can switch on, and a truthiness test sent none.
             return transport.request<T>(`${prefix}${endpoint}`, {
                 method: "POST",
-                body: payload !== undefined ? JSON.stringify(payload) : undefined
+                body: payload !== undefined ? payloadBody(payload) : undefined
             });
         },
         batch,

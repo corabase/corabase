@@ -1,5 +1,5 @@
 ---
-sourceHash: 94d8da3a93467955
+sourceHash: 07118cc4ee35d78c
 title: Agregaciones y búsqueda
 sidebar_label: Agregaciones y búsqueda
 description: "Cuenta, suma y agrupa con el SDK, filtra dentro de columnas JSON y ejecuta búsquedas vectoriales y de texto completo desde el cliente."
@@ -326,7 +326,7 @@ que sigue siendo exacto.
 
 ### Lo que debes proporcionar
 
-- **pgvector.** Una propiedad `vector` compila a una columna `VECTOR(n)`, y ese
+- **pgvector.** Una columna `vector` compila a una columna `VECTOR(n)`, y ese
   tipo proviene de la extensión `vector`. Corabase la instalará por ti, pero solo
   donde indiques que está permitido:
 
@@ -357,7 +357,7 @@ allí se resolvería frente a una base de datos que nunca podría tener pgvector
 
 `cora db generate` añade ese archivo a la migración que genera, de modo que una
 migración reproducida en una base de datos limpia también construya la columna.
-Un cambio únicamente en la propiedad vectorial no produce ninguna migración,
+Un cambio únicamente en la columna vectorial no produce ninguna migración,
 porque el esquema sobre el que Atlas calcula diferencias no ha cambiado; `db generate`
 lo notificará cuando ocurra.
 
@@ -369,20 +369,19 @@ tabla y reportado al iniciar. Se utiliza coseno porque es con lo que mide
 operador, por lo que una consulta `l2` contra un índice de coseno volverá
 silenciosamente a realizar un escaneo completo.
 
-Ajústalo o desactívalo en la propiedad:
+Ajústalo o desactívalo en la columna:
 
 ```ts
-embedding: {
-    type: "vector",
+embedding: col.vector({
     dimensions: 1536,
     // Defaults: one HNSW index, cosine. Any of these may be omitted.
     index: {
-        method: "hnsw",              // or "ivfflat"
-        distance: ["cosine", "l2"],  // one index each
-        m: 24,                       // hnsw
-        efConstruction: 128          // hnsw
+        method: "hnsw",            // or "ivfflat"
+        metric: ["cosine", "l2"],  // one index each
+        m: 24,                     // hnsw
+        efConstruction: 128        // hnsw
     }
-}
+}),
 ```
 
 `index: false` mantiene deliberadamente el escaneo exacto. Por encima de 2000

@@ -937,7 +937,7 @@ async function sampleRows(
     if (keys.length === 0) return found;
     const rows = await sql.executeSql(
         `SELECT ${keyExpr} AS k,
-                (SELECT json_object_agg(e.key, e.value) FROM json_each_text(row_to_json(t)) e)::text AS r
+                (SELECT json_object_agg(e.key, e.value) FROM json_each_text(row_to_json(t.*)) e)::text AS r
            FROM ${qualified(facts.schema, facts.table)} t
           WHERE ${keyExpr} = ANY($1::text[])`,
         { database, params: [[...keys]] }
@@ -951,7 +951,7 @@ async function firstRows(sql: SQLAdmin, database: string, facts: TableFacts, lim
     const keyExpr = facts.primaryKey.length > 0 ? keyExpression(facts.primaryKey) : "'[]'";
     const rows = await sql.executeSql(
         `SELECT ${keyExpr} AS k,
-                (SELECT json_object_agg(e.key, e.value) FROM json_each_text(row_to_json(t)) e)::text AS r
+                (SELECT json_object_agg(e.key, e.value) FROM json_each_text(row_to_json(t.*)) e)::text AS r
            FROM ${qualified(facts.schema, facts.table)} t
           LIMIT ${Math.floor(limit)}`,
         { database }
@@ -1392,7 +1392,7 @@ export async function mergeDatabaseBranch(
         if (updates.length + inserts.length + deletes.length === 0) continue;
 
         const branchRows = await sql.executeSql(
-            `SELECT ${table.keyExpression} AS k, ${table.hashExpression} AS h, row_to_json(t)::text AS r
+            `SELECT ${table.keyExpression} AS k, ${table.hashExpression} AS h, row_to_json(t.*)::text AS r
                FROM ${qualified(table.facts.schema, table.facts.table)} t
               WHERE ${table.keyExpression} = ANY($1::text[])`,
             { database: diff.branchDatabase, params: [[...updates, ...inserts]] }

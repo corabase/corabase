@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { VirtualTableWhereFilterOp } from "@corabase/ui";
 import { DateTimeField, type DateTimeFieldMode, Select, SelectItem } from "@corabase/ui";
-import { useCustomizationController } from "@corabase/app";
+import { useCustomizationController, useTranslation } from "@corabase/app";
+import { filterOperatorLabel } from "./operator_labels";
 
 interface DateTimeFilterFieldProps {
     name: string,
@@ -19,21 +20,6 @@ interface DateTimeFilterFieldProps {
     operators?: readonly VirtualTableWhereFilterOp[];
 }
 
-const operationLabels: Partial<Record<VirtualTableWhereFilterOp, string>> = {
-    "==": "==",
-    "!=": "!=",
-    ">": ">",
-    "<": "<",
-    ">=": ">=",
-    "<=": "<=",
-    "not-in": "not in",
-    in: "in",
-    "array-contains": "Contains",
-    "array-contains-any": "Any",
-    "is-null": "Is null",
-    "is-not-null": "Is not null"
-};
-
 const multipleSelectOperations = ["array-contains-any", "in"];
 
 export function DateTimeFilterField({
@@ -48,7 +34,8 @@ export function DateTimeFilterField({
 }: DateTimeFilterFieldProps) {
 
     const { locale } = useCustomizationController();
-    let possibleOperations: (keyof typeof operationLabels)[] = isArray
+    const { t } = useTranslation();
+    let possibleOperations: VirtualTableWhereFilterOp[] = isArray
         ? ["array-contains"]
         : ["==", "!=", ">", "<", ">=", "<=", "is-null", "is-not-null"];
 
@@ -109,15 +96,16 @@ export function DateTimeFilterField({
         <div className="flex w-full">
             <div className="w-[100px]">
                 <Select value={operation}
+                    aria-label={`${title ?? name}: ${t("filter_operator")}`}
                     size={"medium"}
                     fullWidth={true}
                     onValueChange={(value) => {
                         updateFilter(value as VirtualTableWhereFilterOp, internalValue);
                     }}
-                    renderValue={(op) => operationLabels[op as keyof typeof operationLabels]}>
+                    renderValue={(op) => filterOperatorLabel(String(op), t)}>
                     {possibleOperations.map((op) => (
                         <SelectItem key={op} value={op}>
-                            {operationLabels[op]}
+                            {filterOperatorLabel(op, t)}
                         </SelectItem>
                     ))}
                 </Select>
@@ -127,6 +115,7 @@ export function DateTimeFilterField({
 
                 <DateTimeField
                     mode={mode}
+                    aria-label={title ?? name}
                     size={"medium"}
                     locale={locale}
                     timezone={timezone}

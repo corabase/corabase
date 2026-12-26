@@ -87,4 +87,25 @@ describe("the schema version across the 0.40 rename", () => {
         expect(computeSchemaVersion([table("posts", { schema: "content" }), users("cora")]))
             .not.toBe(computeSchemaVersion([table("posts"), users("cora")]));
     });
+
+    /**
+     * Whether a `via` can be written through is this framework's verdict on the
+     * tables, not part of them: 1.0 narrowed it, and an unchanged project's
+     * bundle, SDK and database must not read as out of date for it.
+     */
+    it("does not move when only the verdict on a via's writability does", () => {
+        const products = (writable: boolean, on: string): TableDescriptor => table("products", {
+            relations: [{
+                name: "orders", kind: "via", target: "orders", cardinality: "many", writable,
+                steps: [
+                    { table: "order_items", on: { from: "id", to: on } },
+                    { table: "orders", on: { from: "order_id", to: "id" } }
+                ]
+            }]
+        });
+        expect(computeSchemaVersion([products(false, "product_id")])).toBe(computeSchemaVersion([products(true, "product_id")]));
+        expect(computeSchemaVersion([products(false, "item_id")])).not.toBe(computeSchemaVersion([products(false, "product_id")]));
+        // Hashed as a version up to 0.43 hashed it, which is what is stamped.
+        expect(canonicalSchemaPayload([products(false, "product_id")])).toContain("\"writable\":true");
+    });
 });

@@ -43,8 +43,10 @@ import {
     type StoredObjectRange,
     type StoredObjectStream
 } from "./types";
-import { folderKey, listingPrefix } from "./keys";
+import { folderKey, listingPrefix, unknownPageToken } from "./keys";
+import { fromHeaderValue, toHeaderValue } from "./header-metadata";
 import { meteredChunks } from "./streams";
+import { currentStoreSignal, fetchUntilStalled, STORE_LIMITS } from "./store-calls";
 import { ApiError } from "../api/errors";
 import { validateUploadedFile } from "./upload-validation";
 import type {
@@ -137,11 +139,6 @@ function bodyOf(buffer: Buffer): Uint8Array<ArrayBuffer> {
         : new Uint8Array(buffer);
 }
 
-/** A metadata value as a header can carry it: printable ASCII as is, anything else percent-encoded. */
-function headerSafe(value: string): string {
-    return /^[\x20-\x7e]*$/.test(value) ? value : encodeURIComponent(value);
-}
-
 export class PlatformStorageController implements StorageController {
     private readonly config: PlatformStorageConfig;
     private readonly fetchImpl: typeof fetch;
@@ -186,6 +183,7 @@ export class PlatformStorageController implements StorageController {
         const url = `${this.config.brokerUrl.replace(/\/+$/, "")}/api/storage-broker/v1/${encodeURIComponent(this.config.projectId)}/sign`;
         const body = JSON.stringify({ source: this.config.source,
 ops });
+        const leaving = currentStoreSignal();
         let response: Response | undefined;
         for (let attempt = 0; attempt < 2; attempt++) {
             try {
@@ -193,10 +191,14 @@ ops });
                     method: "POST",
                     headers: { "content-type": "application/json",
 authorization: `Bearer ${this.config.serviceKey}` },
-                    body
+                    body,
+                    signal: AbortSignal.any([
+                        AbortSignal.timeout(STORE_LIMITS.idleMs),
+                        ...(leaving ? [leaving] : [])
+                    ])
                 });
             } catch (error) {
-                if (attempt === 1) throw unavailable(`the broker could not be reached: ${error instanceof Error ? error.message : String(error)}`);
+                if (attempt === 1 || leaving?.aborted) throw unavailable(`the broker could not be reached: ${error instanceof Error ? error.message : String(error)}`);
                 await this.sleep(500);
                 continue;
             }
@@ -269,17 +271,12 @@ usableUntil });
      * Send a signed request. A 403 on a cached read URL — expired by the
      * store's clock, or revoked by a key rotation — re-signs once.
      */
-    private async send(signed: SignedRequest, init: { body?: BodyInit; headers?: Record<string, string> } = {}): Promise<Response> {
-        try {
-            return await this.fetchImpl(signed.url, {
-                method: signed.method,
-                headers: { ...signed.headers,
-...(init.headers ?? {}) },
-                ...(init.body !== undefined ? { body: init.body } : {})
-            });
-        } catch (error) {
-            throw unavailable(`the object store could not be reached: ${error instanceof Error ? error.message : String(error)}`);
-        }
+    private async send(signed: SignedRequest, init: { body?: Uint8Array<ArrayBuffer> | string; headers?: Record<string, string> } = {}): Promise<Response> {
+        return fetchUntilStalled(this.fetchImpl, signed.url, {
+            method: signed.method,
+            headers: { ...signed.headers, ...(init.headers ?? {}) },
+            ...(init.body !== undefined ? { body: init.body } : {})
+        }, error => unavailable(`the object store could not be reached: ${error instanceof Error ? error.message : String(error)}`));
     }
 
     private async sendRead(op: "get" | "head", key: string, headers: Record<string, string> = {}): Promise<Response> {
@@ -441,7 +438,7 @@ uploadId });
         for (const [name, value] of Object.entries(metadata)) {
             const header = name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+/, "").slice(0, 64);
             if (!header || value === undefined || value === null) continue;
-            flattened[header] = headerSafe(typeof value === "string" ? value : JSON.stringify(value));
+            flattened[header] = toHeaderValue(typeof value === "string" ? value : JSON.stringify(value));
         }
         return flattened;
     }
@@ -463,7 +460,7 @@ metadata };
         if (!response.ok) throw await this.storeFailure(response, `reading ${key}`);
         const customMetadata: Record<string, string> = {};
         response.headers.forEach((value, name) => {
-            if (name.startsWith("x-amz-meta-")) customMetadata[name.slice("x-amz-meta-".length)] = value;
+            if (name.startsWith("x-amz-meta-")) customMetadata[name.slice("x-amz-meta-".length)] = fromHeaderValue(value);
         });
         return {
             bucket: "default",
@@ -541,7 +538,10 @@ key }));
             ...(options?.pageToken ? { continuationToken: options.pageToken } : {})
         });
         const response = await this.send(signed);
-        if (!response.ok) throw await this.storeFailure(response, `listing ${prefix || "/"}`);
+        if (!response.ok) {
+            const failure = await this.storeFailure(response, `listing ${prefix || "/"}`);
+            throw options?.pageToken && response.status === 400 ? unknownPageToken(options.pageToken) : failure;
+        }
         const xml = await response.text();
         const strip = signed.prefix ?? "";
         const relative = (absolute: string): string | undefined => (absolute.startsWith(strip) ? absolute.slice(strip.length) : undefined);

@@ -17,6 +17,7 @@
 import chalk from "chalk";
 import { isIlikeSearchable } from "@corabase/common";
 import type { TableDescriptor } from "@corabase/types";
+import { connectTimeoutMs } from "../cli-helpers";
 import { loadTables } from "./load-tables";
 import { buildTableSearchColumnSpec } from "./search-column";
 
@@ -116,7 +117,8 @@ export function formatUnindexedSearches(findings: (IlikeSearchedTable & { rows: 
 export async function runSearchScaleCheck(schemaDir: string, databaseUrl?: string): Promise<void> {
     if (!databaseUrl) return;
     const { Client } = await import("pg");
-    const client = new Client({ connectionString: databaseUrl });
+    const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: connectTimeoutMs(databaseUrl) });
+    client.on("error", () => undefined);
     try {
         const candidates = ilikeSearchedTables((await loadTables(schemaDir)).map(table => table.descriptor));
         if (candidates.length === 0) return;

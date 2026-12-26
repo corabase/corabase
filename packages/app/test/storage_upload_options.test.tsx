@@ -61,7 +61,7 @@ describe("useStorageUploadController — what an upload carries", () => {
     it("names the property the file is for", async () => {
         const [call] = await uploadThrough({ type: "string", storage: { storagePath: "avatars" } }, "users");
 
-        expect(call.context).toEqual({ collection: "users", property: "avatar" });
+        expect(call.context).toEqual({ table: "users", column: "avatar", collection: "users", property: "avatar" });
         expect(call.public).toBeUndefined();
     });
 });

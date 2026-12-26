@@ -1,22 +1,35 @@
 
 type RowCustomView<M extends Record<string, unknown> = Record<string, unknown>> = { key: string; [key: string]: unknown };
 import { getCollectionPathsCombinations, removeInitialAndTrailingSlashes } from "./navigation_utils";
+import { splitDataPath } from "@corabase/common";
 import { getSubcollections } from "@corabase/cms-types";
 import type { AdminCollection } from "@corabase/cms-types";
+import { withOldNames } from "@corabase/cms-types";
 
+const ROW_ID = { entityId: "rowId" } as const;
+
+/**
+ * What a path of the admin's leads to, one entry for each step.
+ *
+ * @outsidePromise How the admin panel reads its own addresses.
+ */
 export type NavigationViewInternal<M extends Record<string, unknown> = Record<string, unknown>> =
     | NavigationViewRowInternal<M>
     | NavigationViewCollectionInternal<M>
     | NavigationViewRowCustomInternal<M>;
 
+/** @outsidePromise How the admin panel reads its own addresses. */
 export interface NavigationViewRowInternal<M extends Record<string, unknown>> {
     type: "entity";
+    rowId: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId: string | number;
     slug: string;
     path: string;
     parentCollection: AdminCollection<M>;
 }
 
+/** @outsidePromise How the admin panel reads its own addresses. */
 export interface NavigationViewCollectionInternal<M extends Record<string, unknown>> {
     type: "collection";
     id: string;
@@ -25,10 +38,13 @@ export interface NavigationViewCollectionInternal<M extends Record<string, unkno
     collection: AdminCollection<M>;
 }
 
+/** @outsidePromise How the admin panel reads its own addresses. */
 export interface NavigationViewRowCustomInternal<M extends Record<string, unknown>> {
     type: "custom_view";
     slug: string;
     path: string;
+    rowId: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId: string | number;
     view: RowCustomView<M>;
 }
@@ -69,15 +85,15 @@ export function getNavigationEntriesFromPath(props: {
             const restOfThePath = removeInitialAndTrailingSlashes(removeInitialAndTrailingSlashes(path).replace(subpathCombination, ""));
             const nextSegments = restOfThePath.length > 0 ? restOfThePath.split("/") : [];
             if (nextSegments.length > 0) {
-                const entityId = nextSegments[0];
-                const path = collectionPath + "/" + entityId;
-                result.push({
+                const [entityId] = splitDataPath(nextSegments[0]);
+                const path = collectionPath + "/" + nextSegments[0];
+                result.push(withOldNames("getNavigationEntriesFromPath", {
                     type: "entity",
-                    entityId,
+                    rowId: entityId,
                     slug: collectionPath,
                     path,
                     parentCollection: collection
-                });
+                }, ROW_ID));
                 if (nextSegments.length > 1) {
                     const newPath = nextSegments.slice(1).join("/");
                     if (!collection) {
@@ -90,13 +106,13 @@ export function getNavigationEntriesFromPath(props: {
                         .find((entry) => entry.key === newPath);
                     const subcollections = getSubcollections(collection);
                     if (customView) {
-                        result.push({
+                        result.push(withOldNames("getNavigationEntriesFromPath", {
                             type: "custom_view",
                             slug: collectionPath,
-                            entityId: entityId,
+                            rowId: entityId,
                             path: path + "/" + customView.key,
                             view: customView
-                        });
+                        }, ROW_ID));
                     } else if (subcollections) {
                         result.push(...getNavigationEntriesFromPath({
                             path: newPath,

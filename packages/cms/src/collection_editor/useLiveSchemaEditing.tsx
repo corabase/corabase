@@ -141,6 +141,16 @@ export function useLiveSchemaEditing(options: UseLiveSchemaEditingOptions): Live
     // overload, and omitting it is an error rather than a default.
     const probe = useRef<{ key: unknown[]; promise: Promise<LiveSchemaStatus> } | undefined>(undefined);
 
+    /**
+     * The refusal of a change made against a schema that is not there any more.
+     * Nothing in the dialog can get past it, so closing it is not the person
+     * calling the change off: the caller gets the reason, to load it again.
+     */
+    const stale = useRef<LiveSchemaError | undefined>(undefined);
+    const noteStale = (err: unknown) => {
+        stale.current = err instanceof LiveSchemaError && err.code === "SCHEMA_EDIT_STALE_FILE" ? err : undefined;
+    };
+
     /** Which review a plan response belongs to. See `reviewChange`. */
     const reviewToken = useRef(0);
 
@@ -181,6 +191,7 @@ export function useLiveSchemaEditing(options: UseLiveSchemaEditingOptions): Live
             if (token === reviewToken.current) setPlan(answer);
         } catch (err: unknown) {
             if (token !== reviewToken.current) return;
+            noteStale(err);
             setPlanError(
                 err instanceof LiveSchemaError || err instanceof Error
                     ? err.message
@@ -191,6 +202,7 @@ export function useLiveSchemaEditing(options: UseLiveSchemaEditingOptions): Live
 
     const onRetry = useCallback(() => {
         if (!pending) return;
+        stale.current = undefined;
         setPlanError(undefined);
         setPlan(undefined);
         void requestPlan(pending.change);
@@ -222,6 +234,7 @@ export function useLiveSchemaEditing(options: UseLiveSchemaEditingOptions): Live
             // describe the *previous* change while the reader believes it
             // describes this one, and the SQL on screen would be for something
             // they are not confirming.
+            stale.current = undefined;
             setPlan(undefined);
             setPlanError(undefined);
             setResult(undefined);
@@ -250,6 +263,7 @@ export function useLiveSchemaEditing(options: UseLiveSchemaEditingOptions): Live
                 setPending(undefined);
             },
             (err: unknown) => {
+                noteStale(err);
                 setApplying(false);
                 setApplyError(err instanceof Error ? err.message : String(err));
             }
@@ -277,6 +291,7 @@ export function useLiveSchemaEditing(options: UseLiveSchemaEditingOptions): Live
                 setPending(undefined);
             },
             (err: unknown) => {
+                noteStale(err);
                 setApplying(false);
                 setApplyError(err instanceof Error ? err.message : String(err));
             }
@@ -306,7 +321,7 @@ export function useLiveSchemaEditing(options: UseLiveSchemaEditingOptions): Live
         clear();
         // A dialog showing a result has already resolved; closing it is not a
         // cancellation of anything.
-        if (settle && !result) settle.reject(new SchemaChangeCancelled());
+        if (settle && !result) settle.reject(stale.current ?? new SchemaChangeCancelled());
     }, [applying, pending, result, clear]);
 
     // Not even a Suspense boundary until there is something to review — the

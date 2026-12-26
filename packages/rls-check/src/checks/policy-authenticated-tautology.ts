@@ -1,16 +1,16 @@
 import type { Check, DbPolicy, DbSnapshot, Finding } from "../types";
 
 import {
-    callerIdCall,
+    callerIdCallFor,
     finding,
     isCorabaseManagedPolicy,
     listAnd,
     managedPolicyFix,
     policyReachedBy,
-    qi,
-    qrel
+    qi
 } from "./util";
-import { callerIdOnlyClause, signedInRoleOnlyClause } from "./policy-anonymous-tautology";
+import { clauseExpr, flaggedClauses, scopeToOwnerFix, type Clause } from "./owner-scope";
+import { admitsSignedInCallers, callerIdOnlyClause, signedInRoleOnlyClause } from "./policy-anonymous-tautology";
 import { unconditionalReading } from "./policy-always-true";
 
 const ID = "policy-authenticated-tautology";
@@ -54,7 +54,6 @@ export const policyAuthenticatedTautology: Check = {
         "signed-out callers correctly and scopes no rows between accounts.",
 
     run(snapshot: DbSnapshot): Finding[] {
-        const uidCall = callerIdCall(snapshot);
         const findings: Finding[] = [];
 
         for (const policy of snapshot.policies) {
@@ -63,21 +62,24 @@ export const policyAuthenticatedTautology: Check = {
 
             const exposed = policyReachedBy(snapshot, policy);
             if (exposed.length === 0) continue;
+            const uidCall = callerIdCallFor(snapshot, policy);
 
             const usingRole = signedInRoleOnlyClause(policy.using);
             const checkRole = signedInRoleOnlyClause(policy.withCheck);
             if (usingRole || checkRole) {
-                findings.push(roleOnlyFinding(snapshot, policy, usingRole, checkRole, uidCall));
+                findings.push(roleOnlyFinding(snapshot, policy, usingRole, checkRole));
                 continue;
             }
 
-            const usingMatch = callerIdOnlyClause(policy.using);
-            const checkMatch = callerIdOnlyClause(policy.withCheck);
+            const usingMatch = callerIdOnlyClause(policy.using, snapshot);
+            const checkMatch = callerIdOnlyClause(policy.withCheck, snapshot);
 
-            const clauses: string[] = [];
-            if (usingMatch?.guardsSentinel) clauses.push("USING");
-            if (checkMatch?.guardsSentinel) clauses.push("WITH CHECK");
+            const clauses = flaggedClauses(policy, (e) => admitsSignedInCallers(e, snapshot, policy));
             if (clauses.length === 0) continue;
+            if (!usingMatch?.guardsSentinel && !checkMatch?.guardsSentinel) {
+                findings.push(evaluatedFinding(snapshot, policy, clauses));
+                continue;
+            }
 
             const shape = (usingMatch?.guardsSentinel ? usingMatch.shape : checkMatch?.shape) ?? "the caller id";
             // `policy.registered()`: the same finding, one notch narrower —
@@ -116,12 +118,15 @@ export const policyAuthenticatedTautology: Check = {
                             "scope the rule to the row rather than to the existence of a session — " +
                             "an `ownerField`, or a `condition` naming the group whose members may share rows"
                         )
-                        : "-- Scope the policy to the row, rather than to the existence of a session:\n" +
-                        `ALTER POLICY ${qi(policy.name)} ON ${qrel(policy.schema, policy.table)}\n` +
-                        `    USING (user_id = ${uidCall});\n` +
+                        : scopeToOwnerFix(snapshot, policy, clauses, {
+                            intro: "Scope the policy to the row, rather than to the existence of a session",
+                            introWithoutColumn:
+                                "Scope the policy to the row, rather than to the existence of a session,\n" +
+                                "-- naming the column that holds its owner"
+                        }) +
                         "-- Or, where members of a shared group really may see each other's rows, say\n" +
                         "-- which group:\n" +
-                        `--     USING (EXISTS (SELECT 1 FROM memberships m\n` +
+                        `--     ${clauses[0]} (EXISTS (SELECT 1 FROM memberships m\n` +
                         `--                    WHERE m.org_id = ${qi(policy.table)}.org_id AND m.user_id = ${uidCall}));\n` +
                         "-- If the table genuinely is readable by every account, keep this policy and\n" +
                         `-- skip the finding: rls-check --skip ${ID}`
@@ -134,6 +139,54 @@ export const policyAuthenticatedTautology: Check = {
 };
 
 /**
+ * The finding for a clause that comes out true for every signed-in caller
+ * without being written as either shape above: `auth.role() IN ('authenticated',
+ * 'service_role')`, `coalesce(auth.uid()::text, '') <> ''`.
+ */
+function evaluatedFinding(snapshot: DbSnapshot, policy: DbPolicy, clauses: Clause[]): Finding {
+    const { severity, gate } = unconditionalReading(snapshot, policy, clauses);
+    // The same split as the recognised shapes: a test of the role alone is
+    // `TO authenticated USING (true)`, a test of the id is this check's `high`.
+    const testsId = clauses.some((clause) => /\buid\s*\(|'sub'|claim\.sub'|'app\.u/i.test(clauseExpr(policy, clause) ?? ""));
+
+    return finding({
+        id: ID,
+        severity: gate || !testsId ? severity : "high",
+        confidence: "heuristic",
+        title:
+            `Policy "${policy.name}" on ${policy.schema}.${policy.table} admits every signed-in caller ` +
+            `to every row`,
+        target: { schema: policy.schema, table: policy.table, policy: policy.name },
+        detail:
+            `Read with the identity of any account that signs in, the ${listAnd(clauses)} expression of this ` +
+            `${policy.command} policy is true. It keeps signed-out callers out, compares nothing to a column, and so ` +
+            `every row satisfies it for every account.` +
+            (gate
+                ? ` The ${gate.name} also ${gate.verb} to this command, ANDed after it, so access may ` +
+                  `still be gated — verify that it covers the rows you expect.`
+                : ""),
+        impact:
+            "Any user with an account reaches every row this policy covers, including rows belonging " +
+            "to other users and other tenants. Where registration is open, \"any user with an account\" " +
+            "is anybody who fills in a form.",
+        fix: isCorabaseManagedPolicy(snapshot, policy)
+            ? managedPolicyFix(
+                policy,
+                "scope the rule to the row rather than to the existence of a session — an `ownerField`, or a " +
+                "`condition` naming the group whose members may share rows"
+            )
+            : scopeToOwnerFix(snapshot, policy, clauses, {
+                intro: "Scope the policy to the row, dropping the part every signed-in caller satisfies",
+                introWithoutColumn:
+                    "Scope the policy to the row, dropping the part every signed-in caller satisfies,\n" +
+                    "-- and name the column that holds its owner"
+            }) +
+            "-- If the table genuinely is readable by every account, keep this policy and\n" +
+            `-- skip the finding: rls-check --skip ${ID}`
+    });
+}
+
+/**
  * `auth.role() = 'authenticated'` and its spellings: every signed-in caller,
  * every row — graded exactly as `TO authenticated USING (true)` is.
  */
@@ -141,12 +194,9 @@ function roleOnlyFinding(
     snapshot: DbSnapshot,
     policy: DbPolicy,
     usingRole: { shape: string } | null,
-    checkRole: { shape: string } | null,
-    uidCall: string
+    checkRole: { shape: string } | null
 ): Finding {
-    const clauses: string[] = [];
-    if (usingRole) clauses.push("USING");
-    if (checkRole) clauses.push("WITH CHECK");
+    const clauses = flaggedClauses(policy, (e) => admitsSignedInCallers(e, snapshot, policy));
     const shape = (usingRole ?? checkRole)!.shape;
     const { severity, gate } = unconditionalReading(snapshot, policy, clauses);
 
@@ -177,9 +227,12 @@ function roleOnlyFinding(
                 "scope the rule to the row rather than to the caller's role — an `ownerField`, or a " +
                 "`condition` naming the group whose members may share rows"
             )
-            : "-- Scope the policy to the row, rather than to the caller's role:\n" +
-            `ALTER POLICY ${qi(policy.name)} ON ${qrel(policy.schema, policy.table)}\n` +
-            `    ${clauses.includes("USING") ? "USING" : "WITH CHECK"} (user_id = ${uidCall});\n` +
+            : scopeToOwnerFix(snapshot, policy, clauses, {
+                intro: "Scope the policy to the row, rather than to the caller's role",
+                introWithoutColumn:
+                    "Scope the policy to the row, rather than to the caller's role, naming the\n" +
+                    "-- column that holds its owner"
+            }) +
             "-- If the table genuinely is readable by every account, keep this policy and\n" +
             `-- skip the finding: rls-check --skip ${ID}`
     });

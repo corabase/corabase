@@ -19,7 +19,7 @@
  * Requires Docker.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { pgTable, varchar } from "drizzle-orm/pg-core";
@@ -28,6 +28,7 @@ import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.
 import { PostgresBackendDriver } from "../../src/PostgresBackendDriver.js";
 import { FixtureTableRegistry } from "../helpers/tables";
 import { RealtimeService, type SubscriptionAuthContext } from "../../src/services/realtimeService.js";
+import { PipelinedQuery } from "../../src/pipelined-transaction.js";
 import { provisionWalPublication } from "../../src/services/cdc/wal-cdc.js";
 import { ensureAppRole, CORABASE_USER_ROLE } from "../../src/security/rls-enforcement.js";
 
@@ -71,12 +72,20 @@ async function waitFor(fn: () => boolean, timeoutMs = 10_000, stepMs = 50): Prom
     }
 }
 
+/** The statements one `client.query` call sends: several for a pipelined batch. */
+function statementsOf(query: unknown): string[] {
+    if (query instanceof PipelinedQuery) return query.statements.map(({ text }) => text.trim());
+    if (typeof query === "string") return [query.trim()];
+    return query !== null && typeof query === "object" && "text" in query ? [String(query.text).trim()] : [];
+}
+
 const settle = (ms = 1500) => new Promise((r) => setTimeout(r, ms));
 
 describe("realtime fan-out under RLS (E2E)", () => {
     let container: PgContainer;
     let admin: pg.Client;
     let pool: pg.Pool;
+    const poolClients = new Set<unknown>();
     let realtime: RealtimeService;
     let driver: PostgresBackendDriver;
     const alice: CollectingSocket[] = [];
@@ -118,6 +127,7 @@ describe("realtime fan-out under RLS (E2E)", () => {
                 WITH CHECK (owner = current_setting('app.uid', true));
         `);
         pool = new pg.Pool({ connectionString: container.connectionString });
+        pool.on("connect", (client) => poolClients.add(client));
         const runSql = async (text: string) => (await pool.query(text)).rows as Record<string, unknown>[];
         await ensureAppRole(runSql, ["public"]);
 
@@ -190,5 +200,107 @@ describe("realtime fan-out under RLS (E2E)", () => {
         await waitFor(() => [...alice, aliceFiltered].every((ws) => ws.messages.length > 0));
         await settle();
         for (const ws of [...alice, aliceFiltered, bobSpy]) expect(ws.saw("moved-to-bob")).toBe(false);
+    });
+
+    it.each(["PATCH", "DELETE"])("a %s that waited for another writer names the row that writer left, so the list it moved to looks again", async (method) => {
+        const id = `n-race-${method}`;
+        await admin.query("INSERT INTO public.notes (id, owner, body) VALUES ($1, 'alice', 'raced')", [id]);
+        await waitFor(() => [...alice, aliceFiltered].every((ws) => ws.saw(id)));
+        await settle();
+        const announced = vi.spyOn(realtime, "notifyUpdate");
+        try {
+            await admin.query("BEGIN");
+            await admin.query("UPDATE public.notes SET owner = 'bob' WHERE id = $1", [id]);
+            const written = method === "PATCH"
+                ? driver.save({ path: "notes", id, values: { body: "after" }, status: "existing" })
+                : driver.delete({ row: { id, path: "notes" } });
+            await settle(300);
+            await admin.query("COMMIT");
+            await written;
+            const image = announced.mock.calls.find((call) => call[1] === id && call[5] === "app")?.[6];
+            expect(image).toMatchObject({
+                before: { owner: "bob", body: "raced" },
+                after: method === "PATCH" ? { owner: "bob", body: "after" } : null
+            });
+            // What it asked for is not the next test's to count.
+            await settle();
+        } finally {
+            announced.mockRestore();
+        }
+    });
+
+    it.each(["bulk PATCH", "update by filter", "delete by filter", "upsert"])("so does a %s", async (write) => {
+        const ids = [1, 2].map((i) => `n-race-${write.replace(/ /g, "-")}-${i}`);
+        await admin.query("INSERT INTO public.notes (id, owner, body) SELECT unnest($1::text[]), 'alice', 'raced'", [ids]);
+        await waitFor(() => [...alice, aliceFiltered].every((ws) => ws.saw(ids[1])));
+        await settle();
+        const announced = vi.spyOn(realtime, "notifyUpdate");
+        const filter = { id: ["in", ids] as ["in", string[]] };
+        try {
+            await admin.query("BEGIN");
+            await admin.query("UPDATE public.notes SET owner = 'bob' WHERE id = $1", [ids[1]]);
+            const written = write === "bulk PATCH" ? driver.updateMany({ path: "notes", updates: ids.map((id) => ({ id, values: { body: "after" } })) })
+                : write === "update by filter" ? driver.updateWhere({ path: "notes", filter, values: { body: "after" } })
+                    : write === "delete by filter" ? driver.deleteWhere({ path: "notes", filter })
+                        : driver.save({ path: "notes", values: { id: ids[1], body: "after" }, status: "new", upsert: true });
+            await settle(300);
+            await admin.query("COMMIT");
+            await written;
+            const image = announced.mock.calls.find((call) => call[1] === ids[1] && call[5] === "app")?.[6];
+            expect(image).toMatchObject({ before: { owner: "bob" }, after: write === "delete by filter" ? null : { owner: "bob", body: "after" } });
+            await settle();
+        } finally {
+            announced.mockRestore();
+        }
+    });
+
+    it("two writes of the same rows at once, named in opposite orders or found by different filters, wait for each other", async () => {
+        const N = 1_500;
+        // Stored in an order that is not the key's.
+        await admin.query("INSERT INTO public.notes (id, owner, body) SELECT 'lock-' || i, 'alice', 'lock' FROM generate_series(1, $1::int) i ORDER BY md5(i::text)", [N]);
+        await settle();
+        expect(realtime.listFilterFields("notes")).toEqual(["owner"]);
+        const asAlice = () => driver.withAuth({ uid: "alice", roles: ["user"], displayName: null, email: null, photoURL: null, providerId: "test", isAnonymous: false });
+        const updates = Array.from({ length: 900 }, (_, i) => ({ id: `lock-${i + 1}`, values: { body: "lock" } }));
+        for (let round = 0; round < 8; round++) {
+            const [one, other] = [await asAlice(), await asAlice()];
+            const [forward, backward] = await Promise.all([
+                one.updateMany({ path: "notes", updates }),
+                other.updateMany({ path: "notes", updates: [...updates].reverse() })
+            ]);
+            expect([forward.length, backward.length]).toEqual([900, 900]);
+            const [byOwner, byBody] = await Promise.all([
+                one.updateWhere({ path: "notes", filter: { owner: ["==", "alice"], body: ["==", "lock"] }, values: { body: "lock" } }),
+                other.updateWhere({ path: "notes", filter: { body: ["in", ["lock", "other"]] }, values: { body: "lock" } })
+            ]);
+            expect([byOwner.length, byBody.length]).toEqual([N, N]);
+        }
+        await admin.query("DELETE FROM public.notes WHERE id LIKE 'lock-%'");
+        await settle();
+    }, 120_000);
+
+    it("a write costs each list it reaches its queries, with the identity in front of them and no BEGIN or COMMIT", async () => {
+        clearAll();
+        const batches: string[][] = [];
+        const send = pg.Client.prototype.query;
+        const spy = vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: pg.Client, ...args: unknown[]) {
+            if (poolClients.has(this)) batches.push(statementsOf(args[0]));
+            return Reflect.apply(send, this, args);
+        });
+        try {
+            await admin.query(`INSERT INTO public.notes (id, owner, body) VALUES ('n-cost', 'alice', 'what-it-costs')`);
+            await waitFor(() => [...alice, aliceFiltered].every((ws) => ws.saw("what-it-costs")));
+            await settle();
+        } finally {
+            spy.mockRestore();
+        }
+
+        const sent = batches.flat();
+        expect(sent.filter((text) => /^(begin|start transaction|commit)/i.test(text))).toEqual([]);
+        // Three sockets of one person are one list. Bob's own filter cannot
+        // match the row, so four lists are read: two of Alice's, two of Bob's.
+        const pages = batches.filter((batch) => batch.some((text) => /from "notes"/i.test(text) && !/count\(/i.test(text)));
+        expect(pages).toHaveLength(4);
+        for (const batch of pages) expect(batch[0]).toContain("set_config");
     });
 });

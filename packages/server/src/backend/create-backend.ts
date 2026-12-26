@@ -53,7 +53,8 @@ import {
     type TableDescriptor,
     type TableHooks
 } from "@corabase/types";
-import { createDataSourceRegistry, resolveDataSource, buildSdkData, buildRoutedSdkData, createAccessorSlugResolver, policyTableFromDescriptor, tableEffectiveRules, warnOnTableDdl, listProjectCode } from "@corabase/common";
+import { browserOnlyMembers } from "./browser-only-members";
+import { createDataSourceRegistry, resolveDataSource, buildSdkData, buildRoutedSdkData, createAccessorSlugResolver, warnOnTableDdl, listProjectCode } from "@corabase/common";
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import nodePath from "node:path";
@@ -79,12 +80,14 @@ import {
     provisionTablePolicies,
     provisionTableSchema,
     PROVISIONING_OFF_NOTICE,
+    ProvisioningLocks,
     PROVISIONING_OFF_SKIP_REASON,
     verifyProvisioningConnection
 } from "../boot/provision";
 import { enforceSchemaStamp, resolveSchemaMismatchPolicy } from "../boot/schema-stamp";
 import { DEFAULT_DRIVER_ID, DefaultDriverRegistry, DriverRegistry } from "../services/driver-registry";
-import { createRequestDriverResolver } from "../services/request-driver";
+import { createRequestDriverResolver, driverForDatabaseKey } from "../services/request-driver";
+import { routeByTable } from "../services/routed-driver";
 import { createRoutedRealtimeService } from "../services/routed-realtime-service";
 
 import { RestApiGenerator } from "../api/rest/api-generator";
@@ -98,6 +101,7 @@ import { withBackendServiceKey } from "../auth/adapter-service-key";
 import { ApiError, errorHandler } from "../api/errors";
 import { createSchemaDriftDetector } from "../api/schema-drift";
 import { installRootErrorHandler, installUnmatchedApiEnvelope } from "../api/root-error-handler";
+import { answerThrownValues } from "../api/thrown-values";
 import { recordMountPath } from "../api/mount-path";
 import type { HonoEnv } from "../api/types";
 import { logger, setLogLevel } from "../utils/logger";
@@ -130,11 +134,13 @@ import {
     type RolesStore,
     type CronJobsStore
 } from "../baas";
+import { grantsUnfilteredReads } from "../baas/advisor-grade";
+import { announcesDdl, missingBaasCatalogTables } from "../baas/catalog-ddl";
 import { dbAdminRoutes } from "../baas/db-admin-routes";
-import { LEGACY_WEBHOOK_DELIVERY_TASK, WebhookDispatcher, WEBHOOK_DELIVERY_TASK, type QueuedWebhookDelivery } from "../services/webhook-service";
+import { isCorabaseOwnTable, LEGACY_WEBHOOK_DELIVERY_TASK, WebhookDispatcher, WEBHOOK_DELIVERY_TASK, type QueuedWebhookDelivery } from "../services/webhook-service";
 import { loadOpenApiGenerator, mountOpenApiDocs, type OpenApiDocsAudience, type OpenApiGenerator } from "../init/docs";
 import { createHealthCheck } from "../init/health";
-import { createShutdown } from "../init/shutdown";
+import { createShutdown, watchConnections } from "../init/shutdown";
 import { createLiveSchemaRoutes, noRepositoryOff, readAccountIdentity } from "../api/live-schema-routes";
 import { uiConfigBounds } from "../ui-config/ui-config-bounds";
 import { deprecatedAlias } from "../api/mount";
@@ -209,16 +215,19 @@ import { readOnlyAuthorizeData, storageRateLimitCost } from "../storage/routes";
 import type { ApiKeyStore } from "../auth/api-keys/api-key-store";
 import { createApiKeyStore } from "../auth/api-keys/api-key-store";
 import { createApiKeyRoutes, createPersonalKeyRoutes } from "../auth/api-keys/api-key-routes";
+import { createAccountProof } from "../auth/reauthentication";
 import { createApiKeyPreAuth, createFunctionScopeGuard, createTusScopeGuard, resolveApiKey } from "../auth/api-keys/api-key-middleware";
 import type { KeyTargets } from "../auth/api-keys/key-grant";
 import { createPlatformTokenPreAuth, platformTokensFromEnv } from "../auth/platform-token";
 import { createRequireAuth } from "../auth/middleware";
+import { bodyFirst } from "../api/receive-body";
 import { getScopes } from "../functions/context";
 import { accessModelFromAuthTable, keyOwnerResolverFor, requireScope, requireScopeByMethod, type AccessControl, type KeyOwnerResolver } from "../auth/access";
 import { createScopeRoutes } from "../auth/scope-routes";
 import { admittedScopesOf } from "../functions/admitted-scopes";
+import { mountableApp } from "../functions/hono-like";
 import { verifyCredentialAgainst, type VerifiedCredential } from "../auth/verify-credential";
-import { AUTH_CONFIG_LIMIT, createAuthLimiters, createDataRateLimiter, createDataRateLimitCheck, DEFAULT_FUNCTIONS_ANONYMOUS_LIMIT, requestClientAddress, type DataRateLimitConfig } from "../auth/rate-limiter";
+import { AUTH_CONFIG_LIMIT, createAuthLimiters, createDataRateLimiter, createDataRateLimitCheck, DEFAULT_FUNCTIONS_ANONYMOUS_LIMIT, clientAddressReader, type DataRateLimitConfig } from "../auth/rate-limiter";
 import { MemoryRateLimitStore } from "../auth/rate-limit-store";
 import { createSqlRateLimitStore } from "../auth/sql-rate-limit-store";
 import { resolveRateLimitStoreKind } from "../auth/resolve-rate-limit-store";
@@ -504,6 +513,8 @@ export interface CorabaseBackend {
 
 /** Where the backend's own control plane is laid out, for `fetch` and the in-process client. */
 const IN_PROCESS_BASE_PATH = "/api";
+/** The longest a reload that keeps failing waits before the next try. */
+const RELOAD_RETRY_MAX_MS = 30_000;
 
 /**
  * Type guard to detect whether `database` is a `DatabaseAdapter`.
@@ -570,6 +581,9 @@ export function wrapDatabaseAdapter(dbAdapter: DatabaseAdapter): BackendBootstra
         initializeWebsockets: dbAdapter.initializeWebsockets,
         verifyConnection: dbAdapter.verifyConnection
             ? (driverResult) => dbAdapter.verifyConnection!(driverResult)
+            : undefined,
+        holdProvisioningLock: dbAdapter.holdProvisioningLock
+            ? (driverResult, boot) => dbAdapter.holdProvisioningLock!(driverResult, boot)
             : undefined,
         ensureTableSchema: dbAdapter.ensureTableSchema
             ? (collections, driverResult, log) =>
@@ -685,13 +699,16 @@ function resolveProvision(provision: boolean | ProvisionOptions | undefined): Re
 export async function createCorabaseBackend(options: CorabaseBackendOptions): Promise<CorabaseBackend> {
     settleLegacyEnvironment();
     const announcements = createBootAnnouncements();
+    const locks = new ProvisioningLocks();
     try {
-        const backend = await announcements.run(() => buildCorabaseBackend(options, announcements));
+        const backend = await announcements.run(() => buildCorabaseBackend(options, announcements, locks));
         announcements.built();
         return backend;
     } catch (error) {
         announcements.failed();
         throw error;
+    } finally {
+        await locks.release();
     }
 }
 
@@ -720,7 +737,11 @@ function settleLegacyEnvironment(): void {
  */
 type SingletonDatabase = unknown extends RegisteredDatabase ? Record<string, unknown> : RegisteredDatabase;
 
-async function buildCorabaseBackend(options: CorabaseBackendOptions, announcements: BootAnnouncements): Promise<CorabaseBackend> {
+async function buildCorabaseBackend(
+    options: CorabaseBackendOptions,
+    announcements: BootAnnouncements,
+    locks: ProvisioningLocks
+): Promise<CorabaseBackend> {
     // A copy, down to the auth config, because the build fills in what the
     // caller left out — the users collection it discovers, for one — and the
     // options are the caller's. Written back, a second backend built from the
@@ -846,28 +867,40 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // webhooks attach separately as passive mutation listeners so `globalHooks`
     // keeps its exact identity.
     let activeWebhookDispatcher: WebhookDispatcher | undefined;
+    const isOwnTable = (table: TableDescriptor | undefined): boolean =>
+        table !== undefined && isCorabaseOwnTable(
+            table, tableRegistry.authTable()?.descriptor,
+            // `servedCompiledTables` is the declarations alone, but for a project that declares nothing: there it is what introspection found.
+            declaredTables.tables.length > 0 && servedCompiledTables.some(({ descriptor }) => descriptor.slug === table.slug)
+        );
     const webhookMutationListener = {
         // Only the tables a webhook names: every other table keeps the
         // driver's fast write paths.
-        watches: (slug: string): boolean => activeWebhookDispatcher?.watchesTable(slug) ?? false,
+        watches: (slug: string): boolean =>
+            activeWebhookDispatcher?.watchesTable(slug, isOwnTable(tableRegistry.get(slug))) ?? false,
         afterSave: async (props: Parameters<NonNullable<TableHooks["afterSave"]>>[0]) => {
             if (!activeWebhookDispatcher) return;
             const event = props.status === "existing" ? "UPDATE" : "INSERT";
-            activeWebhookDispatcher.enqueueEntityChange(
+            await activeWebhookDispatcher.recordEntityChange(
                 props.table.slug,
                 event,
                 String(props.id),
                 props.values,
-                props.previousValues
+                props.previousValues,
+                isOwnTable(props.table),
+                props.table.schema
             );
         },
         afterDelete: async (props: Parameters<NonNullable<TableHooks["afterDelete"]>>[0]) => {
             if (!activeWebhookDispatcher) return;
-            activeWebhookDispatcher.enqueueEntityChange(
+            await activeWebhookDispatcher.recordEntityChange(
                 props.table.slug,
                 "DELETE",
                 String(props.id),
-                props.values
+                props.values,
+                undefined,
+                isOwnTable(props.table),
+                props.table.schema
             );
         }
     };
@@ -975,6 +1008,9 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // which runs after this, so the one failure it was written for never reached
     // it. See `verifyProvisioningConnection`.
     await verifyProvisioningConnection(provisionTarget);
+    // From here to the end of the build, no other replica, push or migrate
+    // provisions the same database.
+    if (provision.database) await locks.take(provisionTarget);
 
     let schemaOutcome = await provisionTableSchema(provisionable, compiledOf, provisionTarget, {
         introspecting: introspectCollections,
@@ -995,6 +1031,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // first: a second source that is down would otherwise fail inside the
         // DDL with the redacted "Failed query" this probe exists to pre-empt.
         await verifyProvisioningConnection(target);
+        if (provision.database) await locks.take(target);
         const outcome = await provisionTableSchema(mine, compiledOf, target, {
             introspecting: introspectCollections,
             provision: provision.tables,
@@ -1150,6 +1187,16 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         if (!table) return DEFAULT_DRIVER_ID;
         return resolveDataSource({ dataSource: table.database }, dataSourceRegistry).key;
     };
+
+    // For the doors that learn their table from a body or a call (`_batch`,
+    // MCP, `getDriver(c)`, a socket frame): one driver over all of them.
+    const defaultOrRouted = driverRegistry.list().length > 1
+        ? routeByTable({
+            defaultDriver,
+            all: [...new Set([defaultDriver, ...driverRegistry.list().flatMap(key => driverRegistry.get(key) ?? [])])],
+            serving: path => driverForDatabaseKey(driverRegistry, defaultDriver, keyForCollectionPath(path))
+        })
+        : defaultDriver;
 
     // ── Data-source misconfiguration check ────────────────────────────────
     // A table whose database has no registered driver is never served by the
@@ -1419,6 +1466,16 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             logger.warn("History requested but default bootstrapper does not support initializeHistory");
         }
     }
+    // The entries are written in the transaction of the change, and their
+    // table is in the default database.
+    const recordsHistory = (table: TableDescriptor): boolean => unscopedDriverServing(table) === defaultDriver;
+    for (const table of tableRegistry.list()) {
+        if (!table.history || recordsHistory(table)) continue;
+        logger.warn(
+            `Table "${table.slug}" declares \`history: true\`, but it is in the database "${table.database}": ` +
+            "history is kept for tables of the default database only, so its changes are not recorded."
+        );
+    }
 
     // ─── Internal per-process credential ───────────────────────────────────
     // When the user hasn't configured a CORABASE_SERVICE_KEY, generate a random
@@ -1450,8 +1507,10 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // creation below): expose the internal key so the adapter and the
     // websocket auth path recognize the singleton's control-plane requests —
     // on this backend's own view of the adapter, never written onto the
-    // caller's instance, which another backend may share.
-    if (authAdapter && !authAdapter.serviceKey) {
+    // caller's instance, which another backend may share. The view also refuses
+    // a reserved uid the adapter answers with, so it is taken with a key of the
+    // adapter's own too.
+    if (authAdapter) {
         authAdapter = withBackendServiceKey(authAdapter, internalServiceKey);
     }
 
@@ -1472,6 +1531,13 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         }
     } else if (defaultSqlAdmin) {
         baasCatalogReady = true;
+        // `cora db push` does not create them, so a database only it has
+        // touched has none.
+        const missing = await missingBaasCatalogTables(defaultSqlAdmin).catch((): string[] => []);
+        if (missing.length > 0) {
+            logger.warn(`[baas] ${missing.join(", ")} ${missing.length === 1 ? "does" : "do"} not exist, and this backend changes nothing in its database: ` +
+                "what is configured there reads as empty, and saving it fails, until a provisioning run creates them.");
+        }
     }
 
     // ─── API Key Store Bootstrap ──────────────────────────────────────────
@@ -1604,21 +1670,6 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         })
         : undefined;
 
-    // Ahead of the adapter's auth router in the auth group, which is mounted on
-    // the prefix above this one and would otherwise see these requests first.
-    let personalKeyRouter: Hono<HonoEnv> | undefined;
-    if (apiKeyStore && surfaces.auth) {
-        personalKeyRouter = new Hono<HonoEnv>();
-        if (apiKeyPreAuth) personalKeyRouter.use("/*", apiKeyPreAuth);
-        personalKeyRouter.route("/", createPersonalKeyRoutes({
-            store: apiKeyStore,
-            enabled: personalKeysEnabled,
-            serviceKey: internalServiceKey,
-            targets: keyTargets,
-            ...adminGateIdentity,
-            ...requireCaller
-        }));
-    }
     const scopeRouter = createScopeRoutes({
         serviceKey: internalServiceKey,
         apiKeyPreAuth,
@@ -1647,11 +1698,34 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             : undefined
     );
     const rateLimitStore = sharedRateLimitStore ?? new MemoryRateLimitStore(rateLimitWindowMs);
-    // The auth limiters too — login, reset, the OTP and MFA attempt budgets —
-    // this backend's own, counting in the shared store when there is one and
-    // in their own memory otherwise.
+    // The auth limiters too — login, reset, the OTP and MFA attempt budgets,
+    // the OAuth server's — this backend's own, counting in the shared store
+    // when there is one and in their own memory otherwise. They do not follow
+    // `enabled: false`: that switches off the data API's allowance, never the
+    // limit on guessing a password.
     const authLimiters = createAuthLimiters(sharedRateLimitStore);
     const authConfigLimiter = authLimiters.named(AUTH_CONFIG_LIMIT);
+
+    // Ahead of the adapter's auth router in the auth group, which is mounted on
+    // the prefix above this one and would otherwise see these requests first.
+    let personalKeyRouter: Hono<HonoEnv> | undefined;
+    if (apiKeyStore && surfaces.auth) {
+        personalKeyRouter = new Hono<HonoEnv>();
+        if (apiKeyPreAuth) personalKeyRouter.use("/*", apiKeyPreAuth);
+        personalKeyRouter.route("/", createPersonalKeyRoutes({
+            store: apiKeyStore,
+            enabled: personalKeysEnabled,
+            serviceKey: internalServiceKey,
+            targets: keyTargets,
+            ...adminGateIdentity,
+            ...requireCaller,
+            // The built-in auth's accounts only: an app's own adapter keeps
+            // its passwords and sign-ins where nothing here can judge them.
+            proof: adminIdentityRepo && config.auth && !isAuthAdapter(config.auth)
+                ? createAccountProof({ authRepo: adminIdentityRepo, hooks: config.auth.hooks, limiters: authLimiters })
+                : undefined
+        }));
+    }
     const rateLimitConfig: DataRateLimitConfig | undefined =
         config.rateLimit?.enabled !== false
             ? { ...config.rateLimit, store: rateLimitStore, serviceKey: internalServiceKey }
@@ -1668,7 +1742,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         access,
         authLimiters,
         rateLimitStore: sharedRateLimitStore,
-        clientAddress: requestClientAddress,
+        clientAddress: clientAddressReader(config.rateLimit?.trustedProxyHops),
         apiKeyStore,
         tables: () => tableRegistry.list(),
         provision: !provision.off
@@ -1739,7 +1813,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 + "array, which is what Hono and every router like it provides."
             );
         }
-        return router as Hono<HonoEnv>;
+        return mountableApp(router as Hono<HonoEnv>);
     };
     let adapterAuthRouter: Hono<HonoEnv> | undefined;
     let adapterAdminRouter: Hono<HonoEnv> | undefined;
@@ -1860,7 +1934,6 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 serviceKey: serviceKey || internalServiceKey,
                 authHooks: safeAuthConfig.hooks,
                 authTableHooks,
-                usersTable: () => tableRegistry.authTable()?.descriptor,
                 enableMagicLink: safeAuthConfig.magicLink ?? false,
                 enableEmailOtp: safeAuthConfig.emailOtp ?? false,
                 deviceLogin,
@@ -1873,7 +1946,8 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 // its key (`auth/platform-signin-routes.ts`). A spent token is
                 // remembered where this backend counts its rate limits —
                 // across replicas when that store is shared.
-                platformSignIn: platformTokens ? { tokens: platformTokens, usedTokens: rateLimitStore } : undefined
+                platformSignIn: platformTokens ? { tokens: platformTokens, usedTokens: rateLimitStore } : undefined,
+                usersTable: () => tableRegistry.authTable()?.descriptor
             });
 
             // A requirement nobody can meet is a backend nobody can sign in
@@ -2053,7 +2127,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             publicUrlAliases,
             mcpPath,
             oauthBasePath,
-            getDriver: () => defaultDriver,
+            getDriver: () => defaultOrRouted,
             // What the tools describe and show, redacted per caller by the
             // serializer `GET /schema/tables` serves; the registry, so a
             // schema change after boot reaches the next call.
@@ -2119,6 +2193,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             publicUrlAliases,
             mcpPath,
             authBasePath: `${basePath}/auth`,
+            limiters: authLimiters,
             // Open registration is what makes the Claude connector flow work at
             // all — there is nobody to hand a client ID to in advance. A
             // deployment that would rather pre-register can switch it off and
@@ -2161,7 +2236,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             publicUrl: process.env.CORABASE_PUBLIC_URL || "http://localhost",
             mcpPath,
             oauthBasePath: `${basePath}/oauth`,
-            getDriver: () => defaultDriver,
+            getDriver: () => defaultOrRouted,
             getTables: () => tableRegistry.list(),
             getAuthAdapter: () => authAdapter,
             // The storage tools read the sources the storage routes serve,
@@ -2196,7 +2271,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             publicUrl: process.env.CORABASE_PUBLIC_URL || "http://localhost",
             mcpPath,
             oauthBasePath: `${basePath}/oauth`,
-            getDriver: () => defaultDriver,
+            getDriver: () => defaultOrRouted,
             getTables: () => tableRegistry.list(),
             getAuthAdapter: () => authAdapter,
             serverInfo: {
@@ -2273,6 +2348,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // This backend's keys and roles judge the caller, wherever the gate is
         // mounted — the docs route sits outside every group.
         provideServices,
+        bodyFirst,
         ...(apiKeyPreAuth ? [apiKeyPreAuth] : []),
         platformTokenPreAuth,
         callerResolution?.require ?? createRequireAuth({ serviceKey: internalServiceKey, ...adminGateIdentity }),
@@ -2418,7 +2494,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
      */
     const editedTables: { serve?: (schema: EditedSchema) => Promise<SchemaEditServing> } = {};
     /** The tables whose hooks the deployment attached at runtime (`backend.setTableHooks`): a live apply leaves those. */
-    const runtimeHookSlugs = new Set<string>();
+    const runtimeHooks = new Map<string, TableHooks>();
 
     /**
      * The missing `ts-morph`, said the first time the editor is asked for —
@@ -2530,15 +2606,21 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         if (!canEditSchema) {
             const unconfigured = new Hono<HonoEnv>();
             applyAdminGate(unconfigured, "Live schema editing", "schema:read");
-            unconfigured.all("/*", (c) => c.json({
-                error: {
-                    code: "SCHEMA_EDITING_NO_COLLECTIONS_DIR",
-                    message: "Live schema editing needs `schemaDir` — the directory holding " +
-                        "this project's table definitions (backend/schema) — or `liveSchema.repository`, a " +
-                        "repository to fetch them from. This server was started with neither, so " +
-                        "there is nothing for it to edit."
-                }
-            }, 501));
+            const code = "SCHEMA_EDITING_NO_COLLECTIONS_DIR";
+            const message = "Live schema editing needs `schemaDir` — the directory holding " +
+                "this project's table definitions (backend/schema) — or `liveSchema.repository`, a " +
+                "repository to fetch them from. This server was started with neither, so " +
+                "there is nothing for it to edit.";
+            // Answered, not refused, as every surface's `/status` is: the panel
+            // asks on each load, also of a server given its tables in code.
+            unconfigured.get("/status", (c) => c.json({
+                enabled: false,
+                canPlan: false,
+                canApply: false,
+                code,
+                reason: message
+            }));
+            unconfigured.all("/*", (c) => c.json({ error: { code, message } }, 501));
             liveSchemaSurface = unconfigured;
         }
 
@@ -2740,15 +2822,20 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 // The database has the change: serve it without a restart.
                 onApplied: (schema) => editedTables.serve?.(schema),
                 getTables: () => tableRegistry.list(),
-                // A change to a table's `rls` is enforced in the same apply,
-                // through the boot policy applier — or reported deferred
+                // A change to a table's policies is enforced in the same
+                // apply, through the boot policy applier and over the tables
+                // boot hands it, the built-in ones too — or reported deferred
                 // where this process may not write policies.
                 applyPolicies: (() => {
                     const target = initializedTarget(provisionTarget);
                     const ensure = target.bootstrapper.ensureTablePolicies;
                     if (!ensure || !provision.tables || provisioningDisabled()) return undefined;
-                    return (tables: readonly CompiledTable[]) => ensure.call(
-                        target.bootstrapper, tables, target.driverResult, (message: string) => logger.debug(`policies: ${message}`));
+                    return (tables: readonly CompiledTable[]) => {
+                        const declared = { tables: [...tables], descriptors: tables.map(table => table.descriptor) };
+                        // `editedTables.serve` warns of a clash; once is enough.
+                        const { tables: all } = withBuiltInTables(declared, builtInTables, () => undefined);
+                        return ensure.call(target.bootstrapper, all, target.driverResult, (message: string) => logger.debug(`policies: ${message}`));
+                    };
                 })()
             }));
 
@@ -2947,6 +3034,13 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             // and read hooks alike: a row a policy or a `beforeQuery` hides
             // from the admin still names its files.
             driverFor: unscopedDriverServing,
+            databases: (): [string, DataDriver][] => [
+                [DEFAULT_DRIVER_ID, defaultDriver],
+                ...driverRegistry.list().flatMap((key): [string, DataDriver][] => {
+                    const driver = driverRegistry.get(key);
+                    return driver ? [[key, driver]] : [];
+                })
+            ],
             globalHooks: () => config.hooks,
             // A revert restores what an entry holds: its files are in use.
             history: historyConfigResult?.historyService,
@@ -3168,8 +3262,11 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         const resolveDriver = createRequestDriverResolver({
             registry: driverRegistry,
             defaultDriver,
-            keyForCollectionPath
+            keyForCollectionPath,
+            batchDriver: defaultOrRouted
         });
+
+        dataRouter.use("/*", bodyFirst);
 
         // Use adapter middleware when an AuthAdapter is available,
         // falling back to the built-in JWT middleware otherwise.
@@ -3205,7 +3302,12 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             const historyRoutes = createHistoryRoutes({
                 historyService: historyConfigResult.historyService,
                 tables: () => ({ descriptors: tableRegistry.list() }),
-                driver: defaultDriver
+                driver: defaultDriver,
+                authAdapter,
+                records: recordsHistory,
+                // The descriptors stay as compiled: neither the global hooks
+                // nor those of `setTableHooks` show in them.
+                hasBeforeQuery: slug => Boolean(config.hooks?.beforeQuery || tableRegistry.table(slug)?.hooks?.beforeQuery)
             });
             dataRouter.route("/", historyRoutes);
         }
@@ -3241,13 +3343,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             // a collection the author called public looks like broken RLS or a
             // missing table, and gets debugged as one (it has been). Say it once
             // at boot, where the operator is already reading, naming the switch.
-            const publicSelect = declaredTables.descriptors
-                .filter(table => tableEffectiveRules(policyTableFromDescriptor(table)).some(rule =>
-                    "access" in rule && rule.access === "public" &&
-                    (rule.operation === "select" || rule.operation === "all" ||
-                        (Array.isArray(rule.operations) && rule.operations.includes("select")))
-                ))
-                .map(c => c.slug);
+            const publicSelect = declaredTables.descriptors.filter(grantsUnfilteredReads).map(table => table.slug);
 
             if (publicSelect.length > 0) {
                 // One line, not the paragraph this used to be: the sentence
@@ -3294,8 +3390,8 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // `requireAuth: false`: an anonymous caller reaches the router as the
         // anonymous identity, and each RPC's `access` decides who may call it.
         const rpcAuth = authAdapter
-            ? createAdapterAuthMiddleware({ adapter: authAdapter, driver: defaultDriver, requireAuth: false, apiKeyStore })
-            : createAuthMiddleware({ driver: defaultDriver, requireAuth: false, serviceKey: internalServiceKey, apiKeyStore });
+            ? createAdapterAuthMiddleware({ adapter: authAdapter, driver: defaultOrRouted, requireAuth: false, apiKeyStore })
+            : createAuthMiddleware({ driver: defaultOrRouted, requireAuth: false, serviceKey: internalServiceKey, apiKeyStore });
         rpcSurface = createRpcRouter({
             rpc: declaredRpc,
             auth: rpcAuth,
@@ -3307,6 +3403,31 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             logger.info("Serving declared RPCs", { count: declaredRpc.length, names: declaredRpc.map(def => def.name) });
         }
     }
+
+    /**
+     * The served tables change one change at a time — an edit, a read of a
+     * database that changed, a reload — and each starts from what the one
+     * before it left. An edit's own DDL announces itself, so the read it
+     * causes always runs beside the edit.
+     */
+    let lastTurn: Promise<unknown> = Promise.resolve();
+    const inTurn = <T>(change: () => Promise<T>): Promise<T> => {
+        const turn = lastTurn.then(change);
+        lastTurn = turn.catch(() => undefined);
+        return turn;
+    };
+    /** The tables, with the hooks the deployment attached in place of their own. */
+    const withRuntimeHooks = (tables: readonly CompiledTable[]): CompiledTable[] => tables.map(table => {
+        const hooks = runtimeHooks.get(table.descriptor.slug);
+        return hooks ? { ...table, hooks } : table;
+    });
+    /** Hand every registry the runtime hooks again: some may have been attached while the tables were being read. */
+    const attachRuntimeHooks = (): void => {
+        for (const [slug, hooks] of runtimeHooks) {
+            for (const registry of hookTargets()) registry.setTableHooks(slug, hooks);
+            tableRegistry.setHooks(slug, hooks);
+        }
+    };
 
     /**
      * Serve the tables a live schema apply left, without a restart.
@@ -3329,13 +3450,9 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
      * cannot refresh, or whose refresh failed, keeps the tables it opened with
      * until a restart, and the outcome says so.
      */
-    editedTables.serve = async (schema: EditedSchema): Promise<SchemaEditServing> => {
+    editedTables.serve = (schema: EditedSchema): Promise<SchemaEditServing> => inTurn(async () => {
         warnOnImplicitAuthSecrets(schema.tables);
-        const attached = new Map([...runtimeHookSlugs].map(slug => [slug, tableRegistry.table(slug)?.hooks ?? {}]));
-        const tables = schema.tables.map(table => {
-            const hooks = attached.get(table.descriptor.slug);
-            return hooks ? { ...table, hooks } : table;
-        });
+        const tables = withRuntimeHooks(schema.tables);
         // As boot serves them: with built-in auth's tables (users while the
         // edited schema declares no auth table). `servedCompiledTables` below
         // stays the declarations alone — what the next edit plans against.
@@ -3366,6 +3483,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         for (const registry of hookTargets()) {
             for (const table of served.tables) registry.setTableHooks(table.descriptor.slug, table.hooks ?? {});
         }
+        attachRuntimeHooks();
         servedPolicyTables = served.descriptors;
         servedCompiledTables = schema.tables;
         serverSlugs.splice(0, serverSlugs.length, ...servedOverServer(tableRegistry.list()));
@@ -3380,7 +3498,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             status: "after-restart",
             message: `Saved and applied; the data API serves it after the server restarts. ${stale.join(" ")}`
         };
-    };
+    });
 
     let webhooksStore: WebhooksStore | undefined;
     let rolesStore: RolesStore | undefined;
@@ -3403,11 +3521,31 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         if (cronJobsStore && cronScheduler) await cronJobsStore.syncToScheduler(cronScheduler);
     };
 
-    const reloadSchema = async (): Promise<{
+    /**
+     * Read the declared tables back from databases that changed underneath: a
+     * push or a migration ran while this process serves. What it declares
+     * stays; a column that is gone is no longer read.
+     */
+    const readDeclaredTablesAgain = async (): Promise<void> => {
+        const { tables } = withBuiltInTables(
+            { tables: [...servedCompiledTables], descriptors: servedCompiledTables.map(table => table.descriptor) },
+            builtInTables, () => undefined
+        );
+        const served = withRuntimeHooks(tables);
+        const reads = await Promise.allSettled([...driverResults.values()].map(async driverResult => {
+            await driverResult.refreshTables?.(served, { databaseChanged: true });
+            attachRuntimeHooks();
+        }));
+        const failed = reads.find(read => read.status === "rejected");
+        if (failed) throw failed.reason;
+    };
+    const rereadDeclaredTables = (): Promise<void> => inTurn(readDeclaredTablesAgain);
+
+    const reloadSchema = (): Promise<{
         tables: number;
         revision: number;
         unprotectedTables: { schema: string; table: string }[];
-    }> => {
+    }> => inTurn(async () => {
         if (introspectCollections) {
             const nextCompiled: CompiledTable[] = [];
             const nextDescriptors: TableDescriptor[] = [];
@@ -3417,6 +3555,8 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 if (!driverResult.reintrospectTables) continue;
                 try {
                     const outcome = await driverResult.reintrospectTables();
+                    // What it read has no hooks; the next driver's read may take a while.
+                    attachRuntimeHooks();
                     if (outcome.status === "served") {
                         nextCompiled.push(...outcome.tables);
                         nextDescriptors.push(...outcome.descriptors);
@@ -3431,18 +3571,14 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 }
             }
 
-            tableRegistry.replaceAll(nextCompiled);
+            tableRegistry.replaceAll(withRuntimeHooks(nextCompiled));
             servedPolicyTables = nextDescriptors;
             servedCompiledTables = nextCompiled;
             unprotectedTables.splice(0, unprotectedTables.length, ...nextUnprotected);
             serverSlugs.splice(0, serverSlugs.length, ...servedOverServer(tableRegistry.list()));
             restRoutes.replace(tableRegistry.list().length > 0 ? buildActiveDataRouter() : buildEmptyDataStub());
         } else {
-            for (const [, driverResult] of driverResults) {
-                if (driverResult.refreshTables) {
-                    await driverResult.refreshTables(servedCompiledTables);
-                }
-            }
+            await readDeclaredTablesAgain();
             restRoutes.replace(tableRegistry.list().length > 0 ? buildActiveDataRouter() : buildEmptyDataStub());
         }
 
@@ -3453,7 +3589,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             revision: tableRegistry.revision,
             unprotectedTables: [...unprotectedTables]
         };
-    };
+    });
 
     /**
      * The access model: the roles declared in code, and the roles made at
@@ -3540,7 +3676,8 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             dbRouter.route("/insights", createDbInsightsRoutes({
                 admin: defaultSqlAdmin,
                 sources: dbSqlSources,
-                getServedTables: () => tableRegistry.list()
+                getServedTables: () => tableRegistry.list(),
+                authRequired: resolveRequireAuth(config.auth)
             }));
             dbRouter.route("/catalog", createDbCatalogRoutes({
                 admin: defaultSqlAdmin,
@@ -3691,7 +3828,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // Checked as a `StorageSource` here, the type `CorabaseServerClient`
     // declares: the controller's upload takes a key where the HTTP client's
     // takes a Blob, so it is not the client's own `ClientStorageSource`.
-    const storage: StorageSource | undefined = storageController ?? serverClient.storage;
+    const storage: StorageSource = storageController ?? serverClient.storage;
     if (storageController) logger.debug("Native storage attached to singleton (bypasses HTTP loop)");
     // `corabase.bucket(media)`: the source a declared bucket names, by handle or
     // by key, straight to its controller. Refuses an unknown source by name
@@ -3801,7 +3938,8 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         sql = async (rawQuery, sqlOptions) => {
             const query = inCurrentSchema(rawQuery, message => logger.warn(message));
             // Application tables are collections: a table made here has no rules, callbacks or admin view (see warnOnTableDdl).
-            warnOnTableDdl(query, message => logger.warn(message));
+            // Not in a project that declares none, where the database is the schema.
+            if (!introspectCollections) warnOnTableDdl(query, message => logger.warn(message));
             const admin = sqlOptions?.database !== undefined ? sqlAdminFor(resourceKeyOf(sqlOptions.database)) : driverAdmin;
             return admin.executeSql(query, sqlOptions && { role: sqlOptions.role, params: sqlOptions.params });
         };
@@ -3819,7 +3957,9 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // plane has exactly one name. Both now take this value, so "the singleton"
     // means one type in one place.
     Reflect.deleteProperty(serverClient, "data");
-    const serverSingleton: CorabaseServerClient = Object.assign(serverClient, { dataAsAdmin: serverData, sqlAsAdmin, bucket, email, push: pushSetUp.service, sql, storage });
+    const serverSingleton: CorabaseServerClient = Object.assign(serverClient, {
+        dataAsAdmin: serverData, sqlAsAdmin, bucket, email, push: pushSetUp.service, sql, storage, ...browserOnlyMembers(serverClient)
+    });
     logger.debug("Native data plane attached to singleton (bypasses HTTP loop)");
     // What `corabase` is inside this backend's scope: every request its groups
     // answer, every cron run and job it executes. Not the process's — that is
@@ -3910,13 +4050,13 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         if (authAdapter) {
             functionsRouter.use("/*", createAdapterAuthMiddleware({
                 adapter: authAdapter,
-                driver: defaultDriver,
+                driver: defaultOrRouted,
                 requireAuth: functionsRequireAuth,
                 apiKeyStore
             }));
         } else {
             functionsRouter.use("/*", createAuthMiddleware({
-                driver: defaultDriver,
+                driver: defaultOrRouted,
                 requireAuth: functionsRequireAuth,
                 serviceKey: internalServiceKey,
                 apiKeyStore
@@ -4081,8 +4221,10 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         if (loadedCronJobs.length > 0) cronScheduler.registerJobs(loadedCronJobs);
 
         // Database jobs run here too, so they need the same coordination: with
-        // no store every replica runs every slot.
-        if (loadedCronJobs.length > 0 || (schedulesDbJobs && ownership.cronScheduler)) {
+        // no store every replica runs every slot. A process that only serves
+        // the cron routes needs it as much: a pause it kept to itself never
+        // reached the worker running the job.
+        if (loadedCronJobs.length > 0 || schedulesDbJobs) {
             // Attach database persistence if the driver supports SQL and persistence is enabled
             const admin = defaultBootstrapper.getAdmin?.(defaultDriverResult);
             const store = (admin && config.cronPersistence !== false)
@@ -4110,7 +4252,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // `/jobs` first: the scheduler's own routes answer `GET /:id`, which
         // took `GET /jobs` as a job named "jobs" and listed nothing.
         if (defaultSqlAdmin && schedulesDbJobs) {
-            cronJobsStore = createCronJobsStore(defaultSqlAdmin);
+            cronJobsStore = createCronJobsStore(defaultSqlAdmin, { sharedState: config.cronPersistence !== false });
             await cronJobsStore.syncToScheduler(cronScheduler);
             cronRouter.route("/jobs", createCronJobsAdminRoutes(cronJobsStore));
         }
@@ -4295,19 +4437,20 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             jobQueue
         });
         activeWebhookDispatcher = dispatcher;
+        const store = createWebhooksStore(defaultSqlAdmin, dispatcher);
+        webhooksStore = store;
         if (jobQueue) {
             jobQueue.register<QueuedWebhookDelivery>(WEBHOOK_DELIVERY_TASK, (ctx) =>
-                dispatcher.deliverQueuedJob(ctx.payload, ctx));
+                dispatcher.deliverQueuedJob(ctx.payload, ctx, store.reload));
             // Deliveries queued before the rename to Corabase, under the old task name.
             jobQueue.register<QueuedWebhookDelivery>(LEGACY_WEBHOOK_DELIVERY_TASK, (ctx) =>
-                dispatcher.deliverQueuedJob(ctx.payload, ctx));
+                dispatcher.deliverQueuedJob(ctx.payload, ctx, store.reload));
         }
-        webhooksStore = createWebhooksStore(defaultSqlAdmin, dispatcher);
-        await webhooksStore.reload();
+        await store.reload();
         if (surfaces.admin) {
             const whRouter = new Hono<HonoEnv>();
             applyAdminGate(whRouter, "Webhooks", { read: "database:read", write: "database:write" });
-            whRouter.route("/", createWebhookAdminRoutes(webhooksStore, dispatcher));
+            whRouter.route("/", createWebhookAdminRoutes(store, dispatcher));
             webhooksSurface = whRouter;
         }
     }
@@ -4658,7 +4801,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     };
 
     const setTableHooks = (slug: string, hooks: TableHooks): void => {
-        runtimeHookSlugs.add(slug);
+        runtimeHooks.set(slug, hooks);
         // Assignment, not a merge — attaching hooks REPLACES whatever the
         // table declared. That is the right semantics (the caller is taking
         // ownership, and the cloud relies on it) and a silent one: a
@@ -4715,6 +4858,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
      */
     const group = (router?: Hono<HonoEnv>, identitySwap: "refused" | "honoured" = "refused"): Hono<HonoEnv> => {
         const composed = new Hono<HonoEnv>();
+        composed.use("/*", answerThrownValues);
         composed.use("/*", provideServices);
         composed.use("/*", identitySwap === "honoured" ? reportSimulatedContext() : refuseUnhonouredImpersonation([]));
         return router ? composed.route("/", router) : composed;
@@ -4972,6 +5116,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 enableSwagger: config.enableSwagger,
                 audience: docsAudience,
                 serverTables: () => serverSlugs.flatMap(slug => tableRegistry.get(slug) ?? []),
+                rpc: declaredRpc,
                 requireAuth: resolveRequireAuth(config.auth),
                 adminGate: adminGate("schema:read"),
                 generate: openApiGenerator,
@@ -5096,6 +5241,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // for either is a listener nobody asked for on a port nobody routes to.
         // Attaching is serving, whether or not there is a socket to attach.
         announcements.serve();
+        watchConnections(server);
         if (!surfaces.realtime || !defaultBootstrapper.initializeWebsockets || !effectiveRealtimeService) return;
         if (realtimeAttached) {
             throw new Error("attachRealtime(): this backend's websocket is already attached to a server.");
@@ -5104,7 +5250,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // The adapter as this backend sees it, in the place of the caller's
         // instance: the socket reads the service key off its auth config.
         const socketAuthConfig = config.auth && isAuthAdapter(config.auth) ? authAdapter : config.auth;
-        await defaultBootstrapper.initializeWebsockets(server, effectiveRealtimeService, defaultDriver, socketAuthConfig, authAdapter, {
+        await defaultBootstrapper.initializeWebsockets(server, effectiveRealtimeService, defaultOrRouted, socketAuthConfig, authAdapter, {
             // The socket is another door into the rows the data router serves,
             // and not under `${basePath}/*` where that router's body limit and
             // rate limiter are registered: it carries both itself — the same
@@ -5222,40 +5368,66 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         });
 
         // ── Cross-replica live catalog & DDL reload (PostgreSQL LISTEN/NOTIFY) ─
-        // Subscribe to `cora_schema_changed` so DDL (in introspected mode)
-        // and catalog mutations (storage policies, webhooks, roles, DB crons)
+        // Subscribe to `cora_schema_changed` so DDL and catalog mutations (storage policies, webhooks, roles, DB crons)
         // propagate across peer replicas without restarting.
         // Best-effort: silently skipped on embedded PGlite or pooled-only URLs.
         //
-        // Only for a process that answers from what the reload refreshes: a
-        // surface that reads the tables or the catalog, or the scheduler that
-        // runs the database's cron jobs. A functions-only process has neither,
-        // and the listener is a dedicated connection outside the pool, one per
-        // replica.
+        // For a process that serves or runs anything: a function's write fires
+        // the webhooks and runs under the roles this process holds, the job
+        // workers send the webhooks' deliveries, the scheduler runs the
+        // database's cron jobs. The listener is a dedicated connection outside
+        // the pool, so one that does none of it opens none.
         const readsLiveCatalog = surfaces.auth || surfaces.data || surfaces.storage || surfaces.admin
-            || surfaces.cron || surfaces.meta || surfaces.realtime || surfaces.mcp
+            || surfaces.functions || surfaces.cron || surfaces.meta || surfaces.realtime || surfaces.mcp
+            || (jobQueue !== undefined && ownership.jobWorkers)
             || (cronJobsStore !== undefined && ownership.cronScheduler);
         if (readsLiveCatalog && baasCatalogReady && defaultSqlAdmin?.listen) {
-            const scheduleReload = () => {
+            let tablesChanged = false;
+            let firstNotice: number | undefined;
+            let failures = 0;
+            let lastFailure: string | undefined;
+            const reload = () => {
+                schemaChangeDebounce = undefined;
+                firstNotice = undefined;
                 if (shuttingDown) return;
-                if (schemaChangeDebounce) clearTimeout(schemaChangeDebounce);
-                schemaChangeDebounce = setTimeout(() => {
-                    schemaChangeDebounce = undefined;
+                const reread = tablesChanged;
+                tablesChanged = false;
+                const task: Promise<unknown> = introspectCollections ? reloadSchema()
+                    : reread ? rereadDeclaredTables().finally(reloadCatalogStores) : reloadCatalogStores();
+                task.then(() => {
+                    if (failures > 0) logger.info("[baas] Reloaded, after the failures above");
+                    failures = 0;
+                    lastFailure = undefined;
+                }, (err: unknown) => {
                     if (shuttingDown) return;
-                    const task = introspectCollections ? reloadSchema() : reloadCatalogStores();
-                    void task.catch((err) => {
-                        if (shuttingDown) return;
-                        logger.warn("[baas] Auto reload failed after LISTEN notification", {
-                            error: err instanceof Error ? err.message : String(err)
-                        });
-                    });
-                }, 150);
+                    // Nobody says it a second time: until this read succeeds,
+                    // what is served is not what the database has.
+                    tablesChanged ||= reread;
+                    const retryMs = Math.min(RELOAD_RETRY_MAX_MS, 1_000 * 2 ** failures++);
+                    const error = err instanceof Error ? err.message : String(err);
+                    const said = "[baas] Auto reload failed after LISTEN notification; trying again until it succeeds";
+                    if (error === lastFailure) logger.debug(said, { error, retryMs });
+                    else logger.warn(said, { error, retryMs });
+                    lastFailure = error;
+                    // A notice that came meanwhile reads all of it, sooner.
+                    schemaChangeDebounce ??= setTimeout(reload, retryMs);
+                });
             };
-            schemaChangeListenPending = defaultSqlAdmin.listen(SCHEMA_CHANGE_CHANNEL, () => {
-                scheduleReload();
+            const scheduleReload = (ddl: boolean) => {
+                if (shuttingDown) return;
+                tablesChanged ||= ddl;
+                // Waits for the notices to pause, and no longer than a second:
+                // somebody else's may never do.
+                firstNotice ??= Date.now();
+                if (schemaChangeDebounce) clearTimeout(schemaChangeDebounce);
+                schemaChangeDebounce = setTimeout(reload, Math.max(0, Math.min(150, firstNotice + 1_000 - Date.now())));
+            };
+            schemaChangeListenPending = defaultSqlAdmin.listen(SCHEMA_CHANGE_CHANNEL, (payload) => {
+                scheduleReload(announcesDdl(payload));
             }, {
+                // Whatever was said meanwhile was not heard.
                 onReconnect: () => {
-                    scheduleReload();
+                    scheduleReload(true);
                 }
             }).then(async (stop) => {
                 if (shuttingDown) {
@@ -5263,6 +5435,8 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                     return;
                 }
                 stopSchemaChangeListener = stop;
+                // What changed since the tables were read, before this listened.
+                scheduleReload(true);
                 logger.debug(`[baas] Listening on PostgreSQL channel "${SCHEMA_CHANGE_CHANNEL}" for live DDL reloads`);
             }).catch((err: unknown) => {
                 logger.debug(`[baas] Live DDL LISTEN skipped (${err instanceof Error ? err.message : String(err)})`);
@@ -5295,6 +5469,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 server: shutdownOptions.server,
                 cronScheduler,
                 jobQueue,
+                webhooks: activeWebhookDispatcher,
                 rlsAudit,
                 authTokenSweep,
                 historyRetentionSweep,

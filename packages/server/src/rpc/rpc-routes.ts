@@ -27,7 +27,9 @@ import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
 import { recordMountPath } from "../api/mount-path";
 import { getSql, getUser } from "../functions/context";
-import { checkRateLimit, clientAddress } from "../functions/rate-limit";
+import { leaveWithClient } from "../utils/leave-with-client";
+import { checkRateLimit } from "../functions/rate-limit";
+import { isServiceKeyCaller } from "../auth/rls-scope";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
 import { validateRpcArgs } from "./rpc-args";
 import {
@@ -62,6 +64,8 @@ interface DatabaseFailure {
     message: string;
     detail?: string;
     hint?: string;
+    constraint?: string;
+    column?: string;
 }
 
 function databaseFailure(error: unknown, depth = 0): DatabaseFailure | undefined {
@@ -71,11 +75,15 @@ function databaseFailure(error: unknown, depth = 0): DatabaseFailure | undefined
         const message: unknown = Reflect.get(error, "message");
         const detail: unknown = Reflect.get(error, "detail");
         const hint: unknown = Reflect.get(error, "hint");
+        const constraint: unknown = Reflect.get(error, "constraint");
+        const column: unknown = Reflect.get(error, "column");
         return {
             code,
             message: typeof message === "string" ? message : "",
             ...(typeof detail === "string" && detail ? { detail } : {}),
-            ...(typeof hint === "string" && hint ? { hint } : {})
+            ...(typeof hint === "string" && hint ? { hint } : {}),
+            ...(typeof constraint === "string" && constraint ? { constraint } : {}),
+            ...(typeof column === "string" && column ? { column } : {})
         };
     }
     return databaseFailure(Reflect.get(error, "cause"), depth + 1);
@@ -85,13 +93,37 @@ function databaseFailure(error: unknown, depth = 0): DatabaseFailure | undefined
 const STALE_SIGNATURE_CODES = new Set(["42883", "42804", "42P13", "42725"]);
 
 /**
+ * What a write in the function broke, without the values Postgres's `DETAIL`
+ * repeats: they may be of a row the caller cannot read. A function that raises
+ * such a code itself names no constraint, and wrote its sentence for the caller.
+ */
+function constraintRefusal({ code, message, constraint, column }: DatabaseFailure): string {
+    if (!constraint && !column && message) return message;
+    const named = constraint ? ` (${constraint})` : "";
+    switch (code) {
+        case "23502": return `A required value is missing${column ? `: "${column}" cannot be empty` : ""}.`;
+        case "23503": return `A foreign key${named} does not allow this: the row it points at does not exist, or other rows still reference this one.`;
+        case "23505": return `A row with the same value exists already: the unique constraint${named} was violated.`;
+        case "23514": return `A value is not allowed by the check constraint${named}.`;
+        default: return `A constraint${named} does not allow this.`;
+    }
+}
+
+/** Class 23 codes that say other rows are in the way, a 409 as on the data API. */
+const isConflict = ({ code, message }: DatabaseFailure): boolean =>
+    code === "23505" || code === "23001" || code === "23P01" || (code === "23503" && /^update or delete on table/i.test(message));
+
+/**
  * A database failure as the caller should see it, or `undefined` to leave it
  * to the backend's error handler (a permission denied, a broken connection).
  */
 function rpcFailure(def: AnyRpcDef, failure: DatabaseFailure): ApiError | undefined {
     // `RAISE EXCEPTION '…'` is the function author speaking to the caller, and
-    // `RAISE SQLSTATE 'PT404'` sets the status, as in PostgREST.
-    const status = /^PT[1-5]\d\d$/.test(failure.code) ? Number(failure.code.slice(2)) : failure.code === "P0001" ? 400 : undefined;
+    // `RAISE SQLSTATE 'PT404'` sets the status, as in PostgREST. One that is no
+    // error's (`PT200`) says as little about it as `RAISE EXCEPTION` does: a
+    // caller that got a 200 would take the call, which was undone, for done.
+    const status = /^PT[45]\d\d$/.test(failure.code) ? Number(failure.code.slice(2))
+        : failure.code === "P0001" || /^PT[123]\d\d$/.test(failure.code) ? 400 : undefined;
     if (status !== undefined) {
         return new ApiError(status, "RPC_EXCEPTION", failure.message || `${def.name} raised an exception.`, {
             rpc: def.name,
@@ -100,7 +132,9 @@ function rpcFailure(def: AnyRpcDef, failure: DatabaseFailure): ApiError | undefi
             ...(failure.hint ? { hint: failure.hint } : {})
         }, status < 500);
     }
-    if (failure.code === "25006") {
+    // Declared a write and still refused: the database is read-only, which the
+    // error handler says.
+    if (failure.code === "25006" && def.config.write !== true) {
         return new ApiError(500, "RPC_READ_ONLY",
             `${def.name} tried to write, and an RPC runs in a read-only transaction unless it is declared ` +
             "`write: true` in its `defineRpc`.", { rpc: def.name });
@@ -114,6 +148,10 @@ function rpcFailure(def: AnyRpcDef, failure: DatabaseFailure): ApiError | undefi
                 ? `"${enumValue[2]}" is not one of the values of ${enumValue[1]}.`
                 : `A value passed to or computed by ${def.name} is not valid for its type (SQLSTATE ${failure.code}).`;
         return new ApiError(400, "RPC_INVALID_ARGUMENT", message, { rpc: def.name, sqlState: failure.code }, true);
+    }
+    if (failure.code.startsWith("23")) {
+        return new ApiError(isConflict(failure) ? 409 : 400, `PG_${failure.code}`, constraintRefusal(failure),
+            { rpc: def.name, sqlState: failure.code }, true);
     }
     return undefined;
 }
@@ -131,13 +169,13 @@ function limitOf(def: AnyRpcDef): RpcRateLimit | undefined {
 async function overLimit(c: Context<HonoEnv>, def: AnyRpcDef): Promise<Response | undefined> {
     const limit = limitOf(def);
     if (!limit) return undefined;
+    if (isServiceKeyCaller(c)) return undefined;
     const user = getUser(c);
-    if (user?.uid === "service") return undefined;
     const decision = await checkRateLimit(c, {
         name: `rpc:${def.name}`,
         limit: limit.limit,
         windowMs: limit.windowMs,
-        key: user ? `uid:${user.uid}` : clientAddress(c)
+        key: user ? `uid:${user.uid}` : undefined
     });
     c.header("X-RateLimit-Limit", String(limit.limit));
     c.header("X-RateLimit-Remaining", String(decision.remaining));
@@ -153,15 +191,18 @@ async function readBody(c: Context<HonoEnv>): Promise<unknown> {
 }
 
 /** Run `def` with `args` as the caller, reading the catalogue again once if it changed under the cache. */
-async function call(def: AnyRpcDef, args: Record<string, unknown>, sql: RpcSqlRunner, signatures: RpcSignatureCache): Promise<unknown> {
+async function call(def: AnyRpcDef, args: Record<string, unknown>, sql: RpcSqlRunner, signatures: RpcSignatureCache, leaves: (may: boolean) => void): Promise<unknown> {
     const sent = Object.keys(args);
     // Read from the cache, the catalogue may have changed since; read fresh,
     // a second read would say the same.
     const cached = signatures.holds(def);
     const attempt = async (): Promise<unknown> => {
+        // Read once for every caller that asks meanwhile, so not given up with one of them.
+        leaves(false);
         const candidate: RpcCandidate = resolveCandidate(def, await signatures.candidates(def, sql), sent);
         const { query, params } = buildRpcStatement(def, candidate, args);
-        const rows = await sql(query, { params, write: def.config.write === true });
+        leaves(def.config.write !== true);
+        const rows = await sql(query, { params, write: def.config.write === true, apiValues: true, rowsOf: candidate.rowsOf ?? null });
         return shapeRpcResult(candidate, rows);
     };
     try {
@@ -222,7 +263,7 @@ export function createRpcRouter(options: RpcRouterOptions): Hono<HonoEnv> {
 
         const args = validateRpcArgs(def, await readBody(c));
         try {
-            return c.json(await call(def, args, getSql(c), signatures));
+            return c.json(await call(def, args, getSql(c), signatures, may => leaveWithClient(c, may)));
         } catch (error: unknown) {
             if (error instanceof RpcResolutionError) {
                 if (error.reason === "no-match") throw new ApiError(400, "RPC_ARGUMENTS_MISMATCH", error.message, { rpc: def.name }, true);

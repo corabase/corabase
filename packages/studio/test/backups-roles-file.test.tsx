@@ -79,4 +79,11 @@ describe("Backups panel and the roles sidecar", () => {
         await waitFor(() => expect(download).toHaveBeenCalledWith(PAIRED.key));
         expect(createObjectURL).not.toHaveBeenCalled();
     });
+
+    it("names no destination until backups have one", async () => {
+        list.mockResolvedValue({ backups: [], destinationKind: "local", configured: false });
+        render(<BackupsView/>);
+        expect(await screen.findByText(en.studio_backups_not_configured_title!)).toBeTruthy();
+        expect(screen.queryByText("local")).toBeNull();
+    });
 });

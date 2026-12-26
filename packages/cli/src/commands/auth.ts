@@ -491,10 +491,11 @@ async function databaseOpenFailure(url: string, source: DevDatabaseSource): Prom
  *
  * It ends the account's sessions in the transaction that sets the password,
  * as every door through the API does (`replaceUserPassword`): the refresh
- * tokens and outstanding reset links go, and `tokens_valid_after` voids the
- * access tokens already handed out. An operator resetting a phished account
- * with the backend down is the case this exists for, and a reset that left the
- * attacker's refresh token minting access tokens did not recover anything.
+ * tokens, outstanding reset links and a change of address waiting on its link
+ * go, and `tokens_valid_after` voids the access tokens already handed out. An
+ * operator resetting a phished account with the backend down is the case this
+ * exists for, and a reset that left the attacker's refresh token minting access
+ * tokens did not recover anything.
  *
  * It exits 0 only when a row was updated: a missing user and a thrown error are
  * both exit 1. `echoPassword` prints the new password, for a generated one;
@@ -594,6 +595,19 @@ async function resetPassword() {
         );
         if (watermark.rows.length > 0) {
             await client.query("UPDATE " + users + " SET tokens_valid_after = NOW() WHERE " + idColumn + " = $1", [uid]);
+        }
+        // A change of address asked for from one of those sessions: its link
+        // needs no session, so it would move the account after this.
+        const emailChange = await client.query(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 " +
+            "AND column_name IN ('pending_email', 'email_change_token', 'email_change_sent_at')",
+            [usersSchema, tableName]
+        );
+        if (emailChange.rows.length === 3) {
+            await client.query(
+                "UPDATE " + users + " SET pending_email = NULL, email_change_token = NULL, email_change_sent_at = NULL WHERE " + idColumn + " = $1",
+                [uid]
+            );
         }
         for (const table of ["refresh_tokens", "password_reset_tokens"]) {
             const qualified = quote(authSchema) + "." + quote(table);

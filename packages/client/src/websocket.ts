@@ -71,6 +71,22 @@ function connectionLostError(): CorabaseApiError {
     );
 }
 
+/** A request made during an outage, when the dial it asked for failed too. */
+function serverAwayError(): CorabaseApiError {
+    return new CorabaseApiError(
+        "The server could not be reached, so the request was not sent. It was not applied.",
+        { code: "CONNECTION_LOST" }
+    );
+}
+
+/** A request no socket had sent when the account it was made as left. */
+function accountGoneError(): CorabaseApiError {
+    return new CorabaseApiError(
+        "The account this request was made as signed out before it could be sent. It was not applied.",
+        { code: "CONNECTION_LOST" }
+    );
+}
+
 /**
  * A request that got no answer within `requestTimeoutMs` of the call — whether
  * it waited in the queue for a socket the whole time, or was written and never
@@ -173,6 +189,30 @@ function isSessionRefusal(error: unknown): error is CorabaseApiError {
     return error instanceof CorabaseApiError && typeof error.code === "string" && SESSION_REFUSAL_CODES.has(error.code);
 }
 
+/**
+ * Codes the server answers a frame with when it could not take it right now:
+ * over its budget, its database or auth store not answering, a fault of its own.
+ */
+const NOT_NOW_CODES = new Set([
+    "RATE_LIMITED", "ROLE_LOOKUP_FAILED", "INTERNAL_ERROR",
+    "DATABASE_UNAVAILABLE", "DB_POOL_EXHAUSTED", "DB_CONNECT_TIMEOUT", "DB_CONNECTIONS_EXHAUSTED",
+    "DATABASE_STATEMENT_TIMEOUT", "DATABASE_LOCK_TIMEOUT", "DATABASE_DEADLOCK", "DATABASE_SERIALIZATION_FAILURE"
+]);
+
+/** Whether the server may take the same frame later. */
+function isNotNow(error: Error): boolean {
+    return error instanceof CorabaseApiError && error.code !== undefined && NOT_NOW_CODES.has(error.code);
+}
+
+/**
+ * Whether a frame that was never written may be later. A failure of this side's
+ * own has no code: a write that threw, a token that could not be had.
+ */
+function isUnsentForNow(error: Error): boolean {
+    if (isNotNow(error)) return true;
+    return !(error instanceof CorabaseApiError && error.code !== undefined) && !error.message.includes("Session expired");
+}
+
 /** The ceiling of the reconnect backoff. */
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
@@ -182,6 +222,33 @@ const MAX_RECONNECT_DELAY_MS = 30_000;
  * dropped — before a restarting server has any chance of being back.
  */
 const MIN_RECONNECT_DELAY_MS = 250;
+
+/** How long to wait before the `attempt`-th try (from 1) at something the server did not take. */
+function backoffDelay(attempt: number): number {
+    const ceiling = Math.min(1000 * Math.pow(2, attempt), MAX_RECONNECT_DELAY_MS);
+    // Anywhere in the step at random, above the floor ("full jitter"): a
+    // deploy drops every client at the same instant, and the same schedule
+    // would bring them all back at the same instant too. Drawn from the
+    // last fifth of the step only, the first redials still landed in one
+    // 400 ms window; spread over 250 ms – 2 s the peak is 4.4x lower.
+    // Uniform above the floor rather than clamped to it, which would land
+    // one client in eight on the same millisecond.
+    return MIN_RECONNECT_DELAY_MS + Math.floor(Math.random() * (ceiling - MIN_RECONNECT_DELAY_MS));
+}
+
+/**
+ * How long a dial may take. One that nothing answers (a dropped SYN, a proxy
+ * that holds the upgrade) fires no event at all, and the next dial used to wait
+ * for one. Long enough for a server that is started by the request.
+ */
+const DIAL_TIMEOUT_MS = 30_000;
+
+/**
+ * How long after its `error` a socket's `close` is waited for. Browsers and
+ * `ws` fire it at once, and it carries the code; Node 22's built-in WebSocket
+ * never does for a refused dial.
+ */
+const CLOSE_AFTER_ERROR_MS = 250;
 
 /**
  * How long the connection is down before the outage is reported: every
@@ -410,17 +477,6 @@ const CHANNEL_FRAME_TYPES = new Set([
 ]);
 
 /**
- * Low-level realtime WebSocket client.
- *
- * @internal Not a stable app-facing API. `createCorabaseClient()` constructs and
- * manages this internally (exposed as `client.ws`, typed by the minimal
- * `CorabaseWebSocket` contract in `@corabase/types`). It stays exported from the
- * package root for the same reason it always was — a data-source driver may
- * instantiate it directly — but nothing in this repo does since
- * `@corabase/client-postgres` was removed; its surface may change without a
- * major bump.
- */
-/**
  * Narrow a frame to the collection-update shape. See its use below.
  *
  * `WebSocketMessage.type` is `string`, so the message types that extend it do
@@ -460,6 +516,15 @@ function viewCollectionName(value: unknown): string | undefined {
     return typeof value === "object" && value !== null && "name" in value && typeof value.name === "string" ? value.name : undefined;
 }
 
+/**
+ * Low-level realtime WebSocket client, which `createCorabaseClient()` makes and
+ * runs. An app reaches it as `client.ws`, and what is promised of that is the
+ * `CorabaseWebSocket` contract in `@corabase/types`: `state`, `onStateChange`,
+ * `on`, `disconnect` and `authenticate`. Everything else here is how the SDK,
+ * the admin panel and Studio talk to the server.
+ *
+ * @outsidePromise Any release may change what `CorabaseWebSocket` does not name.
+ */
 export class CorabaseWebSocketClient {
     private websocketUrl: string;
     private affinity?: string;
@@ -547,6 +612,20 @@ export class CorabaseWebSocketClient {
         return this.ws !== null;
     }
 
+    /**
+     * Start over as somebody else: nothing the old socket held carries over,
+     * and what is still listened to is opened again on the new one. With
+     * nothing listened to and no socket, none is opened: signing in is not a
+     * request for realtime.
+     *
+     * @internal
+     */
+    public changeIdentity(): void {
+        const wasOpen = this.hasSocket;
+        this.disconnect();
+        if (wasOpen || this.hasRegistrations()) this.ensureConnected();
+    }
+
     /** So the "no WebSocket in this environment" warning is said once, not per call. */
     private warnedNoWebSocket = false;
 
@@ -570,7 +649,9 @@ export class CorabaseWebSocketClient {
      */
     private closingFor: RealtimeDisconnectCause | null = null;
     /** Give up on the current socket as though it had closed. Set per socket. */
-    private dropSocket: ((cause: RealtimeDisconnectCause) => void) | null = null;
+    private dropSocket: ((cause: RealtimeDisconnectCause, reason?: string) => void) | null = null;
+    /** Running while the current socket owes an event: an open, or the close after an error. */
+    private socketEventTimer: ReturnType<typeof setTimeout> | null = null;
 
     /** Whether the server agreed, in its `hello`, to `name` for this socket. */
     public hasServerOptIn(name: string): boolean {
@@ -590,11 +671,13 @@ export class CorabaseWebSocketClient {
     public onChannelMessage(channel: string, handler: (message: ChannelMessage) => void): () => void {
         if (!this.channelHandlers.has(channel)) this.channelHandlers.set(channel, new Set());
         this.channelHandlers.get(channel)!.add(handler);
+        this.holdProcess();
         return () => {
             const handlers = this.channelHandlers.get(channel);
             if (!handlers) return;
             handlers.delete(handler);
             if (handlers.size === 0) this.channelHandlers.delete(channel);
+            this.holdProcess();
         };
     }
 
@@ -617,12 +700,14 @@ export class CorabaseWebSocketClient {
 
     private connectionLostHandlers = new Set<(error: CorabaseApiError) => void>();
 
-    public on(event: "connect" | "disconnect" | "reconnect" | "error", cb: (...args: unknown[]) => void) {
+    public on(event: "connect" | "disconnect" | "reconnect" | "error", cb: (...args: unknown[]) => void): () => void {
         if (!this.listeners.has(event)) {
             this.listeners.set(event, new Set());
         }
         this.listeners.get(event)!.add(cb);
-        return () => this.listeners.get(event)!.delete(cb);
+        return () => {
+            this.listeners.get(event)!.delete(cb);
+        };
     }
 
     private emit(event: string, ...args: unknown[]) {
@@ -661,8 +746,13 @@ export class CorabaseWebSocketClient {
          * Watchdog for the above. `subscribe_collection` expects no response
          * envelope, so it is not covered by `pendingRequests`' timeout — a lost
          * initial payload would otherwise hang the subscription indefinitely.
+         * While none is in flight, the wait before the next subscribe.
          */
         subscribeTimeout?: ReturnType<typeof setTimeout>;
+        /** Refused as whoever `token` names, and waiting for somebody else: see {@link askRefusedAgain}. */
+        refusedTo?: { token: string | undefined };
+        /** How many subscribes in a row the server did not take: see {@link failSubscription}. */
+        notTaken?: number;
         /**
          * The key columns of this collection, as told by the server on a patch.
          * Rows are columns only, and the SDK holds no collection config, so
@@ -684,6 +774,8 @@ export class CorabaseWebSocketClient {
         /** See the collection subscription counterparts. */
         subscribeInFlight?: boolean;
         subscribeTimeout?: ReturnType<typeof setTimeout>;
+        refusedTo?: { token: string | undefined };
+        notTaken?: number;
     }>();
 
     // Maps to quickly find subscription by backend subscription ID
@@ -727,6 +819,14 @@ export class CorabaseWebSocketClient {
     private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
 
     private isAuthenticated = false;
+    /** The token the socket was last asked to take, since the last {@link disconnect}. */
+    private shownToken: string | undefined;
+    /**
+     * What each listener's `onError` was last told, until its next rows or
+     * session: a refused subscription asked for again, by a reconnect or
+     * another listener, is refused the same way.
+     */
+    private told = new WeakMap<object, string>();
     private authPromise: Promise<void> | null = null;
     private WebSocketConstructor: RealtimeSocketConstructor | undefined;
     public onUnauthorized?: () => Promise<boolean>;
@@ -962,6 +1062,7 @@ export class CorabaseWebSocketClient {
     }
 
     async authenticate(token: string): Promise<void> {
+        this.shownToken = token;
         return new Promise((resolve, reject) => {
             // Random suffix, like every other request id here. Two auth
             // attempts started in the same millisecond produced the same id,
@@ -982,6 +1083,7 @@ export class CorabaseWebSocketClient {
                 resolve: () => {
                     clearTimeout(timeout);
                     this.isAuthenticated = true;
+                    this.askRefusedAgain(token);
                     resolve();
                 },
                 reject: (error) => {
@@ -1026,6 +1128,10 @@ export class CorabaseWebSocketClient {
         this.isAuthenticated = false;
         this.authPromise = null;
         this.refusedSession = null;
+        // Whoever the next socket is for has been told nothing, and refused nothing.
+        this.shownToken = undefined;
+        this.told = new WeakMap();
+        for (const sub of [...this.collectionSubscriptions.values(), ...this.singleSubscriptions.values()]) sub.refusedTo = undefined;
         if (this.reconnectTimeout) {
             clearTimeout(this.reconnectTimeout);
             this.reconnectTimeout = null;
@@ -1058,15 +1164,60 @@ export class CorabaseWebSocketClient {
         this.forgetCachedData();
         this.stopLivenessWatch();
         this.forgetServerOptIns();
-        if (this.ws) {
-            this.ws.onclose = null; // Prevent reconnect on explicit disconnect
-            this.ws.onerror = null; // Prevent errors on explicit disconnect
-            this.ws.onopen = null;
-            this.ws.onmessage = null;
-            this.ws.close();
-            this.ws = null;
-        }
+        this.releaseSocket();
         this.settleWrittenRequests();
+    }
+
+    /**
+     * Let go of the current socket: it is closed, and nothing it still says is
+     * heard — neither its close, which would redial, nor its error.
+     */
+    private releaseSocket(code?: number, reason?: string): void {
+        this.expectSocketEvent(null);
+        const socket = this.ws;
+        if (!socket) return;
+        this.ws = null;
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onclose = null;
+        // Not `null`: `ws` answers `close()` on a socket still connecting with
+        // an `error`, which with no listener is an uncaught exception.
+        socket.onerror = () => undefined;
+        try {
+            socket.close(code, reason);
+        } catch {
+            // Already closing.
+        }
+    }
+
+    /**
+     * Give up on the current socket if it says nothing more in `withinMs`.
+     * `null`: it has.
+     *
+     * A socket that is dialling holds a Node process by itself. One that
+     * failed does not, and on Node 22 never closes: `holds`, since this wait is
+     * then all that brings the next dial.
+     */
+    private expectSocketEvent(withinMs: number | null, reason?: string, holds = false): void {
+        if (this.socketEventTimer) clearTimeout(this.socketEventTimer);
+        this.socketEventTimer = withinMs === null ? null : setTimeout(() => {
+            this.socketEventTimer = null;
+            this.dropSocket?.("server", reason);
+        }, withinMs);
+        if (!holds) unref(this.socketEventTimer);
+    }
+
+    /**
+     * Have the wait for the next dial keep a Node process alive while anything
+     * is listened to or joined, and not when nothing is. Called wherever
+     * either can have changed.
+     */
+    private holdProcess(): void {
+        const timer: unknown = this.reconnectTimeout;
+        // A browser's handle is a number, and holds nothing.
+        if (!timer || typeof timer !== "object" || !("ref" in timer) || typeof timer.ref !== "function") return;
+        if (this.hasRegistrations()) timer.ref();
+        else unref(timer);
     }
 
     /** Answer every request written to a socket that is gone: its outcome is unknown. */
@@ -1082,26 +1233,54 @@ export class CorabaseWebSocketClient {
     /**
      * Refuse what the account that just left had asked for and no socket had
      * sent yet. A frame says nothing about who queued it, and the next socket
-     * would send it as whoever signs in next. Subscriptions and channel
-     * memberships stay: those are this client's, and are served as whoever it
-     * is signed in as.
+     * would send it as whoever signs in next. A presence says who they are.
+     * Subscriptions and channel memberships stay, and what is read for them:
+     * those are this client's, and are served as whoever it is signed in as.
      *
      * @internal
      */
     public refuseQueuedRequests(): void {
+        this.departures++;
         const kept: QueuedFrame[] = [];
         for (const message of this.messageQueue as QueuedFrame[]) {
-            if (!this.expectsResponse(message) && message.type !== "broadcast") {
+            if (!this.expectsResponse(message) && message.type !== "broadcast" && message.type !== "presence_track") {
                 kept.push(message);
                 continue;
             }
-            message._queuedReject?.(new CorabaseApiError(
-                "The account this request was made as signed out before it could be sent. It was not applied.",
-                { code: "CONNECTION_LOST" }
-            ));
+            message._queuedReject?.(accountGoneError());
         }
         this.messageQueue = kept;
     }
+
+    /**
+     * Requests made while the outage was already known. The dial each asked for
+     * is its answer: when that fails, the caller is told then, not after a
+     * request timeout. One made before, in what could still be a restart, keeps
+     * waiting for the next socket.
+     */
+    private outageRequests = new WeakSet<Record<string, unknown>>();
+    /**
+     * Requests made during an outage while an earlier dial was still out. Its
+     * failure says nothing about the server now — a dial made before a laptop
+     * slept hangs long after the network is back — so each gets one of its own.
+     */
+    private lateRequests = new WeakSet<Record<string, unknown>>();
+
+    /** Answer the {@link outageRequests} of a dial that failed. Whether others still want one. */
+    private refuseOutageRequests(): boolean {
+        const late = this.messageQueue.filter(message => this.lateRequests.delete(message));
+        const refused: QueuedFrame[] = this.messageQueue.filter(message => this.outageRequests.has(message));
+        this.messageQueue = this.messageQueue.filter(message => !this.outageRequests.has(message));
+        for (const message of late) this.outageRequests.add(message);
+        for (const message of refused) message._queuedReject?.(serverAwayError());
+        return late.length > 0;
+    }
+
+    /**
+     * How many accounts have left this client. A request compares it across its
+     * wait for authentication, where it is in no queue to be refused from.
+     */
+    private departures = 0;
 
     // Initialize WebSocket connection
     private initWebSocket() {
@@ -1109,19 +1288,18 @@ export class CorabaseWebSocketClient {
         if (this.ws?.readyState === this.WebSocketConstructor.OPEN) return;
 
         // Guard against race condition: if a previous socket is still connecting, tear it down
-        if (this.ws) {
-            this.ws.onclose = null;
-            this.ws.close();
-            this.ws = null;
-        }
+        this.releaseSocket();
 
         try {
             // Captured so each handler can tell "my socket" from a later one:
-            // a close arriving after a redial must not clear the new socket.
+            // whatever an old one still says must not touch the new one.
             const socket = new this.WebSocketConstructor(withOptIns(this.websocketUrl, this.affinity));
             this.ws = socket;
+            this.expectSocketEvent(DIAL_TIMEOUT_MS, "The connection was not answered");
 
-            this.ws!.onopen = async () => {
+            socket.onopen = async () => {
+                if (this.ws !== socket) return;
+                this.expectSocketEvent(null);
                 this.connectionDebug("Connected to PostgreSQL backend");
                 const wasReconnect = this.hadConnection;
                 this.hadConnection = true;
@@ -1192,19 +1370,19 @@ export class CorabaseWebSocketClient {
                 this.emit(wasReconnect ? "reconnect" : "connect");
                 this.processMessageQueue(wasReconnect);
 
-                // Re-subscribe all active subscriptions after reconnect.
                 // The server-side subscription state was lost when the connection dropped,
-                // so we need to re-register every active subscription.
-                if (wasReconnect) {
-                    this.resubscribeAll();
-                }
+                // so we need to re-register every active subscription. On a first
+                // connection too: one that was let go of before it opened has
+                // left registrations behind that no queued frame asks for.
+                this.resubscribeAll();
 
                 // Subscribes requested while offline have just gone out; they
                 // could not be watchdogged at request time.
                 this.armPendingSubscribeWatchdogs();
             };
 
-            this.ws!.onmessage = (event) => {
+            socket.onmessage = (event) => {
+                if (this.ws !== socket) return;
                 this.lastFrameAt = Date.now();
                 try {
                     // Plain JSON: a Corabase server serves the wire row, with no
@@ -1217,7 +1395,10 @@ export class CorabaseWebSocketClient {
                 }
             };
 
-            const onClosed = (event?: unknown, cause?: RealtimeDisconnectCause) => {
+            // Once per socket: it lets go of the socket, and so of whatever
+            // else that would have ended it.
+            const onClosed = (event?: unknown, cause?: RealtimeDisconnectCause, reason?: string) => {
+                if (this.ws !== socket) return;
                 this.connectionDebug("Disconnected from PostgreSQL backend");
                 const now = Date.now();
                 const info: RealtimeDisconnectInfo = {
@@ -1235,7 +1416,8 @@ export class CorabaseWebSocketClient {
                 // while `this.ws` is set, so holding a closed one made the
                 // "give up after N attempts" state permanent: nothing could
                 // ever redial, not even a fresh `subscribe`.
-                if (this.ws === socket) this.ws = null;
+                // 4003: what the server's log says this client gave up on it for.
+                this.releaseSocket(cause && 4003, reason);
                 this.isConnected = false;
                 this.isAuthenticated = false;
                 this.authPromise = null;
@@ -1254,33 +1436,24 @@ export class CorabaseWebSocketClient {
                 // that never reached a socket are still in `messageQueue` and
                 // are not affected.
                 this.settleWrittenRequests();
+                const dialAgain = this.refuseOutageRequests();
 
                 this.setState(this.outageReported ? "disconnected" : "reconnecting");
                 this.attemptReconnect();
+                if (dialAgain) this.retryNow("A request is waiting");
             };
-            this.ws!.onclose = onClosed;
+            socket.onclose = (event) => onClosed(event);
             // A socket that went half-open never closes: a browser sees no TCP
             // reset and cannot send a ping. Dropped here instead, when the
-            // heartbeats it asked for stop arriving — handlers first, so its
-            // close (if one ever comes) does not run `onClosed` twice.
-            this.dropSocket = (cause: RealtimeDisconnectCause) => {
-                if (this.ws !== socket) return;
-                socket.onclose = null;
-                socket.onmessage = null;
-                socket.onerror = null;
-                socket.onopen = null;
-                try {
-                    // 4003: what the server's log says this client gave up on it for.
-                    socket.close(4003, cause === "probe" ? "No answer to a ping after waking" : "Two heartbeats missed");
-                } catch {
-                    // Already closing.
-                }
-                onClosed(undefined, cause);
-            };
+            // heartbeats it asked for stop arriving.
+            this.dropSocket = (cause, reason) => onClosed(undefined, cause, reason
+                ?? (cause === "probe" ? "No answer to a ping after waking" : "Two heartbeats missed"));
 
-            this.ws!.onerror = (error) => {
+            socket.onerror = (error) => {
+                if (this.ws !== socket) return;
                 console.error("WebSocket error:", error);
                 this.isConnected = false;
+                this.expectSocketEvent(CLOSE_AFTER_ERROR_MS, "The socket failed", true);
                 this.emit("error", error);
             };
         } catch (error) {
@@ -1432,6 +1605,7 @@ export class CorabaseWebSocketClient {
             registration.subscribeInFlight = false;
             return false;
         }
+        registration.subscribeInFlight = true;
         return true;
     }
 
@@ -1446,6 +1620,8 @@ export class CorabaseWebSocketClient {
                 this.outageTimer = null;
                 this.reportConnectionLost();
             }, OUTAGE_REPORT_AFTER_MS);
+            // The wait for the next dial is what holds the process, if anything does.
+            unref(this.outageTimer);
         }
 
         // Giving up is only for a client nothing depends on. While anything is
@@ -1454,7 +1630,9 @@ export class CorabaseWebSocketClient {
         // that had loaded frozen for the life of the page after any longer
         // outage — a deploy, a crash loop, a slow migration — because a server
         // restart fires no `online` event and Node has no `window` at all.
-        if (this.reconnectAttempts >= this.maxReconnectAttempts && !this.hasRegistrations()) {
+        // Whoever watches the state depends on it too: told that the server is
+        // away, and never that it is back.
+        if (this.reconnectAttempts >= this.maxReconnectAttempts && !this.hasRegistrations() && this.stateListeners.size === 0) {
             console.warn("[Corabase] Realtime: the server is unreachable and nothing is subscribed. Not retrying until something asks for the connection.");
             this.gaveUp = true;
             // Given up is down, however soon the redials happened to fail.
@@ -1464,15 +1642,7 @@ export class CorabaseWebSocketClient {
         }
 
         this.reconnectAttempts = Math.min(this.reconnectAttempts + 1, 30);
-        const ceiling = Math.min(1000 * Math.pow(2, this.reconnectAttempts), MAX_RECONNECT_DELAY_MS);
-        // Anywhere in the step at random, above the floor ("full jitter"): a
-        // deploy drops every client at the same instant, and the same schedule
-        // would bring them all back at the same instant too. Drawn from the
-        // last fifth of the step only, the first redials still landed in one
-        // 400 ms window; spread over 250 ms – 2 s the peak is 4.4x lower.
-        // Uniform above the floor rather than clamped to it, which would land
-        // one client in eight on the same millisecond.
-        const delay = MIN_RECONNECT_DELAY_MS + Math.floor(Math.random() * (ceiling - MIN_RECONNECT_DELAY_MS));
+        const delay = backoffDelay(this.reconnectAttempts);
 
         this.connectionDebug(`Attempting to reconnect in ${delay}ms (attempt ${this.reconnectAttempts})`);
 
@@ -1484,17 +1654,20 @@ export class CorabaseWebSocketClient {
             this.reconnectTimeout = null;
             this.initWebSocket();
         }, delay);
+        this.holdProcess();
     }
 
     /**
      * Whether anything depends on the socket coming back: a subscription, a
      * joined channel, or a request whose caller is still waiting for a socket.
+     * Not a refused subscription, which waits for a session, nor the queued
+     * frames of a subscription or membership, which may have ended since.
      */
     private hasRegistrations(): boolean {
-        return this.collectionSubscriptions.size > 0
-            || this.singleSubscriptions.size > 0
+        return [...this.collectionSubscriptions.values(), ...this.singleSubscriptions.values()].some(sub => !sub.refusedTo)
             || this.channelHandlers.size > 0
-            || this.messageQueue.some(frame => typeof frame._queuedReject === "function");
+            || this.messageQueue.some(frame => typeof frame._queuedReject === "function"
+                && (this.expectsResponse(frame) || frame.type === "broadcast"));
     }
 
     /**
@@ -1515,11 +1688,8 @@ export class CorabaseWebSocketClient {
         this.outageReported = true;
         this.setState("disconnected");
         const error = realtimeLostError(refusal);
-        for (const subscription of this.collectionSubscriptions.values()) {
-            this.notifyError(subscription.callbacks, error);
-        }
-        for (const subscription of this.singleSubscriptions.values()) {
-            this.notifyError(subscription.callbacks, error);
+        for (const subscription of [...this.collectionSubscriptions.values(), ...this.singleSubscriptions.values()]) {
+            if (!subscription.refusedTo) this.notifyError(subscription.callbacks, error);
         }
         for (const handler of [...this.connectionLostHandlers]) {
             try {
@@ -1539,6 +1709,14 @@ export class CorabaseWebSocketClient {
                 console.error("Error in subscription error callback:", callbackError);
             }
         }
+    }
+
+    /** {@link notifyError} for a subscription's own failure, which is told to each listener once. */
+    private notifyFailure(callbacks: Map<string, { onError?: (error: Error) => void }>, error: Error): void {
+        const said = `${error instanceof CorabaseApiError ? error.code : ""}|${error.message}`;
+        const untold = new Map([...callbacks].filter(([, callback]) => this.told.get(callback) !== said));
+        for (const callback of untold.values()) this.told.set(callback, said);
+        this.notifyError(untold, error);
     }
 
     /**
@@ -1612,7 +1790,12 @@ export class CorabaseWebSocketClient {
         backendKeyMap: Map<string, string>,
         messageType: "subscribe_collection" | "subscribe_one"
     ): void {
+        const socket = this.ws;
         this.handleAuthFailure().then(refreshed => {
+            // The refresh found another account signed in, and the socket was
+            // rebuilt as it: that one re-sends every live subscription and
+            // hears its own answer. This refusal was the old account's.
+            if (!refreshed && this.ws && this.ws !== socket) return;
             if (refreshed) {
                 const oldBackendId = subscription.backendSubscriptionId;
                 const newBackendId = `${idPrefix}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
@@ -1629,22 +1812,11 @@ export class CorabaseWebSocketClient {
                 return;
             }
 
-            // The refresh did not produce usable credentials. Report the original
-            // error and drop the registration, so a later mount can try again
-            // rather than attaching to a subscription that will never load.
-            const error = frameError(message);
-            if (messageType === "subscribe_collection") {
-                this.failCollectionSubscription(subscriptionKey, error);
-            } else {
-                this.failEntitySubscription(subscriptionKey, error);
-            }
+            // The refresh did not produce usable credentials. Report the
+            // original error; the subscription waits for a session that does.
+            this.failSubscription(subscription, frameError(message), true);
         }).catch(err => {
-            const error = err instanceof Error ? err : new Error(String(err));
-            if (messageType === "subscribe_collection") {
-                this.failCollectionSubscription(subscriptionKey, error);
-            } else {
-                this.failEntitySubscription(subscriptionKey, error);
-            }
+            this.failSubscription(subscription, err instanceof Error ? err : new Error(String(err)), true);
         });
     }
 
@@ -1756,6 +1928,7 @@ export class CorabaseWebSocketClient {
                     collectionSub.latestData = rows;
                     collectionSub.lastUpdated = Date.now();
                     collectionSub.isInitialDataReceived = true;
+                    collectionSub.notTaken = undefined;
                     // The subscribe landed — stand the watchdog down.
                     if (collectionSub.subscribeTimeout) clearTimeout(collectionSub.subscribeTimeout);
                     collectionSub.subscribeTimeout = undefined;
@@ -1763,6 +1936,7 @@ export class CorabaseWebSocketClient {
 
                     // Notify all callbacks for this subscription
                     collectionSub.callbacks.forEach(callback => {
+                        this.told.delete(callback);
                         try {
                             callback.onUpdate(rows, collectionSub.latestMeta);
                         } catch (error) {
@@ -1805,12 +1979,14 @@ export class CorabaseWebSocketClient {
                     entitySub.latestData = row;
                     entitySub.lastUpdated = Date.now();
                     entitySub.isInitialDataReceived = true;
+                    entitySub.notTaken = undefined;
                     if (entitySub.subscribeTimeout) clearTimeout(entitySub.subscribeTimeout);
                     entitySub.subscribeTimeout = undefined;
                     entitySub.subscribeInFlight = false;
 
                     // Notify all callbacks for this subscription
                     entitySub.callbacks.forEach(callback => {
+                        this.told.delete(callback);
                         try {
                             callback.onUpdate(row);
                         } catch (error) {
@@ -1851,17 +2027,12 @@ export class CorabaseWebSocketClient {
                         return;
                     }
 
-                    // The server answered, so nothing is in flight any more. Leave
-                    // the registration in place (its listeners are still mounted
-                    // and have been told), but marked idle so the next listener
-                    // re-subscribes instead of attaching to a dead entry.
-                    if (collectionSub.subscribeTimeout) clearTimeout(collectionSub.subscribeTimeout);
-                    collectionSub.subscribeTimeout = undefined;
-                    collectionSub.subscribeInFlight = false;
-
-                    // Each listener told in turn: one whose handler throws
-                    // must not leave the ones after it waiting.
-                    this.notifyError(collectionSub.callbacks, frameError(message));
+                    // Named by its subscription id, it is held by the server,
+                    // which reads again by itself; by its request id alone, it
+                    // was turned away before anything held it.
+                    const error = frameError(message);
+                    const turnedAway = !subscriptionId && isNotNow(error);
+                    this.failSubscription(collectionSub, error, false, turnedAway ? () => this.sendCollectionSubscribe(collectionKey) : undefined);
                     return;
                 }
             }
@@ -1882,13 +2053,9 @@ export class CorabaseWebSocketClient {
                         return;
                     }
 
-                    if (entitySub.subscribeTimeout) clearTimeout(entitySub.subscribeTimeout);
-                    entitySub.subscribeTimeout = undefined;
-                    entitySub.subscribeInFlight = false;
-
-                    // Each listener told in turn: one whose handler throws
-                    // must not leave the ones after it waiting.
-                    this.notifyError(entitySub.callbacks, frameError(message));
+                    const error = frameError(message);
+                    const turnedAway = !subscriptionId && isNotNow(error);
+                    this.failSubscription(entitySub, error, false, turnedAway ? () => this.sendEntitySubscribe(entityKey) : undefined);
                     return;
                 }
             }
@@ -2042,7 +2209,10 @@ export class CorabaseWebSocketClient {
                 this.abandonedFrames.add(message);
                 reject(error);
             };
-            if (this.expectsResponse(message)) {
+            // An AUTHENTICATE queued by `authenticate()` has a deadline of its
+            // own there, and its answer goes there: one armed here would reject
+            // a promise nobody holds, half a minute after it succeeded.
+            if (this.expectsResponse(message) && message.type !== "AUTHENTICATE") {
                 deadline = setTimeout(() => {
                     const queuedAt = this.messageQueue.indexOf(message);
                     if (queuedAt >= 0) this.messageQueue.splice(queuedAt, 1);
@@ -2060,7 +2230,12 @@ export class CorabaseWebSocketClient {
                 // The queue is only ever drained by a socket opening, so
                 // something has to open one. Before lazy connect this was
                 // guaranteed by the constructor; now the first frame is what
-                // asks for it.
+                // asks for it. During an outage it asks at once: somebody is
+                // waiting, and the next redial may be half a minute away.
+                if (this.outageReported && this.expectsResponse(message)) {
+                    (this.ws ? this.lateRequests : this.outageRequests).add(message);
+                    this.retryNow("A request is waiting");
+                }
                 this.ensureConnected();
                 queuedMsg._queuedResolve = onResolve;
                 queuedMsg._queuedReject = onReject;
@@ -2104,6 +2279,7 @@ export class CorabaseWebSocketClient {
         // beside it worked — so the client was deciding `requireAuth` for a
         // server that had decided the other way.
         const isSubscriptionFrame = SUBSCRIPTION_MESSAGE_TYPES.has(message.type as string);
+        const departures = this.departures;
         if (message.type !== "AUTHENTICATE"
             && !CHANNEL_MESSAGE_TYPES.has(message.type as string)
             && this.getAuthToken && !this.isAuthenticated) {
@@ -2126,6 +2302,13 @@ export class CorabaseWebSocketClient {
 
         // Its caller gave up while this waited for authentication.
         if (this.abandonedFrames.has(message)) return;
+
+        // Its account left while this waited: the socket is now signed in as
+        // somebody else. See `refuseQueuedRequests`.
+        if (this.departures !== departures && this.expectsResponse(message)) {
+            reject(accountGoneError());
+            return;
+        }
 
         // The socket went away while this waited for authentication. Nothing
         // was written, so it is still safe to send — on the next socket.
@@ -2574,8 +2757,9 @@ onError });
                     if (this.collectionSubscriptions.get(subscriptionKey) !== existingSubscription) return;
                     if (existingSubscription.subscribeTimeout) clearTimeout(existingSubscription.subscribeTimeout);
                     this.collectionSubscriptions.delete(subscriptionKey);
+                    this.holdProcess();
                     this.backendToCollectionKey.delete(existingSubscription.backendSubscriptionId);
-                    if (this.isConnected && this.ws) {
+                    if (this.isConnected && this.ws && !existingSubscription.refusedTo) {
                         this.sendMessage({
                             type: "unsubscribe",
                             payload: { subscriptionId: existingSubscription.backendSubscriptionId }
@@ -2600,6 +2784,7 @@ onError });
             callbacks: callbackMap,
             props
         });
+        this.holdProcess();
 
         // Add reverse lookup
         this.backendToCollectionKey.set(backendSubscriptionId, subscriptionKey);
@@ -2617,8 +2802,9 @@ onError });
                 if (callbacks.size === 0) {
                     if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
                     this.collectionSubscriptions.delete(subscriptionKey);
+                    this.holdProcess();
                     this.backendToCollectionKey.delete(subscription.backendSubscriptionId);
-                    if (this.isConnected && this.ws) {
+                    if (this.isConnected && this.ws && !subscription.refusedTo) {
                         this.sendMessage({
                             type: "unsubscribe",
                             payload: { subscriptionId: subscription.backendSubscriptionId }
@@ -2676,8 +2862,9 @@ onError });
                     if (existingSubscription.subscribeTimeout) clearTimeout(existingSubscription.subscribeTimeout);
                     // No more callbacks, unsubscribe from backend
                     this.singleSubscriptions.delete(subscriptionKey);
+                    this.holdProcess();
                     this.backendToEntityKey.delete(existingSubscription.backendSubscriptionId);
-                    if (this.isConnected && this.ws) {
+                    if (this.isConnected && this.ws && !existingSubscription.refusedTo) {
                         this.sendMessage({
                             type: "unsubscribe",
                             payload: { subscriptionId: existingSubscription.backendSubscriptionId }
@@ -2702,6 +2889,7 @@ onError });
             callbacks: callbackMap,
             props
         });
+        this.holdProcess();
 
         // Add reverse lookup
         this.backendToEntityKey.set(backendSubscriptionId, subscriptionKey);
@@ -2717,8 +2905,9 @@ onError });
                 callbacks.delete(callbackId);
                 if (callbacks.size === 0) {
                     this.singleSubscriptions.delete(subscriptionKey);
+                    this.holdProcess();
                     this.backendToEntityKey.delete(subscription.backendSubscriptionId);
-                    if (this.isConnected && this.ws) {
+                    if (this.isConnected && this.ws && !subscription.refusedTo) {
                         this.sendMessage({
                             type: "unsubscribe",
                             payload: { subscriptionId: subscription.backendSubscriptionId }
@@ -2735,7 +2924,7 @@ onError });
      *
      * Every path that registers a collection subscription goes through here, so
      * that a subscribe which never lands — a rejected send, or a server that
-     * never answers — always ends up in `failCollectionSubscription` rather than
+     * never answers — always ends up in `failSubscription` rather than
      * leaving the entry parked with `isInitialDataReceived === false` forever.
      */
     private sendCollectionSubscribe(subscriptionKey: string): void {
@@ -2744,6 +2933,7 @@ onError });
 
         const backendSubscriptionId = subscription.backendSubscriptionId;
         subscription.subscribeInFlight = true;
+        subscription.refusedTo = undefined;
 
         if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
         subscription.subscribeTimeout = undefined;
@@ -2761,13 +2951,11 @@ onError });
                 ...subscription.props,
                 subscriptionId: backendSubscriptionId
             }
-        }).catch(error => {
+        }).catch(cause => {
             const current = this.collectionSubscriptions.get(subscriptionKey);
             if (!current || current.backendSubscriptionId !== backendSubscriptionId) return;
-            this.failCollectionSubscription(
-                subscriptionKey,
-                error instanceof Error ? error : new Error(String(error))
-            );
+            const error = cause instanceof Error ? cause : new Error(String(cause));
+            this.failSubscription(current, error, isSessionRefusal(error), isUnsentForNow(error) ? () => this.sendCollectionSubscribe(subscriptionKey) : undefined);
         });
     }
 
@@ -2778,6 +2966,7 @@ onError });
 
         const backendSubscriptionId = subscription.backendSubscriptionId;
         subscription.subscribeInFlight = true;
+        subscription.refusedTo = undefined;
 
         if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
         subscription.subscribeTimeout = undefined;
@@ -2794,65 +2983,53 @@ onError });
                 // read as rows with no version — what they were before.
                 etag: true
             }
-        }).catch(error => {
+        }).catch(cause => {
             const current = this.singleSubscriptions.get(subscriptionKey);
             if (!current || current.backendSubscriptionId !== backendSubscriptionId) return;
-            this.failEntitySubscription(
-                subscriptionKey,
-                error instanceof Error ? error : new Error(String(error))
-            );
+            const error = cause instanceof Error ? cause : new Error(String(cause));
+            this.failSubscription(current, error, isSessionRefusal(error), isUnsentForNow(error) ? () => this.sendEntitySubscribe(subscriptionKey) : undefined);
         });
     }
 
     /**
-     * Report a subscribe failure to every listener and drop the registration.
+     * Report a subscribe failure to every listener, and leave the registration idle.
      *
-     * Dropping it is the point: the callbacks stay live (their components are
-     * still mounted and have been told), but the next `listenCollection` for
-     * these params finds no entry and issues a fresh subscribe instead of
-     * silently attaching to a dead one.
+     * Its listeners are still mounted, so it stays theirs: the next one for
+     * these params issues a fresh subscribe instead of silently attaching to a
+     * dead one, and so does the next socket — or, where the server `refused`
+     * whoever this is, the next session.
+     *
+     * One the server could not take for now is sent again, by `again`, after a
+     * growing wait. Not one it has taken, nor one it has yet to answer: both
+     * are still answered under the same id, and asking twice reads twice.
      */
-    private failCollectionSubscription(subscriptionKey: string, error: Error): void {
-        const subscription = this.collectionSubscriptions.get(subscriptionKey);
-        if (!subscription) return;
-
+    private failSubscription(subscription: {
+        callbacks: Map<string, { onError?: (error: Error) => void }>;
+        subscribeInFlight?: boolean;
+        subscribeTimeout?: ReturnType<typeof setTimeout>;
+        isInitialDataReceived?: boolean;
+        refusedTo?: { token: string | undefined };
+        notTaken?: number;
+    }, error: Error, refused: boolean, again?: () => void): void {
         if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
+        subscription.subscribeTimeout = undefined;
         subscription.subscribeInFlight = false;
-
-        this.collectionSubscriptions.delete(subscriptionKey);
-        this.backendToCollectionKey.delete(subscription.backendSubscriptionId);
-
-        subscription.callbacks.forEach(callback => {
-            if (callback.onError) {
-                try {
-                    callback.onError(error);
-                } catch (callbackError) {
-                    console.error("Error in table subscription error callback:", callbackError);
-                }
-            }
-        });
+        subscription.isInitialDataReceived = false;
+        if (refused) subscription.refusedTo = { token: this.shownToken };
+        // Before anybody is told: a listener that leaves over it calls this off.
+        // Without a socket, the next one asks.
+        else if (again && this.isConnected) {
+            subscription.notTaken = Math.min((subscription.notTaken ?? 0) + 1, 30);
+            subscription.subscribeTimeout = setTimeout(again, backoffDelay(subscription.notTaken));
+        }
+        this.notifyFailure(subscription.callbacks, error);
     }
 
-    /** The `listenOne` counterpart of {@link failCollectionSubscription}. */
-    private failEntitySubscription(subscriptionKey: string, error: Error): void {
-        const subscription = this.singleSubscriptions.get(subscriptionKey);
-        if (!subscription) return;
-
-        if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
-        subscription.subscribeInFlight = false;
-
-        this.singleSubscriptions.delete(subscriptionKey);
-        this.backendToEntityKey.delete(subscription.backendSubscriptionId);
-
-        subscription.callbacks.forEach(callback => {
-            if (callback.onError) {
-                try {
-                    callback.onError(error);
-                } catch (callbackError) {
-                    console.error("Error in row subscription error callback:", callbackError);
-                }
-            }
-        });
+    /** Have what was refused for want of a session asked for again, now that `token` was taken. */
+    private askRefusedAgain(token: string): void {
+        const isWaiting = (sub: { refusedTo?: { token: string | undefined } }) => sub.refusedTo !== undefined && sub.refusedTo.token !== token;
+        for (const [key, sub] of this.collectionSubscriptions) if (isWaiting(sub)) this.sendCollectionSubscribe(key);
+        for (const [key, sub] of this.singleSubscriptions) if (isWaiting(sub)) this.sendEntitySubscribe(key);
     }
 
     /**
@@ -2916,10 +3093,17 @@ onError });
             const current = this.collectionSubscriptions.get(subscriptionKey);
             if (!current || current.backendSubscriptionId !== backendSubscriptionId) return;
             if (!current.subscribeInFlight) return;
-            this.failCollectionSubscription(
-                subscriptionKey,
-                new CorabaseApiError("Subscription timed out", { code: "SUBSCRIPTION_TIMEOUT" })
-            );
+            const error = new CorabaseApiError("Subscription timed out", { code: "SUBSCRIPTION_TIMEOUT" });
+            if (current.latestData === undefined) {
+                this.failSubscription(current, error, false);
+                return;
+            }
+            // One that has had rows keeps its place: its listeners were loaded,
+            // and the answer to a subscribe held up by a lock, say, is theirs.
+            current.subscribeTimeout = undefined;
+            current.subscribeInFlight = false;
+            current.isInitialDataReceived = false;
+            this.notifyFailure(current.callbacks, error);
         }, this.subscriptionTimeoutMs);
     }
 
@@ -2931,10 +3115,16 @@ onError });
             const current = this.singleSubscriptions.get(subscriptionKey);
             if (!current || current.backendSubscriptionId !== backendSubscriptionId) return;
             if (!current.subscribeInFlight) return;
-            this.failEntitySubscription(
-                subscriptionKey,
-                new CorabaseApiError("Subscription timed out", { code: "SUBSCRIPTION_TIMEOUT" })
-            );
+            const error = new CorabaseApiError("Subscription timed out", { code: "SUBSCRIPTION_TIMEOUT" });
+            if (current.latestData === undefined) {
+                this.failSubscription(current, error, false);
+                return;
+            }
+            // As for a collection: what had loaded keeps its place.
+            current.subscribeTimeout = undefined;
+            current.subscribeInFlight = false;
+            current.isInitialDataReceived = false;
+            this.notifyFailure(current.callbacks, error);
         }, this.subscriptionTimeoutMs);
     }
 
@@ -2955,7 +3145,7 @@ onError });
 
         // Re-subscribe collection subscriptions
         for (const [key, sub] of this.collectionSubscriptions.entries()) {
-            if (sub.subscribeInFlight) continue;
+            if (sub.subscribeInFlight || sub.refusedTo) continue;
             // Generate a fresh backend ID since the old one is no longer valid on the server
             const oldBackendId = sub.backendSubscriptionId;
             const newBackendId = `collection_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
@@ -2970,7 +3160,7 @@ onError });
 
         // Re-subscribe row subscriptions
         for (const [key, sub] of this.singleSubscriptions.entries()) {
-            if (sub.subscribeInFlight) continue;
+            if (sub.subscribeInFlight || sub.refusedTo) continue;
             const oldBackendId = sub.backendSubscriptionId;
             const newBackendId = `entity_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
             sub.backendSubscriptionId = newBackendId;

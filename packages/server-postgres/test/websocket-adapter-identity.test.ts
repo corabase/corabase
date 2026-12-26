@@ -41,7 +41,7 @@ describe("WebSocket Server identity from an auth adapter", () => {
         return { send, frames };
     };
 
-    function start(adapterUser: AuthenticatedUser, options?: RealtimeSocketOptions) {
+    function start(adapterUser: AuthenticatedUser, options?: RealtimeSocketOptions, serviceKey?: string) {
         scopedAs = [];
         const base = fakeDataDriver();
         base.fetchCollection.mockResolvedValue([]);
@@ -52,7 +52,7 @@ describe("WebSocket Server identity from an auth adapter", () => {
                 return driver;
             }
         };
-        const adapter = fakeAuthAdapter({ verifyToken: async () => adapterUser });
+        const adapter = fakeAuthAdapter({ serviceKey, verifyToken: async () => adapterUser });
         createPostgresWebSocket({ server: {} as Server, realtimeService: fakeSocketRealtime(), driver, auth: { requireAuth: true }, authAdapter: adapter, ...options });
     }
 
@@ -101,6 +101,35 @@ describe("WebSocket Server identity from an auth adapter", () => {
             uid: "ada",
             credential: { kind: "personal", id: "key-1", name: "CI deploys" }
         })]);
+    });
+
+    it("lets no session in as service, which only the key is", async () => {
+        start({ uid: "service", email: "", roles: ["admin"], isAdmin: true });
+        const { send, frames } = connect();
+
+        await send({ type: "AUTHENTICATE", requestId: "auth", payload: { token: "t" } });
+        await send({ type: "FETCH_COLLECTION", requestId: "fetch", payload: { path: "projects" } });
+
+        expect(frames()[0]).toEqual(expect.objectContaining({ type: "AUTH_ERROR" }));
+        expect(scopedAs).toEqual([]);
+    });
+
+    it.each(["default", "anonymous", "anon"])("lets an adapter's user in as %s", async uid => {
+        start({ uid, email: "", roles: ["admin"], isAdmin: true });
+        const { send, frames } = connect();
+
+        await send({ type: "AUTHENTICATE", requestId: "auth", payload: { token: "t" } });
+
+        expect(frames()[0]).toEqual(expect.objectContaining({ type: "AUTH_SUCCESS" }));
+    });
+
+    it("lets the service key itself in as service", async () => {
+        start({ uid: "service", email: "", roles: ["admin"], isAdmin: true }, undefined, "the-key");
+        const { send, frames } = connect();
+
+        await send({ type: "AUTHENTICATE", requestId: "auth", payload: { token: "the-key" } });
+
+        expect(frames()[0]).toEqual(expect.objectContaining({ type: "AUTH_SUCCESS" }));
     });
 
     it("names no credential for a session", async () => {

@@ -37,6 +37,14 @@ export default defineConfig(() => ({
                 warn(warning);
             },
             output: {
+                // `MemoryOfflineStore` is exported from the root and used by the
+                // engine, which is fetched when a client turns offline on. Left to
+                // the bundler, the store is built into the chunk of everything the
+                // two share, and every client app downloads it. Guarded by the
+                // `sdk-minimal` target of tooling/scripts/check-bundle-budget.mjs.
+                codeSplitting: {
+                    groups: [{ name: "offline-store", test: /[\\/]client[\\/]src[\\/]offline-store\.ts$/ }]
+                },
                 globals: {
                     "json-logic-js": "jsonLogic",
                     "fast-equals": "fastEquals",

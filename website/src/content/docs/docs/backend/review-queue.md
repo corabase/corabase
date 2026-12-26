@@ -62,6 +62,24 @@ export default reviewFunction(review);
 
 The file name is the function's name, so its routes answer under `/api/functions/review`. [Custom Functions](/docs/backend/custom-functions) covers how functions are loaded. Set `functionName` in the configuration if you register it under another name.
 
+The table's own `rls` still decides who reaches its rows. The agent has to read a row to propose a change to it, and the reviewer has to read and write it. With `rls: "admin-only"` the agent gets `404` and only administrators can approve:
+
+```typescript
+// backend/schema/orders.ts
+import { col, defineTable } from "@corabase/server/schema";
+
+export const orders = defineTable("orders", {
+    columns: {
+        id: col.serial().primaryKey(),
+        total: col.numeric({ precision: 10, scale: 2 }).notNull()
+    },
+    rls: [
+        { operation: "select", roles: ["agent", "ops"] },
+        { operations: ["insert", "update", "delete"], roles: ["ops"] }
+    ]
+});
+```
+
 | Route | What it does |
 |---|---|
 | `POST /changes` | Propose `{ collection, operation, recordId?, data?, reason? }`. `operation` is `insert`, `update` or `delete`. Answers `201` with the pending change |

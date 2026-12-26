@@ -1,5 +1,5 @@
 ---
-sourceHash: 82c2508b43a8a072
+sourceHash: af6fe3c229e7332a
 title: Executando mais de uma instância
 sidebar_label: Mais de uma instância
 description: Cada parte do estado que um processo do Corabase mantém para si e a configuração que a compartilha — o que configurar antes que uma segunda réplica, um rolling deploy ou uma implantação dividida receba tráfego.
@@ -19,7 +19,7 @@ Analise a lista abaixo antes que o segundo receba tráfego. Nada nela falha de f
 | --- | --- | --- |
 | Segredos de assinatura | Gerados por processo em desenvolvimento | `JWT_SECRET` e `CORABASE_SERVICE_KEY`, definidos explicitamente e **idênticos** em todos os lugares |
 | Contadores de limite de taxa | Na memória | `CORABASE_RATE_LIMIT_STORE=sql` |
-| Endereço do cliente atrás de um proxy | `TRUSTED_PROXY_HOPS=0` | O número de proxies à frente, o mesmo em todos os lugares |
+| Endereço do cliente atrás de um proxy | `TRUSTED_PROXY_HOPS=0`, ou `rateLimit.trustedProxyHops` em um servidor que você escreve | O número de proxies à frente, o mesmo em todos os lugares |
 | Inscrições em tabelas | Compartilhadas através do banco de dados quando o CDC está ativo | `REALTIME_CDC=auto` (o padrão) |
 | Canais de transmissão e presença | Na memória | `REALTIME_CHANNEL_BUS=postgres` |
 | Arquivos enviados, `STORAGE_TYPE=local` | O próprio disco da instância | S3 ou GCS, ou um volume compartilhado no diretório pai de `STORAGE_PATH` |
@@ -28,7 +28,7 @@ Analise a lista abaixo antes que o segundo receba tráfego. Nada nela falha de f
 | Visualização de logs do Studio | Um buffer circular das últimas 10.000 linhas | Nada — envie o stdout para um agregador de logs |
 | Agendadores cron | Todo processo que executa o agendador | Reivindicado no banco de dados: uma execução por slot. `CORABASE_CRON_SCHEDULER` define onde os agendadores residem |
 | Auditoria agendada de RLS | Todo processo que a possui | `CORABASE_RLS_AUDIT=false` em todos, exceto um |
-| O `index.html` de um app estático | Lido uma vez por processo | Reinicie todas as instâncias quando a build for alterada |
+| Os arquivos de um app estático | O disco próprio da instância | Uma nova imagem ou bundle em cada instância, ou um volume compartilhado |
 | `/metrics` | Cada processo conta o seu próprio | Colete métricas (scrape) de cada instância |
 
 As seções abaixo explicam o que cada um faz quando deixado por processo.
@@ -69,7 +69,7 @@ A auditoria agendada de RLS é a exceção: ela não é reivindicada, portanto, 
 
 ## Apps estáticos
 
-Um processo que atende ao frontend ou ao CMS (`CORABASE_SERVE_STATIC`, ativado por padrão) lê o `index.html` de cada app uma vez e o mantém em memória. Substituir a build em um volume compartilhado não afeta um processo em execução: ele continua servindo o documento antigo, que faz referência a chunks que podem não existir mais. Disponibilize uma nova build reiniciando ou fazendo rolling deploy de todas as instâncias — o que uma nova imagem ou bundle já faz por padrão. Com uma CDN à frente e `CORABASE_SERVE_STATIC=false`, isso não se aplica.
+Um processo que atende ao frontend ou ao CMS (`CORABASE_SERVE_STATIC`, ativado por padrão) lê a build do seu próprio disco, e uma nova imagem ou bundle traz uma nova build. Uma build substituída em um volume compartilhado é servida sem reinicialização. Enquanto duas builds estão no ar ao mesmo tempo, uma página de uma instância pode pedir a outra um chunk que ela não tem, então faça com que esse tempo seja curto. Com uma CDN à frente e `CORABASE_SERVE_STATIC=false`, isso não se aplica.
 
 ## Métricas
 
@@ -78,3 +78,5 @@ O endpoint `/metrics` reporta os dados do processo que responde à requisição.
 ## Provisionamento na inicialização
 
 Toda instância executa a etapa aditiva de esquema na inicialização (`CORABASE_MIGRATE_ON_BOOT=ensure`). Instâncias com a mesma função (role) podem executá-la ao mesmo tempo: ela foi desenvolvida para tolerar que um par crie a mesma tabela um instante antes. Em uma implantação dividida, exatamente uma role faz o provisionamento e todas as outras definem `none` — veja [Processos divididos](/docs/deployment/split-processes/).
+
+Quando uma nova versão muda o `rls` de uma tabela, as instâncias da versão antiga continuam servindo a tabela durante o rollout, com as políticas que estiverem então no banco de dados. Uma instância antiga que reinicia nesse meio-tempo não faz isso. Com o provisionamento ativado, ela recoloca as suas próprias políticas anteriores, até que uma instância da nova versão inicie. Com `CORABASE_PROVISION=false`, ela pode recusar a tabela com `503 TABLE_WITHHELD`, porque as políticas que ela espera não estão mais lá.

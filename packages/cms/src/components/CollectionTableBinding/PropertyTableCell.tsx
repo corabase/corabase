@@ -11,17 +11,22 @@ import { PropertyPreview } from "../../preview";
 import { isDocumentProperty } from "../../preview/document_summary";
 import { getPreviewSizeFrom } from "../../preview/util";
 
-import type { ZodTypeAny } from "zod";
+import type { ZodError, ZodTypeAny } from "zod";
 import { applyValueTransforms, CustomFieldValidator, mapPropertyToZod } from "../../form/validation";
 
 import { RowTableCell } from "./internal/EntityTableCell";
 import { EntityTableCellActions } from "./internal/EntityTableCellActions";
 
+import { useCellValue } from "./internal/useCellValue";
+
 import { useSelectableTableController } from "../SelectableTable/SelectableTableContext";
-import { getRowHeight, useTranslation } from "@corabase/app";
+import { getRowHeight, useSnackbarController, useTranslation } from "@corabase/app";
 import { isDisabled, isReadOnly } from "@corabase/app";
 import { RowTableCellOpener } from "./internal/EntityTableCell";
 import { TableCellOpenerKind } from "./internal/TableCellOpener";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+import { ROW } from "../../util/old_names";
+import { errorReason } from "../../util/error_reason";
 
 export interface PropertyTableCellProps<T> {
     propertyKey: string;
@@ -33,7 +38,10 @@ export interface PropertyTableCellProps<T> {
     property: Property;
     height: number;
     width: number;
-    entity: AdminRow<any>;
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<any>;
+    /** @deprecated Use `adminRow` instead. */
+    entity?: AdminRow<any>;
     path: string;
     disabled: boolean;
     enablePopupIcon?: boolean;
@@ -46,6 +54,10 @@ export interface PropertyTableCellProps<T> {
     frozen?: boolean;
 }
 
+/** The rules a value breaks, in their own words: the message of a `ZodError` is its issues as JSON. */
+function brokenRules(error: ZodError): Error {
+    return new Error(error.issues.map(issue => issue.message).join(" "));
+}
 
 /**
  * One validation schema per column: keyed by the property object, the
@@ -61,50 +73,54 @@ export interface PropertyTableCellProps<T> {
  */
 const columnSchemas = new WeakMap<Property, Map<string, Map<CustomFieldValidator | undefined, ZodTypeAny>>>();
 
-function getColumnSchema(property: Property, propertyKey: string, customFieldValidator?: CustomFieldValidator): ZodTypeAny {
+function getColumnSchema(property: Property, propertyKey: string, t: (key: string, vars?: Record<string, string | number>) => string, language: string | undefined, customFieldValidator?: CustomFieldValidator): ZodTypeAny {
+    // `t` speaks one language, the one it was made for: a schema per language.
+    const columnKey = `${language}:${propertyKey}`;
     let byKey = columnSchemas.get(property);
     if (!byKey) {
         byKey = new Map();
         columnSchemas.set(property, byKey);
     }
-    let byValidator = byKey.get(propertyKey);
+    let byValidator = byKey.get(columnKey);
     if (!byValidator) {
         byValidator = new Map();
-        byKey.set(propertyKey, byValidator);
+        byKey.set(columnKey, byValidator);
     }
     let schema = byValidator.get(customFieldValidator);
     if (!schema) {
         schema = mapPropertyToZod({
             property,
             customFieldValidator,
-            name: propertyKey
+            name: propertyKey,
+            t
         });
         byValidator.set(customFieldValidator, schema);
     }
     return schema;
 }
 
-export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
-    function PropertyTableCell<T, M extends Record<string, any>>({
-        propertyKey,
-        customFieldValidator,
-        value,
-        property,
-        align,
-        width,
-        height,
-        path,
-        entity,
-        readonly,
-        disabled: disabledProp,
-        enablePopupIcon = true,
-        sortableNodeRef,
-        sortableStyle,
-        sortableAttributes,
-        isDragging,
-        isDraggable,
-        frozen
-    }: PropertyTableCellProps<T>) {
+export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<any>, typeof ROW>>(
+    function PropertyTableCell<T, M extends Record<string, any>>(given: OrOldNames<PropertyTableCellProps<T>, typeof ROW>) {
+        const {
+            propertyKey,
+            customFieldValidator,
+            value,
+            property,
+            align,
+            width,
+            height,
+            path,
+            adminRow: entity,
+            readonly,
+            disabled: disabledProp,
+            enablePopupIcon = true,
+            sortableNodeRef,
+            sortableStyle,
+            sortableAttributes,
+            isDragging,
+            isDraggable,
+            frozen
+        } = readRenamedProps<PropertyTableCellProps<T>>("PropertyTableCell", given, ROW);
 
         const {
             onValueChange,
@@ -113,14 +129,11 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
             select,
             setPopupCell
         } = useSelectableTableController();
-        const { t } = useTranslation();
+        const { t, i18n } = useTranslation();
 
         const dummySelectionStore = useMemo(() => createSelectionStore(), []);
         const activeSelectionStore = selectionStore || dummySelectionStore;
         const selected = useCellSelected(activeSelectionStore, propertyKey, entity.path, entity.id);
-
-        const [internalValue, setInternalValue] = useState<any | null>(value);
-        const internalValueRef = useRef(value);
 
         const [error, setError] = useState<Error | undefined>();
         const [validationError, setValidationError] = useState<Error | undefined>();
@@ -142,21 +155,34 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
         const disabled = readonly || disabledProp || isDisabled(property);
 
         const validation = useMemo(
-            () => getColumnSchema(property, propertyKey, customFieldValidator),
-            [property, propertyKey, customFieldValidator]);
+            () => getColumnSchema(property, propertyKey, t, i18n?.language, customFieldValidator),
+            [property, propertyKey, t, i18n?.language, customFieldValidator]);
 
-        useEffect(
-            () => {
-                if (!equal(value, internalValueRef.current)) {
-                    setValidationError(undefined);
-                    setEdited(false);
-                    setInternalValue(value);
-                    internalValueRef.current = value;
-                    onValueUpdated();
-                }
-            },
-            [onValueUpdated, value]
-        );
+        // A cell scrolled out of the table is gone, and an edit left behind in
+        // it can still be refused: with no cell to turn red, a snackbar says so.
+        const snackbarController = useSnackbarController();
+        const gone = useRef(false);
+        useEffect(() => {
+            gone.current = false;
+            return () => { gone.current = true; };
+        }, []);
+        const reportUnsaved = (reason: string) => snackbarController.open({
+            type: "error",
+            title: t("error_saving_entity"),
+            message: `${property.name ?? propertyKey}: ${reason}`
+        });
+
+        const onFollow = useCallback(() => {
+            setValidationError(undefined);
+            setEdited(false);
+            onValueUpdated();
+        }, [onValueUpdated]);
+        const { internalValue, updatedElsewhere, isCurrent, onTyping, edit, hold, cancel, startWrite } = useCellValue({
+            value,
+            selected,
+            onFollow,
+            onLeave: (typed) => void saveValues(typed)
+        });
 
         // What a save writes: the value with the string transforms the
         // property declares (`trim`, `lowercase`, `uppercase`) applied, as the
@@ -164,44 +190,57 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
         const toWrittenValue = useCallback((typed: unknown): unknown =>
             applyValueTransforms({ value: typed }, { value: property }).value, [property]);
 
-        // The editor keeps what was typed while the cell is edited — trimming
-        // under the cursor would eat the space before the next word — and the
-        // cell shows what was written once it is left.
-        const [transformedWrite, setTransformedWrite] = useState<{ value: unknown }>();
-        useEffect(() => {
-            if (selected || !transformedWrite) return;
-            if (equal(toWrittenValue(internalValue), transformedWrite.value))
-                setInternalValue(transformedWrite.value);
-            setTransformedWrite(undefined);
-        }, [selected, transformedWrite, internalValue, toWrittenValue]);
+        // Escape writes back what a pause has saved over. A text the column
+        // would write otherwise, and a time stored to the microsecond and read
+        // to the millisecond, cannot be: they are saved over as the cell is left.
+        const canBePutBack = (stored: unknown): boolean => stored instanceof Date
+            ? property.type === "date" && property.columnType === "date"
+            : toWrittenValue(stored) === stored;
 
-        const saveValues = async (value: unknown) => {
-            const writtenValue = toWrittenValue(value);
-            if (equal(writtenValue, internalValueRef.current))
+        const saveValues = async (typed: unknown) => {
+            const written = toWrittenValue(typed);
+            if (isCurrent(typed) || isCurrent(written)) {
+                // Put back as it is stored: the refusal was of what is gone.
+                setError(undefined);
                 return;
-            const result = await validation.safeParseAsync(value);
-            if (result.success) {
-                    setValidationError(undefined);
-                    internalValueRef.current = writtenValue as T;
-                    if (!equal(writtenValue, value))
-                        setTransformedWrite({ value: writtenValue });
-                    if (onValueChange) {
-                        try {
-                            onValueChange({
-                                value: writtenValue,
-                                propertyKey,
-                                setError,
-                                onValueUpdated,
-                                data: entity
-                            });
-                        } catch (e: unknown) {
-                            console.error("onValueChange error", e);
-                            setError(e instanceof Error ? e : new Error(String(e)));
-                        }
+            }
+            const write = startWrite(typed, written);
+            const result = await validation.safeParseAsync(typed);
+            if (!result.success) {
+                write.failed();
+                setValidationError(brokenRules(result.error));
+                if (gone.current) reportUnsaved(brokenRules(result.error).message);
+                return;
+            }
+            setValidationError(undefined);
+            await send(written, write);
+        };
 
-                    }
-            } else {
-                    setValidationError(result.error);
+        const send = async (written: unknown, write: ReturnType<typeof startWrite>) => {
+            let stored: unknown;
+            // A refused save both calls `setError` and rejects.
+            let told = false;
+            const fail = (e: Error) => {
+                setError(e);
+                if (gone.current && !told) reportUnsaved(errorReason(e));
+                told = true;
+            };
+            try {
+                await onValueChange?.({
+                    value: written,
+                    propertyKey,
+                    setError: (e) => e ? fail(e) : setError(undefined),
+                    onValueUpdated: (saved) => {
+                        stored = saved;
+                        onValueUpdated();
+                    },
+                    data: entity
+                });
+                write.landed(stored);
+            } catch (e: unknown) {
+                write.failed();
+                console.error("onValueChange error", e);
+                fail(e instanceof Error ? e : new Error(String(e)));
             }
         };
 
@@ -218,7 +257,7 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
                     if (result.success) {
                         setValidationError(undefined);
                     } else {
-                        setValidationError(result.error);
+                        setValidationError(brokenRules(result.error));
                     }
                 });
             return () => { current = false; };
@@ -227,17 +266,21 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
         // Saves the row at once, so only an edit may call it. The table shows
         // what is stored: a disabled property's `clearOnDisabled` belongs to
         // the form, whose values are written only when the user saves.
-        const updateValue = (newValue: unknown | null) => {
-
-            let updatedValue: unknown;
-            if (newValue === undefined) {
-                updatedValue = null;
-            } else {
-                updatedValue = newValue;
-            }
+        const updateValue = (newValue: unknown) => {
+            const typed = newValue === undefined ? null : newValue;
             setEdited(true);
-            setInternalValue(updatedValue);
-            saveValues(updatedValue);
+            if (!gone.current && hold(typed, canBePutBack)) return;
+            edit(typed);
+            void saveValues(typed);
+        };
+
+        // What was stored goes back as it was, whatever the column's rules say of it.
+        const cancelEdit = () => {
+            const before = cancel();
+            setEdited(false);
+            setValidationError(undefined);
+            setError(undefined);
+            if (before && !isCurrent(before.value)) void send(before.value, startWrite(before.value, before.value));
         };
 
         const onSelect = useCallback((cellRect: DOMRect | undefined) => {
@@ -353,6 +396,25 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
             }
             : undefined;
 
+        const onInput = (event: React.FormEvent<HTMLDivElement>) => {
+            // Not the search box of a dropdown, which is drawn outside the cell.
+            if (event.target instanceof Node && event.currentTarget.contains(event.target)) onTyping();
+        };
+
+        const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+            // An input method's Escape drops the characters it was offering.
+            if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            // The same: Escape in a list a cell opened closes the list.
+            if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+            // The message under the cell takes the key too, like every tooltip that
+            // is open does. It stays for as long as the cell is edited, so the
+            // cell could be neither cancelled nor left.
+            const taken = event.defaultPrevented;
+            if (taken && !validationError && !error && !updatedElsewhere) return;
+            cancelEdit();
+            if (taken) select(undefined);
+        };
+
         let innerComponent: React.ReactNode | undefined;
         let allowScroll = false;
         let showExpandIcon = false;
@@ -371,7 +433,7 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
                 value={internalValue}
                 align={align ?? "left"}
                 fullHeight={false}
-                disabledTooltip={disabledTooltip ?? (readOnlyProperty ? "Read only" : undefined)}
+                disabledTooltip={disabledTooltip ?? (readOnlyProperty ? t("read_only") : undefined)}
                 disabled={true}
                 sortableNodeRef={sortableNodeRef}
                 sortableStyle={sortableStyle}
@@ -413,6 +475,9 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
                     preview={preview}
                     anchorRef={cellRef}
                 />;
+                // `contents`: listeners, and no box. What is typed is reported
+                // when the typing pauses; the cell has to know before that.
+                innerComponent = <div className="contents" onInput={onInput} onKeyDown={onKeyDown}>{innerComponent}</div>;
 
                 allowScroll = tableBinding.allowScroll ?? false;
                 includeActions = tableBinding.includeActions ?? true;
@@ -431,6 +496,7 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
         return (
             <RowTableCell
                 key={`cell_${propertyKey}_${entity.path}_${entity.id}`}
+                label={property.name ?? propertyKey}
                 size={size}
                 width={width}
                 onSelect={onSelect}
@@ -441,6 +507,7 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
                 fullHeight={fullHeight}
                 savedTimestamp={savedTimestamp}
                 error={validationError ?? error}
+                notice={updatedElsewhere ? t("value_updated_elsewhere") : undefined}
                 align={align}
                 allowScroll={allowScroll}
                 showExpandIcon={showExpandIcon}
@@ -478,7 +545,9 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
 // Every prop is compared. Leaving `readonly`, `disabled` and `enablePopupIcon`
 // out meant switching inline editing off, or a permission changing, did not
 // reach a cell already drawn until its row changed.
-function areEqual(prevProps: PropertyTableCellProps<any>, nextProps: PropertyTableCellProps<any>) {
+function areEqual(prevGiven: OrOldNames<PropertyTableCellProps<any>, typeof ROW>, nextGiven: OrOldNames<PropertyTableCellProps<any>, typeof ROW>) {
+    const prevProps = readRenamedProps<PropertyTableCellProps<any>>("PropertyTableCell", prevGiven, ROW);
+    const nextProps = readRenamedProps<PropertyTableCellProps<any>>("PropertyTableCell", nextGiven, ROW);
     return prevProps.height === nextProps.height &&
         prevProps.propertyKey === nextProps.propertyKey &&
         prevProps.columnIndex === nextProps.columnIndex &&
@@ -491,9 +560,9 @@ function areEqual(prevProps: PropertyTableCellProps<any>, nextProps: PropertyTab
         prevProps.path === nextProps.path &&
         equal(prevProps.property, nextProps.property) &&
         equal(prevProps.value, nextProps.value) &&
-        prevProps.entity.id === nextProps.entity.id &&
-        prevProps.entity.path === nextProps.entity.path &&
-        (prevProps.entity === nextProps.entity || equal(prevProps.entity.values, nextProps.entity.values)) &&
+        prevProps.adminRow.id === nextProps.adminRow.id &&
+        prevProps.adminRow.path === nextProps.adminRow.path &&
+        (prevProps.adminRow === nextProps.adminRow || equal(prevProps.adminRow.values, nextProps.adminRow.values)) &&
         prevProps.isDragging === nextProps.isDragging &&
         prevProps.isDraggable === nextProps.isDraggable &&
         prevProps.frozen === nextProps.frozen &&

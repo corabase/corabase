@@ -359,6 +359,23 @@ describe("an empty string on a required string", () => {
         expect(() => assertWriteValuesValid({ subtitle: "" }, tableFrom(posts), { status: "existing" })).not.toThrow();
     });
 
+    // Common in a database made elsewhere. The column's own default is `""`, so
+    // a row that holds it could not be saved back.
+    it("is a value where the column's own default is the empty string, and null is still refused", () => {
+        const adopted = tableFrom({
+            ...posts,
+            properties: { ...posts.properties, note: { type: "string", validation: { required: true }, defaultValue: "" } }
+        });
+        for (const status of ["new", "copy", "existing", undefined] as const) {
+            expect(() => assertWriteValuesValid({ title: "Hi", note: "" }, adopted, { status })).not.toThrow();
+        }
+        const long = tableFrom({
+            ...posts,
+            properties: { note: { type: "string", validation: { required: true, min: 2 }, defaultValue: "" } }
+        });
+        expect(details(thrown(() => assertWriteValuesValid({ note: "" }, long))).violations).toHaveLength(1);
+    });
+
     it("steps aside, like a missing value, for a collection whose beforeSave may fill it", () => {
         const withHook = {
             ...posts,

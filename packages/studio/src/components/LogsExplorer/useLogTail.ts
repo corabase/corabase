@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useApiBase, useApiConfig } from "@corabase/app";
+import { useApiBase, useApiConfig, useTranslation } from "@corabase/app";
 import { AdminRequestError } from "../../utils/adminFetch";
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 
@@ -132,7 +132,9 @@ const buildParams = (filters: LogTailFilters, limit: number): string => {
  * internet, so it refuses rather than opens). Rendering "HTTP 501" over the top
  * of that would throw away the only sentence that says what to do.
  */
-async function failureMessage(resp: { status: number; json?: () => Promise<unknown> }): Promise<string> {
+type Translate = (key: string, vars?: Record<string, number>) => string;
+
+async function failureMessage(resp: { status: number; json?: () => Promise<unknown> }, t: Translate): Promise<string> {
     try {
         const body = await resp.json?.() as { error?: { message?: string } } | undefined;
         const message = body?.error?.message;
@@ -141,16 +143,16 @@ async function failureMessage(resp: { status: number; json?: () => Promise<unkno
         /* not every failure has a JSON body */
     }
     return resp.status === 401 || resp.status === 403
-        ? "Not authorised to read logs — an admin role is required."
-        : `Could not load logs (HTTP ${resp.status}).`;
+        ? t("studio_logs_not_authorised")
+        : t("studio_logs_load_failed_status", { status: resp.status });
 }
 
 /**
  * The failed response, classified with its status — a refusal, a server that
  * does not serve logs (404, or 501 from the admin gate), or a failure to read.
  */
-async function responseFailure(resp: { status: number; json?: () => Promise<unknown> }): Promise<LoadFailure> {
-    return classifyLoadFailure(new AdminRequestError(await failureMessage(resp), resp.status), { toolLevel: true });
+async function responseFailure(resp: { status: number; json?: () => Promise<unknown> }, t: Translate): Promise<LoadFailure> {
+    return classifyLoadFailure(new AdminRequestError(await failureMessage(resp, t), resp.status), { toolLevel: true });
 }
 
 export interface LogTail {
@@ -213,6 +215,9 @@ export function useLogTail(filters: LogTailFilters, limit = 200): LogTail {
     // string and compares by value, so it can be a dependency and covers the one
     // thing that actually has to reopen the connection.
     const getAuthToken = apiConfig?.getAuthToken;
+    const { t } = useTranslation();
+    const tRef = useRef(t);
+    tRef.current = t;
     const getAuthTokenRef = useRef(getAuthToken);
     useEffect(() => {
         getAuthTokenRef.current = getAuthToken;
@@ -250,7 +255,7 @@ export function useLogTail(filters: LogTailFilters, limit = 200): LogTail {
 
     useEffect(() => {
         if (!apiBase) {
-            setError(classifyLoadFailure(new Error("No API URL configured — cannot load logs.")));
+            setError(classifyLoadFailure(new Error(tRef.current("studio_logs_no_api_url"))));
             return;
         }
         if (!visible) return;
@@ -285,7 +290,7 @@ export function useLogTail(filters: LogTailFilters, limit = 200): LogTail {
                 const resp = await fetch(`${apiBase}/admin/logs?${query}`, { headers: await authHeaders() });
                 if (cancelled) return;
                 if (!resp.ok) {
-                    const failure = await responseFailure(resp);
+                    const failure = await responseFailure(resp, tRef.current);
                     if (cancelled) return;
                     setError(failure);
                     // A server with no log route will not grow one between polls.
@@ -299,7 +304,7 @@ export function useLogTail(filters: LogTailFilters, limit = 200): LogTail {
                     setError(null);
                 }
             } catch (e) {
-                if (!cancelled) setError(classifyLoadFailure(e instanceof Error ? e : new Error("Could not load logs.")));
+                if (!cancelled) setError(classifyLoadFailure(e instanceof Error ? e : new Error(tRef.current("studio_logs_load_failed"))));
             }
             if (!cancelled) timer = setTimeout(poll, POLL_MS);
         };
@@ -332,7 +337,7 @@ export function useLogTail(filters: LogTailFilters, limit = 200): LogTail {
                     return;
                 }
                 if (!resp.ok) {
-                    const failure = await responseFailure(resp);
+                    const failure = await responseFailure(resp, tRef.current);
                     if (cancelled) return;
                     setError(failure);
                     // The admin gate's 501: logs are not served here, and a
@@ -380,7 +385,7 @@ export function useLogTail(filters: LogTailFilters, limit = 200): LogTail {
             } catch (e) {
                 if (cancelled || (e instanceof Error && e.name === "AbortError")) return;
                 setTransport("connecting");
-                setError(classifyLoadFailure(e instanceof Error ? e : new Error("Could not load logs.")));
+                setError(classifyLoadFailure(e instanceof Error ? e : new Error(tRef.current("studio_logs_load_failed"))));
                 retryLater();
             }
         };

@@ -20,6 +20,7 @@ import { logger } from "../utils/logger";
 import { redactRefreshToken } from "./cookie-utils";
 import { apiKeysOf, confirmAddressOwnership } from "./address-ownership";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
+import { sessionsStillStand } from "./token-revocation";
 
 /**
  * Magic link token expiry (15 minutes from now)
@@ -38,6 +39,8 @@ export function mountMagicLinkRoutes(deps: {
     config: AuthModuleConfig;
     /** The backend's auth limiters. */
     limiters: AuthLimiters;
+    /** The count of mail to one address from everybody, which the reset route shares. */
+    recipientEmailTotal: MiddlewareHandler<HonoEnv>;
     ops: ResolvedAuthHooks;
     parseBody: <T>(schema: z.ZodSchema<T>, body: unknown) => T;
     buildAuthResponse: (
@@ -52,7 +55,8 @@ export function mountMagicLinkRoutes(deps: {
         response: AuthResponsePayload,
         method: TransformAuthResponseContext["method"],
         request: Request,
-        uid: string
+        uid: string,
+        refusal?: string
     ) => Promise<AuthResponsePayload>;
     /**
      * Built by the caller so a misconfiguration fails the boot once, rather
@@ -61,7 +65,7 @@ export function mountMagicLinkRoutes(deps: {
      */
     captchaMiddleware?: MiddlewareHandler<HonoEnv>;
 }) {
-    const { router, config, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, captchaMiddleware } = deps;
+    const { router, config, limiters, recipientEmailTotal, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, captchaMiddleware } = deps;
     const { authRepo, emailService, emailConfig } = config;
 
     const magicLinkSchema = z.object({
@@ -91,11 +95,12 @@ export function mountMagicLinkRoutes(deps: {
     router.post(
         "/magic-link",
         limiters.strict,
-        // Per-address as well as per-IP: an IP is the attacker's to rotate,
-        // the mailbox being filled is not. See `recipientEmailLimiter`.
+        // Per sender and address, then per address: an IP is the attacker's to
+        // rotate, the mailbox being filled is not. See `recipientEmailLimiter`.
         captureRecipientEmail,
         limiters.recipientEmail,
         ...(captchaMiddleware ? [captchaMiddleware] : []),
+        recipientEmailTotal,
         async (c) => {
         const startedAt = Date.now();
         const { email } = parseBody(magicLinkSchema, await c.req.json());
@@ -180,6 +185,9 @@ export function mountMagicLinkRoutes(deps: {
             throw ApiError.badRequest("Invalid or expired magic link", "INVALID_TOKEN");
         }
 
+        const refusal = () => ApiError.badRequest("Invalid or expired magic link", "INVALID_TOKEN");
+        let untouched = await sessionsStillStand(authRepo, storedToken.uid);
+
         // One-time use. Two requests can both find the link valid; only the
         // one whose mark takes it signs in.
         if (await authRepo.markMagicLinkTokenUsed(tokenHash) === false) {
@@ -198,6 +206,8 @@ export function mountMagicLinkRoutes(deps: {
         if (!user.emailVerified) {
             await confirmAddressOwnership(authRepo, user, null, { apiKeys: apiKeysOf(c) });
             user = { ...user, emailVerified: true, passwordHash: null };
+            // The proof ended every session itself.
+            untouched = await sessionsStillStand(authRepo, user.id);
         }
 
         // Create session
@@ -205,7 +215,12 @@ export function mountMagicLinkRoutes(deps: {
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { method: "magic-link" }
+            {
+                method: "magic-link",
+                stillAccepted: async () => {
+                    if (!(await untouched())) throw refusal();
+                }
+            }
         );
 
         // Fire onAuthenticated hook (fire-and-forget)
@@ -216,7 +231,8 @@ export function mountMagicLinkRoutes(deps: {
         }
 
         const authResponse = buildAuthResponse(user, roleIds, accessToken, refreshToken, "magic-link") as AuthResponsePayload;
-        const transformedResponse = await applyTransformHook(authResponse, "magic-link", c.req.raw, user.id);
+        const transformedResponse = await applyTransformHook(authResponse, "magic-link", c.req.raw, user.id,
+            "The link has been used, but this device could not be signed in. Ask for a new link.");
         return c.json(redactRefreshToken(transformedResponse, c, refreshToken, config.cookieAuth));
     });
 }

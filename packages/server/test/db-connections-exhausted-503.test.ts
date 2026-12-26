@@ -76,8 +76,9 @@ describe("a request the database server had no connection for", () => {
         expect(lines.some(line => line.message === "unhandled request error")).toBe(false);
     });
 
-    it("leaves a different class-53 error (disk full) a 500", async () => {
+    it("gives a full disk, in the same class, a code of its own", async () => {
         const res = await appThrowing(pgError("53100", "could not extend file")).request("/api/data/notes");
-        expect(res.status).toBe(500);
+        expect(res.status).toBe(503);
+        expect((await res.json()).error.code).toBe("DATABASE_DISK_FULL");
     });
 });

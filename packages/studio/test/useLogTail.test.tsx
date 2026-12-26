@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { describe, expect, it, jest, afterEach } from "@jest/globals";
+import { useEnTranslation } from "./en-translation";
 import { renderHook, waitFor } from "@testing-library/react";
 import { TextDecoder as NodeTextDecoder, TextEncoder as NodeTextEncoder } from "util";
 import { ReadableStream as NodeReadableStream } from "stream/web";
@@ -46,6 +47,7 @@ let tokenProvider: () => Promise<string | null> = async () => "token";
 // un-memoized provider would: depending on that identity is a reconnect per
 // render, and a stable mock would hide it.
 jest.mock("@corabase/app", () => ({
+    useTranslation: () => useEnTranslation(),
     useApiConfig: () => ({
         apiUrl: "http://api.test",
         apiPath: "/api",

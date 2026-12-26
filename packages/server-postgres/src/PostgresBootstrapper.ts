@@ -7,7 +7,7 @@
 import { Relations, sql } from "drizzle-orm";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
-import { asCorabasePgTable, type CorabasePgTable } from "./types";
+import { asCorabasePgTable } from "./types";
 import {
     type AuthAdapter,
     BackendBootstrapper,
@@ -38,6 +38,7 @@ import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { createEmailService, type EmailConfig, type EmailService, builtInTableClash, builtInTableClashMessage, logger } from "@corabase/server";
 import { declaredSchemaOf, sqlRows } from "@corabase/common";
 import { ensureAuthTablesExist } from "./auth/ensure-tables";
+import { retryingConcurrentDdl } from "./schema/boot-ddl";
 import { assertAuthSchemaCompatible, probeAuthSchema, resolveAuthSchema } from "./auth/schema-version";
 import { AuthSchemaTables, PostgresAuthRepository, UserService } from "./auth/services";
 import { createAuthSchema } from "./schema/auth-schema";
@@ -47,12 +48,15 @@ import { ensureHistoryIndexes, ensureHistoryTableExists, historyUnavailableReaso
 import { patchPgNumericToNumber } from "./utils/pg-numeric-number-patch";
 import { compileIntrospectedTables, introspectSchema } from "./schema/introspect-runtime";
 import { introspectTables } from "./schema/introspect-tables";
+import { bareTableName } from "./schema/config-relations";
 import { applyTableMetaOverlays, readTableMetaOverlays } from "./schema/table-meta-overlay";
-import { buildBaasSchema, readCatalogueSchema } from "./schema/catalogue-schema";
+import { buildBaasSchema, readCatalogueSchema, type UndeclaredColumns } from "./schema/catalogue-schema";
+import { authTableOf, describeUndeclaredColumns } from "./schema/undeclared-columns";
 import { diffGeneratedSchemaAgainstCatalogue, warnOnGeneratedSchemaDrift } from "./schema/generated-schema-diff";
 import type { TableMeta } from "./schema/introspect-db-logic";
-import { findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdUnprotectedTables } from "./security/served-table-protection";
-import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner } from "./security/rls-enforcement";
+import { describeKept, describeSuperseded, describeUnconfirmed, findServedTableProtection, readPoliciesKey, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
+import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedGrants, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, openFrameworkTablesSql, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner, type UnprotectedTable } from "./security/rls-enforcement";
+import { planTablePolicies } from "./schema/generate-postgres-ddl-logic";
 import { resolveRlsSettings, rlsConfigFromEnv, rlsHandoverNotes, type PostgresRlsConfig, type RlsSettings } from "./security/rls-settings";
 import { CDC_CHANNEL, installedCdcChannel, provisionTriggerCdc, settleInstalledCapture, type CdcTableRef } from "./services/cdc/trigger-cdc";
 import { CDC_PUBLICATION, installedCdcPublication, provisionWalPublication, reportUnpublishedTables, walCaptureBlocker, walFallbackNotice } from "./services/cdc/wal-cdc";
@@ -63,7 +67,8 @@ import type { RuntimeTable } from "./model/runtime-table";
 import { createChannelBus, resolveChannelBusSetting } from "./services/channel-bus";
 import { CORABASE_SCHEMA, declaredDatabaseRls, declaredRlsPolicyShape, isChannelBusInstance } from "@corabase/types";
 import { configureUnknownFilterFields, type UnknownFilterFieldsMode } from "./utils/drizzle-conditions";
-import { isPooledPool, closeWithPool } from "./connection";
+import { isPooledPool, closeWithPool, keepPoolThroughLostConnections, servePooled, setValueFormatsOnPool } from "./connection";
+import { returnClientsOfTransactions } from "./transaction-clients";
 import { labelConnectionDemand, readConnectionLimits, watchConnectionBudget } from "./connection-budget";
 import { ReadRouter, readReplicaLagMs, readRoutingOptionsFromEnv, sameDatabaseTarget, type ReadRoutingOptions } from "./read-routing";
 import { ensurePooledRoleDefaults } from "./pooled-database";
@@ -180,11 +185,13 @@ export interface PostgresDriverConfig {
 
 /**
  * Opaque internals bag that PostgresBootstrapper stores during `initializeDriver()`
- * and re-uses in subsequent lifecycle hooks.
+ * and re-uses in subsequent lifecycle hooks. A script or server of a
+ * project's own reads the untagged members from {@link openPostgresDriver}.
  */
 export interface PostgresDriverInternals {
     db: NodePgDatabase<any>;
     readDb?: NodePgDatabase<any>;
+    /** @outsidePromise What the driver keeps for its own boot. */
     registry: PostgresTableRegistry;
     realtimeService: RealtimeService;
     driver: PostgresBackendDriver;
@@ -194,9 +201,15 @@ export interface PostgresDriverInternals {
      * true). The hooks that run after it — auth, history, the final security
      * posture — read it, so `provision: false` means no DDL anywhere on the
      * driver's path, not only while it opens.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     provisioned: boolean;
-    /** The resolved `rls` settings this driver was opened with. Absent reads as every default. */
+    /**
+     * The resolved `rls` settings this driver was opened with. Absent reads as every default.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
+     */
     rls?: RlsSettings;
     /**
      * Whether this driver's admin switch is live (`settleAdminSwitch`): admin
@@ -204,6 +217,8 @@ export interface PostgresDriverInternals {
      * `cora_admin`. The policies step writes the server-or-admin policies
      * `TO cora_admin` only then, and `TO public` otherwise. Absent reads as
      * not live.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     adminPoliciesLive?: boolean;
     /**
@@ -211,10 +226,31 @@ export interface PostgresDriverInternals {
      * (`settleAdminRequestGroup`), so the admin-only policies may have their
      * `USING (true)` companions and an admin request plans as the owner's.
      * Absent reads as not: no companions, and the policies step drops any.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     adminRequestPoliciesLive?: boolean;
-    /** The tables this driver serves, read from the registry when asked — for `grants: "managed"`. */
+    /**
+     * The tables this driver serves, read from the registry when asked — for `grants: "managed"`.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
+     */
     managedTables?: () => ManagedTable[];
+    /**
+     * The tables the last policies step took the request role's privileges
+     * from, because it could not secure them. A live schema edit grants the
+     * tables it added, and leaves these out.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
+     */
+    unprotectedTables?: UnprotectedTable[];
+    /**
+     * Called when the tables were read from the database again: auth holds the
+     * users table itself.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
+     */
+    onTablesRefreshed?: () => void;
     /**
      * How authenticated requests are isolated on this connection, in one
      * line: run as the restricted role, or filtered natively.
@@ -223,6 +259,8 @@ export interface PostgresDriverInternals {
      * is the server boot's business — `initializeDriver` logs it at info — and
      * a script's `openCorabase` logs it at debug, so a script's stdout holds what
      * the script prints.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     rlsEnforcement?: string;
     /**
@@ -232,6 +270,8 @@ export interface PostgresDriverInternals {
      * Auth owns its own tables and creates them later in boot, so at driver
      * bootstrap they are legitimately missing and get skipped; without this
      * they would stay uninstrumented until the next restart.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     provisionCdcForTables?: (tables: CdcTableRef[]) => Promise<void>;
     /**
@@ -239,21 +279,33 @@ export interface PostgresDriverInternals {
      * request role can reach, which a provisioning boot would have revoked.
      * Empty when there are none or requests do not run as that role. The
      * server's boot refuses on any; a script's `openCorabase` only warns.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     exposedInternalTables?: string[];
+    /**
+     * The SQL that closes them.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
+     */
+    exposedInternalRevokes?: string[];
     /**
      * Withhold every declared table of this source the database does not
      * protect — RLS off, RLS on without any of its declared policies, or
      * without a restrictive one it declares (see
      * `security/served-table-protection`). A catalogue read; no DDL. The boot
      * runs it once the policies step is over (`finalizeSecurityPosture`),
-     * whether this process provisioned or not.
+     * whether this process provisioned or not. `compareDefinitions`: no
+     * policies step ran, so what the policies say is named too where it may
+     * not be what their rules make.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
-    withholdUnprotectedTables?: () => Promise<void>;
+    withholdUnprotectedTables?: (options?: { compareDefinitions?: boolean }) => Promise<UnprotectedTable[]>;
 }
 
 // Re-export from shared CLI error utilities
-import { closedDatabaseName, deepestErrorMessage, diagnoseDbError, isEconnrefused, isUntrustedServerCertificate, parseHostInfo } from "./cli-errors";
+import { closedDatabaseName, deepestErrorMessage, diagnoseDbError, hostNotFound, isEconnrefused, isUntrustedServerCertificate, parseHostInfo, refusedServerCertificate } from "./cli-errors";
 import { classifyConnectFailure, extractPgError } from "./utils/pg-error-utils";
 import type { OpenIndexBuildSession, ScheduledIndexBuild } from "./schema/deferred-index-build";
 import { defaultAuthTable } from "./schema/default-auth-table";
@@ -274,12 +326,15 @@ const DEFERRED_INDEX_BUILD_DELAY_MS = 5_000;
  * Views as well as tables: a view collection serves a view of its own name (a
  * materialized one, a plain view over its stored rows), and reading only base
  * tables reported every one of them as missing on every boot.
+ *
+ * From `pg_class`: `information_schema` leaves out a table this login was not
+ * granted, and "missing, run `cora db push`" is no answer to that.
  */
 export const DRIFT_CHECK_RELATIONS_SQL = `
-    SELECT table_name, table_schema
-    FROM information_schema.tables
-    WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
-      AND table_type IN ('BASE TABLE', 'VIEW')
+    SELECT c.relname AS table_name, n.nspname AS table_schema
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND c.relkind IN ('r', 'p', 'v')
 `;
 
 /**
@@ -443,6 +498,10 @@ export function isScaffoldedLocalDatabase(connectionString: string | undefined):
  */
 const SCHEMA_META_SCHEMA = "cora";
 
+/** Where built-in auth keeps its tables, by the auth table among the ones served. */
+const authSchemaOf = (served: PostgresTableRegistry): string =>
+    resolveAuthSchema(served.tables().find(({ descriptor }) => descriptor.auth !== undefined)?.descriptor);
+
 /**
  * One line about a statement the ensure could not apply and chose to survive.
  *
@@ -564,6 +623,12 @@ function diagnoseConnectFailure(err: unknown, connectionString: string | undefin
         );
     }
 
+    // Not settled: a certificate can be renewed, and a clock set, while this waits.
+    if (refusedServerCertificate(err)) {
+        logger.error(diagnoseDbError(err, url) ?? `❌ The certificate of the PostgreSQL server at ${hostInfo} was refused: ${reason}${detail}`);
+        return undefined;
+    }
+
     // Every connection the server accepts is taken: SQLSTATE 53300, what
     // Postgres answers over its `max_connections` and what the managed
     // development database's proxy answers over its few. Not a database that
@@ -585,6 +650,13 @@ function diagnoseConnectFailure(err: unknown, connectionString: string | undefin
             `\n` +
             `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
         );
+        return undefined;
+    }
+
+    // Not settled: a service name can start to resolve once its container is up.
+    const missingHost = hostNotFound(err);
+    if (missingHost !== null) {
+        logger.error(diagnoseDbError(err, url) ?? `❌ Cannot find the database host "${missingHost}"`);
         return undefined;
     }
 
@@ -743,7 +815,7 @@ async function serveBuiltInTablesBeside(
             logger.warn(builtInTableClashMessage(builtIn, clash));
             continue;
         }
-        const catalogue = await readCatalogueSchema({ client, tables: [own], defaultSchema });
+        const catalogue = await readCatalogueSchema({ client, tables: [own], defaultSchema, everyColumn: true });
         if (catalogue.missing.length > 0) {
             logger.info(
                 `[PostgresRegistry] ${catalogue.missing.join(", ")} does not exist yet; ` +
@@ -778,6 +850,20 @@ export async function openPostgresDriver(
     pgConfig: PostgresDriverConfig,
     config: DatabaseAdapterInitConfig
 ): Promise<InitializedDriver & { internals: PostgresDriverInternals }> {
+    return openDriver(pgConfig, config, { policiesFollow: false });
+}
+
+/**
+ * {@link openPostgresDriver}. `policiesFollow`: this is a server's boot, which
+ * applies the policies next and grants again after (`finalizeSecurityPosture`),
+ * so the grant made here leaves out the tables that step is to secure. On its
+ * own, this grant is the only one there is.
+ */
+async function openDriver(
+    pgConfig: PostgresDriverConfig,
+    config: DatabaseAdapterInitConfig,
+    { policiesFollow }: { policiesFollow: boolean }
+): Promise<InitializedDriver & { internals: PostgresDriverInternals }> {
     const { tables: declaredTables, introspectCollections, baas, schemaProvisioning, realtime } = config;
     // `false` keeps every DDL statement out of this open: the restricted
     // role, the branch table, channel-history tables, capture triggers.
@@ -798,6 +884,11 @@ export async function openPostgresDriver(
     const rawClient = (connection && typeof connection === "object" && "$client" in connection
         ? (connection as Record<string, unknown>).$client
         : connection) as import("pg").Pool;
+    // The application may have made this pool, and the handle on it, itself.
+    keepPoolThroughLostConnections(rawClient);
+    if (pgConfig.pooled && rawClient && typeof rawClient === "object") servePooled(rawClient);
+    setValueFormatsOnPool(rawClient);
+    returnClientsOfTransactions(connection);
 
     // ── 0.40: the `rebase` schema becomes `cora` ──────────────────────
     // Before anything reads either schema: a database provisioned by 0.39 or
@@ -955,6 +1046,15 @@ export async function openPostgresDriver(
     let ownRelations: Record<string, Relations> | undefined;
     let ownCatalogue: Map<string, TableMeta> | undefined;
     let ownDescriptors: TableDescriptor[] = [];
+    /** Name the columns the API leaves out, each once however often the catalogue is read. */
+    const warnedUndeclared = new Set<string>();
+    const warnUndeclared = (found: readonly UndeclaredColumns[]): void => {
+        for (const entry of found) {
+            const fresh = entry.columns.filter(column => !warnedUndeclared.has(`${entry.table}.${column}`));
+            for (const column of fresh) warnedUndeclared.add(`${entry.table}.${column}`);
+            if (fresh.length > 0) logger.warn(`[PostgresRegistry] ${describeUndeclaredColumns({ ...entry, columns: fresh })}`);
+        }
+    };
     const sourceKey = config.dataSourceKey ?? DEFAULT_DATA_SOURCE_KEY;
     if (!introspectedDescriptors && declaredTables && declaredTables.length > 0) {
         ownDescriptors = declaredTables
@@ -982,6 +1082,7 @@ export async function openPostgresDriver(
             ownTables = catalogue.tables;
             ownRelations = catalogue.relations;
             ownCatalogue = catalogue.meta;
+            warnUndeclared(catalogue.undeclared);
             if (catalogue.missing.length > 0) {
                 logger.warn(
                     `[PostgresRegistry] Data source "${sourceKey}" has no table yet for: ${catalogue.missing.join(", ")}. ` +
@@ -1003,7 +1104,8 @@ export async function openPostgresDriver(
                 generated: pgConfig.schema?.tables,
                 catalogue: ownCatalogue,
                 tables: ownDescriptors
-            }));
+                // A column a table does not declare is `warnUndeclared`'s to say.
+            }).filter(difference => difference.kind !== "extra-column" || !difference.slug));
         } catch (err) {
             logger.debug("[schema] Could not compare schema.generated.ts against the database", { error: err });
         }
@@ -1037,6 +1139,7 @@ export async function openPostgresDriver(
     };
     const { drizzle: createDrizzle } = await import("drizzle-orm/node-postgres");
     const schemaAwareDb = createDrizzle(rawClient, { schema: mergedSchema });
+    returnClientsOfTransactions(schemaAwareDb);
 
     // Verify connection — fail fast if the database is unreachable
     try {
@@ -1074,18 +1177,43 @@ export async function openPostgresDriver(
     // enforces one: see `security/served-table-protection`. Run on the boot's
     // registry after the policies step, and on a refresh's before its swap.
     const readCatalogue: RawSqlRunner = async (text) => (await rawClient.query(text)).rows;
-    const withholdUnprotectedIn = async (target: PostgresTableRegistry): Promise<void> => {
-        if (introspectedHere) return;
-        const own = target.tables()
-            .filter(table => table.pg && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey)
+    /** What was said of the tables kept all the same, until one is whole again or withheld. */
+    let keptSaid: ReadonlySet<string> = new Set();
+    type ProtectionOptions = { compareDefinitions?: boolean; serving?: ReadonlySet<string> };
+    /** Withholds in `target` what the database does not protect, and names only what is served all the same. */
+    const judgeProtectionIn = async (target: PostgresTableRegistry, { compareDefinitions, serving }: ProtectionOptions) => {
+        const declaredHere = target.tables().filter(table => (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey);
+        const here = declaredHere.filter(table => table.pg);
+        const own = withholdNamesakes(target, here, pgConfig.introspectionSchema ?? "public")
             .map(table => table.compiled);
         const protection = await findServedTableProtection(readCatalogue, own, {
             adminRoleAvailable: adminPoliciesLive,
-            adminRequestRoleAvailable: adminRequestPoliciesLive
+            adminRequestRoleAvailable: adminRequestPoliciesLive,
+            schema: declaredHere.map(table => table.compiled),
+            compareDefinitions,
+            serving
         });
         withholdUnprotectedTables(target, protection.unprotected);
+        const kept = new Set(protection.kept.map(describeKept));
+        for (const line of kept) if (!keptSaid.has(line)) logger.warn(line);
+        keptSaid = kept;
+        return protection;
+    };
+    /** Answers the tables the request role is not to be granted. */
+    const withholdUnprotectedIn = async (target: PostgresTableRegistry, options: ProtectionOptions = {}): Promise<UnprotectedTable[]> => {
+        if (introspectedHere) return [];
+        const protection = await judgeProtectionIn(target, options);
         warnNarrowedTables(protection.narrowed);
+        for (const found of protection.superseded) logger.warn(describeSuperseded(found));
+        for (const line of describeUnconfirmed(protection.unconfirmed)) logger.warn(line);
         warnServedUnprotectedTables(protection.servedUnprotected);
+        return protection.ungranted.map(table => ({ ...table, always: true }));
+    };
+    /** The same tables, asked before anything is withheld or said. */
+    const unprotectedAmong = async (target: readonly RuntimeTable[], serving?: ReadonlySet<string>): Promise<UnprotectedTable[]> => {
+        if (introspectedHere) return [];
+        const { ungranted } = await findServedTableProtection(readCatalogue, target.map(table => table.compiled), { serving });
+        return ungranted.map(table => ({ ...table, always: true }));
     };
 
     // Create services
@@ -1178,6 +1306,7 @@ export async function openPostgresDriver(
     });
 
     const driver = new PostgresBackendDriver(schemaAwareDb, realtimeService, registry, undefined, poolManager);
+    driver.source = { key: introspectedHere ? undefined : sourceKey, schema: pgConfig.introspectionSchema ?? "public" };
     driver.listenConnectionString = directUrl;
     driver.sessionDb = sessionDb;
     driver.readRouter = readRouter;
@@ -1186,7 +1315,7 @@ export async function openPostgresDriver(
     // statement outside a transaction resolves with — see
     // `ensurePooledRoleDefaults`.
     if (pooled && directUrl) {
-        await ensurePooledRoleDefaults(rawClient, directUrl, { provision });
+        await ensurePooledRoleDefaults(rawClient, directUrl, { provision, pools: readPool ? [rawClient, readPool] : [rawClient] });
     }
     realtimeService.setDataDriver(driver);
 
@@ -1204,6 +1333,7 @@ export async function openPostgresDriver(
     // isolated fails the boot rather than serving unenforced requests.
     let rlsEnforcement: string | undefined;
     let exposedInternalTables: string[] | undefined;
+    let exposedInternalRevokes: string[] | undefined;
     /** Set where the admin switch is settled; see {@link PostgresDriverInternals.adminPoliciesLive}. */
     let adminPoliciesLive = false;
     /** Set where the admin switch is settled; see {@link PostgresDriverInternals.adminRequestPoliciesLive}. */
@@ -1236,11 +1366,12 @@ export async function openPostgresDriver(
     });
     /** The tables this driver serves — collections, junctions — for `grants: "managed"`. */
     const managedTables = (): ManagedTable[] => managedTablesOf(registry);
+    const authSchema = authSchemaOf(registry);
     {
-        const runSql: RawSqlRunner = async (text) => {
+        const runSql: RawSqlRunner = retryingConcurrentDdl(async (text) => {
             const res = await schemaAwareDb.execute(sql.raw(text));
             return (res.rows ?? []) as Record<string, unknown>[];
-        };
+        });
         // Said before anything else touches the schema: if the role and
         // a schema share a name, unqualified SQL from any tool that does
         // not pin `search_path` has been landing in the wrong place, and
@@ -1318,12 +1449,14 @@ export async function openPostgresDriver(
                         );
                     }
                     for (const role of rls.roles) {
-                        const exposed = await findExposedInternalTables(runSql, managedSchemas, role, managedTables());
+                        const exposed = await findExposedInternalTables(runSql, managedSchemas, role, managedTables(), authSchema);
                         if (exposed.length === 0) continue;
                         exposedInternalTables = [...(exposedInternalTables ?? []), ...exposed];
+                        const open = await findExposedGrants(runSql, exposed, role, authSchema);
+                        exposedInternalRevokes = [...(exposedInternalRevokes ?? []), ...openFrameworkTablesSql(open, role, rls.grants)];
                         logger.warn(
                             `⚠️ RLS enforcement: the request role "${role}" can reach framework tables no ` +
-                            `user should: ${exposed.join(", ")}. A provisioning boot revokes this; ` +
+                            `user should: ${exposed.join(", ")}. A provisioning boot takes back what this connection may; ` +
                             "this driver was opened without provisioning, so nothing does."
                         );
                     }
@@ -1358,12 +1491,22 @@ export async function openPostgresDriver(
                         ? recorded.join(",") !== rls.roles.join(",")
                         : coraSchema?.present === true || rls.roles.join(",") !== CORABASE_USER_ROLE;
                     if (differs) await recordRequestRoles(runSql, rls.roles);
+                    // Granted before its policies are in place, a table an
+                    // earlier boot closed would be open to every server on
+                    // this database until the policies step closed it again.
+                    // With no such step to come, what is unprotected stays so.
+                    const toSecure = policiesFollow && !introspectedHere
+                        ? planTablePolicies(tablesOnThisSource().map(table => table.compiled))
+                            .map(({ schema, table }) => ({ schema, table, always: true }))
+                        : await unprotectedAmong(tablesOnThisSource());
                     for (const role of rls.roles) {
                         await ensureAppRole(runSql, managedSchemas, {
                             role,
                             provisionRole: rls.provisionRole,
                             grants: rls.grants,
                             managedTables: managedTables(),
+                            unprotectedTables: toSecure,
+                            authSchema,
                             inheritRoles: rls.inheritTo.includes(role) ? rls.inheritRoles : []
                         });
                     }
@@ -2000,9 +2143,18 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
     const ownDescriptorsKey = (tables: readonly CompiledTable[]): string => JSON.stringify(
         tables.map(t => t.descriptor).filter(d => (d.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey));
     let servedOwnKey = ownDescriptorsKey(declaredTables ?? []);
+    /** What the database said of these tables when they were last read. */
+    const columnsKey = (meta: Map<string, TableMeta> | undefined): string => JSON.stringify([...meta ?? []]);
+    let servedColumns = columnsKey(ownCatalogue);
+    let servedMeta: ReadonlyMap<string, TableMeta> = ownCatalogue ?? new Map();
+    /** Which rows the database let each role read when that was last asked; not at boot. */
+    let servedPolicies: string | undefined;
     /** The refresh running now, which the next one waits for. */
     let refreshInFlight: Promise<unknown> = Promise.resolve();
-    const refreshTables = async (compiled: readonly CompiledTable[]): Promise<TableRefreshOutcome> => {
+    const refreshTables = async (
+        compiled: readonly CompiledTable[],
+        options: { databaseChanged?: boolean } = {}
+    ): Promise<TableRefreshOutcome> => {
         if (introspectedHere) {
             return {
                 status: "restart",
@@ -2010,13 +2162,17 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
                     "so the declared schema is served from the next start."
             };
         }
-        const run = refreshInFlight.then(() => refreshDeclaredTables(compiled));
+        const run = refreshInFlight.then(() => refreshDeclaredTables(compiled, options.databaseChanged === true));
         refreshInFlight = run.catch(() => undefined);
         return run;
     };
-    const refreshDeclaredTables = async (compiled: readonly CompiledTable[]): Promise<TableRefreshOutcome> => {
+    /** Every table this process has served: one it withheld for a moment without policies is not a new one. */
+    const onceServed = new Set<string>();
+    const refreshDeclaredTables = async (compiled: readonly CompiledTable[], databaseChanged: boolean): Promise<TableRefreshOutcome> => {
+        // A name may be another column's by now.
+        driver.columnOrigins.clear();
         const key = ownDescriptorsKey(compiled);
-        if (key === servedOwnKey) {
+        if (key === servedOwnKey && !databaseChanged) {
             // Nothing this database stores changed (hooks, or another
             // source's tables): the catalogue tables stay, read at boot.
             const same = buildTableRegistry({
@@ -2026,7 +2182,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             });
             // What the database did not protect stays withheld: nothing this
             // database stores changed, so neither did that answer.
-            for (const [slug, message] of registry.withheld()) same.withhold(slug, message);
+            same.withholdAsIn(registry);
             registry.replaceWith(same);
             return { status: "served" };
         }
@@ -2036,8 +2192,32 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             tables: own,
             defaultSchema: pgConfig.introspectionSchema ?? "public"
         });
+        const columns = columnsKey(catalogue.meta);
+        const policies = await readPoliciesKey(readCatalogue);
         patchPgNumericToNumber(catalogue.tables);
-        const next = buildTableRegistry({ compiledTables: compiled, tables: catalogue.tables, relations: catalogue.relations });
+        const nextRegistry = () => buildTableRegistry({
+            compiledTables: compiled,
+            tables: catalogue.tables,
+            relations: catalogue.relations,
+            keepUnresolvedRelations: databaseChanged
+        });
+        for (const table of tablesOnThisSource()) onceServed.add(table.slug);
+        const serving = databaseChanged ? onceServed : undefined;
+        if (key === servedOwnKey && columns === servedColumns) {
+            // The columns are as they were; the policies may not be. Otherwise
+            // it is a change to something else (an index, another application's table).
+            const judged = nextRegistry();
+            await judgeProtectionIn(judged, { serving });
+            const withheldIn = (target: PostgresTableRegistry) => JSON.stringify([...target.withheld()].sort(([a], [b]) => a < b ? -1 : 1));
+            if (withheldIn(judged) === withheldIn(registry)) {
+                // A list open now may hold rows its subscriber no longer reads.
+                if (policies !== servedPolicies) realtimeService.resyncSubscriptions();
+                servedPolicies = policies;
+                return { status: "served" };
+            }
+        }
+        warnUndeclared(catalogue.undeclared);
+        const next = nextRegistry();
         if (catalogue.missing.length > 0) {
             logger.warn(
                 `[PostgresRegistry] Data source "${sourceKey}" has no table yet for: ${catalogue.missing.join(", ")}. ` +
@@ -2047,46 +2227,66 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
 
         // What boot provisions for a table, for the ones this database did
         // not serve before — before they are served, so the first request
-        // finds them reachable and captured.
+        // finds them reachable and captured. A table dropped and made again
+        // is one of them: its grants and its capture went with the old one.
         const servedBefore = new Set(tablesOnThisSource().map(table => table.slug));
+        const madeAgain = (table: string) => {
+            const found = catalogue.meta.get(bareTableName(table));
+            return found !== undefined && found.oid !== servedMeta.get(bareTableName(table))?.oid;
+        };
         const added = next.tables().filter(table => table.pg
             && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey
-            && !servedBefore.has(table.slug));
-        if (provision && added.length > 0) {
-            const runSql: RawSqlRunner = async (text) => {
+            && (!servedBefore.has(table.slug) || madeAgain(table.descriptor.table)));
+        // A many-to-many the edit adds brings a junction table, which no
+        // table of its own stands for.
+        const linkedBefore = new Set(collectJunctionLinks(registry).map(link => `${link.schema}.${link.table}`));
+        const addedLinks = collectJunctionLinks(next).filter(link => (!linkedBefore.has(`${link.schema}.${link.table}`) || madeAgain(link.table))
+            && own.some(descriptor => descriptor.slug === link.parentSlug));
+        const addedNames = [...new Set([...added.map(table => table.slug), ...addedLinks.map(link => link.table)])];
+        if (provision && driver.rlsUserRole) {
+            const runSql: RawSqlRunner = retryingConcurrentDdl(async (text) => {
                 const res = await schemaAwareDb.execute(sql.raw(text));
                 return (res.rows ?? []) as Record<string, unknown>[];
-            };
-            if (driver.rlsUserRole) {
-                // A table in a schema the role had no usage on, or any new
-                // table under `grants: "managed"`, is unreachable until granted.
-                const schemas = ["public", "cora", ...next.tables()
-                    .map(({ descriptor }) => declaredSchemaOf(descriptor))
-                    .filter((s): s is string => typeof s === "string")];
-                try {
-                    for (const role of rls.roles) {
-                        await ensureAppRoleGrants(runSql, schemas, { role, mode: rls.grants, managedTables: managedTablesOf(next) });
-                    }
-                } catch (err) {
-                    logger.warn(
-                        `⚠️ RLS enforcement: could not grant ${rls.roles.map((r) => `"${r}"`).join(", ")} on the tables a schema edit ` +
-                        `added (${added.map(t => t.slug).join(", ")}). Requests that touch them will be refused with ` +
-                        `"permission denied" until a boot can: ${err instanceof Error ? err.message : String(err)}`
-                    );
+            });
+            // A table in a schema the role had no usage on, or any new table
+            // under `grants: "managed"`, is unreachable until granted — and so
+            // is a view the edit dropped and created again. Reads the
+            // catalogue, and writes only what is missing.
+            const leftOut = [...internals.unprotectedTables ?? [], ...await unprotectedAmong(next.tables().filter(table =>
+                table.descriptor.kind === "table" && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey), serving)];
+            const schemas = ["public", "cora", ...next.tables()
+                .map(({ descriptor }) => declaredSchemaOf(descriptor))
+                .filter((s): s is string => typeof s === "string")];
+            try {
+                for (const role of rls.roles) {
+                    await ensureAppRoleGrants(runSql, schemas, {
+                        role, mode: rls.grants, managedTables: managedTablesOf(next), unprotectedTables: leftOut, authSchema: authSchemaOf(next)
+                    });
                 }
+            } catch (err) {
+                logger.warn(
+                    `⚠️ RLS enforcement: could not grant ${rls.roles.map((r) => `"${r}"`).join(", ")} on the tables a schema edit left` +
+                    `${addedNames.length > 0 ? ` (it added ${addedNames.join(", ")})` : ""}. Requests that touch one without the grant are refused with ` +
+                    `"permission denied" until a boot can: ${err instanceof Error ? err.message : String(err)}`
+                );
             }
-            const captured = added.filter(table => table.descriptor.kind !== "view");
+        }
+        if (provision && addedNames.length > 0) {
+            const captured = [
+                ...added.filter(table => table.descriptor.kind !== "view").map(table => ({
+                    schema: table.descriptor.schema,
+                    table: table.descriptor.table,
+                    identityColumns: tableKeyColumns(table).map((k) => k.columnName)
+                })),
+                ...addedLinks.map(link => ({ schema: link.schema, table: link.table, identityColumns: [link.sourceColumn, link.targetColumn] }))
+            ];
             if (provisionCdcForTables && captured.length > 0) {
                 try {
-                    await provisionCdcForTables(captured.map(table => ({
-                        schema: table.descriptor.schema,
-                        table: table.descriptor.table,
-                        identityColumns: tableKeyColumns(table).map((k) => k.columnName)
-                    })));
+                    await provisionCdcForTables(captured);
                 } catch (err) {
                     logger.warn(
                         `⚠️ [CDC] Could not attach change-capture to the tables a schema edit added ` +
-                        `(${captured.map(t => t.slug).join(", ")}); writes made outside this API won't reach their subscribers until a restart.`,
+                        `(${captured.map(t => t.table).join(", ")}); writes made outside this API won't reach their subscribers until a restart.`,
                         { detail: err instanceof Error ? err.message : String(err) }
                     );
                 }
@@ -2095,7 +2295,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
 
         // A table the edit starts serving — an adopted one among them — is
         // held to what boot holds it to: protected by the database, or not served.
-        await withholdUnprotectedIn(next);
+        await withholdUnprotectedIn(next, { serving });
 
         // The swap: synchronous from here to the return.
         const relational = { ...catalogue.tables, ...catalogue.relations };
@@ -2103,12 +2303,19 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         refreshRelationalSchema(schemaAwareDb, relational);
         if (readDb) refreshRelationalSchema(readDb, relational);
         realtimeService.refreshTableMaps();
+        internals.onTablesRefreshed?.();
         servedOwnKey = key;
-        logger.info(`[PostgresRegistry] Data source "${sourceKey}" serves the edited schema: ${next.tables().length} table(s).`);
+        servedColumns = columns;
+        servedMeta = catalogue.meta;
+        servedPolicies = policies;
+        logger.info(databaseChanged
+            ? `[PostgresRegistry] The database's tables changed; data source "${sourceKey}" read them again.`
+            : `[PostgresRegistry] Data source "${sourceKey}" serves the edited schema: ${next.tables().length} table(s).`);
         return { status: "served" };
     };
 
     const reintrospectDatabaseTables = async (): Promise<ReintrospectOutcome> => {
+        driver.columnOrigins.clear();
         const pgSchemaName = pgConfig.introspectionSchema ?? "public";
         const introspected = await introspectTables(rawClient, pgSchemaName, { unprotectedTables });
         const metaOverlays = await readTableMetaOverlays(rawClient, pgSchemaName);
@@ -2144,15 +2351,17 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         const servedBefore = new Set(tablesOnThisSource().map(table => table.slug));
         const added = next.tables().filter(table => table.pg && !servedBefore.has(table.slug));
         if (provision && added.length > 0) {
-            const runSql: RawSqlRunner = async (text) => {
+            const runSql: RawSqlRunner = retryingConcurrentDdl(async (text) => {
                 const res = await schemaAwareDb.execute(sql.raw(text));
                 return (res.rows ?? []) as Record<string, unknown>[];
-            };
+            });
             if (driver.rlsUserRole) {
                 const schemas = ["public", "cora", pgSchemaName];
                 try {
                     for (const role of rls.roles) {
-                        await ensureAppRoleGrants(runSql, schemas, { role, mode: rls.grants, managedTables: managedTablesOf(next) });
+                        await ensureAppRoleGrants(runSql, schemas, {
+                            role, mode: rls.grants, managedTables: managedTablesOf(next), unprotectedTables: internals.unprotectedTables, authSchema: authSchemaOf(next)
+                        });
                     }
                 } catch (err) {
                     logger.warn(
@@ -2214,8 +2423,9 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         managedTables,
         rlsEnforcement,
         exposedInternalTables,
+        exposedInternalRevokes,
         provisionCdcForTables,
-        withholdUnprotectedTables: () => withholdUnprotectedIn(registry)
+        withholdUnprotectedTables: ({ compareDefinitions } = {}) => withholdUnprotectedIn(registry, { compareDefinitions })
     };
 
     return {
@@ -2231,6 +2441,10 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         internals
     };
 }
+
+/** A node-postgres pool's settings: they name a server. PGlite's client has none. */
+const isPoolOptions = (options: unknown): options is import("pg").PoolConfig =>
+    typeof options === "object" && options !== null && ("connectionString" in options || "host" in options);
 
 export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): BackendBootstrapper {
     /**
@@ -2359,11 +2573,8 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
      */
     const provisionRlsRuntime = async (driverResult?: InitializedDriver): Promise<void> => {
         const db = requireProvisioningDb(driverResult);
-        const { RLS_BOOTSTRAP_STATEMENTS, RLS_RUNTIME_LOCK_SQL, rlsRuntimeIsCurrent, ensureRequestRoleFunction } = await import("./schema/rls-bootstrap-sql");
-        const run = async (text: string) => sqlRows<Record<string, unknown>>(await db.execute(sql.raw(text)));
-        // `rls.policyTarget: "requestRole"` compiles every permissive policy
-        // against this function, so it has to be there before they are.
-        if (declaredRlsPolicyShape().policyTarget === "requestRole") await ensureRequestRoleFunction(run);
+        const { RLS_BOOTSTRAP_STATEMENTS, RLS_RUNTIME_LOCK_SQL, rlsRuntimeIsCurrent } = await import("./schema/rls-bootstrap-sql");
+        const run = retryingConcurrentDdl(async (text: string) => sqlRows<Record<string, unknown>>(await db.execute(sql.raw(text))));
         // Nothing to replace: a `CREATE OR REPLACE` of an unchanged function
         // still rewrites it and invalidates every cached plan that calls it.
         if (await rlsRuntimeIsCurrent(run).catch(() => false)) return;
@@ -2401,7 +2612,9 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
      * row — while the log said the table was closed. So whatever grants
      * schema-wide after the policies step withholds these again.
      */
-    const withheldTables = new Map<string, { schema: string; table: string }>();
+    const withheldTables = new Map<string, UnprotectedTable>();
+    /** Whether this boot wrote the policies, so that they are what their rules make or were reported. */
+    let policiesStepRan = false;
 
     /**
      * The tables `ensureTableSchema` created in this process, schema-qualified.
@@ -2410,6 +2623,12 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
      * own, on an adopted database — is, and `ensureTablePolicies` names those.
      */
     const tablesCreatedHere = new Set<string>();
+
+    /** The searches `ensureTableSchema` left without their column, by table slug, with what they are refused with. */
+    const searchWithheldHere = new Map<string, string>();
+    const withholdSearches = (registry: PostgresTableRegistry | undefined): void => {
+        for (const [slug, message] of searchWithheldHere) registry?.withholdSearch(slug, message);
+    };
 
     const withholdAgain = async (runSql: RawSqlRunner): Promise<void> => {
         for (const [qualified, { schema, table }] of withheldTables) {
@@ -2436,7 +2655,12 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
 
         async initializeDriver(config: unknown): Promise<InitializedDriver> {
             const init = config as DatabaseAdapterInitConfig;
-            const opened = await openPostgresDriver(effectiveConfig(init.dataSourceKey), init);
+            const opened = await openDriver(effectiveConfig(init.dataSourceKey), init, { policiesFollow: true });
+            withholdSearches(opened.internals.registry);
+            if (pendingIndexBuild) {
+                const { stopIndexBuildWith } = await import("./schema/deferred-index-build");
+                stopIndexBuildWith(opened.internals.realtimeService, pendingIndexBuild);
+            }
             // The boot announces the connection's posture; `openCorabase` does not.
             if (opened.internals.rlsEnforcement) logger.info(opened.internals.rlsEnforcement);
             // A server is what serves requests as the restricted role, so it is
@@ -2447,9 +2671,9 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
                 throw new Error(
                     `The request role ${(opened.internals.rls?.roles ?? [CORABASE_USER_ROLE]).map((r) => `"${r}"`).join(", ")} can read or write framework tables that hold sessions, ` +
                     `key hashes and job payloads: ${exposed.join(", ")}.\n` +
-                    "A provisioning boot revokes this, and this backend changes nothing in its database " +
-                    "(provisioning is off). Revoke it as part of your change process:\n" +
-                    exposed.map(table => `  REVOKE ALL ON ${table.split(".").map(part => `"${part}"`).join(".")} FROM ${(opened.internals.rls?.roles ?? [CORABASE_USER_ROLE]).join(", ")};`).join("\n")
+                    "This backend changes nothing in its database (provisioning is off). " +
+                    "Take that back as part of your change process:\n" +
+                    [...new Set(opened.internals.exposedInternalRevokes)].map(statement => `  ${statement}`).join("\n")
                 );
             }
             return opened;
@@ -2533,9 +2757,13 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
 
             // Resolve the Drizzle table for the internal UserService/AuthRepository.
             // These are internal Postgres-specific services that need the Drizzle table reference.
-            const usersTable = authDescriptor
-                ? registry.getPgTable(authDescriptor.table) as CorabasePgTable | undefined
-                : undefined;
+            // With the columns auth makes itself (`tokens_valid_after`,
+            // `disabled_at`), which a project's users table need not declare.
+            const currentUsersTable = () => {
+                const table = authDescriptor ? registry.getPgTable(authDescriptor.table) : undefined;
+                return table && asCorabasePgTable(authTableOf(table));
+            };
+            const usersTable = currentUsersTable();
 
             // Where auth's own tables live — the schema `ensureAuthTablesExist`
             // created them in (`resolveAuthSchema`): "cora" beside a public
@@ -2560,11 +2788,17 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
                 magicLinkTokens: asCorabasePgTable(schema.magicLinkTokens)
             };
             if (usersTable) {
-                authTables.users = usersTable as CorabasePgTable;
+                authTables.users = usersTable;
             }
 
             const userService = new UserService(db, authTables);
             const authRepository = new PostgresAuthRepository(db, authTables);
+            internals.onTablesRefreshed = () => {
+                const table = currentUsersTable();
+                if (!table) return;
+                userService.useUsersTable(table);
+                authRepository.useUsersTable(table);
+            };
 
             return { userService,
 emailService,
@@ -2603,16 +2837,18 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // returns. See `ensureHistoryIndexes`.
             const historyIndexes = await ensureHistoryIndexes(db, { lockTimeoutMs: BOOT_LOCK_TIMEOUT_MS });
             if (historyIndexes.length > 0) {
-                const { buildDeferredIndexes, scheduleDeferredIndexBuild } = await import("./schema/deferred-index-build");
+                const { buildDeferredIndexes, scheduleDeferredIndexBuild, stopIndexBuildWith } = await import("./schema/deferred-index-build");
                 const indexOptions = { log: (message: string) => logger.info(`[history] ${message}`), lockTimeoutMs: BOOT_LOCK_TIMEOUT_MS };
                 const provisionOnly = ["1", "true"].includes((process.env.CORABASE_PROVISION_ONLY ?? "").trim().toLowerCase());
                 if (provisionOnly) {
                     await buildDeferredIndexes(openIndexBuildSession(driverResult), historyIndexes, indexOptions);
                 } else {
-                    scheduleDeferredIndexBuild(openIndexBuildSession(driverResult), historyIndexes, {
+                    const build = scheduleDeferredIndexBuild(openIndexBuildSession(driverResult), historyIndexes, {
                         ...indexOptions,
                         delayMs: DEFERRED_INDEX_BUILD_DELAY_MS
-                    }).start();
+                    });
+                    stopIndexBuildWith(internals.realtimeService, build);
+                    build.start();
                 }
             }
 
@@ -2625,6 +2861,26 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
         async initializeRealtime(_config: unknown, driverResult: InitializedDriver): Promise<RealtimeProvider | undefined> {
             const internals = driverResult.internals as PostgresDriverInternals;
             return internals.realtimeService;
+        },
+
+        /** One process at a time from here on: see `schema/provisioning-lock.ts`. */
+        async holdProvisioningLock(driverResult?: InitializedDriver, boot?: object): Promise<() => Promise<void>> {
+            const none = async (): Promise<void> => undefined;
+            const { holdProvisioningLock } = await import("./schema/provisioning-lock");
+            // The database itself where a direct URL names it: through a
+            // pooler this holds one of its server connections for the whole
+            // boot, and a small one has none to spare. Then the pool's own
+            // settings, since a TLS certificate or a password function is
+            // nowhere in the URL.
+            const { directConnectionString } = resolvedConfig ?? pgConfig;
+            const db = provisioningDb(driverResult);
+            const pool: unknown = db && "$client" in db ? db.$client : undefined;
+            const connection = directConnectionString ? { connectionString: directConnectionString }
+                : typeof pool === "object" && pool !== null && "options" in pool && isPoolOptions(pool.options)
+                ? pool.options
+                : pgConfig.connectionString ? { connectionString: pgConfig.connectionString } : undefined;
+            if (!connection) return none;
+            return await holdProvisioningLock(connection, { purpose: "boot", boot, warn: message => logger.warn(`⚠️ [provision] ${message}`) }) ?? none;
         },
 
         /**
@@ -2717,10 +2973,19 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             for (const action of plan.actions) {
                 if (action.kind === "create-table") tablesCreatedHere.add(action.target);
             }
+            // A provisioning run serves nobody a refusal could tell: it fails,
+            // as it did when the time ran out, and now before it takes a lock.
+            const refused = plan.withheldSearch?.filter(search => search.refused) ?? [];
+            if (provisionOnly && refused.length > 0) {
+                const { describeWithheldSearch } = await import("./schema/search-too-large");
+                throw new Error(refused.map(describeWithheldSearch).join("\n"));
+            }
+            for (const search of refused) searchWithheldHere.set(search.slug, search.message);
+            withholdSearches((driverResult?.internals as Partial<PostgresDriverInternals> | undefined)?.registry);
             pendingIndexBuild?.cancel();
             pendingIndexBuild = undefined;
             if (!provisionOnly && plan.deferredIndexes.length > 0) {
-                const { scheduleDeferredIndexBuild } = await import("./schema/deferred-index-build");
+                const { scheduleDeferredIndexBuild, stopIndexBuildWith } = await import("./schema/deferred-index-build");
                 logger.info(
                     `[schema] ${plan.deferredIndexes.length} index(es) are missing, or were left INVALID, on tables that ` +
                     "already exist. They are built in the background once the server is serving, one at a time, " +
@@ -2731,6 +2996,11 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                     lockTimeoutMs: BOOT_LOCK_TIMEOUT_MS,
                     delayMs: DEFERRED_INDEX_BUILD_DELAY_MS
                 });
+                // Before the driver is open there is nothing to stop it with:
+                // the managed runtime hands this step a bare connection, and a
+                // server of your own nothing. `initializeDriver` takes it then.
+                const internals = driverResult?.internals as Partial<PostgresDriverInternals> | undefined;
+                if (internals?.realtimeService) stopIndexBuildWith(internals.realtimeService, pendingIndexBuild);
             }
             return { applied: plan.actions.length - plan.failures.length };
         },
@@ -2820,9 +3090,9 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             tables: readonly CompiledTable[],
             driverResult?: InitializedDriver,
             log?: (message: string) => void
-        ): Promise<{ applied: number }> {
+        ): Promise<{ applied: number; notApplied?: { table: string; error: string }[] }> {
             await prepareSchemaOn(driverResult);
-            const { ensureTablePolicies, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
+            const { ensureTablePolicies, describeNamedDropped, describePolicyFailure, describeRepaired, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
             const queryable = provisioningQueryable(driverResult);
             // The order this depends on is set by the caller, and a caller that
             // gets it wrong fails silently-but-permanently: `CREATE POLICY`
@@ -2837,6 +3107,16 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                 "SELECT to_regprocedure('cora.roles()') IS NOT NULL AS present"
             );
             if (!rows[0]?.present) await provisionRlsRuntime(driverResult);
+            // `rls.policyTarget: "requestRole"` compiles every permissive policy
+            // against `cora.is_request_role`. It is not among what the auth step
+            // or `provisionRlsRuntime` makes, so `cora.roles()` being there says
+            // nothing about it. Asked of the tables: they name their source.
+            if (tables.some(table => declaredRlsPolicyShape(table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY).policyTarget === "requestRole")) {
+                const { ensureRequestRoleFunction } = await import("./schema/rls-bootstrap-sql");
+                await ensureRequestRoleFunction(retryingConcurrentDdl(
+                    async (text: string) => (await queryable.query<Record<string, unknown>>(text)).rows
+                ));
+            }
             // The server-or-admin policies go TO cora_admin only where this
             // driver's admin switch is live; no driver, no switch, TO public.
             const internals = driverResult?.internals as PostgresDriverInternals | undefined;
@@ -2851,24 +3131,27 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             );
             // This run covers every collection on the source, so what it could
             // not lock is the whole set — a table locked since is dropped from it.
+            policiesStepRan = true;
             withheldTables.clear();
             for (const u of outcome.unsecured.filter(u => u.grantWithdrawn)) {
                 const dot = u.table.indexOf(".");
-                withheldTables.set(u.table, { schema: u.table.slice(0, dot), table: u.table.slice(dot + 1) });
+                withheldTables.set(u.table, { schema: u.table.slice(0, dot), table: u.table.slice(dot + 1), always: u.rlsOn });
             }
+            if (internals) internals.unprotectedTables = [...withheldTables.values()];
 
             for (const skip of outcome.skipped) {
                 logger.warn(`🔐 [rls] Policies not applied to "${skip.table}": ${skip.reason}`);
             }
-            for (const failure of outcome.failures) {
-                logger.warn(
-                    `🔐 [rls] Could not fully apply policies to "${failure.table}" — RLS is on, so it denies until this is resolved: ${failure.error}`
-                );
-            }
+            for (const failure of outcome.failures) logger.warn(describePolicyFailure(failure));
             // Applied — the declaration wins, and the table is left admin-only
             // rather than open — but never in silence: it changes who reads
             // the table on every server sharing this database.
             for (const dropped of outcome.rulesDropped) logger.warn(describeRulesDropped(dropped));
+            for (const dropped of outcome.namedDropped) logger.warn(describeNamedDropped(dropped));
+            for (const repaired of outcome.repaired) {
+                if (repaired.why === "changed") logger.info(describeRepaired(repaired));
+                else logger.warn(describeRepaired(repaired));
+            }
             const adoptedTablesSecured = outcome.rlsEnabled.filter(table => !tablesCreatedHere.has(table));
             if (adoptedTablesSecured.length > 0) logger.warn(describeRlsEnabled(adoptedTablesSecured));
             // Not a failure: the table's transaction rolled back, so it is
@@ -2888,18 +3171,19 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                 }
             }
 
-            // RLS could not be turned on at all. The schema-wide grant to the
-            // user role has already run by this point, so without the revoke
-            // below the table is readable and writable by every authenticated
-            // request with no row filtering — the one state this boot path must
-            // never leave behind, and the one it used to describe as "locked".
+            // RLS could not be turned on at all, or a policy grants what the
+            // table does not declare and could not be removed. The schema-wide
+            // grant to the user role has already run by this point, so without
+            // the revoke below the table answers requests with rows it should
+            // not — the one state this boot path must never leave behind, and
+            // the one it used to describe as "locked".
             const unrevoked = outcome.unsecured.filter(u => !u.grantWithdrawn);
             for (const u of outcome.unsecured.filter(u => u.grantWithdrawn)) {
                 logger.error(
-                    `🔐 [rls] Could not enable row-level security on "${u.table}": ${u.error}. ` +
+                    `🔐 [rls] Could not ${u.rlsOn ? "secure" : "enable row-level security on"} "${u.table}": ${u.error}. ` +
                     "Its privileges have been revoked from the request role, so the table is " +
                     "unreachable rather than unprotected. Reads and writes to that table will " +
-                    "fail until RLS can be enabled."
+                    `fail until ${u.rlsOn ? "a boot can put its declared policies in place" : "RLS can be enabled"}.`
                 );
             }
             if (unrevoked.length > 0) {
@@ -2908,10 +3192,10 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                 // boot fails instead — this is the one failure that is not
                 // survivable per-table.
                 throw new Error(
-                    "Refusing to start: row-level security could not be enabled on " +
+                    "Refusing to start: row-level security could not be put in place on " +
                     unrevoked.map(u => `"${u.table}" (${u.error})`).join(", ") +
                     ", and the privileges granted to the request role could not be revoked either. " +
-                    "The table would be served with no row filtering. Fix the database permissions " +
+                    "The table would be served with rows its rules do not allow. Fix the database permissions " +
                     "(the connection role must own these tables, or be able to ALTER them) and boot again."
                 );
             }
@@ -2939,7 +3223,13 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // The last DDL this boot runs; the deferred index builds may have
             // the tables now.
             pendingIndexBuild?.start();
-            return { applied: outcome.policiesApplied };
+            const notApplied = [
+                ...outcome.unsecured,
+                ...outcome.failures,
+                ...outcome.deferred,
+                ...outcome.skipped.map(({ table, reason }) => ({ table, error: reason }))
+            ].map(({ table, error }) => ({ table, error }));
+            return { applied: outcome.policiesApplied, ...(notApplied.length > 0 ? { notApplied } : {}) };
         },
 
         /**
@@ -2990,7 +3280,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             const internals = driverResult.internals as PostgresDriverInternals;
             // First, on every boot: the policies step is over (or was never
             // run), so what the catalogue says now is what will be enforced.
-            await internals.withholdUnprotectedTables?.();
+            const unprotected = await internals.withholdUnprotectedTables?.({ compareDefinitions: !policiesStepRan }) ?? [];
             const { driver, realtimeService, registry, db } = internals;
             if (!db) return;
             // Opened without provisioning: nothing has been created since the
@@ -3002,10 +3292,10 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // provisioning has made every function it mirrors.
             if ("$client" in db) await syncCompatSchemaOn(db.$client);
 
-            const runSql: RawSqlRunner = async (text) => {
+            const runSql: RawSqlRunner = retryingConcurrentDdl(async (text) => {
                 const res = await db.execute(sql.raw(text));
                 return (res.rows ?? []) as Record<string, unknown>[];
-            };
+            });
 
             const collectionSchemas = registry.tables()
                 .map(({ descriptor }) => declaredSchemaOf(descriptor))
@@ -3027,8 +3317,13 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // still missing: on a database whose grants already hold, one read.
             // It used to repeat every grant and every internal-table revoke the
             // connect-time call had just made.
+            // What the policies step closed, and, where none ran, what the
+            // catalogue shows unprotected.
+            const leftOut = [...withheldTables.values(), ...unprotected];
             const rls = internals.rls ?? resolveRlsSettings(undefined);
-            const grantOptions = (role: string) => ({ role, mode: rls.grants, managedTables: internals.managedTables?.() ?? [] });
+            const grantOptions = (role: string) => ({
+                role, mode: rls.grants, managedTables: internals.managedTables?.() ?? [], unprotectedTables: leftOut, authSchema: authSchemaOf(registry)
+            });
             if (driver.rlsUserRole) {
                 try {
                     for (const role of rls.roles) await ensureAppRoleGrants(runSql, managedSchemas, grantOptions(role));
@@ -3058,6 +3353,8 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                         provisionRole: rls.provisionRole,
                         grants: rls.grants,
                         managedTables: internals.managedTables?.() ?? [],
+                        unprotectedTables: leftOut,
+                        authSchema: authSchemaOf(registry),
                         inheritRoles: rls.inheritTo.includes(role) ? rls.inheritRoles : []
                     });
                 }

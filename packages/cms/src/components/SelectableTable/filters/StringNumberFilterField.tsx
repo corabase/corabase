@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { EnumValuesChip } from "../../../preview";
 import {
     IconButton,
@@ -7,11 +7,15 @@ import {
     Select,
     SelectItem,
     TextField,
+    Typography,
     VirtualTableWhereFilterOp,
     XIcon
 } from "@corabase/ui";
 import { EnumValueConfig } from "@corabase/cms-types";
 import { useTranslation } from "@corabase/app";
+import { numericKeyPart } from "@corabase/common";
+import { filterOperatorLabel } from "./operator_labels";
+import { useTextThatIsNoNumber } from "../../../form/useTextThatIsNoNumber";
 
 interface StringNumberFilterFieldProps {
     name: string,
@@ -29,22 +33,7 @@ interface StringNumberFilterFieldProps {
     operators?: readonly VirtualTableWhereFilterOp[];
 }
 
-const operationLabels = {
-    "==": "==",
-    "!=": "!=",
-    ">": ">",
-    "<": "<",
-    ">=": ">=",
-    "<=": "<=",
-    in: "In",
-    "not-in": "Not in",
-    "array-contains": "Contains",
-    "array-contains-any": "Any",
-    "ilike": "Contains",
-    "not-ilike": "Not contains",
-    "is-null": "Is null",
-    "is-not-null": "Is not null"
-};
+const LABEL_KEYS = { "array-contains-any": "filter_op_any" };
 
 const multipleSelectOperations = ["array-contains-any", "in", "not-in"];
 
@@ -69,7 +58,7 @@ export function StringNumberFilterField({
                                         }: StringNumberFilterFieldProps) {
     const { t } = useTranslation();
 
-    let possibleOperations: (keyof typeof operationLabels)[] = isArray
+    let possibleOperations: VirtualTableWhereFilterOp[] = isArray
         ? ["array-contains"]
         : ["==", "!=", ">", "<", ">=", "<=", "is-null", "is-not-null"];
 
@@ -102,6 +91,11 @@ export function StringNumberFilterField({
     const [internalValue, setInternalValue] = useState<string | number | string[] | number[] | null | undefined>(
         containsOperations.includes(fieldOperation) ? unwrapContains(fieldValue) : (fieldValue as string | number | string[] | number[] | null | undefined)
     );
+
+    // Over text that is no number the filter stays, and the field says so: read
+    // as emptied, the list came back unfiltered under a filter still on screen.
+    const errorId = useId();
+    const { notANumber, onNumberInput, onNumberBlur } = useTextThatIsNoNumber(name, internalValue, () => updateFilter(operation, undefined));
 
     const isNullOperation = operation === "is-null" || operation === "is-not-null";
 
@@ -175,16 +169,17 @@ export function StringNumberFilterField({
         <div className="flex w-full">
             <div className={"w-[100px]"}>
                 <Select value={operation}
+                        aria-label={`${title ?? name}: ${t("filter_operator")}`}
                         size={"medium"}
                         fullWidth={true}
                         position={"item-aligned"}
                         onValueChange={(value) => {
                             updateFilter(value as VirtualTableWhereFilterOp, internalValue);
                         }}
-                        renderValue={(op) => operationLabels[op as keyof typeof operationLabels]}>
+                        renderValue={(op) => filterOperatorLabel(String(op), t, LABEL_KEYS)}>
                     {possibleOperations.map((op) => (
                         <SelectItem key={op} value={op}>
-                            {operationLabels[op]}
+                            {filterOperatorLabel(op, t, LABEL_KEYS)}
                         </SelectItem>
                     ))}
                 </Select>
@@ -192,20 +187,30 @@ export function StringNumberFilterField({
 
             <div className="grow ml-2 flex flex-col gap-2">
 
-                {!enumValues && <TextField
+                {!enumValues && <div><TextField
                     size={"medium"}
-                    aria-label={`${title ?? name} filter value`}
+                    aria-label={t("filter_value_of", { name: title ?? name })}
                     type={type === "number" ? "number" : undefined}
-                    value={internalValue !== undefined && internalValue != null ? String(internalValue) : ""}
+                    // A number stays a number: handed "1", React compares
+                    // strings and rewrites "1.0" to "1" as the zero is typed,
+                    // so 1.05 could not be entered.
+                    value={notANumber.text ?? (typeof internalValue === "number" ? internalValue : String(internalValue ?? ""))}
                     disabled={isNullOperation}
                     placeholder={isNullOperation ? "null" : undefined}
+                    error={notANumber.error !== undefined}
+                    aria-describedby={notANumber.error ? errorId : undefined}
+                    onInput={type === "number" ? onNumberInput : undefined}
+                    onBlur={type === "number" ? onNumberBlur : undefined}
                     onChange={(evt) => {
+                        if (evt.target.validity.badInput) return;
                         // Text typed and deleted again is no filter, not a
                         // filter for the empty string.
                         const val = evt.target.value === ""
                             ? undefined
                             : type === "number"
-                                ? parseFloat(evt.target.value)
+                                // An integer past 2^53 stays the digits typed: as a
+                                // number it is its neighbour.
+                                ? numericKeyPart(evt.target.value) ?? parseFloat(evt.target.value)
                                 : evt.target.value;
                         updateFilter(operation, val);
                     }}
@@ -213,10 +218,13 @@ export function StringNumberFilterField({
                         onClick={(e) => updateFilter(operation, undefined)}>
                         <XIcon/>
                     </IconButton>}
-                />}
+                />
+                {notANumber.error && <Typography id={errorId} variant="caption" color="error" component="div" role="alert">{notANumber.error}</Typography>}
+                </div>}
 
                 {enumValues && !multiple &&
                     <Select
+                        aria-label={title ?? name}
                         size={"medium"}
                         position={"item-aligned"}
                         fullWidth={true}
@@ -260,6 +268,7 @@ export function StringNumberFilterField({
 
                 {enumValues && multiple &&
                     <MultiSelect
+                        aria-label={title ?? name}
                         size={"medium"}
                         value={Array.isArray(internalValue) ? internalValue.map(e => String(e)) : []}
                         disabled={isNullOperation}

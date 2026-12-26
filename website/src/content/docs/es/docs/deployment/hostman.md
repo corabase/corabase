@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d991141d0a9ffd6
+sourceHash: 1a16406331cb54be
 title: Desplegar Corabase en Hostman
 description: Despliega un proyecto cora init en Hostman — App Platform con PostgreSQL administrado y almacenamiento S3, o un servidor en la nube con el propio archivo Compose de tu proyecto.
 sidebar_label: Hostman
@@ -131,7 +131,7 @@ En un servidor, las subidas permanecen en su disco: el archivo Compose las manti
 
 `ensure` nunca cambia algo que ya existe. No altera el tipo de una columna, no elimina nada ni edita las etiquetas de un enum existente, ya que un despliegue no debe remodelar un esquema como efecto secundario.
 
-Cualquier cambio que no sea puramente aditivo (una columna renombrada, un tipo más restrictivo, un campo eliminado) necesita `cora db push`, ejecutado desde una copia local:
+Cualquier cambio que no sea puramente aditivo (un tipo más restrictivo o un campo eliminado) necesita `cora db push`, ejecutado desde una copia local:
 
 ```bash
 pnpm exec cora db push --dry-run --database-url '<connection string>'
@@ -141,6 +141,8 @@ Revisa el SQL que imprime la ejecución de prueba (dry run) y luego ejecútalo n
 
 - **Accesibilidad.** Una base de datos en una red privada no es accesible desde tu laptop. Habilita el acceso público temporalmente o ejecuta el comando desde un servidor en la misma red.
 - **La base de datos temporal.** `db push` planifica cada cambio en una copia desechable del esquema, en una base de datos con el mismo nombre que la tuya y terminada en `_dev_diff`. Si `gen_user` no puede crearla, `cora` planifica en un PGlite en memoria desechable, así que no requiere preparación, ni siquiera en la configuración más pequeña. Para planificar contra la misma versión de Postgres que en producción (PGlite es PostgreSQL 18), otorga a `gen_user` el privilegio **CREATEDB** o crea `default_db_dev_diff` una vez desde el panel, en cualquier configuración salvo la más pequeña.
+
+Una columna con otro nombre se eliminaría y se añadiría de nuevo, sin sus datos: [cómo cambiarle el nombre](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Para migraciones con control de versiones, haz commit de los archivos de migración con `cora db generate` y ejecuta `cora db migrate` como un paso de la release en su lugar.
 

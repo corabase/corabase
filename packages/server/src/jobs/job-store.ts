@@ -143,6 +143,10 @@ export interface JobStore {
      * whose task is in `tasks`, when it is given. A worker never claims work it
      * cannot run: a claim spends an attempt, so an instance running older code
      * during a rollout would otherwise dead-letter the newer code's jobs.
+     *
+     * Of the jobs taken back from a worker that died, a worker is given one at
+     * a time: any of them may be what killed it, and would spend an attempt of
+     * each of the others with every worker it kills.
      */
     claim(limit: number, workerId: string, tasks?: readonly string[]): Promise<JobRecord[]>;
     /** Mark the job `succeeded` — a no-op once `claim` no longer holds it. */
@@ -171,6 +175,15 @@ export interface JobStore {
      */
     subscribe?(onWake: (runAtMs?: number) => void, onReconnect: () => void): Promise<() => Promise<void>>;
     /**
+     * How many milliseconds from now the next job is due, by the database's
+     * clock: the soonest pending one, of `tasks` when given, that is still to
+     * come or came due in the last `sinceMs` — then not positive. `null` when
+     * there is none. A worker asks when it starts and when it runs out of
+     * work, so a job stored before it started, or by a process that is gone,
+     * starts when it is due. A store without it leaves those to the safety poll.
+     */
+    nextRunIn?(sinceMs: number, tasks?: readonly string[]): Promise<number | null>;
+    /**
      * Delete finished jobs past retention — succeeded ones after
      * {@link SUCCEEDED_RETENTION_DAYS} days, failed ones after
      * {@link FAILED_RETENTION_DAYS} — in batches. Resolves with how many went.
@@ -178,7 +191,19 @@ export interface JobStore {
      */
     sweepExpired?(): Promise<number>;
     fetch(id: string): Promise<JobRecord | null>;
+    /** See `JobQueueClient.joinsWrite`. */
+    joinsWrite?(): boolean;
 }
+
+/**
+ * What the reaper leaves as `last_error` on a job it takes back from a dead
+ * worker, and how `claim` and the worker know one again: it stays there while
+ * the job runs, until its outcome replaces it.
+ */
+export const RECLAIMED_ERROR = "Worker stopped responding; the job was reclaimed";
+
+/** How far into the due jobs `claim` looks for a reclaimed one. They keep their `run_at`, so they are near the front. */
+const RECLAIMED_LOOK = 200;
 
 /** The rows a claim's writes may touch: `$1` the job, `$2` the worker, `$3` the attempt. */
 const HELD_BY_CLAIM = "id = $1 AND status = 'running' AND locked_by = $2 AND attempts = $3";
@@ -260,6 +285,16 @@ export function createJobStore(
             await ddl.ensureObject("Creating idx_jobs_runnable", `
                 CREATE INDEX IF NOT EXISTS idx_jobs_runnable
                 ON ${TABLE}(run_at, created_at)
+                WHERE status = 'pending'
+            `);
+
+            // The same for a claim that leaves a task out because it has all
+            // the slots it may have. Past a day of due deliveries that task may
+            // have a million rows, and through the index above such a claim
+            // reads them all to find the others' few.
+            await ddl.ensureObject("Creating idx_jobs_runnable_task", `
+                CREATE INDEX IF NOT EXISTS idx_jobs_runnable_task
+                ON ${TABLE}(task, run_at, created_at)
                 WHERE status = 'pending'
             `);
 
@@ -351,6 +386,8 @@ export function createJobStore(
             }
         },
 
+        joinsWrite: () => enqueueInTransaction && currentAmbientTransaction()?.driver === driver,
+
         async insert(job): Promise<string | null> {
             const params = [
                 job.task,
@@ -398,8 +435,9 @@ export function createJobStore(
             // One placeholder per task rather than an array parameter: every
             // driver binds a string, and not every driver binds an array.
             const taskFilter = tasks
-                ? `AND task IN (${tasks.map((_, i) => `$${i + 3}`).join(", ")})`
+                ? `AND task IN (${tasks.map((_, i) => `$${i + 4}`).join(", ")})`
                 : "";
+            const due = `status = 'pending' AND run_at <= now() ${taskFilter}`;
             // `FOR UPDATE SKIP LOCKED` is the whole design. The inner select
             // takes row locks on the jobs it picks and *skips* any a concurrent
             // worker already holds, so N workers polling the same table divide
@@ -420,15 +458,46 @@ export function createJobStore(
                     updated_at = now()
                  WHERE id IN (
                      SELECT id FROM ${TABLE}
-                     WHERE status = 'pending' AND run_at <= now() ${taskFilter}
+                     WHERE ${due} AND (last_error IS DISTINCT FROM $3 OR id = (
+                         SELECT id FROM (
+                             SELECT id, last_error, run_at, created_at FROM ${TABLE}
+                             WHERE ${due}
+                             ORDER BY run_at, created_at
+                             LIMIT ${RECLAIMED_LOOK}
+                         ) AS front
+                         WHERE last_error = $3 AND NOT EXISTS (
+                             SELECT 1 FROM ${TABLE}
+                             WHERE status = 'running' AND locked_by = $2 AND last_error = $3
+                         )
+                         ORDER BY run_at, created_at
+                         LIMIT 1
+                     ))
                      ORDER BY run_at, created_at
                      LIMIT $1
                      FOR UPDATE SKIP LOCKED
                  )
                  RETURNING *`,
-                [limit, workerId, ...(tasks ?? [])]
+                [limit, workerId, RECLAIMED_ERROR, ...(tasks ?? [])]
             );
             return sqlRows<JobRow>(rows).map(toRecord);
+        },
+
+        async nextRunIn(sinceMs: number, tasks?: readonly string[]): Promise<number | null> {
+            if (tasks && tasks.length === 0) return null;
+            const taskFilter = tasks
+                ? `AND task IN (${tasks.map((_, i) => `$${i + 2}`).join(", ")})`
+                : "";
+            // The first entry of `idx_jobs_runnable` past the time, no more.
+            const rows = await exec(
+                `SELECT extract(epoch FROM run_at - now()) * 1000 AS in_ms
+                   FROM ${TABLE}
+                  WHERE status = 'pending' AND run_at > now() - make_interval(secs => $1) ${taskFilter}
+                  ORDER BY run_at
+                  LIMIT 1`,
+                [Math.max(0, sinceMs) / 1000, ...(tasks ?? [])]
+            );
+            const row = firstSqlRow<{ in_ms: string | number }>(rows);
+            return row ? Math.ceil(Number(row.in_ms)) : null;
         },
 
         async complete(id: string, claim: JobClaim): Promise<void> {
@@ -442,7 +511,10 @@ export function createJobStore(
             if (sqlRows(rows).length === 0) warnStaleOutcome(id, claim, "success");
         },
 
-        async fail(id: string, error: string, retryAt: Date | null, claim: JobClaim): Promise<void> {
+        async fail(id: string, reason: string, retryAt: Date | null, claim: JobClaim): Promise<void> {
+            // Postgres has no NUL in a text, and a message can quote one: a
+            // receiver's binary answer. Refused, the outcome is never recorded.
+            const error = reason.replaceAll("\u0000", "\uFFFD");
             const rows = retryAt
                 ? await exec(
                     `UPDATE ${TABLE} SET status = 'pending', run_at = $4, locked_at = NULL,
@@ -481,12 +553,12 @@ export function createJobStore(
 
             const revived = await exec(
                 `UPDATE ${TABLE} SET status = 'pending', locked_at = NULL, locked_by = NULL,
-                        last_error = 'Worker stopped responding; the job was reclaimed', updated_at = now()
+                        last_error = $2, updated_at = now()
                  WHERE status = 'running'
                    AND locked_at < now() - make_interval(secs => $1)
                    AND attempts < max_attempts
                  RETURNING id`,
-                [seconds]
+                [seconds, RECLAIMED_ERROR]
             );
 
             const buried = await exec(

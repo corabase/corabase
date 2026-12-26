@@ -19,6 +19,7 @@ export function BooleanPreview({
 }): React.ReactElement {
     return <div className={"flex flex-row gap-2 items-center"}>
         <Checkbox checked={value}
+            aria-label={property.name}
             padding={false}
             size={size}
             color={"primary"}/>

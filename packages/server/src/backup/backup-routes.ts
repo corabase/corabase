@@ -3,6 +3,7 @@ import type { BackupDownloadLink, BackupListing, BackupScheduleStatus } from "@c
 import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
 import { jwtOf, type JwtService } from "../auth/jwt";
+import { storeCallsEndWithRequest } from "../storage/store-calls";
 import type { StorageController } from "../storage/types";
 import { BackupDestination, findBackup, listBackupObjects, openBackupStream } from "./backup-common";
 import { backupStorageFromEnv, describeBackupDestination, type ObjectBackupDestination } from "./backup-storage";
@@ -126,6 +127,7 @@ async function serveBackup(c: Context<HonoEnv>, dest: BackupDestination, key: st
 export function createBackupLinkRoutes(config: Pick<BackupRoutesConfig, "getDestination" | "storageFor">): Hono<HonoEnv> {
     const router = new Hono<HonoEnv>();
     router.onError(errorHandler);
+    router.use("*", storeCallsEndWithRequest);
     const storageOf = storageResolver(config);
     router.get("/download", async (c, next) => {
         const token = c.req.query("token");
@@ -157,6 +159,7 @@ export function createBackupLinkRoutes(config: Pick<BackupRoutesConfig, "getDest
 export function createBackupRoutes(config: BackupRoutesConfig): Hono<HonoEnv> {
     const router = new Hono<HonoEnv>();
     router.onError(errorHandler);
+    router.use("*", storeCallsEndWithRequest);
 
     const storageOf = storageResolver(config);
 

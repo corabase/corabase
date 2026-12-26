@@ -39,9 +39,9 @@ const CAPABILITIES: Capability[] = [
         guardrailDetail: "1 table file → 0 custom controllers to hallucinate · TypeScript + SQL migration verified before apply",
         body: (
             <>
-                {line(0, <span className="text-blue-400">export const</span>, <span className="text-tone-200"> orders</span>, <span className="text-tone-300"> = </span>, <span className="text-cyan-300">defineTable</span>, <span className="text-tone-300">(</span>, <span className="text-emerald-300">"orders"</span>, <span className="text-tone-300">, {"{"}</span>)}
+                {line(0, <span className="text-blue-700 dark:text-blue-400">export const</span>, <span className="text-tone-200"> orders</span>, <span className="text-tone-300"> = </span>, <span className="text-cyan-700 dark:text-cyan-300">defineTable</span>, <span className="text-tone-300">(</span>, <span className="text-emerald-700 dark:text-emerald-300">"orders"</span>, <span className="text-tone-300">, {"{"}</span>)}
                 {line(1, <span className="text-tone-300">columns: {"{"} total, status, customer {"}"},</span>)}
-                {line(1, <span className="text-tone-300">rls: [{"{"} operation: </span>, <span className="text-emerald-300">"select"</span>, <span className="text-tone-300">, … {"}"}],</span>)}
+                {line(1, <span className="text-tone-300">rls: [{"{"} operation: </span>, <span className="text-emerald-700 dark:text-emerald-300">"select"</span>, <span className="text-tone-300">, … {"}"}],</span>)}
                 {line(0, <span className="text-tone-300">{"}"});</span>)}
                 <div className="mt-3 border-t border-hairline pt-3">
                     {line(0, <span className="text-tone-500">→ REST · typed SDK · RLS policies · admin views</span>)}
@@ -61,13 +61,13 @@ const CAPABILITIES: Capability[] = [
         guardrailDetail: "Agent INSERT with status='approved' → rejected by Postgres RLS · Operator approval required in Corabase CMS",
         body: (
             <>
-                {line(0, <span className="text-tone-300">status: col.enum([</span>, <span className="text-emerald-300">"draft"</span>, <span className="text-tone-300">, </span>, <span className="text-emerald-300">"approved"</span>, <span className="text-tone-300">]),</span>)}
+                {line(0, <span className="text-tone-300">status: col.enum([</span>, <span className="text-emerald-700 dark:text-emerald-300">"draft"</span>, <span className="text-tone-300">, </span>, <span className="text-emerald-700 dark:text-emerald-300">"approved"</span>, <span className="text-tone-300">]),</span>)}
                 {line(0, <span className="text-tone-300">rls: [</span>)}
-                {line(1, <span className="text-tone-300">{"{"} roles: [</span>, <span className="text-amber-300">"agent"</span>, <span className="text-tone-300">], operation: </span>, <span className="text-emerald-300">"insert"</span>, <span className="text-tone-300">, check: {"{"} status: </span>, <span className="text-cyan-300">"draft"</span>, <span className="text-tone-300"> {"}"} {"}"},</span>)}
-                {line(1, <span className="text-tone-300">{"{"} roles: [</span>, <span className="text-primary">"operator"</span>, <span className="text-tone-300">], operation: </span>, <span className="text-emerald-300">"update"</span>, <span className="text-tone-300"> {"}"}</span>)}
+                {line(1, <span className="text-tone-300">{"{"} roles: [</span>, <span className="text-amber-800 dark:text-amber-300">"agent"</span>, <span className="text-tone-300">], operation: </span>, <span className="text-emerald-700 dark:text-emerald-300">"insert"</span>, <span className="text-tone-300">, check: {"{"} status: </span>, <span className="text-cyan-700 dark:text-cyan-300">"draft"</span>, <span className="text-tone-300"> {"}"} {"}"},</span>)}
+                {line(1, <span className="text-tone-300">{"{"} roles: [</span>, <span className="text-primary">"operator"</span>, <span className="text-tone-300">], operation: </span>, <span className="text-emerald-700 dark:text-emerald-300">"update"</span>, <span className="text-tone-300"> {"}"}</span>)}
                 {line(0, <span className="text-tone-300">]</span>)}
                 <div className="mt-3 border-t border-hairline pt-3">
-                    {line(0, <span className="text-emerald-400">✔ </span>, <span className="text-tone-400">agent drafts in Postgres · operator approves in the panel</span>)}
+                    {line(0, <span className="text-emerald-700 dark:text-emerald-400">✔ </span>, <span className="text-tone-400">agent drafts in Postgres · operator approves in the panel</span>)}
                 </div>
             </>
         )
@@ -120,8 +120,8 @@ const CAPABILITIES: Capability[] = [
                 {line(0, <span className="text-primary">~ </span>, <span className="text-tone-200">pnpm dlx @corabase/cli init my-app</span>)}
                 <div className="mt-2.5 space-y-1">
                     {line(0, <span className="text-tone-400">my-app/</span>)}
-                    {line(1, <span className="text-emerald-300">AGENTS.md</span>, <span className="text-tone-600"> — layout, commands, conventions</span>)}
-                    {line(1, <span className="text-emerald-300">CLAUDE.md</span>, <span className="text-tone-600"> — same, for Claude Code</span>)}
+                    {line(1, <span className="text-emerald-700 dark:text-emerald-300">AGENTS.md</span>, <span className="text-tone-500"> — layout, commands, conventions</span>)}
+                    {line(1, <span className="text-emerald-700 dark:text-emerald-300">CLAUDE.md</span>, <span className="text-tone-500"> — same, for Claude Code</span>)}
                     {line(1, <span className="text-tone-400">backend/schema/</span>)}
                     {line(1, <span className="text-tone-400">frontend/src/cms/</span>)}
                 </div>
@@ -143,8 +143,8 @@ const CAPABILITIES: Capability[] = [
                 {line(0, <span className="text-primary">~ </span>, <span className="text-tone-200">cora skills</span>)}
                 {line(0, <span className="text-tone-500">detected .claude/ — installing to .claude/skills/</span>)}
                 <div className="mt-2 space-y-1">
-                    {line(0, <span className="text-emerald-400">✔ </span>, <span className="text-tone-400">corabase-tables, corabase-security, corabase-auth</span>)}
-                    {line(0, <span className="text-emerald-400">✔ </span>, <span className="text-tone-400">corabase-realtime, corabase-sdk, corabase-storage …</span>)}
+                    {line(0, <span className="text-emerald-700 dark:text-emerald-400">✔ </span>, <span className="text-tone-400">corabase-tables, corabase-security, corabase-auth</span>)}
+                    {line(0, <span className="text-emerald-700 dark:text-emerald-400">✔ </span>, <span className="text-tone-400">corabase-realtime, corabase-sdk, corabase-storage …</span>)}
                     {line(0, <span className="text-tone-300">24 skills installed</span>)}
                 </div>
             </>
@@ -163,7 +163,7 @@ const CAPABILITIES: Capability[] = [
         body: (
             <>
                 {line(0, <span className="text-tone-500">→ initialize</span>)}
-                {line(0, <span className="text-emerald-400">← 53 tools registered</span>)}
+                {line(0, <span className="text-emerald-700 dark:text-emerald-400">← 53 tools registered</span>)}
                 <div className="mt-2.5 space-y-1">
                     {line(1, <span className="text-primary">query_table</span>, <span className="text-tone-500"> — read any table under RLS</span>)}
                     {line(1, <span className="text-primary">corabase_schema_introspect</span>, <span className="text-tone-500"> — tables, relations, enums</span>)}
@@ -184,10 +184,10 @@ const CAPABILITIES: Capability[] = [
         guardrailDetail: "Custom functions inherit the request's authenticated Postgres session & RLS policies automatically",
         body: (
             <>
-                {line(0, <span className="text-blue-400">export default</span>, <span className="text-tone-300"> </span>, <span className="text-amber-300">async</span>, <span className="text-tone-300"> (req, res) ={">"} {"{"}</span>)}
+                {line(0, <span className="text-blue-700 dark:text-blue-400">export default</span>, <span className="text-tone-300"> </span>, <span className="text-amber-800 dark:text-amber-300">async</span>, <span className="text-tone-300"> (req, res) ={">"} {"{"}</span>)}
                 {line(1, <span className="text-tone-500">// full typed access to the driver</span>)}
-                {line(1, <span className="text-blue-400">const</span>, <span className="text-tone-300"> docs = </span>, <span className="text-blue-400">await</span>, <span className="text-amber-300"> data</span>, <span className="text-tone-300">.docs.find();</span>)}
-                {line(1, <span className="text-blue-400">return</span>, <span className="text-tone-300"> stream(summarize(docs));</span>)}
+                {line(1, <span className="text-blue-700 dark:text-blue-400">const</span>, <span className="text-tone-300"> docs = </span>, <span className="text-blue-700 dark:text-blue-400">await</span>, <span className="text-amber-800 dark:text-amber-300"> data</span>, <span className="text-tone-300">.docs.find();</span>)}
+                {line(1, <span className="text-blue-700 dark:text-blue-400">return</span>, <span className="text-tone-300"> stream(summarize(docs));</span>)}
                 {line(0, <span className="text-tone-300">{"}"}</span>)}
             </>
         )
@@ -208,14 +208,14 @@ const CAPABILITIES: Capability[] = [
                     <span>schedule</span><span>job</span><span>last run</span>
                 </div>
                 <div className="grid grid-cols-[auto_1fr_auto] gap-4">
-                    <span className="text-amber-300">0 3 * * *</span>
+                    <span className="text-amber-800 dark:text-amber-300">0 3 * * *</span>
                     <span className="text-tone-300">reindex-embeddings</span>
-                    <span className="text-emerald-400">ok · 2m</span>
+                    <span className="text-emerald-700 dark:text-emerald-400">ok · 2m</span>
                 </div>
                 <div className="grid grid-cols-[auto_1fr_auto] gap-4">
-                    <span className="text-amber-300">*/15 * * * *</span>
+                    <span className="text-amber-800 dark:text-amber-300">*/15 * * * *</span>
                     <span className="text-tone-300">sync-crm</span>
-                    <span className="text-emerald-400">ok · 4s</span>
+                    <span className="text-emerald-700 dark:text-emerald-400">ok · 4s</span>
                 </div>
             </div>
         )
@@ -232,11 +232,11 @@ const CAPABILITIES: Capability[] = [
         guardrailDetail: "LISTEN/NOTIFY events are filtered through the subscriber's Postgres SELECT policy before delivery over WebSocket",
         body: (
             <>
-                {line(0, <span className="text-emerald-400">● connected</span>, <span className="text-tone-500"> · subscribed to orders</span>)}
+                {line(0, <span className="text-emerald-700 dark:text-emerald-400">● connected</span>, <span className="text-tone-500"> · subscribed to orders</span>)}
                 <div className="mt-2.5 space-y-1">
-                    {line(0, <span className="text-tone-500">12:04:11 </span>, <span className="text-amber-300">UPDATE</span>, <span className="text-tone-300"> orders/ORD-2026-0042 → shipped</span>)}
+                    {line(0, <span className="text-tone-500">12:04:11 </span>, <span className="text-amber-800 dark:text-amber-300">UPDATE</span>, <span className="text-tone-300"> orders/ORD-2026-0042 → shipped</span>)}
                     {line(0, <span className="text-tone-500">12:04:11 </span>, <span className="text-primary">presence</span>, <span className="text-tone-300"> agent-7 joined</span>)}
-                    {line(0, <span className="text-tone-500">12:04:13 </span>, <span className="text-emerald-400">INSERT</span>, <span className="text-tone-300"> orders/ORD-2026-0043</span>)}
+                    {line(0, <span className="text-tone-500">12:04:13 </span>, <span className="text-emerald-700 dark:text-emerald-400">INSERT</span>, <span className="text-tone-300"> orders/ORD-2026-0043</span>)}
                 </div>
             </>
         )
@@ -253,10 +253,10 @@ const CAPABILITIES: Capability[] = [
         guardrailDetail: "Vector similarity queries run inside the same Postgres SELECT policy — an agent never retrieves embeddings for rows it cannot read",
         body: (
             <>
-                {line(0, <span className="text-emerald-400">GET </span>, <span className="text-tone-300">/api/data/docs</span>)}
-                {line(1, <span className="text-tone-500">?vector_search=</span>, <span className="text-amber-300">embedding</span>)}
+                {line(0, <span className="text-emerald-700 dark:text-emerald-400">GET </span>, <span className="text-tone-300">/api/data/docs</span>)}
+                {line(1, <span className="text-tone-500">?vector_search=</span>, <span className="text-amber-800 dark:text-amber-300">embedding</span>)}
                 {line(1, <span className="text-tone-500">&vector=</span>, <span className="text-primary">[0.12, 0.98, …]</span>)}
-                {line(1, <span className="text-tone-500">&vector_distance=</span>, <span className="text-cyan-300">cosine</span>)}
+                {line(1, <span className="text-tone-500">&vector_distance=</span>, <span className="text-cyan-700 dark:text-cyan-300">cosine</span>)}
                 <div className="mt-3 border-t border-hairline pt-3">
                     {line(0, <span className="text-tone-500">200 OK · 14ms</span>)}
                     {line(0, <span className="text-tone-400">[{"{"} "id": "d_91", "score": 0.94 {"}"}, …]</span>)}
@@ -298,7 +298,7 @@ export function AgentConsoleDemo() {
                 <span className="font-mono text-[11px] text-tone-500">
                     agent · what it can reach
                 </span>
-                <span className="font-mono text-[10px] text-emerald-400/90 flex items-center gap-1.5">
+                <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-400/90 flex items-center gap-1.5">
                     <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
                     RLS enforced on all 10 surfaces
                 </span>
@@ -340,7 +340,7 @@ export function AgentConsoleDemo() {
                     <div className="mt-5 rounded-xl border border-hairline bg-surface-well/85 overflow-hidden">
                         <div className="px-3.5 py-2.5 border-b border-hairline bg-surface-sheet flex items-center justify-between">
                             <span className="font-mono text-[10px] text-tone-400">{active.screen}</span>
-                            <span className="font-mono text-[9.5px] text-emerald-400/80">postgres · rls active</span>
+                            <span className="font-mono text-[9.5px] text-emerald-700 dark:text-emerald-400/80">postgres · rls active</span>
                         </div>
                         <div className="p-4 sm:p-5 font-mono text-[11.5px] leading-relaxed overflow-x-auto">
                             {active.body}
@@ -360,7 +360,7 @@ export function AgentConsoleDemo() {
                     <div className="mt-auto pt-4">
                         <div className="rounded-xl border border-emerald-500/20 bg-surface-well/60 px-4 py-3.5">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                                <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                                     <ShieldCheck size={13} />
                                     {active.guardrailLabel}
                                 </span>
@@ -371,7 +371,7 @@ export function AgentConsoleDemo() {
                             </p>
                             <div className="mt-2.5 pt-2 border-t border-hairline flex items-center justify-between font-mono text-[10px] text-tone-400">
                                 <span>tx · SET LOCAL role = &apos;cora_user&apos;</span>
-                                <span className="text-emerald-400">✓ verified</span>
+                                <span className="text-emerald-700 dark:text-emerald-400">✓ verified</span>
                             </div>
                         </div>
                     </div>

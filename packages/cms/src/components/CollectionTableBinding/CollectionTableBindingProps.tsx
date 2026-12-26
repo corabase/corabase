@@ -21,8 +21,10 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
         selectionController: AdminSelectionController<M>;
 
         /**
-         * List of entities that will be displayed as selected;
+         * The records drawn as selected, each as the admin holds it: `{ id, path, values }`.
          */
+        highlightedRows?: AdminRow<M>[];
+        /** @deprecated Use `highlightedRows` instead. */
         highlightedEntities?: AdminRow<M>[];
 
         /**
@@ -45,10 +47,11 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
 
         /**
          * Builder for creating the buttons in each row
-         * @param entity
-         * @param size
          */
         tableRowActionsBuilder?: (params: {
+            /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+            adminRow: AdminRow<M>,
+            /** @deprecated Use `adminRow` instead. */
             entity: AdminRow<M>,
             size: CollectionSize,
             width: number,
@@ -56,8 +59,10 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
         }) => React.ReactNode;
 
         /**
-         * Callback when anywhere on the table is clicked
+         * A row was clicked: handed the row as the server sends it, and its id.
          */
+        onRowClick?: (row: Record<string, unknown>, id: string) => void;
+        /** @deprecated Use `onRowClick` instead: it is handed the row and its id, where this is handed the admin's view model of the record. */
         onEntityClick?(entity: AdminRow<M>): void;
 
         /**
@@ -166,6 +171,9 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
 
 export type GetPropertyForProps<M extends Record<string, unknown>> = {
     propertyKey: string,
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<M>,
+    /** @deprecated Use `adminRow` instead. */
     entity: AdminRow<M>
 };
 

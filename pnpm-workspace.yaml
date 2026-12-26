@@ -186,6 +186,25 @@ overrides:
   esbuild: ">=0.28.1 <0.29"
   shell-quote: ">=1.9.0 <2"
   protobufjs: ">=7.6.5 <8"
+  # The rest reach build, test and video tooling only, none of it published.
+  # Zip slip through a sibling-prefix path (exceljs, a cms devDependency).
+  unzipper: ">=0.12.5 <0.13"
+  # Parser stack exhaustion and raw delimiters re-emitted (svgo, css-select).
+  css-what: ">=8.1.0 <9"
+  # Quadratic selector parsing (@tailwindcss/typography pins 6.0.10). Scoped:
+  # the 7.x copy is a different major that is already patched.
+  postcss-selector-parser@6: ">=6.1.5 <7"
+  # ReDoS in range parsing (Remotion pins 7.5.3). Scoped to 7: Babel's 6.x and
+  # the 5.x copy are other majors.
+  semver@7: ">=7.8.6 <8"
+  # Denial of service through low-surrogate pairing (jsdom, hast-util-*).
+  parse5@7: ">=8.1.1 <9"
+  # Brace-expansion amplification and a cancelled walk that keeps reading
+  # (Jest's own copies).
+  glob@10: ">=14.0.6 <15"
+  glob@13: ">=14.0.6 <15"
+  minimatch@9: ">=11.0.8 <12"
+  minimatch@10: ">=11.0.8 <12"
   # GHSA-mh99-v99m-4gvg / CVE-2026-14257 is a DoS with ONE patched version,
   # 5.0.8, and a vulnerable range of `<= 5.0.7` that spans every earlier major —
   # there is no 1.x or 2.x backport to key a floor against. Per-major floors

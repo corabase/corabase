@@ -40,7 +40,8 @@ export interface OnCellValueChangeParams<T = unknown, D = unknown> {
     value: T,
     propertyKey: string,
     data?: D,
-    onValueUpdated: () => void
+    /** Call it when the value is saved, with the value as the server stored it when it is known. */
+    onValueUpdated: (stored?: unknown) => void
     setError: (e: Error | undefined) => void
 }
 
@@ -51,6 +52,8 @@ export type UniqueFieldValidator = (props: {
     name: string,
     value: unknown,
     property: Property,
+    rowId?: string | number,
+    /** @deprecated Use `rowId` instead. */
     entityId?: string | number
 }) => Promise<boolean>;
 

@@ -337,6 +337,7 @@ CREATE TRIGGER ${table.name}_before_update
                                             <TableCell>
                                                 <BooleanSwitch
                                                     size="small"
+                                                    aria-label={`${trigger.name}: ${t("studio_tables_trigger_enabled")}`}
                                                     value={trigger.enabled}
                                                     onValueChange={(enabled) => void confirm({
                                                         title: t(enabled ? "studio_tables_enable_trigger" : "studio_tables_disable_trigger", { name: trigger.name }),
@@ -371,6 +372,8 @@ CREATE TRIGGER ${table.name}_before_update
                 </div>
             )}
 
+            {/* Each form stays open under the SQL it makes, and closes once that ran:
+                a refused change is corrected, not typed again. */}
             {columnDialog && (
                 <ColumnDialog
                     table={table}
@@ -378,8 +381,7 @@ CREATE TRIGGER ${table.name}_before_update
                     column={columnDialog.mode === "edit" ? columnDialog.column : null}
                     onClose={() => setColumnDialog(null)}
                     onSubmit={(change) => {
-                        setColumnDialog(null);
-                        void confirm({ ...change, onDone: onChanged });
+                        void confirm({ ...change, onDone: () => { setColumnDialog(null); onChanged(); } });
                     }}
                 />
             )}
@@ -389,8 +391,7 @@ CREATE TRIGGER ${table.name}_before_update
                     columns={columns}
                     onClose={() => setIndexOpen(false)}
                     onSubmit={(change) => {
-                        setIndexOpen(false);
-                        void confirm({ ...change, onDone: onChanged });
+                        void confirm({ ...change, onDone: () => { setIndexOpen(false); onChanged(); } });
                     }}
                 />
             )}
@@ -401,8 +402,7 @@ CREATE TRIGGER ${table.name}_before_update
                     columns={columns}
                     onClose={() => setConstraintOpen(false)}
                     onSubmit={(change) => {
-                        setConstraintOpen(false);
-                        void confirm({ ...change, onDone: onChanged });
+                        void confirm({ ...change, onDone: () => { setConstraintOpen(false); onChanged(); } });
                     }}
                 />
             )}

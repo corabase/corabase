@@ -4,8 +4,10 @@ A headless Corabase backend: a REST API, auth, storage, realtime and backups ove
 your PostgreSQL database.
 
 There is no `backend/schema/` directory. The server reads your database schema
-at boot and serves your tables, so the API follows your migrations — change the
-schema, restart the backend, and the endpoints change with it.
+and serves your tables, so the API follows your migrations: change the schema,
+and the endpoints change with it. The running server picks a change up on its
+own, on the managed development database and wherever its database role may
+create event triggers. Elsewhere, restart it or run `NOTIFY cora_schema_changed;`.
 
 ## Serving a table
 
@@ -24,6 +26,9 @@ CREATE POLICY your_table_owner ON your_table
 
 `cora.uid()`, `cora.roles()` and `cora.jwt()` are provided by Corabase and read the
 identity of the authenticated request.
+
+The API spells columns in camelCase: `user_id` in SQL is `userId` in a request
+body, a filter and a response.
 
 Serving one anyway is `baas: { unprotectedTables: "serve" }`, and it is passed
 to `initializeCorabaseBackend` — so it needs a project that owns its entrypoint.
@@ -48,9 +53,23 @@ and `PORT` in `.env` applies to `cora start`, not here.
 - Docs: `<the printed URL>/api/docs` — likewise; the OpenAPI document of the tables you may see, for a signed-in caller. Set `CORABASE_ENABLE_SWAGGER=true` to publish it to everyone with the Swagger UI at `/api/swagger`
 - Health: `<the printed URL>/health`
 
-A headless project starts with no tables, so the first two answer
-`404 NO_TABLES` until you create one and restart — the box `cora dev`
-prints says the same thing. See [Serving a table](#serving-a-table).
+A headless project starts with no tables of its own. A request for one that is
+not served answers `404 TABLE_NOT_FOUND` (`404 NO_TABLES` when nothing at all is
+served), and the message says what is missing. See
+[Serving a table](#serving-a-table).
+
+The first account to register becomes the admin, in development only: a
+production boot creates it from `CORABASE_ADMIN_EMAIL` and
+`CORABASE_ADMIN_PASSWORD` in `.env` instead. A request for data carries the
+account's token:
+
+```bash
+URL="$(cat .corabase-dev-url)"
+curl -X POST "$URL/api/auth/register" -H "Content-Type: application/json" \
+    -d '{"email":"you@example.com","password":"<a password>"}'
+# "accessToken" in the answer; /api/auth/login gives a new one when it expires
+curl "$URL/api/data/<table>" -H "Authorization: Bearer <accessToken>"
+```
 
 There is no database to install: with no `DATABASE_URL` set, `cora dev` runs a
 managed PostgreSQL for this project, with its data under `.corabase/`. Set
@@ -65,6 +84,7 @@ import { createCorabaseClient } from "@corabase/client";
 // The URL `cora dev` printed. `pnpm example` reads it from .corabase-dev-url
 // for you rather than hardcoding a port.
 const corabase = createCorabaseClient({ baseUrl: process.env.CORABASE_URL! });
+await corabase.auth.signInWithEmail(email, password); // the policies above answer by user
 const posts = await corabase.data.table("posts").find();
 ```
 

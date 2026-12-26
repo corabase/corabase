@@ -5,6 +5,7 @@ import { EnumValuesChip } from "../components/EnumValuesChip";
 import type { PropertyPreviewProps } from "../../types/components/PropertyPreviewProps";
 import { enumToObjectEntries } from "@corabase/cms-types";
 import { useCustomizationController } from "@corabase/app";
+import { cls } from "@corabase/ui";
 import { formatNumber } from "../../util/number_format";
 
 /**
@@ -17,13 +18,17 @@ export function NumberPropertyPreview({
 }: PropertyPreviewProps<NumberProperty>): React.ReactElement {
 
     const customizationController = useCustomizationController();
-    const numValue = value as number;
+    // The digits of an integer past 2^53 are text, and stay it.
+    const numValue = value as number | string;
+    // A number too long for its cell ends in an ellipsis. Cut at the start, as
+    // right-aligned text is, it read as another number.
+    const className = cls("font-mono tabular-nums min-w-0 truncate", size === "small" && "text-sm");
 
     if (property.enum) {
         const enumKey = numValue;
         const enumValues = enumToObjectEntries(property.enum);
         if (!enumValues)
-            return <span className={size === "small" ? "font-mono tabular-nums text-sm" : "font-mono tabular-nums"}>{numValue}</span>;
+            return <span className={className}>{numValue}</span>;
         return <EnumValuesChip
             enumKey={enumKey}
             enumValues={enumValues}
@@ -32,7 +37,7 @@ export function NumberPropertyPreview({
         // `admin.format` only — an undeclared number renders as the number that
         // is in the database, which is the only thing we can honestly claim to
         // know about it.
-        return <span className={size === "small" ? "font-mono tabular-nums text-sm" : "font-mono tabular-nums"}>
+        return <span className={className}>
             {formatNumber(numValue, property.admin?.format, customizationController?.locale)}
         </span>;
     }

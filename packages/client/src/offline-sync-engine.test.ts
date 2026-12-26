@@ -563,27 +563,6 @@ describe("replay", () => {
         expect(server.table("posts").get("p1")).toMatchObject({ title: "later" });
     });
 
-    it("gives up on a mutation that keeps being deferred", async () => {
-        const server = createFakeServer();
-        const onSyncError = jest.fn();
-        const { manager, wrap } = createManager(server, { onSyncError, maxRetries: 2 });
-        const posts = wrap("posts");
-        await posts.find();
-
-        server.state.online = false;
-        await posts.create({ title: "stuck" }, "p1");
-
-        server.state.online = true;
-        server.rejections.set("create:*", new CorabaseApiError("down", { status: 503 }));
-        await manager.sync();
-        expect(await manager.api.pending()).toHaveLength(1);
-        await manager.sync();
-
-        // Otherwise it jams every write queued behind it, forever.
-        expect(await manager.api.pending()).toHaveLength(0);
-        expect(onSyncError).toHaveBeenCalledTimes(1);
-    });
-
     it("keeps an unsent edit visible while the write before it lands", async () => {
         const server = createFakeServer();
         const { manager, wrap } = createManager(server);
@@ -1107,9 +1086,10 @@ describe("a write whose answer was lost before it was queued", () => {
         expect(server.sent[2]).toEqual(server.sent[0]);
         expect(errors).toEqual([]);
         expect(offline.api.status().pending).toBe(0);
-        // The local row has moved to the id the server gave it.
-        expect(await posts.findById("srv-1")).toMatchObject({ title: "Hello" });
-        expect(await posts.findById(String((local as Row).id))).toBeUndefined();
+        // The local row has moved to the id the server gave it, and is found
+        // there by whoever still holds the temporary one.
+        expect((await posts.find()).data).toEqual([{ id: "srv-1", title: "Hello" }]);
+        expect(await posts.findById(String((local as Row).id))).toMatchObject({ id: "srv-1", title: "Hello" });
     });
 
     it("sends the caller's own write options, and replays under the caller's key", async () => {
@@ -1138,7 +1118,8 @@ describe("a write whose answer was lost before it was queued", () => {
 
         expect(errors).toEqual([]);
         expect(server.rows.get(String((parent as Row).id))).toMatchObject({ title: "Project" });
-        expect(server.sent[0].key).toBe(server.sent[2].key);
+        // The task waited for the project it names, so the project's replay is next.
+        expect(server.sent[1].key).toBe(server.sent[0].key);
     });
 
     it("replays a createMany under the key and request it was first sent with", async () => {

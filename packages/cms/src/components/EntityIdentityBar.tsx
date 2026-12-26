@@ -1,5 +1,5 @@
 import type { AdminCollection } from "@corabase/cms-types";
-import type { EntityStatus } from "@corabase/types";
+import type { RowStatus } from "@corabase/types";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router";
@@ -63,7 +63,7 @@ export interface EntityIdentityBarProps {
     /** Resolved record title, already guarded against showing a field default. */
     title: string;
     entityId?: string | number;
-    status: EntityStatus;
+    status: RowStatus;
 
     dirty: boolean;
     saving: boolean;
@@ -244,6 +244,7 @@ export function EntityIdentityBar({
                 // truncates first — only where there are actions to make room for.
                 inline.length > 0 && "max-w-[40%]"
             )}
+                dir="auto"
                 title={title}>
                 {title}
             </span>
@@ -594,7 +595,7 @@ function SaveState({
 }: {
     dirty: boolean;
     saving: boolean;
-    status: EntityStatus;
+    status: RowStatus;
     t: (key: string) => string;
 }) {
     if (saving) {

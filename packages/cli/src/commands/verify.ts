@@ -263,7 +263,7 @@ function isUnfilteredRead(rule: SecurityRule): boolean {
 
 /** A read rule that returns every row to someone: an unfiltered one, or `access: "public"`. */
 function opensEveryRow(rule: SecurityRule): boolean {
-    return isUnfilteredRead(rule) || (rule.access === "public" && coversSelect(rule) && rule.mode !== "restrictive");
+    return isUnfilteredRead(rule) || (rule.access === "public" && !rule.condition && coversSelect(rule) && rule.mode !== "restrictive");
 }
 
 function describeRuleTarget(rule: Pick<SecurityRule, "roles">): string {
@@ -592,6 +592,7 @@ async function checkMigrations(
 async function checkAppliedMigrations(databaseUrl: string, files: string[]): Promise<VerifyFinding[]> {
     const pg = await import("pg");
     const client = new pg.default.Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5_000 });
+    client.on("error", () => undefined);
     try {
         await client.connect();
         const present = await client.query<{ present: boolean }>(
@@ -654,6 +655,7 @@ function liveSeverity(severity: string): VerifyFinding["severity"] | null {
 async function databaseUnreachable(databaseUrl: string): Promise<string | null> {
     const pg = await import("pg");
     const client = new pg.default.Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5_000 });
+    client.on("error", () => undefined);
     try {
         await client.connect();
         return null;

@@ -1,24 +1,24 @@
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { hashString } from "@corabase/utils";
 import { AUTH_FLOW_HEADER, type AuthResponsePayload } from "@corabase/types";
+import { ApiError } from "../api/errors";
 import type { HonoEnv } from "../api/types";
 import type { CookieAuthConfig } from "./routes";
-import { jwtOf, MAX_COOKIE_AGE_MS } from "./jwt";
+import { isMarkedRefreshToken, jwtOf, MAX_COOKIE_AGE_MS } from "./jwt";
 import { identityHeader } from "./identity-headers";
 
 /**
- * The refresh cookie's default name, which this release still writes. Its name
- * from before the rename to Corabase: a server of an older release reads only
- * this one, so writing another during a rolling deploy or after a rollback
- * would sign every browser out.
+ * The refresh cookie's default name from before the rename to Corabase. A server
+ * of an older release reads only this one, so it is written beside the
+ * `__Host-` cookie (see {@link hostCookieName}): a rolling deploy or a rollback
+ * would sign every browser out without it.
  */
 export const DEFAULT_REFRESH_COOKIE_NAME = "__rb_refresh";
 
-/**
- * The name the refresh cookie moves to. Read beside
- * {@link DEFAULT_REFRESH_COOKIE_NAME} from this release on; the next release
- * writes it and clears the old one, still reading both.
- */
+/** The refresh cookie only this host can set, by default. See {@link hostCookieName}. */
+const HOST_REFRESH_COOKIE_NAME = "__Host-corabase_refresh";
+
+/** Another name a refresh token is read under where no browser is asking. */
 export const NEXT_REFRESH_COOKIE_NAME = "__corabase_refresh";
 
 /**
@@ -55,6 +55,25 @@ export function getCookieSettings(config: CookieAuthConfig | undefined) {
 }
 
 /**
+ * The name of the cookie a refresh token is trusted in, or undefined when the
+ * deployment's settings rule it out.
+ *
+ * Any app on a host under the same domain can set a cookie on that domain, with
+ * a longer path than ours so the browser sends it first, and a request does not
+ * say who set what it carries. A browser takes a `__Host-` name only from the
+ * host itself: `Secure`, `Path=/`, no `Domain`. So a configured `domain` or
+ * `secure: false` keeps the plain cookie, and a configured `path`, which keeps
+ * two backends on one host apart, is told apart in the name instead.
+ */
+function hostCookieName(config: CookieAuthConfig): string | undefined {
+    const { name, path, domain, secure } = getCookieSettings(config);
+    if (domain || secure === false || name.startsWith("__Host-")) return undefined;
+    // The default's suffix, under `cora dev`, is the project's.
+    const own = config.cookieName ? `__Host-${name}` : HOST_REFRESH_COOKIE_NAME + name.slice(DEFAULT_REFRESH_COOKIE_NAME.length);
+    return `${own}${path === "/" ? "" : `_${hashString(path).toString(16)}`}`;
+}
+
+/**
  * Whether the request asks for the refresh token in the body
  * (`x-corabase-auth-flow: json`, or the old `x-rebase-auth-flow`): a client with no cookie jar, or one keeping a
  * sign-in apart from the page's cookie session.
@@ -88,6 +107,50 @@ function cookieConfigFor(c: Context<HonoEnv>, config: CookieAuthConfig | undefin
     return config && !requestsJsonFlow(c) ? config : undefined;
 }
 
+/** The content types a browser sends to another origin without asking it first. */
+const UNASKED_CONTENT_TYPES = new Set(["text/plain", "application/x-www-form-urlencoded", "multipart/form-data"]);
+
+/**
+ * Whether a page of another origin could have made the visitor's browser send
+ * this request without the server's CORS policy having a say.
+ *
+ * Told from what a page cannot write: `Sec-Fetch-Site`, or `Origin` in a
+ * browser without it. A request with neither is from no browser.
+ */
+export function couldBeForged(c: Context<HonoEnv>): boolean {
+    if (c.req.header("authorization")) return false;
+    const type = c.req.header("content-type")?.split(";")[0].trim().toLowerCase();
+    if (type && !UNASKED_CONTENT_TYPES.has(type)) return false;
+
+    const site = c.req.header("sec-fetch-site");
+    if (site) return site !== "same-origin" && site !== "none";
+    const origin = c.req.header("origin");
+    if (!origin) return false;
+    return !URL.canParse(origin) || new URL(origin).host !== c.req.header("host");
+}
+
+/**
+ * Refuse a forged sign-in where a sign-in leaves a cookie behind: with the
+ * credentials of the forger's own account, it would sign the visitor in to it.
+ *
+ * Not `/refresh` and `/logout`, which a frontend on another origin may call
+ * with no body, and so with no content type. The first takes no token from the
+ * body of such a request (see {@link readRefreshToken}).
+ */
+export function refuseForgedSignIn(cookieAuth: CookieAuthConfig | undefined): MiddlewareHandler<HonoEnv> {
+    return async (c, next) => {
+        const signsNobodyIn = c.req.method !== "POST" || /\/(refresh|logout)$/.test(c.req.path);
+        if (!signsNobodyIn && cookieConfigFor(c, cookieAuth) && couldBeForged(c)) {
+            throw ApiError.forbidden(
+                "This request was refused: it came from another origin without saying it is JSON. " +
+                "Send `Content-Type: application/json`.",
+                "CSRF_REFUSED"
+            );
+        }
+        await next();
+    };
+}
+
 /**
  * Set the refresh token as an httpOnly cookie on the response.
  */
@@ -95,7 +158,6 @@ export function setRefreshCookie(c: Context<HonoEnv>, refreshToken: string, cook
     const config = cookieConfigFor(c, cookieAuth);
     if (!config) return;
 
-    const settings = getCookieSettings(config);
     // Secure unless the deployment explicitly says otherwise.
     //
     // This used to be inferred from `c.req.url`, which `@hono/node-server`
@@ -111,11 +173,7 @@ export function setRefreshCookie(c: Context<HonoEnv>, refreshToken: string, cook
     // deliberately. Local development does not need that escape hatch —
     // browsers treat `http://localhost` as a trustworthy origin and accept
     // Secure cookies there.
-    const isSecure = settings.secure ?? true;
-
-    let cookie = `${settings.name}=${encodeURIComponent(refreshToken)}; Path=${settings.path}; HttpOnly; SameSite=${settings.sameSite}`;
-    if (isSecure) cookie += "; Secure";
-    if (settings.domain) cookie += `; Domain=${settings.domain}`;
+    //
     // Match the server's refresh token expiry rather than assuming it. This
     // was hardcoded to 30 days, which quietly capped every deployment's
     // sessions at 30 days no matter what JWT_REFRESH_EXPIRES_IN said: the row
@@ -123,8 +181,27 @@ export function setRefreshCookie(c: Context<HonoEnv>, refreshToken: string, cook
     // the browser threw away the cookie that pointed at it. Re-set on every
     // rotation, so an active session's cookie slides forward with it.
     const maxAgeSeconds = Math.floor(Math.min(jwtOf(c).getRefreshTokenTtlMs(), MAX_COOKIE_AGE_MS) / 1000);
-    cookie += `; Max-Age=${maxAgeSeconds}`;
-    c.header("Set-Cookie", cookie, { append: true });
+    const value = encodeURIComponent(refreshToken);
+    const hostName = hostCookieName(config);
+    writePlainCookie(c, config, value, maxAgeSeconds);
+    if (hostName) {
+        writeHostCookie(c, config, hostName, value, maxAgeSeconds);
+        forgetQuestion(c, config, hostName, "", 0);
+    }
+}
+
+/** Set the cookie under its configured name and attributes, or clear it with a `maxAgeSeconds` of 0. */
+function writePlainCookie(c: Context<HonoEnv>, config: CookieAuthConfig, value: string, maxAgeSeconds: number): void {
+    const settings = getCookieSettings(config);
+    let cookie = `${settings.name}=${value}; Path=${settings.path}; HttpOnly; SameSite=${settings.sameSite}`;
+    if (settings.secure ?? true) cookie += "; Secure";
+    if (settings.domain) cookie += `; Domain=${settings.domain}`;
+    c.header("Set-Cookie", `${cookie}; Max-Age=${maxAgeSeconds}`, { append: true });
+}
+
+function writeHostCookie(c: Context<HonoEnv>, config: CookieAuthConfig, name: string, value: string, maxAgeSeconds: number): void {
+    const { sameSite } = getCookieSettings(config);
+    c.header("Set-Cookie", `${name}=${value}; Path=/; HttpOnly; SameSite=${sameSite}; Secure; Max-Age=${maxAgeSeconds}`, { append: true });
 }
 
 /**
@@ -134,16 +211,32 @@ export function clearRefreshCookie(c: Context<HonoEnv>, cookieAuth: CookieAuthCo
     const config = cookieConfigFor(c, cookieAuth);
     if (!config) return;
 
-    const settings = getCookieSettings(config);
-    let cookie = `${settings.name}=; Path=${settings.path}; HttpOnly; SameSite=${settings.sameSite}; Max-Age=0`;
-    // Mirror the attributes the cookie was set with, so the clear matches it.
-    if (settings.secure ?? true) cookie += "; Secure";
-    if (settings.domain) cookie += `; Domain=${settings.domain}`;
-    c.header("Set-Cookie", cookie, { append: true });
+    const hostName = hostCookieName(config);
+    writePlainCookie(c, config, "", 0);
+    if (hostName) {
+        writeHostCookie(c, config, hostName, "", 0);
+        forgetQuestion(c, config, hostName);
+    }
+}
+
+/** The cookie that holds the note of {@link askWhoSetIt}. */
+const trialCookieName = (hostName: string) => `${hostName}_trial`;
+
+/**
+ * Clear that note with the cookie it was about, and not before: a refresh that
+ * fails on the way leaves the browser with both, to answer again.
+ *
+ * Where no cookie of ours is left, an empty note stays as long as a
+ * full one: another tab may be on its way back, a laptop closed in between, and
+ * is told by it from a proxy, which has none.
+ */
+function forgetQuestion(c: Context<HonoEnv>, config: CookieAuthConfig, hostName: string, note = "-", seconds = TRIAL_SECONDS): void {
+    const name = trialCookieName(hostName);
+    if (cookieValues(c, name).length > 0) writeHostCookie(c, config, name, note, seconds);
 }
 
 /**
- * The cookie names a refresh token is read under: the configured name alone
+ * The plain cookie names a refresh token is read under: the configured name alone
  * when a project set `cookieName`, else the name written now and the one it
  * moves to.
  */
@@ -157,7 +250,8 @@ export function refreshCookieNamesRead(config: CookieAuthConfig | undefined): st
 
 /**
  * Read the refresh token from the request — cookie first, then body fallback.
- * A json-flow request is read from the body alone (see `cookieConfigFor`).
+ * A json-flow request is read from the body alone (see `cookieConfigFor`), and
+ * a request another origin could have forged from the cookie alone.
  *
  * An empty string is no token, wherever it comes from. In cookie mode every
  * response this server sends carries `refreshToken: ""` (see
@@ -167,20 +261,191 @@ export function refreshCookieNamesRead(config: CookieAuthConfig | undefined): st
  * beside it from ever being read.
  */
 export function readRefreshToken(c: Context<HonoEnv>, body: { refreshToken?: string }, cookieAuth: CookieAuthConfig | undefined): string | undefined {
+    return readRefreshTokens(c, body, cookieAuth)[0];
+}
+
+/** Every refresh token the request presents, the most trusted first. For a sign-out, which ends them all. */
+export function readRefreshTokens(c: Context<HonoEnv>, body: { refreshToken?: string }, cookieAuth: CookieAuthConfig | undefined): string[] {
     const config = cookieConfigFor(c, cookieAuth);
+    const tokens: string[] = [];
     if (config) {
-        const cookies = (c.req.header("cookie") || "").split(";").map(part => part.trim());
-        for (const name of refreshCookieNamesRead(config)) {
-            const prefix = `${name}=`;
-            for (const part of cookies) {
-                if (part.startsWith(prefix)) {
-                    const fromCookie = decodeCookieValue(part.slice(prefix.length));
-                    if (fromCookie) return fromCookie;
-                }
+        let noted: string[] = [];
+        const hostName = hostCookieName(config);
+        const add = (name: string) => tokens.push(...cookieValues(c, name).map(value => decodeCookieValue(value) ?? ""));
+        if (hostName) {
+            add(hostName);
+            // Asked whose it was, the browser may hold its own only in the note.
+            const trial = cookieValues(c, trialCookieName(hostName))[0]?.split("!");
+            const plain = cookieValues(c, getCookieSettings(config).name);
+            if (trial && plain.includes(trial[0])) {
+                tokens.push(whichWasOurs(trial, plain) ?? "");
+                noted = trial.slice(1);
             }
         }
+        refreshCookieNamesRead(config).forEach(add);
+        // A cookie a sibling host set for `/refresh` alone is not sent here, and
+        // then two of the note may be ours: a sign-out ends both.
+        tokens.push(...noted.map(value => decodeCookieValue(value) ?? ""));
     }
-    return body.refreshToken || undefined;
+    const fromCookies = tokens.some(Boolean);
+    if (!fromCookies && body.refreshToken && !(config && couldBeForged(c))) tokens.push(body.refreshToken);
+    return [...new Set(tokens.filter(Boolean))].slice(0, MAX_LOOKUPS);
+}
+
+/**
+ * The values the request carries under a cookie name, as they were sent.
+ *
+ * Only a space or a tab is taken off the name, which no browser keeps there. `trim()`
+ * also takes off a no-break space, and a browser does let any host set a cookie
+ * named that and then `__Host-…`.
+ */
+function cookieValues(c: Context<HonoEnv>, name: string): string[] {
+    const prefix = `${name}=`;
+    return (c.req.header("cookie") || "").split(";").map(part => part.replace(/^[ \t]+/, "").trimEnd())
+        .filter(part => part.startsWith(prefix)).map(part => part.slice(prefix.length));
+}
+
+/** What a refresh needs to know of a token's row: its session, when it was issued, and whether it still opens it. */
+export interface PresentedToken { sessionId?: string; issuedAt: Date; usable: boolean }
+
+/**
+ * How long a browser has to come back from {@link askWhoSetIt}. At once, as a
+ * rule; a laptop closed in that moment comes back the next morning.
+ */
+const TRIAL_SECONDS = 24 * 60 * 60;
+
+/** On the address a browser is sent back to, so that it is not asked without end. */
+const TRIAL_PARAM = "cookie";
+
+/** More plain cookies than any browser of ours holds, each of which costs a lookup. */
+const MAX_LOOKUPS = 5;
+
+/**
+ * The refresh token a refresh goes by: the `__Host-` cookie's, or, where that
+ * one opens nothing any more or an older server has since written over the plain
+ * one beside it, the plain cookie's once it is known to be ours.
+ *
+ * The plain cookie is ours when it carries on the session the `__Host-` cookie
+ * names, as an older server beside this one leaves it. Otherwise the browser is
+ * asked (`redirect`, see {@link askWhoSetIt}), and only about a token of an
+ * older server: a token of this one comes with a `__Host-` cookie, so by itself
+ * it was put there by somebody else.
+ *
+ * Only a browser is asked: a program has no sibling hosts writing to its jar.
+ * Nor is a page on `http://localhost`, whose browser may keep no `__Host-`
+ * cookie. Any other page is, on http too: a sibling host may serve one, and
+ * have it post a form here.
+ *
+ * REMOVE IN 2.0. The asking is for tokens of 0.43 alone, and the last of those
+ * runs out `JWT_REFRESH_EXPIRES_IN` (30 days) after a deployment has upgraded.
+ * Then the `__Host-` cookie answers by itself, and these go, a third of this
+ * file: `askWhoSetIt`, `whichWasOurs`, `forgetQuestion`, `noted`, the `look` of
+ * this function, the 307 of `/refresh`, `isMarkedRefreshToken`, and the plain
+ * cookie written beside the `__Host-` one, except for `http://localhost`.
+ * It costs: whoever goes from 0.43 straight to 2.0 signs in once more, and a
+ * rollback to 0.43 signs everybody out. `refresh-cookie-model.test.ts` has to
+ * pass without its scenes of 0.43.
+ */
+export async function presentedRefreshToken(
+    c: Context<HonoEnv>,
+    body: { refreshToken?: string },
+    cookieAuth: CookieAuthConfig | undefined,
+    look: (token: string) => Promise<PresentedToken | null>
+): Promise<{ token?: string; redirect?: string }> {
+    const config = cookieConfigFor(c, cookieAuth);
+    const hostName = config && hostCookieName(config);
+    if (!config || !hostName) return { token: readRefreshToken(c, body, cookieAuth) };
+
+    const own = cookieValues(c, hostName)[0] ?? "";
+    const trusted = decodeCookieValue(own) || undefined;
+    const plain = [...new Set(cookieValues(c, getCookieSettings(config).name))];
+    const origin = c.req.header("origin");
+    const asked = origin !== undefined && !isLocalHttp(origin);
+
+    const trialName = trialCookieName(hostName);
+    const trial = cookieValues(c, trialName)[0]?.split("!");
+    // Without the value written to ask, an older server has answered in our
+    // place since, or a sign-in there: what the trial noted is out of date. An
+    // empty note asks nothing, whoever has set a cookie to the same.
+    const answered = trial !== undefined && trial.length > 1 && plain.includes(trial[0]);
+
+    const trustedRow = trusted ? await look(trusted) : null;
+    // The two are written together. What an older server has written over the
+    // plain one since is newer than they are. A browser may also drop just that
+    // one, from a jar a sibling host has filled, for a token kept from before.
+    const replacesTrusted = (row: PresentedToken | null) => row?.usable === true && (!trustedRow || row.issuedAt >= trustedRow.issuedAt);
+    if (trusted && trustedRow?.usable && (plain.length === 0 || plain.includes(own))) return { token: trusted };
+    let another = false;
+    if (trusted) {
+        for (const value of plain.slice(0, MAX_LOOKUPS)) {
+            const token = decodeCookieValue(value);
+            const row = token ? await look(token) : null;
+            const carriesOn = trustedRow?.sessionId !== undefined && row?.sessionId === trustedRow.sessionId;
+            if (row?.usable && (carriesOn || (!asked && replacesTrusted(row)))) return { token };
+            another ||= replacesTrusted(row);
+        }
+        // Not while a question is out: ours may be in the note of it alone.
+        if (trustedRow?.usable && !another && !answered) return { token: trusted };
+    }
+    if (!asked) return { token: readRefreshToken(c, body, cookieAuth) };
+
+    const otherwise = { token: trusted ?? (couldBeForged(c) ? undefined : body.refreshToken || undefined) };
+    // Beside a newer one that may be ours, a form gets neither: the answer
+    // would be written over the sign-in an older server has made.
+    if (couldBeForged(c)) return another ? {} : otherwise;
+
+    if (trial && answered) {
+        const ours = whichWasOurs(trial, plain);
+        if (ours && (!trustedRow || replacesTrusted(await look(ours)))) return { token: ours };
+        forgetQuestion(c, config, hostName);
+        writePlainCookie(c, config, "", 0);
+        return otherwise;
+    }
+    // Not one in the spelling a question leaves behind: with the note of it
+    // gone, nobody knows any more whose that was.
+    const older = plain.filter(value => /^[0-9a-f]{80}$/.test(value) && !isMarkedRefreshToken(value));
+    if (older.length === 0) return otherwise;
+    const back = c.req.query(TRIAL_PARAM);
+    // Back with neither cookie of the question: it was a proxy that followed
+    // the redirect, with the browser's first headers. A browser keeps both.
+    if (back !== undefined && !trial && plain.length === 1) return { token: plain[0] };
+    // Back with the note alone: an older server has renewed the session for
+    // another tab in between. Worth asking once more, about that one.
+    if (back !== undefined && !(trial && back === "set")) return otherwise;
+    // Not about tokens that open nothing: a request that hung while an older
+    // server renewed the session would have its cookie written over the new one.
+    const rows = await Promise.all(older.slice(0, MAX_LOOKUPS).map(look));
+    if (!rows.some(row => row?.usable)) return otherwise;
+    askWhoSetIt(c, config, trialName, older);
+    return { redirect: `?${TRIAL_PARAM}=${back === undefined ? "set" : "again"}` };
+}
+
+/** Whether a page of this origin is served over plain http by the visitor's own machine. */
+function isLocalHttp(origin: string): boolean {
+    if (!URL.canParse(origin)) return false;
+    const { protocol, hostname } = new URL(origin);
+    return protocol === "http:" && (/^(.+\.)?localhost$/.test(hostname) || /^127(\.\d+){3}$/.test(hostname) || hostname === "[::1]");
+}
+
+/**
+ * Overwrite our plain cookie, and note what the browser sent before.
+ *
+ * What a sibling host set is on the domain, and a cookie of ours is on this
+ * host alone, so the write replaces ours and leaves theirs: of the values noted,
+ * the one missing from the next request was ours. The new value is the same
+ * token spelled differently, which a server of an older release still reads.
+ */
+function askWhoSetIt(c: Context<HonoEnv>, config: CookieAuthConfig, trialName: string, sent: string[]): void {
+    const token = sent[sent.length - 1];
+    const respelled = `%${token.charCodeAt(0).toString(16)}${token.slice(1)}`;
+    writeHostCookie(c, config, trialName, [respelled, ...sent].join("!"), TRIAL_SECONDS);
+    writePlainCookie(c, config, respelled, Math.floor(Math.min(jwtOf(c).getRefreshTokenTtlMs(), MAX_COOKIE_AGE_MS) / 1000));
+}
+
+/** The token {@link askWhoSetIt} replaced, when the browser's answer singles one out. */
+function whichWasOurs([, ...sentBefore]: string[], sentNow: string[]): string | undefined {
+    const replaced = sentBefore.filter(value => !sentNow.includes(value));
+    return replaced.length === 1 ? decodeCookieValue(replaced[0]) : undefined;
 }
 
 /**

@@ -1,5 +1,5 @@
 ---
-sourceHash: 3866e26dbb3cbaf8
+sourceHash: bf8a260ee66b3f15
 slug: de/docs/upgrading/0-24-to-0-25
 title: Upgrade von 0.24 auf 0.25
 sidebar_label: 0.24 → 0.25
@@ -362,7 +362,8 @@ bei einem fehlenden Wert. Dies gilt für Erstell- und Aktualisierungsvorgänge �
 Schnittstellen (REST, Bulk, Batch, Upsert, Realtime-Socket, MCP) und selbst dann, wenn
 das Feld ein `defaultValue` hat, da ein Standardwert einen fehlenden Schlüssel füllt,
 nicht jedoch einen leeren. Das Admin-Panel schreibt für ein geleertes Feld bereits
-`null` und ist daher nicht betroffen.
+`null` und ist daher nicht betroffen. Ab 1.0 wird `""` in einer Spalte angenommen, deren
+eigener Standardwert `""` ist: Dort ist es ein Wert.
 
 **Wer betroffen ist:** Code, der `""` in ein erforderliches String-Feld schreibt, wie
 etwa ein Formular oder ein Import, der jede Spalte unabhängig von ihrer Befüllung sendet.

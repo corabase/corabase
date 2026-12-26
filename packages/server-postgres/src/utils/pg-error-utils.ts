@@ -9,9 +9,10 @@
 
 import { ApiError, DATABASE_UNAVAILABLE_MESSAGE, declaredErrorAnswer, isDatabaseUnreachable, logger } from "@corabase/server";
 import type { TableDescriptor } from "@corabase/types";
-import { columnBySqlName, keyForColumn } from "@corabase/common";
+import { columnBySqlName, keyForColumn, uncodedConnectionFailure } from "@corabase/common";
 import { toWireKey } from "@corabase/utils";
 import { extractCauseMessage } from "./error-cause";
+import { authUsersColumnDefinition } from "../schema/auth-users-columns";
 
 /**
  * Shape of a deliberate client-facing error — `ApiError` from
@@ -53,6 +54,11 @@ function asClientFacingError(error: unknown): Pick<ClientFacingError, "statusCod
     const e = error as ClientFacingError;
     if (typeof e.statusCode !== "number" || e.statusCode < 400 || e.statusCode >= 500) return null;
     return e;
+}
+
+/** The 4xx an error declares for its caller, or `undefined` for a fault. */
+export function clientFacingStatus(error: unknown): number | undefined {
+    return asClientFacingError(error)?.statusCode;
 }
 
 /** Shape of PostgreSQL errors with diagnostic metadata. */
@@ -133,6 +139,66 @@ export function invalidValueRefusal(error: unknown): ApiError | undefined {
         "INVALID_FILTER_VALUE",
         { dbCode: pgError.code }
     );
+}
+
+/** Where {@link noteTransactionAccess} writes, read by the server's error handler under the same name. */
+const TRANSACTION_ACCESS = Symbol.for("corabase.db.transactionAccess");
+
+/**
+ * Note, on a write the database refused as read-only (`25006`), what kind of
+ * transaction it was refused in. Postgres words both alike, and they are
+ * opposite faults: in one this driver opened `READ ONLY`, application code
+ * wrote during a read; in any other, the database takes no writes at all.
+ */
+export function noteTransactionAccess(error: unknown, access: "read only" | "read write"): void {
+    const pgError = extractPgError(error);
+    if (pgError?.code !== "25006" || Reflect.has(pgError, TRANSACTION_ACCESS)) return;
+    Reflect.defineProperty(pgError, TRANSACTION_ACCESS, { value: access });
+}
+
+/** REST's code for a request the pool had no connection for. */
+function noConnectionInTime(error: unknown, depth = 0): string | undefined {
+    if (!(error instanceof Error) || depth > 8) return undefined;
+    return uncodedConnectionFailure(error.message)?.code ?? noConnectionInTime(error.cause, depth + 1);
+}
+
+/**
+ * The answer for a database that is up and cannot take the request now, as
+ * REST gives it (`DATABASE_STATES` and the pool's failures in the server's
+ * `api/errors.ts`), for the socket and its subscriptions. Undefined for any
+ * other failure.
+ */
+export function databaseStateRefusal(error: unknown): ApiError | undefined {
+    const pgError = extractPgError(error);
+    const noConnection = pgError ? undefined : noConnectionInTime(error);
+    if (noConnection) return new ApiError(503, noConnection, "The database is busy: no connection was free in time. Retry shortly.");
+    switch (pgError?.code) {
+        case "53300":
+        case "53400":
+            return new ApiError(503, "DB_CONNECTIONS_EXHAUSTED",
+                "The database is busy: it has no connection free right now. Retry shortly.");
+        case "25006":
+            return Reflect.get(pgError, TRANSACTION_ACCESS) === "read only" ? undefined : new ApiError(503, "DATABASE_READ_ONLY",
+                "The database accepts no writes right now, so this one was not stored. Reads still work; retry the write shortly.");
+        case "53100":
+            return new ApiError(503, "DATABASE_DISK_FULL",
+                "The database has no disk space left, so this request was not served. It works again once space is freed.");
+        case "55P03":
+            return new ApiError(503, "DATABASE_LOCK_TIMEOUT",
+                "The database could not lock what this request needs in time: something else is holding it. Retry shortly.");
+        case "57014":
+            return new ApiError(503, "DATABASE_STATEMENT_TIMEOUT",
+                "The database stopped this request's statement before it finished, because it ran for too long or was cancelled. " +
+                "Nothing was stored. Retry shortly; if it keeps happening, ask for less at a time.");
+        case "40P01":
+            return new ApiError(503, "DATABASE_DEADLOCK",
+                "The database undid this request's transaction, because it and another were each waiting for the other. Send it again.");
+        case "40001":
+            return new ApiError(503, "DATABASE_SERIALIZATION_FAILURE",
+                "The database undid this request's transaction, because another changed the same data at the same time. Send it again.");
+        default:
+            return undefined;
+    }
 }
 
 // In its own module so the driver CLI can use it without loading the server
@@ -339,10 +405,15 @@ export function pgFieldViolations(
     if (!table) return [];
     const columns = offendingColumns(pgError, table);
     if (columns.length === 0) return [];
-    return columns.map(column => ({
+    return columns.filter(column => !isUndeclared(pgError, table, column)).map(column => ({
         field: keyForColumn(table, column) ?? toWireKey(column),
         code
     }));
+}
+
+/** Whether `column` is one the failing table has and its definition does not declare: no field a caller could send. */
+function isUndeclared(pgError: PostgresError, table: TableDescriptor, column: string): boolean {
+    return pgError.table === table.table && columnBySqlName(table, column) === undefined && authUsersColumnDefinition(column) === undefined;
 }
 
 /**
@@ -353,7 +424,7 @@ export function pgFieldViolations(
  */
 const SCHEMA_BEHIND =
     "Check that the database is up to date with backend/schema: `cora db push` in development, " +
-    "or `cora db migrate` where migrations are used.";
+    "or `cora db migrate` where migrations are used. If it is, restart this server: it still reads the tables it started with.";
 
 /**
  * Translate a raw PostgreSQL error into a user-friendly message.
@@ -399,7 +470,9 @@ export function pgErrorToFriendlyMessage(
     const violations = pgFieldViolations(pgError, options.table);
 
     const suffix = hint ? ` Hint: ${hint}` : "";
-    const tableRef = table ?? context;
+    // The table by the name the API has for it; another one, such as a table a
+    // trigger writes, by its SQL name.
+    const tableRef = options.table && options.table.table === table ? options.table.slug : table ?? context;
 
     /** `": <postgres said>"`, or nothing when the details are withheld. */
     const said = pgMessage ? `: ${pgMessage}` : "";
@@ -448,6 +521,16 @@ export function pgErrorToFriendlyMessage(
             // collection is known, because that is the key the caller sent and
             // the only one they can act on: told `author_id` is missing, they go
             // looking for a key their generated client has never mentioned.
+            if (column && options.table && isUndeclared(pgError, options.table, column)) {
+                // Not the caller's to fill in, and its name is not theirs to know.
+                return {
+                    message: `The database requires a column${verbose ? ` "${column}"` : ""} that "${tableRef}" does not declare, ` +
+                        "so a write cannot fill it. Declare the column in backend/schema, or stop requiring it with " +
+                        `\`cora schema reconcile\` (it keeps the data).${suffix}`,
+                    code,
+                    violations
+                };
+            }
             const named = violations[0]?.field ?? column ?? "unknown";
             return {
                 message: `Missing required field: "${named}" in "${tableRef}" cannot be empty.${suffix}`,
@@ -469,13 +552,13 @@ export function pgErrorToFriendlyMessage(
             };
         case "22001": // string_data_right_truncation (value too long)
             return {
-                message: `Value too long for column "${column ?? "unknown"}" in "${tableRef}"${said}.${suffix}`,
+                message: `Value too long for ${column ? `column "${column}" in` : "a column of"} "${tableRef}"${said}.${suffix}`,
                 code,
                 violations
             };
         case "22003": // numeric_value_out_of_range
             return {
-                message: `Numeric value out of range for column "${column ?? "unknown"}" in "${tableRef}"${said}.${suffix}`,
+                message: `Numeric value out of range for ${column ? `column "${column}" in` : "a column of"} "${tableRef}"${said}.${suffix}`,
                 code,
                 violations
             };
@@ -576,6 +659,12 @@ export function sanitizeErrorForClient(
     // ── Always log the full, unsanitized error server-side ──────────
     const pgError = extractPgError(error);
 
+    const state = databaseStateRefusal(error);
+    if (state) {
+        logger.warn(`[PG ${pgError?.code ?? "pool"}] ${state.code} in "${context}": ${pgError?.message ?? state.message}`);
+        return { message: state.message, code: state.code };
+    }
+
     if (pgError) {
         logger.error(`[PG ${pgError.code}] Error in "${context}"`, {
             code: pgError.code,
@@ -607,8 +696,9 @@ export function sanitizeErrorForClient(
             : undefined
     });
 
-    // Try to get the deepest cause message
-    const causeMessage = extractCauseMessage(error);
+    // The deepest cause's message, while building. It is nobody's words to a
+    // caller: a host that refused, a path, a library's internals.
+    const causeMessage = process.env.NODE_ENV === "production" ? null : extractCauseMessage(error);
     if (causeMessage) {
         return { message: `Database error in "${context}": ${causeMessage}` };
     }

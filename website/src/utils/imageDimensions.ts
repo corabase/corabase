@@ -46,14 +46,9 @@ export const IMAGE_DIMENSIONS: Record<string, [number, number]> = {
     "/img/demo/products/predator-2.jpg": [679, 312],
     "/img/demo/products/wine-decanter.jpg": [631, 879],
     "/img/mm_app.png": [654, 1336],
-    "/img/mm_app.webp": [654, 1336],
-    "/img/mm_dark.png": [2336, 1348],
-    "/img/oikos_aviation_demo.png": [3018, 1528],
     "/img/overlay.png": [2476, 1394],
-    "/img/overlay.webp": [2476, 1394],
-    "/img/prime_um.png": [2862, 1510],
     "/img/product_logo_tee.png": [1024, 1024],
-    "/img/product_logo_tee.webp": [1024, 1024],
+    "/img/shots/product_logo_tee.webp": [480, 480],
 };
 
 /** Returns { width, height } for a known src, or an empty object to spread safely. */

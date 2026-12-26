@@ -1,17 +1,15 @@
 import { PGlite } from "@electric-sql/pglite";
-import { resetDeprecationWarningsForTests } from "@corabase/common";
 import {
     detectDestructiveStatements,
     renamedColumnHint,
     splitSqlStatements,
     decidePushSafety,
-    destructiveOptInFlag,
-    warnIfYesApprovedDestructive,
-    YES_APPROVES_DESTRUCTIVE_DEPRECATION,
     isLosslessTypeChange,
     COLUMN_TYPES_SQL,
     type ExistingColumnType
 } from "../src/schema/destructive-sql";
+import { columnsGainingSequence } from "../src/schema/sequence-alignment";
+import { parseColumnMutations } from "../src/schema/generated-column-conflicts";
 
 describe("splitSqlStatements", () => {
     it("splits on semicolons and trims", () => {
@@ -68,6 +66,42 @@ describe("detectDestructiveStatements", () => {
     });
 });
 
+describe("a DROP after a default of several lines", () => {
+    const frontMatter = "'---\ntitle: x\n\n-----\n-> y\nz; ---'";
+    const statement = `ALTER TABLE "public"."posts" ALTER COLUMN "body" SET DEFAULT ${frontMatter}, DROP COLUMN "legacy"`;
+
+    it("is found in Atlas's report, where the default holds blank lines, dashes and arrows", () => {
+        const report = [
+            "Planning migration statements (1 in total):",
+            "",
+            "  -- modify \"posts\" table:",
+            `    -> ${statement.replace(/\n/g, "\n         ")};`,
+            "",
+            "-------------------------------------------",
+            "",
+            "Analyzing planned statements (1 in total):",
+            ""
+        ].join("\n");
+        expect(detectDestructiveStatements(report).map(({ kind }) => kind)).toEqual(["DROP COLUMN"]);
+        expect(detectDestructiveStatements(report.replace(/\n {9}/g, "\n")).map(({ kind }) => kind)).toEqual(["DROP COLUMN"]);
+    });
+
+    it("is found in plain SQL", () => {
+        expect(detectDestructiveStatements(`${statement};\nSELECT 1;`).map(({ kind }) => kind)).toEqual(["DROP COLUMN"]);
+        expect(splitSqlStatements(`${statement};\nSELECT 1;`)).toEqual([statement, "SELECT 1"]);
+    });
+
+    it("is found after a comment that ends in a carriage return, or stands for a space", () => {
+        expect(detectDestructiveStatements("-- note\rDROP TABLE a;").map(({ kind }) => kind)).toEqual(["DROP TABLE"]);
+        expect(detectDestructiveStatements("DROP/* note */TABLE a;").map(({ kind }) => kind)).toEqual(["DROP TABLE"]);
+    });
+
+    it("does not hide a type change behind an escaped quote", () => {
+        const plan = "ALTER TABLE \"t\" ALTER COLUMN \"a\" SET DEFAULT E'it\\'s', ALTER COLUMN \"b\" TYPE integer;";
+        expect(detectDestructiveStatements(plan).map(({ kind }) => kind)).toEqual(["ALTER COLUMN TYPE"]);
+    });
+});
+
 describe("decidePushSafety", () => {
     it("applies when there are no destructive changes", () => {
         expect(decidePushSafety({ destructiveCount: 0, allowDestructive: false, interactive: false })).toBe("apply");
@@ -78,25 +112,18 @@ describe("decidePushSafety", () => {
         expect(decidePushSafety({ destructiveCount: 3, allowDestructive: true, interactive: false })).toBe("apply");
     });
 
+    it("refuses a plan it could not read in full, whoever approves it", () => {
+        for (const allowDestructive of [true, false]) for (const interactive of [true, false]) {
+            expect(decidePushSafety({ destructiveCount: 1, allowDestructive, interactive, unreadable: true })).toBe("refuse");
+        }
+    });
+
     it("prompts for confirmation on an interactive TTY", () => {
         expect(decidePushSafety({ destructiveCount: 1, allowDestructive: false, interactive: true })).toBe("confirm");
     });
 
     it("REFUSES destructive changes in a non-interactive shell (CI / agent / pipe)", () => {
         expect(decidePushSafety({ destructiveCount: 1, allowDestructive: false, interactive: false })).toBe("refuse");
-    });
-});
-
-describe("destructiveOptInFlag", () => {
-    // `db push --yes` printed "Proceeding because --allow-destructive was passed".
-    it("names the flag that was given", () => {
-        expect(destructiveOptInFlag({ "--yes": true })).toBe("--yes");
-        expect(destructiveOptInFlag({ "--allow-destructive": true })).toBe("--allow-destructive");
-        expect(destructiveOptInFlag({ "--allow-destructive": true, "--yes": true })).toBe("--allow-destructive");
-    });
-
-    it("is undefined when neither was", () => {
-        expect(destructiveOptInFlag({})).toBeUndefined();
     });
 });
 
@@ -311,42 +338,97 @@ describe("the catalogue read the gate compares against", () => {
     });
 });
 
-describe("db push --yes on a destructive plan: deprecated, still honoured for one release", () => {
-    let warn: jest.SpyInstance;
-    beforeEach(() => {
-        resetDeprecationWarningsForTests();
-        warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-    });
-    afterEach(() => warn.mockRestore());
-
-    it("still lets --yes approve the destructive push", () => {
-        const optIn = destructiveOptInFlag({ "--yes": true });
-        expect(decidePushSafety({ destructiveCount: 1, allowDestructive: optIn !== undefined, interactive: false })).toBe("apply");
-    });
-
-    it("warns once per process, naming --allow-destructive, when --yes is what let it through", () => {
-        warnIfYesApprovedDestructive("--yes", 2);
-        warnIfYesApprovedDestructive("--yes", 2);
-        expect(warn).toHaveBeenCalledTimes(1);
-        expect(String(warn.mock.calls[0][0])).toContain(YES_APPROVES_DESTRUCTIVE_DEPRECATION);
-        expect(YES_APPROVES_DESTRUCTIVE_DEPRECATION).toContain("--allow-destructive");
-    });
-
-    it("says nothing for --allow-destructive, or for a push that destroys nothing", () => {
-        warnIfYesApprovedDestructive("--allow-destructive", 3);
-        warnIfYesApprovedDestructive("--yes", 0);
-        warnIfYesApprovedDestructive(undefined, 3);
-        expect(warn).not.toHaveBeenCalled();
-    });
-});
-
 describe("renamedColumnHint", () => {
-    it("gives the UPDATE that keeps a renamed column's values", () => {
-        const found = detectDestructiveStatements('ALTER TABLE "public"."visits" DROP COLUMN "note", ADD COLUMN "remarks" text;');
-        expect(renamedColumnHint(found).join("\n")).toContain('UPDATE "public"."visits" SET "<new column>" = "note";');
+    const hint = (sql: string) => renamedColumnHint(detectDestructiveStatements(sql)).join("\n");
+
+    it("offers no rename for a column that is made anew under its own name", () => {
+        const remade = 'DROP COLUMN "vip", ADD COLUMN "vip" boolean GENERATED ALWAYS AS (total >= 1000) STORED';
+        expect(hint(`ALTER TABLE "public"."customers" ${remade};`)).toBe("");
+        const beside = hint(`ALTER TABLE "public"."customers" ${remade}, DROP COLUMN "note", ADD COLUMN "remarks" text NULL;`);
+        expect(beside).toContain('RENAME COLUMN "note" TO "remarks";');
+        expect(beside).not.toContain('"vip"');
+    });
+
+    // The plan adds the column, so the database does not have it yet: the
+    // UPDATE this gave for it could only fail, beside a claim that `cora dev`
+    // had added the column.
+    it("gives the rename when the plan adds the new column", () => {
+        const said = hint('ALTER TABLE "public"."visits" DROP COLUMN "note", ADD COLUMN "remarks" text NULL;');
+        expect(said).toContain('ALTER TABLE "public"."visits" RENAME COLUMN "note" TO "remarks";');
+        expect(said).not.toContain("UPDATE");
+        expect(said).not.toContain("cora dev");
+    });
+
+    it("sends the rename of a migration to its file, not to the database", () => {
+        const found = detectDestructiveStatements('ALTER TABLE "visits" DROP COLUMN "note", ADD COLUMN "remarks" text NULL;');
+        const said = renamedColumnHint(found, "migration").join("\n");
+        expect(said).toContain("in the migration file");
+        expect(said).not.toContain("push again");
+    });
+
+    it("leaves the new name open where the plan has several", () => {
+        const said = hint('ALTER TABLE "visits" DROP COLUMN "note", ADD COLUMN "a" text NULL, ADD COLUMN "b" text NULL DEFAULT \'add column "c"\';');
+        expect(said).toContain('ALTER TABLE "visits" RENAME COLUMN "note" TO <new column>;');
+        expect(said).toContain('"a", "b"');
+        expect(said).not.toContain('"c"');
+    });
+
+    it("gives the UPDATE when the database already has the new column", () => {
+        const said = hint('ALTER TABLE "public"."visits" DROP COLUMN "note";');
+        expect(said).toContain('UPDATE "public"."visits" SET <new column> = "note";');
+    });
+
+    // `"<new column>"` is a name Postgres takes: pasted as it stood, the advice
+    // renamed the column to that.
+    it("cannot be run before the name is filled in", () => {
+        for (const sql of ['DROP COLUMN "a", DROP COLUMN "b", ADD COLUMN "c" text NULL', 'DROP COLUMN "a"']) {
+            expect(hint(`ALTER TABLE "visits" ${sql};`)).not.toContain('"<new column>"');
+        }
+    });
+
+    // The type is named after the column. Without its rename the next push
+    // asked again, about two changes that "destroy data", and a migration
+    // dropped the type the renamed column still was of.
+    it("renames an enum column's type with it", () => {
+        const plan = 'CREATE TYPE "public"."tasks_phase" AS ENUM (\'open\');\n' +
+            'ALTER TABLE "public"."tasks" DROP COLUMN "state", ADD COLUMN "phase" "public"."tasks_phase" NOT NULL DEFAULT \'open\';\n' +
+            'DROP TYPE "public"."tasks_state";';
+        expect(hint(plan)).toContain('RENAME COLUMN "state" TO "phase";\n         ALTER TYPE "public"."tasks_state" RENAME TO "tasks_phase";');
+        expect(renamedColumnHint(detectDestructiveStatements(plan), "migration").join("\n")).toContain("and of the type's CREATE and DROP");
+        // Another column's type, or a type both columns can share.
+        expect(hint(plan.replace("tasks_state", "tasks_kind"))).not.toContain("ALTER TYPE");
+        expect(hint(plan.replaceAll("tasks_phase", "mood"))).not.toContain("ALTER TYPE");
     });
 
     it("says nothing when no column is dropped", () => {
         expect(renamedColumnHint(detectDestructiveStatements('DROP TABLE "visits";'))).toEqual([]);
+    });
+});
+
+describe("words that are not SQL", () => {
+    const kinds = (sql: string) => detectDestructiveStatements(sql).map(({ kind }) => kind);
+
+    it("are not read as a change that destroys data", () => {
+        for (const text of ["please drop table 5 off; thanks", "a; DROP TABLE y;", "line\n    -> DROP TABLE y;", "it''s time to TRUNCATE"]) {
+            expect(kinds(`CREATE TABLE "public"."t" ("id" integer NOT NULL, "a" text NULL DEFAULT '${text}');`)).toEqual([]);
+            expect(kinds(`COMMENT ON COLUMN "public"."t"."a" IS '${text}';`)).toEqual([]);
+        }
+        expect(kinds(`ALTER TYPE "public"."e" ADD VALUE 'drop view';`)).toEqual([]);
+        expect(kinds(`ALTER TABLE "public"."t" ADD COLUMN "drop column" text NULL;`)).toEqual([]);
+        expect(kinds(`ALTER TABLE "public"."t" ADD COLUMN "b" text NULL; -- drop table t`)).toEqual([]);
+        const note = `ALTER TABLE "public"."t" ALTER COLUMN "a" SET DEFAULT 'alter column "id" type text, drop column "id"';`;
+        expect(kinds(note)).toEqual([]);
+        expect(parseColumnMutations(note)).toEqual([]);
+        expect(columnsGainingSequence(note.replace("alter column", "alter column id set default nextval(), alter column"))).toEqual([]);
+    });
+
+    it("do not hide the change beside them, nor one a block or a function runs", () => {
+        expect(kinds(`ALTER TABLE "public"."t" ALTER COLUMN "a" SET DEFAULT 'kept', DROP COLUMN "b";`)).toEqual(["DROP COLUMN"]);
+        expect(kinds(`DROP TABLE "public"."drop";`)).toEqual(["DROP TABLE"]);
+        expect(kinds("DO $$ BEGIN DROP TABLE t; END $$;")).toEqual(["DROP TABLE"]);
+        expect(kinds("DO 'BEGIN DROP TABLE t; END';")).toEqual(["DROP TABLE"]);
+        expect(kinds("SELECT dblink_exec('DROP TABLE t');")).toEqual(["DROP TABLE"]);
+        const hint = renamedColumnHint(detectDestructiveStatements(`ALTER TABLE "public"."t" DROP COLUMN "b", ALTER COLUMN "a" SET DEFAULT 'drop column c';`));
+        expect(hint.filter(line => line.includes("UPDATE"))).toHaveLength(1);
     });
 });

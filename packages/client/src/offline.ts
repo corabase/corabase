@@ -1,10 +1,11 @@
-import { buildQueryString, FindParams, CorabaseApiError, isTokenRefusedError } from "./transport";
+import { buildQueryString, FindParams, CorabaseApiError, accountChangedError, isForeignAnswer, isTokenRefusedError } from "./transport";
 import { FindAllParams, FindResult, IterateParams, LogicalCondition, SDKTableClient, WhereFilterOp, WhereValueFor, WriteOptions, hasFieldOperation, isUnsupported, type ByIdReadOptions, type FilteredWriteParams, type PaginationMeta, type UpdateValues, type UpsertOptions } from "@corabase/types";
 import { collectAllPages, normalizeOrderBy, paginateFind, withETag } from "@corabase/common";
-import { TableClient, LiveResult, ObserveOptions, RowSnapshotMeta, byIdRead, etagOf, invalidBulkBody, type ObserveByIdOptions, type RestoreOptions, type TrashClient } from "./table";
+import { forApp, type QueuedMutation } from "./queued-mutation";
+import { TableClient, LiveResult, ObserveOptions, RowSnapshotMeta, byIdRead, etagOf, invalidBulkBody, onePerRefusal, type ObserveByIdOptions, type RestoreOptions, type TrashClient } from "./table";
 import { SDKQueryBuilder } from "./sdk_query_builder";
 import { dehydrateMutation, dehydrateRow, hydrateMutation, hydrateRow, setOwn } from "./offline-codec";
-import { CorabaseClientError } from "./errors";
+import { CorabaseClientError, isTableNotServed } from "./errors";
 import {
     ConnectivityMonitor,
     isDuplicateKeyError,
@@ -15,16 +16,24 @@ import {
 } from "./offline-connectivity";
 import {
     IndexedDBOfflineStore,
+    keepQueue,
     MemoryOfflineStore,
+    OfflineCacheRecord,
     OfflineStore,
     PendingMutation,
     QUEUE_SCHEMA_VERSION,
-    createMutationId
+    QueueChange,
+    compareMutationIds,
+    createMutationId,
+    createMutationIdAfter,
+    isPieceMutationId,
+    pieceMutationId
 } from "./offline-store";
 import {
     isExactlyEvaluable,
     isInOrder,
     isLocallySortable,
+    looseEquals,
     matchesParams,
     resolvePagination,
     runLocalQuery,
@@ -74,12 +83,12 @@ export interface OfflineConfig {
     store?: OfflineStore;
     /**
      * Cached query snapshots kept per table; the least recently written
-     * are evicted beyond this. Defaults to 50.
+     * are evicted beyond this, those on screen excepted. Defaults to 50.
      */
     maxCachedQueriesPerTable?: number;
     /**
-     * Cached rows kept per table. Rows with unsynced local writes are
-     * never evicted. Defaults to 5 000.
+     * Cached rows kept per table. Rows with unsynced local writes, and rows
+     * on screen, are never evicted. Defaults to 5 000.
      */
     maxCachedRowsPerTable?: number;
     /**
@@ -97,10 +106,13 @@ export interface OfflineConfig {
      */
     crossTab?: boolean;
     /**
-     * How many times a mutation rejected with a *retryable* status (429, 503,
-     * …) is replayed before it is given up on and rolled back. Network
-     * failures do not count against this: being offline is not an attempt.
-     * Defaults to 5.
+     * How many times a mutation the server *fails* over (a 500) is replayed
+     * before it is given up on, rolled back and reported. A failure counts only
+     * when the server answered something else properly right after it: while it
+     * fails over everything, it is unavailable. Only an answer about
+     * the mutation counts: no answer, a server that is busy or unavailable
+     * (429, 502, 503, 504), a page from something other than the API, and a
+     * 401 do not, however often they come. Defaults to 5.
      */
     maxRetries?: number;
     /**
@@ -111,9 +123,14 @@ export interface OfflineConfig {
      * were built on a change that never happened. Each discarded mutation is
      * reported here.
      *
-     * Network failures are not errors: those mutations stay queued.
+     * Network failures are not errors, nor is a server that is unavailable, nor
+     * a 401: those mutations stay queued. One that is answered 401 waits for its
+     * author to sign in again, or, made signed out, for an attempt that is
+     * accepted; until then `lastError` on it says so. One to a table the server
+     * does not serve (`TABLE_NOT_FOUND`) waits a week for it to be back, and is
+     * then rejected.
      */
-    onSyncError?: (error: Error, mutation: PendingMutation) => void;
+    onSyncError?: (error: Error, mutation: QueuedMutation) => void;
     /**
      * Detect conflicts when a queued edit replays: an `update` made offline
      * is sent with `If-Match`, the version of the row it was made against,
@@ -139,7 +156,7 @@ export interface OfflineConfig {
      * it — the default — replay sends no precondition and the last writer
      * wins, per field.
      */
-    onConflict?: (error: CorabaseApiError, mutation: PendingMutation) => ConflictResolution | Promise<ConflictResolution>;
+    onConflict?: (error: CorabaseApiError, mutation: QueuedMutation) => ConflictResolution | Promise<ConflictResolution>;
     /**
      * Remember, on this device, the last user who signed in, and open their
      * local database when a reload cannot reach the server to restore the
@@ -177,9 +194,9 @@ export interface OfflineConfig {
      * lost answer cannot duplicate (the server refuses the id the second time,
      * and the create is recognised as its own) and whose values need nothing
      * from the server first. Anything else — and any run the server refuses or
-     * defers for any reason but a lost connection — replays one write at a
-     * time exactly as with the default, so each write still stands or falls
-     * on its own.
+     * is too busy for — replays one write at a time exactly as with the
+     * default, so each write still stands or falls on its own. A run whose
+     * answer was lost, or does not say what became of it, is sent again whole.
      */
     replayBatchSize?: number;
 }
@@ -246,7 +263,7 @@ export interface OfflineApi {
      * `{ orphaned: true }`, the ones queued while nobody was signed in (see
      * {@link OfflineQueueOptions.orphaned}).
      */
-    pending(options?: OfflineQueueOptions): Promise<PendingMutation[]>;
+    pending(options?: OfflineQueueOptions): Promise<QueuedMutation[]>;
     /** The current engine state — connectivity, queue depth, last sync. */
     status(): OfflineStatus;
     /** Subscribe to {@link OfflineStatus} changes (for a sync indicator). */
@@ -254,8 +271,8 @@ export interface OfflineApi {
     /**
      * Drop the current user's queued mutations AND their local rows.
      * Destructive: queued writes are lost, not replayed. For "discard my
-     * offline changes" flows, not for sign-out (scoping already isolates
-     * users).
+     * offline changes" flows, and before `signOut()` on a shared computer:
+     * the next user is never served these rows, but they stay on the device.
      *
      * With `{ orphaned: true }`, drop the writes queued while nobody was
      * signed in, and the local rows they were applied to, instead — the
@@ -270,6 +287,16 @@ export interface OfflineApi {
 // bringing the engine along — see offline-lazy.ts.
 export { isOfflineError } from "./offline-errors";
 
+/** A write that cannot be queued, and was sent with no answer coming back. */
+function outcomeUnknown(what: string, sent: { idempotencyKey: string; cause: unknown }): Error {
+    return new CorabaseApiError(
+        `The connection failed after ${what} was sent, so it may ` +
+        "or may not have been applied. Retry it with the idempotencyKey in `details` " +
+        "to apply it at most once.",
+        { status: 0, code: "NETWORK_ERROR", details: { idempotencyKey: sent.idempotencyKey }, cause: sent.cause }
+    );
+}
+
 /**
  * A field operation this device will not queue. `sent` when it went out and no
  * answer came back: "it cannot be applied, retry" would apply it twice, so the
@@ -277,14 +304,7 @@ export { isOfflineError } from "./offline-errors";
  * retry is applied at most once.
  */
 function fieldOperationNotQueued(slug: string, sent?: { idempotencyKey: string; cause: unknown }): Error {
-    if (sent) {
-        return new CorabaseApiError(
-            `The connection failed after a field operation on "${slug}" was sent, so it may ` +
-            "or may not have been applied. Retry it with the idempotencyKey in `details` " +
-            "to apply it at most once.",
-            { status: 0, code: "NETWORK_ERROR", details: { idempotencyKey: sent.idempotencyKey }, cause: sent.cause }
-        );
-    }
+    if (sent) return outcomeUnknown(`a field operation on "${slug}"`, sent);
     return new CorabaseClientError(
         `Cannot apply a field operation to "${slug}" while offline: it is evaluated ` +
         "against the stored value, which this device does not have a current copy of. " +
@@ -313,6 +333,62 @@ function dependencyRejected(refused: PendingMutation, error: Error): CorabaseApi
     );
 }
 
+/** A server's refusal, as it is stored until the app has been told of it. */
+interface StoredRefusal {
+    message: string;
+    status?: number;
+    code?: string;
+    details?: unknown;
+    requestId?: string;
+    /** For a write discarded with a refused one: that one's refusal. */
+    cause?: StoredRefusal;
+}
+
+/**
+ * A refused write between leaving the queue and being reported to
+ * `onSyncError`. It takes the queue entry's place in the same step, so a tab
+ * closed in between leaves it for the next one to report.
+ */
+interface RefusedMutation extends PendingMutation {
+    refusal: StoredRefusal;
+}
+
+/**
+ * Where a scope's refused writes wait, in the store's queue area but outside
+ * the scope's own prefix: no version of the SDK takes one for a queued write.
+ */
+const refusedPrefix = (scope: string): string => `~refused|${scope}|`;
+
+const isRefused = (op: PendingMutation): op is RefusedMutation => "refusal" in op;
+
+/** The server's `details` are JSON; anything a store may not take is left out. */
+function storableDetails(details: unknown): unknown {
+    if (details === undefined) return undefined;
+    try {
+        const copy: unknown = JSON.parse(JSON.stringify(details));
+        return copy;
+    } catch {
+        return undefined;
+    }
+}
+
+function storedRefusal(error: Error): StoredRefusal {
+    if (!(error instanceof CorabaseApiError)) return { message: error.message };
+    const { message, status, code, details, requestId, cause } = error;
+    return {
+        message,
+        status,
+        code,
+        details: storableDetails(details),
+        requestId,
+        ...(cause instanceof CorabaseApiError ? { cause: storedRefusal(cause) } : {})
+    };
+}
+
+function refusalError({ message, cause, ...init }: StoredRefusal): CorabaseApiError {
+    return new CorabaseApiError(message, { ...init, cause: cause && refusalError(cause) });
+}
+
 /**
  * A refusal about what a write contains — a field the table no longer
  * has, one the caller may not write, a value a constraint refuses — rather
@@ -322,6 +398,106 @@ function isFieldRefusal(error: unknown): boolean {
     if (!(error instanceof CorabaseApiError)) return false;
     return error.status === 400 || error.status === 403 || error.status === 422;
 }
+
+/** A success without what the method reads, so nothing says what became of the write. */
+const isUnexpectedAnswer = (error: unknown): boolean =>
+    error instanceof CorabaseApiError && error.status !== undefined && error.status < 400 && error.code === "UNEXPECTED_RESPONSE";
+
+const isTimeout = (error: unknown): boolean =>
+    error instanceof CorabaseApiError && (error.status === 408 || error.status === 504);
+
+const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
+
+/**
+ * An answer that leaves open whether the request was carried out: a proxy that
+ * stopped waiting for it or lost the server half way, or the server still at
+ * work on an earlier sending of it.
+ */
+const isOutcomeUnknown = (error: unknown): boolean => {
+    if (isIdempotencyInProgressError(error) || isUnexpectedAnswer(error)) return true;
+    if (!(error instanceof CorabaseApiError) || error.status === undefined) return false;
+    return error.status === 408 || error.status === 502 || error.status === 504 || (error.status >= 500 && isForeignAnswer(error));
+};
+
+/**
+ * What an answer to a queued write says about it.
+ *
+ * - `"unavailable"`: nothing. The server was not there to judge it, or was too
+ *   busy to, and would have answered any other write the same.
+ * - `"stopped"`: nothing, but others may fare better: something between here
+ *   and the API objected to it (a company's filter, say), or the server is not
+ *   set up for its table, or takes no write from here.
+ * - `"noTurn"`: nothing, but the database had no time, or no lock, for it.
+ * - `"unserved"`: nothing, but its table is not there. It may be back.
+ * - `"signIn"`: that it takes somebody signed in.
+ * - `"failing"`: the server failed over it. Maybe this once.
+ * - `"refused"`: no.
+ */
+type Verdict = "unavailable" | "stopped" | "noTurn" | "unserved" | "signIn" | "failing" | "refused";
+
+/** Statuses a proxy answers over the size of the very request it was sent. */
+const TOO_LARGE = new Set([413, 414, 431]);
+
+/**
+ * A 500 over how the server is deployed: a database behind its code, a missing
+ * grant, a relation that does not resolve. Whoever runs it puts that right, and
+ * the write is then as good as the others. A policy's refusal is a 403, not one of these.
+ */
+const SERVER_NOT_SET_UP = new Set(["DATABASE_SCHEMA_STALE", "SCHEMA_DRIFT", "DB_PERMISSION_DENIED", "RELATION_MISCONFIGURED"]);
+
+/**
+ * A 503 over this write's own statement: it ran too long, waited for a row
+ * somebody holds, or lost to another. The next write may well get its turn.
+ */
+const NO_TURN = new Set(["DATABASE_STATEMENT_TIMEOUT", "DATABASE_LOCK_TIMEOUT", "DATABASE_DEADLOCK", "DATABASE_SERIALIZATION_FAILURE"]);
+
+/** How many of those in a row end a drain: by then it is the database that is slow, and each may have taken it half a minute. */
+const NO_TURNS_IN_A_ROW = 3;
+
+/** A 403 over the page a write was sent from, or the mode the app is in: not over the write. */
+const NOT_FROM_HERE = new Set(["CSRF_REFUSED", "SIMULATION_READ_ONLY"]);
+
+/**
+ * How long a write waits for a table the server does not serve. A rolling
+ * deploy is over in minutes, and a rollback made before a weekend is followed
+ * by the next deploy within days. A table still gone after a week is gone, and
+ * whoever made the write has to hear that it was never saved.
+ */
+const UNSERVED_KEPT_MS = 7 * 24 * 60 * 60 * 1_000;
+
+function verdictOn(error: unknown, signedOut: boolean): Verdict {
+    // Not sent at all, or its token can be renewed later.
+    if (isTokenRefusedError(error) && !(signedOut && error instanceof CorabaseApiError)) return "unavailable";
+    if (isUnexpectedAnswer(error)) return "unavailable";
+    if (!(error instanceof CorabaseApiError) || error.status === undefined) return "refused";
+    if (isForeignAnswer(error)) {
+        if (TOO_LARGE.has(error.status)) return "failing";
+        if (isRetryableError(error)) return "unavailable";
+        return error.status >= 400 && error.status < 500 && error.status !== 404 ? "stopped" : "unavailable";
+    }
+    if (error.status === 401) return "signIn";
+    // A database that takes no write from anyone, for as long as a failover
+    // lasts. A 409 like a duplicate's, and nothing to do with this write.
+    if (error.code === "READ_ONLY_TRANSACTION") return "unavailable";
+    if (error.code !== undefined && NO_TURN.has(error.code)) return "noTurn";
+    if (isRetryableError(error)) return "unavailable";
+    if (isTableNotServed(error)) return "unserved";
+    if (error.status === 403 && error.code !== undefined && NOT_FROM_HERE.has(error.code)) return "stopped";
+    if (error.status < 500) return "refused";
+    return error.code !== undefined && SERVER_NOT_SET_UP.has(error.code) ? "stopped" : "failing";
+}
+
+/**
+ * May a refusal be over what a write still waiting would have changed: a row
+ * it references or stands in for, a permission, a value to be freed?
+ */
+const mayBeOutOfOrder = (error: unknown): boolean =>
+    error instanceof CorabaseApiError
+    && (error.status === 403 || error.status === 404 || error.status === 409 || error.code?.startsWith("23") === true);
+
+/** How long the server asked to be left alone, when it said. */
+const retryAfterMs = (error: unknown): number | undefined =>
+    error instanceof CorabaseApiError && error.retryAfterSeconds !== undefined ? error.retryAfterSeconds * 1_000 : undefined;
 
 /**
  * `value` with every occurrence of `from` replaced by `to`, walking plain
@@ -333,7 +509,8 @@ function isFieldRefusal(error: unknown): boolean {
  * columns are references.
  */
 function replaceMintedId(value: unknown, from: string | number, to: string | number): { value: unknown; changed: boolean } {
-    if (value === from) return { value: to, changed: true };
+    // As text too, which is what a form or a URL makes of a number.
+    if (value === from || (typeof from === "number" && value === String(from))) return { value: to, changed: true };
     if (Array.isArray(value)) {
         let changed = false;
         const out = value.map((item) => {
@@ -373,6 +550,161 @@ function isPlainObject(value: unknown): value is AnyRow {
  */
 function runKey(run: readonly PendingMutation[]): string {
     return `${run[0].mutationId}..${run[run.length - 1].mutationId}:${run.length}`;
+}
+
+/** That a queued write was sent, and with what. */
+interface SentMark {
+    mutationId: string;
+    sent: NonNullable<PendingMutation["sent"]>;
+}
+
+/** A row created here that the server filed under an id of its own. */
+interface RenumberedRow {
+    collection: string;
+    from: string | number;
+    to: string | number;
+    /** Whether `from` was minted here, and so names nothing but this row. */
+    minted: boolean;
+}
+
+/**
+ * A queued write with a row's new id wherever it had the old one, or nothing
+ * when it had it nowhere. The write itself is left as it is.
+ */
+function renumbered(op: PendingMutation, { collection, from, to, minted }: RenumberedRow): PendingMutation | undefined {
+    let next = op;
+    if (minted) {
+        const data = replaceMintedId(op.data, from, to);
+        if (data.changed) next = { ...next, data: data.value as PendingMutation["data"] };
+        const updates = replaceMintedId(op.updates?.map((u) => u.data), from, to);
+        if (updates.changed) {
+            const values = updates.value as AnyRow[];
+            next = { ...next, updates: op.updates?.map((u, i) => ({ id: u.id, data: values[i] })) };
+        }
+    }
+    if (op.collection !== collection) return next === op ? undefined : next;
+    const names = (id: unknown) => id !== undefined && String(id) === String(from);
+    if (names(op.id)) {
+        next = { ...next, id: to };
+        if (next.data && !Array.isArray(next.data)) next.data = { ...next.data, id: to };
+    }
+    // A bulk write names its rows in a list of its own. Left on the temporary
+    // id, a queued `updateMany` was refused as naming a row that does not exist
+    // and rolled back, and a queued `deleteMany` found nothing to delete,
+    // counted the row as already gone, and left the server's copy in place.
+    if (next.updates?.some((u) => names(u.id))) {
+        next = { ...next, updates: next.updates.map((u) => names(u.id) ? { id: to, data: u.data } : u) };
+    }
+    if (next.ids?.some(names)) next = { ...next, ids: next.ids.map((id) => names(id) ? to : id) };
+    // The rollback map is keyed by row id too, and restoring it under a name
+    // the server never had would resurrect a ghost.
+    const before = next.rollback?.rows;
+    if (before && String(from) in before) {
+        const { [String(from)]: row, ...rest } = before;
+        next = { ...next, rollback: { rows: { ...rest, [String(to)]: row === null ? null : { ...row, id: to } } } };
+    }
+    return next === op ? undefined : next;
+}
+
+/** A write being made — see `OfflineManager.inLine`. */
+interface WriteInLine {
+    slug: string;
+    /** The rows it is for; none given, it may be any of the table's. */
+    ids: ReadonlySet<string> | undefined;
+    done: Promise<void>;
+    release: () => void;
+    /** Waiting for the queue to be sent. */
+    syncing: boolean;
+}
+
+const namedIds = (ids: readonly unknown[]): (string | number)[] =>
+    ids.filter((id): id is string | number => typeof id === "string" || typeof id === "number");
+
+/** The ids in a list of rows, or of `{ id, data }` entries, given by the app and not checked yet. */
+const rowIds = (rows: readonly unknown[]): (string | number)[] =>
+    Array.isArray(rows) ? namedIds(rows.map((row) => isPlainObject(row) ? row.id : undefined)) : [];
+
+/** The rows an upsert is for: the one its key names, or whichever the server finds. */
+const upsertRows = (data: AnyRow, options?: { onConflict?: readonly string[] }): (string | number)[] | "any" =>
+    options?.onConflict?.length || data.id === undefined ? "any" : rowIds([data]);
+
+/** What one step does to the queue: writes to store, ids to remove — see `OfflineManager.changeQueue`. */
+interface QueueStep<T> {
+    put?: PendingMutation[];
+    remove?: string[];
+    /** Writes removed that the app is still to be told about. */
+    refused?: RefusedMutation[];
+    result: T;
+}
+
+/** A row as it is once a refused write has been undone. */
+interface UndoneRow {
+    slug: string;
+    idKey: string;
+    row: AnyRow | undefined;
+    /** The server has no such row. */
+    gone: boolean;
+}
+
+/** The order queued writes were made in, and replay in. */
+const byMutationId = (a: PendingMutation, b: PendingMutation): number => compareMutationIds(a.mutationId, b.mutationId);
+
+/**
+ * The ids of rows this write creates that were minted here, and so name nothing
+ * else. A batch queued by 0.43 does not say which of its ids are: they are told
+ * by their form, and an upsert's, which may name rows that exist, not at all.
+ */
+function mintedIdsOf(op: PendingMutation): readonly (string | number)[] {
+    if (op.type === "create") return op.generatedId === true && op.id !== undefined ? [op.id] : [];
+    if (op.type !== "createMany") return [];
+    if (op.mintedIds) return op.mintedIds;
+    return op.upsert ? [] : rowIds(op.data as AnyRow[] | undefined ?? []).filter((id) => looksMinted(id, op.queuedAt));
+}
+
+/**
+ * Whether an id has the form {@link generateOfflineStringId} or
+ * {@link generateOfflineNumericId} gives one. A number holds the time it was
+ * made, which is when its row was queued: an app's own negative number is not
+ * taken for one.
+ */
+const looksMinted = (id: string | number, queuedAt: number): boolean => typeof id === "number"
+    ? Math.abs(-id / 1_000 - queuedAt) < MINTED_AROUND_MS
+    : /^(off-|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$)/.test(id);
+
+const MINTED_AROUND_MS = 60 * 60 * 1_000;
+
+/** What a create sends, without the ids `left` holds: the server gives those rows their own. */
+function withoutIds<D extends PendingMutation["data"]>(data: D, left: readonly (string | number)[]): D;
+function withoutIds(data: PendingMutation["data"], left: readonly (string | number)[]): PendingMutation["data"] {
+    if (left.length === 0 || data === undefined) return data;
+    const ids = new Set<unknown>(left);
+    const bare = (row: AnyRow): AnyRow => {
+        if (!ids.has(row.id)) return row;
+        const { id: _, ...rest } = row;
+        return rest;
+    };
+    return Array.isArray(data) ? data.map(bare) : bare(data);
+}
+
+const isNumber = (id: string | number): id is number => typeof id === "number";
+
+/**
+ * Whether the server refused a create over an id minted here, which it tried
+ * to store: a UUID where rows turn out to be numbered, or a number in a request
+ * sent by 0.43. In production it does not say which value it means. When that
+ * was another column's, the create is refused over it without the id as well.
+ */
+function isOverMintedId(error: unknown, minted: readonly (string | number)[]): boolean {
+    if (minted.length === 0 || !(error instanceof CorabaseApiError)) return false;
+    const details: unknown = error.details;
+    const { dbCode, violations } = isPlainObject(details) ? details : {};
+    // `GENERATED ALWAYS`, in a table made elsewhere.
+    if (dbCode === "428C9") return true;
+    if (error.code !== "PG_22P02" && error.code !== "PG_22003") return false;
+    // It names a field only for an enum, which an id is not.
+    if (Array.isArray(violations) && violations.length > 0) return false;
+    const quoted = /: "([^"]*)"\.|value "([^"]*)" is out of range/.exec(error.message);
+    return !quoted || minted.map(String).includes(quoted[1] ?? quoted[2]);
 }
 
 /** Whether a queued write's payload mentions `id` anywhere — see {@link replaceMintedId}. */
@@ -420,7 +752,15 @@ function isPreconditionFailed(error: unknown): error is CorabaseApiError {
 }
 
 function isNotFoundError(error: unknown): boolean {
-    return error instanceof CorabaseApiError && error.status === 404;
+    return error instanceof CorabaseApiError && error.status === 404 && !isTableNotServed(error);
+}
+
+/**
+ * What a delete of a row that is not there is answered. An id the column cannot
+ * hold is refused as a value: a temporary one, of a row the server never took.
+ */
+function namesNoRow(error: unknown): boolean {
+    return isNotFoundError(error) || (error instanceof CorabaseApiError && error.code === "INVALID_FILTER_VALUE");
 }
 
 function generateOfflineStringId(): string {
@@ -515,6 +855,11 @@ function hasId(row: AnyRow): boolean {
     return row.id !== undefined && row.id !== null;
 }
 
+/** The row a queued write was made on, where that is known. */
+function rowBefore(op: PendingMutation, id: string | number): AnyRow | undefined {
+    return op.rollback?.rows?.[String(id)] ?? undefined;
+}
+
 /**
  * Do rows created here belong on this page? Only on a listing's first, which a
  * page continued from a cursor is not, whatever its offset says.
@@ -523,10 +868,16 @@ function isFirstPage(params: FindParams | undefined, snapshot: QuerySnapshot): b
     return (snapshot.offset ?? 0) === 0 && params?.after === undefined;
 }
 
-/** The server's `meta` for a page, with what the local rows change about it. */
-function answerMeta(snapshot: QuerySnapshot, total: number, more: boolean): PaginationMeta {
-    const { limit, hasMore } = snapshot;
-    const meta: PaginationMeta = { ...(snapshot.meta ?? { total }), total, limit, offset: snapshot.offset ?? 0, hasMore: hasMore || more };
+/**
+ * The server's `meta` for a page, with what the local rows change about it.
+ * `shown` is how many rows it has where some on other pages are gone: they may
+ * have been all that came after it.
+ */
+function answerMeta(snapshot: QuerySnapshot, total: number, more: boolean, shown?: number): PaginationMeta {
+    const { limit } = snapshot;
+    const offset = snapshot.offset ?? 0;
+    const hasMore = snapshot.hasMore && (shown === undefined || offset + shown < total);
+    const meta: PaginationMeta = { ...(snapshot.meta ?? { total }), total, limit, offset, hasMore: hasMore || more };
     if (!snapshot.meta || snapshot.meta.total !== undefined) return meta;
     // Not counted, so no total is claimed here either.
     return { ...snapshot.meta, limit, offset: meta.offset, hasMore: meta.hasMore };
@@ -539,14 +890,58 @@ function pick(row: AnyRow, keys: readonly string[]): AnyRow {
     return out;
 }
 
+/**
+ * Read the store, and again when it fails. A browser that has stopped its
+ * database process under an app in the background, or whose last one crashed
+ * and still holds the files, has the database again moments later; taken for
+ * empty, it showed nothing and sent nothing until the page was reloaded.
+ */
+async function stubbornly<T>(read: () => Promise<T>): Promise<T> {
+    for (const wait of STORE_RETRY_WAITS_MS) {
+        try {
+            return await read();
+        } catch {
+            await new Promise((resolve) => setTimeout(resolve, wait));
+        }
+    }
+    return read();
+}
+
+/** Stored entries in the order they were written; the store lists them by key. */
+const oldestFirst = (entries: OfflineCacheRecord[]): OfflineCacheRecord[] => [...entries].sort((a, b) => a.cachedAt - b.cachedAt);
+
+/** How long after a read of the store that failed it is read again. */
+const STORE_RETRY_WAITS_MS = [50, 250];
+
+/** How long after a sent write could not be taken out of the store that is tried again, and the longest that doubles to. */
+const SENT_RETRY_MS = 250;
+const MAX_SENT_RETRY_MS = 60_000;
+
 /** A snapshot as read back from the store, its projected rows revived. */
 function readSnapshot(value: unknown): QuerySnapshot {
     const snapshot = value as QuerySnapshot;
     return snapshot.rows ? { ...snapshot, rows: snapshot.rows.map((row) => hydrateRow<AnyRow>(row)) } : snapshot;
 }
 
+/**
+ * A change the server confirmed, kept for the answers from before it. They do
+ * not have it, and are what is shown until they are read again.
+ */
+interface ConfirmedWrite {
+    asOf: number;
+    /** The row before it: `null` when there was none, absent when this device does not know. */
+    before?: AnyRow | null;
+}
+
 /** What the server said about one query, as ids into the local row database. */
 interface QuerySnapshot {
+    /**
+     * When it was read ({@link OfflineManager.clock}): what was written since
+     * is laid over it. Absent from an answer stored before this was kept.
+     */
+    asOf?: number;
+    /** Set where realtime sent it: its `asOf` is then a guess, on the early side. */
+    frame?: true;
     ids: (string | number)[];
     total: number;
     limit: number;
@@ -596,11 +991,53 @@ interface PendingIds {
     first: Map<string, PendingMutation>;
 }
 
+/** What a subscription last said of the read it is for. */
+interface LiveFrame {
+    rows: Map<string, AnyRow>;
+    page: PageOutline;
+    /** For one row's subscription, the row: `rows` lacks it when there is none. */
+    about?: string;
+    /** When it came, as {@link CollectionState.answersAsOf} has it. */
+    asOf?: number;
+    /** It may be from before a write made here, and the read is made again. */
+    doubted?: boolean;
+    /** The differences a read has shown, and the read was made again for. */
+    asked: Set<string>;
+    timer?: ReturnType<typeof setTimeout>;
+    /** It is being made again now. */
+    confirming: boolean;
+}
+
+/** Which rows a read has, in order, and how many there are in all. */
+interface PageOutline {
+    ids: string;
+    total?: number;
+}
+
 interface RowEntry {
     row: AnyRow;
     cachedAt: number;
     /** Bumped on every local change, so observers can diff cheaply. */
     rev: number;
+    /** Created here, and still queued when it was put here: the server may never have it. */
+    created?: boolean;
+}
+
+/**
+ * Where rows come from: a read, sent when; a write made here, sent when, and
+ * whether it `created` those not known before; or a realtime subscription's frame.
+ */
+type RowSource = { read: number } | { write: number; created: boolean } | { frame: string };
+
+interface RowNews {
+    /** On {@link OfflineManager.clock}. */
+    asOf: number;
+    /** When it arrived, in epoch milliseconds. */
+    time: number;
+    /** The subscription whose frame it was. */
+    frame?: string;
+    /** When a write made here last came back for the row. */
+    written?: number;
 }
 
 interface CollectionState {
@@ -623,6 +1060,30 @@ interface CollectionState {
      * disk has not been read from the server.
      */
     etags?: Map<string, string>;
+    /**
+     * Per row id, the changes the server confirmed that some answer may be
+     * from before, oldest first. Kept in the store, for a reload and for the
+     * other tabs. See {@link OfflineManager.changeSince}.
+     */
+    confirmed: Map<string, ConfirmedWrite[]>;
+    /** Per row id, held or gone, how recent what is known of it is. */
+    news: Map<string, RowNews>;
+    /** Per query key, how recent its snapshot is ({@link OfflineManager.clock}). */
+    answersAsOf: Map<string, number>;
+    /** What {@link OfflineManager.askAgain} still has to ask for, by {@link OfflineManager.readKey}. */
+    overtaken: Set<string>;
+    /** How often it has asked of late, when it last did, and whether it is about to or doing so. */
+    repeats: number;
+    repeatedAt: number;
+    repeating: boolean;
+    /**
+     * The reads on screen that last failed for a reason that passes and are to
+     * be made again, and when that one was sent: an answer to an earlier one
+     * does not stand in for it.
+     */
+    owed: Map<string, number>;
+    /** What realtime last said of the reads on screen, by {@link OfflineManager.readKey}. */
+    frames: Map<string, LiveFrame>;
     loaded?: Promise<void>;
     /**
      * True once the persisted rows are in memory. Observers must not emit
@@ -630,6 +1091,40 @@ interface CollectionState {
      * and emitting it would flash an empty list over real data.
      */
     ready: boolean;
+}
+
+function emptyCollection(ready: boolean): CollectionState {
+    return {
+        rows: new Map(),
+        snapshots: new Map(),
+        fresh: new Set(),
+        freshRows: new Set(),
+        absent: new Set(),
+        confirmed: new Map(),
+        news: new Map(),
+        answersAsOf: new Map(),
+        overtaken: new Set(),
+        repeats: 0,
+        repeatedAt: 0,
+        repeating: false,
+        owed: new Map(),
+        frames: new Map(),
+        ready
+    };
+}
+
+/** Whether two versions of a row differ in a column both carry. */
+function contradicts(held: AnyRow, answered: AnyRow): boolean {
+    return Object.keys(answered).some((column) => column in held
+        && JSON.stringify(held[column]) !== JSON.stringify(answered[column]));
+}
+
+function outlineOf(rows: readonly AnyRow[], total?: number): PageOutline {
+    return { ids: JSON.stringify(rows.map((row) => hasId(row) ? String(row.id) : row)), total };
+}
+
+function rowsById(rows: readonly AnyRow[]): Map<string, AnyRow> {
+    return new Map(rows.filter(hasId).map((row) => [String(row.id), row]));
 }
 
 interface Observer {
@@ -651,23 +1146,130 @@ interface Observer {
 // all 1,700 lines of it in silence.
 const MISSING = "\u0000missing";
 
+/** Every value in lists and plain objects, as text. */
+function scalarsIn(value: unknown, found = new Set<string>()): Set<string> {
+    if (Array.isArray(value)) value.forEach((item) => scalarsIn(item, found));
+    else if (isPlainObject(value)) Object.values(value).forEach((item) => scalarsIn(item, found));
+    else found.add(String(value));
+    return found;
+}
+
+/** Every string and number in what a write sends, as text. Kept: a queue is gone through again and again. */
+const scalarsOf = (() => {
+    const known = new WeakMap<PendingMutation, ReadonlySet<string>>();
+    return (op: PendingMutation): ReadonlySet<string> => {
+        const before = known.get(op);
+        if (before) return before;
+        const found = new Set<string>();
+        const note = (value: unknown): void => {
+            if (typeof value === "string" || typeof value === "number") found.add(String(value));
+            else if (Array.isArray(value)) value.forEach(note);
+            else if (isPlainObject(value)) Object.values(value).forEach(note);
+        };
+        note(op.data);
+        note(op.updates?.map((update) => update.data));
+        known.set(op, found);
+        return found;
+    };
+})();
+
 /**
- * Replays to spend on a mutation whose idempotency key the server is still
- * holding, when the app has not asked for more.
- *
- * Retries double from a second and cap at the sync interval, so the default
- * budget of five covers about half a minute — less than the lease a server
- * gives a claim nobody came back for. This many outlast it with room for a slow
- * batch, and the count is what stops a server that never releases the key from
- * blocking the queue behind it indefinitely.
+ * The queued writes that wait, and which of the ones behind them have to wait
+ * as well: those to the same row, those that name a row one of them is for, and
+ * a delete of a row that one of them names. An upsert that was sent on a
+ * natural key may be for any row of its table, and a create that was sent may
+ * have made any row that goes by a number.
  */
-const IN_PROGRESS_MIN_RETRIES = 12;
+class WaitingWrites {
+    readonly ids: string[] = [];
+    private readonly rows = new Set<string>();
+    private readonly rowIds = new Set<string>();
+    private readonly named = new Set<string>();
+    private readonly tables = new Set<string>();
+    private readonly wholeTables = new Set<string>();
+    private readonly maybeNumbered = new Set<string>();
+
+    add(op: PendingMutation, targets: readonly string[]): void {
+        this.ids.push(op.mutationId);
+        this.tables.add(op.collection);
+        if (op.sent?.onConflict) this.wholeTables.add(op.collection);
+        else if ((op.sent || op.lastError !== undefined) && mintedIdsOf(op).length > 0) this.maybeNumbered.add(op.collection);
+        for (const id of targets) {
+            this.rows.add(`${op.collection}|${id}`);
+            this.rowIds.add(id);
+        }
+        for (const value of scalarsOf(op)) this.named.add(value);
+    }
+
+    hold(op: PendingMutation, targets: readonly string[]): boolean {
+        if (this.ids.length === 0) return false;
+        if (this.wholeTables.has(op.collection) || (op.sent?.onConflict && this.tables.has(op.collection))) return true;
+        if (this.maybeNumbered.has(op.collection) && targets.some((id) => /^\d+$/.test(id))) return true;
+        const deletes = op.type === "delete" || op.type === "deleteMany";
+        if (targets.some((id) => this.rows.has(`${op.collection}|${id}`) || (deletes && this.named.has(id)))) return true;
+        for (const value of scalarsOf(op)) if (this.rowIds.has(value)) return true;
+        return false;
+    }
+}
+
+/** Where site data is blocked, a browser can throw at the mere mention of it. */
+function hasIndexedDB(): boolean {
+    try {
+        // Not there at all is Node, where memory is what anyone expects.
+        if (typeof indexedDB === "undefined") return false;
+        // `null` in some embedded browsers.
+        if (indexedDB !== null) return true;
+    } catch {
+        // Refused as soon as it is read.
+    }
+    console.warn(
+        "[corabase offline] The browser blocks site data for this page, so it keeps its offline data in memory " +
+        "only: what is queued is lost when the page is closed."
+    );
+    return false;
+}
+
+/** In place of a table's name, which is never empty. */
+const EVERY_TABLE = "";
 
 /** The scope of whatever is cached and queued while nobody is signed in. */
 const SIGNED_OUT_SCOPE = "anon";
 
 /** The most rows one folded replay sends: the server's default bulk limit. */
 const MAX_REPLAY_BATCH = 1_000;
+
+/**
+ * Named as the database is, which keeps its name from before the rename: a tab
+ * on an older build listens on this one.
+ */
+const CHANNEL_NAME = "rebase-offline";
+
+/** A row before and after a write: `null` is none, `undefined` one that is not known. */
+type RowChange = [before: AnyRow | null | undefined, after: AnyRow | null | undefined];
+
+/** How many confirmed changes to one row are told apart. */
+const MAX_CONFIRMED_PER_ROW = 10;
+
+/** The longest wait before asking again for an answer that keeps being overtaken. */
+const MAX_REPEAT_WAIT_MS = 30_000;
+
+/** How long after a write a realtime frame may still show its row as it was before. */
+const FRAME_DELAY_MS = 10_000;
+
+/** How far apart the frames of two subscriptions about one change arrive. */
+const FRAMES_APART_MS = 1_000;
+
+/** How long realtime is left to say what a read has said, before the read is made again. */
+const CONFIRM_AFTER_MS = 2_000;
+
+/** How long a tab leaves another to send what it queued. */
+const OTHERS_QUEUE_WAIT_MS = 60_000;
+
+/**
+ * How long a replaced temporary id is remembered. It only has to outlast a tab
+ * left open showing the row under it.
+ */
+const RENUMBERED_KEPT_MS = 7 * 24 * 60 * 60 * 1_000;
 
 /**
  * Where {@link OfflineConfig.keepLastUser} keeps the last signed-in user's id.
@@ -689,6 +1291,8 @@ export class OfflineManager {
     private readonly connectivity: ConnectivityMonitor;
     private readonly keepLastUser: boolean;
     private readonly replayBatchSize: number;
+    /** False with `syncIntervalMs: 0`: nothing replays unless it is told to. */
+    private readonly autoSync: boolean;
 
     private scope = SIGNED_OUT_SCOPE;
     /**
@@ -734,8 +1338,7 @@ export class OfflineManager {
      * — {@link hasPending} and {@link isLocallyCreated}, which answering a
      * page asks once or twice per row. Each used to scan the whole queue: a
      * 500-row page against 200 queued writes read 80,000 queue entries, on
-     * every emit. Built on first use after the queue changes; whatever changes
-     * it in place calls {@link queueChangedInPlace}.
+     * every emit. Built on first use after the queue changes.
      */
     private pendingIndex?: Map<string, PendingIds>;
     /**
@@ -758,15 +1361,104 @@ export class OfflineManager {
      * when a folded run sends several at once, its last member the tail.
      */
     private readonly inFlight = new Set<string>();
+    /**
+     * The temporary ids the server has replaced, by the id — for a write that
+     * is queued under one just after. Its tab had not heard yet, and the queue
+     * it joined had already been moved to the new id. Kept in the store too,
+     * under the user's scope, since the tab that sends that write may be
+     * another; read back when a replay starts.
+     */
+    private renumberedRows = new Map<string, RenumberedRow[]>();
+    /** What is subscribed to under an id that may be replaced — see {@link follow}. */
+    private readonly followers = new Set<() => void>();
     private queueLoad?: Promise<void>;
-    /** Serializes enqueues so concurrent writes keep the order the app made them. */
-    private enqueueChain: Promise<unknown> = Promise.resolve();
+    /**
+     * Writes the database had no turn for, until each has been tried again.
+     * They go last, or a few it never has one for would be all that is tried.
+     */
+    private readonly hadNoTurn = new Set<string>();
+    /** Whether {@link queueLoad} is done. */
+    private queueReady = false;
+    /**
+     * Every reading and changing of the stored queue, one after the other — see
+     * {@link inTurn}.
+     */
+    private queueTurn: Promise<unknown> = Promise.resolve();
+    /**
+     * Writes that were sent, or refused, and may still be in the store, by
+     * mutation id, as they were sent: {@link dropSent}. Until they are gone
+     * from it, reading the queue again does not put them back in this tab's.
+     */
+    private readonly sent = new Map<string, { op: PendingMutation; ticket: ScopeTicket }>();
+    /**
+     * What was sent of writes the store had no room to mark `sent`, by mutation
+     * id: this tab's and, as they tell it ({@link claim}), the others'.
+     */
+    private readonly unmarked = new Map<string, NonNullable<PendingMutation["sent"]>>();
+    /**
+     * The numbers given to rows of a create the store had no room to note, by
+     * cache key, by its mutation id. Until it has, the create stays in it: sent
+     * again by a later visit it is answered with the same numbers, and without
+     * them what is queued for those rows was refused.
+     */
+    private readonly unstoredNumbers = new Map<string, Map<string, RenumberedRow>>();
+    /** Refusals reported here whose record the store fails to remove. */
+    private readonly told = new Set<string>();
+    private sentTimer?: ReturnType<typeof setTimeout>;
+    private sentWait = SENT_RETRY_MS;
+    private queueTimer?: ReturnType<typeof setTimeout>;
+    private queueWait = SENT_RETRY_MS;
+    /** Tables another tab wrote to that could not be read, and when it did: {@link reloadLater}. */
+    private readonly unread = new Map<string, number | undefined>();
+    private reloadTimer?: ReturnType<typeof setTimeout>;
+    private reloadWait = SENT_RETRY_MS;
+    /** The writes being made now — see {@link inLine}. */
+    private readonly writing = new Set<WriteInLine>();
+    /** How many `onConflict` callbacks are running. */
+    private resolving = 0;
+    private othersQueueTimer?: ReturnType<typeof setTimeout>;
+    /** Whether another tab may be writing to the same store. */
+    private readonly shared: boolean;
     private flushPromise?: Promise<{ flushed: number; remaining: number }>;
+    /** The {@link scopeEpoch} that {@link flushPromise} replays for, once its user is known. */
+    private flushEpoch?: number;
     private queueListeners = new Set<(count: number) => void>();
     private statusListeners = new Set<(status: OfflineStatus) => void>();
     private observers = new Map<string, Set<Observer>>();
     private refreshPending = new Set<string>();
     private revCounter = 0;
+    /**
+     * Puts in order what the server says. The answer to a read may be as old as
+     * its request, so it counts from when that was sent; a realtime frame and
+     * the outcome of a write count from when they arrived. An answer older than
+     * what is held is not taken over it, and is asked for again.
+     *
+     * In epoch milliseconds, so that another tab's word can be placed in it,
+     * and always moving, so that no two moments are the same. The outcome of a
+     * write counts from the end of its millisecond: which came first within
+     * one, two tabs cannot tell, and a read must not claim a write it lacks.
+     */
+    private clock = 0;
+    private tick(ofWrite = false): number {
+        this.clock = Math.max(this.clock + 0.001, this.now() + (ofWrite ? 0.999 : 0));
+        return this.clock;
+    }
+    /** How far the device's clock has been set back since. */
+    private lag = 0;
+    /**
+     * The time, going on from where it was when the device's clock is set
+     * back. Taken as it is, it stood still until the clock had caught up: for
+     * as long, each frame counted as from before the last write, and what was
+     * just stored was the first to be evicted.
+     */
+    private now(): number {
+        const now = Date.now() + this.lag;
+        // A write counts from the end of its millisecond, and ticks add up.
+        if (now >= this.clock - 1_000) return now;
+        this.lag += this.clock - now;
+        return this.clock;
+    }
+    private readonly repeatTimers = new Set<ReturnType<typeof setTimeout>>();
     private disposed = false;
     /** Whether {@link requestPersistence} has asked. */
     private persistenceRequested = false;
@@ -778,7 +1470,7 @@ export class OfflineManager {
 
     constructor(config: OfflineConfig, createInner: InnerFactory) {
         this.store = config.store
-            ?? (typeof indexedDB !== "undefined" ? new IndexedDBOfflineStore() : new MemoryOfflineStore());
+            ?? (hasIndexedDB() ? new IndexedDBOfflineStore() : new MemoryOfflineStore());
         this.maxCachedQueries = config.maxCachedQueriesPerTable ?? 50;
         this.maxCachedRows = config.maxCachedRowsPerTable ?? 5_000;
         this.maxRetries = config.maxRetries ?? 5;
@@ -790,6 +1482,7 @@ export class OfflineManager {
         this.createInner = createInner;
 
         const maxBackoffMs = config.syncIntervalMs ?? 60_000;
+        this.autoSync = maxBackoffMs > 0;
         this.connectivity = new ConnectivityMonitor({
             maxBackoffMs: Math.max(1_000, maxBackoffMs),
             // With no retry timer nothing would ever reopen the window, so a
@@ -797,28 +1490,34 @@ export class OfflineManager {
             respectBackoff: maxBackoffMs > 0
         });
         if (maxBackoffMs > 0) {
-            this.connectivity.onRetryDue = () => { void this.sync().catch(() => undefined); };
+            this.connectivity.onRetryDue = () => { void this.retryDue(); };
         }
         // Whatever the retry policy: `0` turns off the timer, not the
         // browser's word that the connection is back (see `syncIntervalMs`).
         this.connectivity.onOnline = () => { void this.sync().catch(() => undefined); };
         this.connectivity.onChange((online) => {
             this.patchStatus({ online });
-            if (online) this.revalidateAll();
+            if (!online) return;
+            this.revalidateAll();
+            // Whatever found the connection back also cancelled the retry that
+            // was waiting for it.
+            this.ensureReplay();
         });
         this.currentStatus.online = this.connectivity.isOnline();
 
+        keepQueue(this.store, () => this.disposed ? [] : this.queue.map((op) => ({
+            key: `${this.scope}|${op.mutationId}`, mutation: dehydrateMutation(op)
+        })));
         // Other tabs share the same IndexedDB. Without this they would each
         // hold a stale copy of the row database and quietly diverge — one tab
         // showing an edit the other never learns about. A memory store is not
         // shared with anyone, so there is nothing to reconcile and the channel
         // would only relay writes between unrelated clients.
         const crossTab = config.crossTab ?? this.store instanceof IndexedDBOfflineStore;
+        this.shared = crossTab || this.store instanceof IndexedDBOfflineStore;
         if (crossTab && typeof BroadcastChannel !== "undefined") {
             try {
-                // Named as the database is, which keeps its name from before the
-                // rename: a tab on an older build listens on this one.
-                this.channel = new BroadcastChannel("rebase-offline");
+                this.channel = new BroadcastChannel(CHANNEL_NAME);
                 this.channel.onmessage = (event: MessageEvent) => this.onBroadcast(event.data);
                 // Node's BroadcastChannel is ref'd, and a script that opened a
                 // client should still be able to exit.
@@ -830,21 +1529,24 @@ export class OfflineManager {
         }
 
         this.api = {
-            sync: () => this.sync(),
+            sync: () => {
+                // Asked for by name: whatever waits gets its attempt.
+                this.nothingWaits();
+                return this.sync();
+            },
             pending: async (options) => {
                 if (options?.orphaned) {
                     await this.scopeKnown();
                     if (this.scope === SIGNED_OUT_SCOPE) return [];
                     // Read off the store, never loaded into `queue`: nothing
                     // here may replay under the signed-in user's credentials.
-                    return await this.readQueue(`${SIGNED_OUT_SCOPE}|`);
+                    return (await this.readQueue(`${SIGNED_OUT_SCOPE}|`)).map(forApp);
                 }
                 await this.ensureQueueLoaded();
-                // Deep-copied: these are live queue entries (tail coalescing
-                // mutates them in place), and a caller must not be able to
-                // edit what will be replayed. Through the codec, which a bare
+                // Deep-copied: these are live queue entries, and a caller must
+                // not be able to edit what will be replayed. Through the codec, which a bare
                 // structured clone would flatten every class instance past.
-                return this.queue.map((m) => hydrateMutation(structuredClone(dehydrateMutation(m))));
+                return this.queue.map((m) => forApp(hydrateMutation(structuredClone(dehydrateMutation(m)))));
             },
             status: () => ({ ...this.currentStatus }),
             onStatusChange: (listener) => {
@@ -856,13 +1558,18 @@ export class OfflineManager {
                 if (options?.orphaned) {
                     if (this.scope === SIGNED_OUT_SCOPE) return;
                     await this.store.clear(`${SIGNED_OUT_SCOPE}|`);
+                    await this.store.clear(refusedPrefix(SIGNED_OUT_SCOPE));
                     // A tab still signed out holds that queue in memory.
                     this.broadcast({ type: "queue" }, SIGNED_OUT_SCOPE);
                     return;
                 }
                 // Anything in flight was read for the rows being thrown away.
                 this.scopeEpoch++;
-                await this.store.clear(`${this.scope}|`);
+                this.renumberedRows.clear();
+                this.nothingWaits();
+                const { scope } = this;
+                await this.store.clear(`${scope}|`);
+                await this.store.clear(refusedPrefix(scope));
                 this.queue = [];
                 this.resetCollections();
                 this.patchStatus({ pending: 0, lastError: undefined });
@@ -890,9 +1597,12 @@ export class OfflineManager {
         if (!hold && next === this.scope) {
             if (this.unverified && !unverified) {
                 // The user this device was showing is the one signed in: their
-                // rows stay where they are, and their queue can go now.
+                // rows stay where they are, and their queue can go now. What was
+                // read meanwhile was a visitor's.
                 this.unverified = false;
+                this.confirming?.settle();
                 this.patchStatus({ unverifiedUser: undefined });
+                this.revalidateAll();
                 void this.sync().catch(() => undefined);
             }
             return;
@@ -900,6 +1610,7 @@ export class OfflineManager {
         this.scope = next;
         this.unverified = unverified;
         this.scopeHold = undefined;
+        this.confirming?.settle();
         this.leaveScope();
         this.patchStatus({ unverifiedUser: unverified || undefined });
         // What was waiting for a user runs for this one.
@@ -974,13 +1685,23 @@ export class OfflineManager {
     /** Let go of the current user's rows and queue: in memory, and on screen. */
     private leaveScope(): void {
         this.scopeEpoch++;
+        this.nothingWaits();
+        this.renumberedRows.clear();
         this.queueLoad = undefined;
+        this.queueReady = false;
+        this.hadNoTurn.clear();
         this.queue = [];
         this.resetCollections();
         this.patchStatus({ pending: 0, lastError: undefined });
         this.notifyQueue();
         // Everything on screen belongs to the previous user.
         for (const slug of this.observers.keys()) this.notifyCollection(slug, false);
+    }
+
+    /** Settles once it is known whose data this is, and the server was asked whether they are signed in. */
+    private async userKnown(): Promise<void> {
+        await this.scopeKnown();
+        if (this.unverified) await this.confirmUser();
     }
 
     /** Settles once the manager knows whose data it holds — see {@link holdScope}. */
@@ -1011,18 +1732,13 @@ export class OfflineManager {
     }
 
     /**
-     * Whether a write may go to the server now. Not while the scope is the last
-     * user's, unconfirmed: it would go out with no credentials, as nobody. It
-     * queues for its author instead, as it does offline.
-     */
-    /**
      * A filtered write runs on the server or not at all: refused while writes
      * are being queued, and while this table has queued writes the
      * server has not seen — the filter would be judged against rows they are
-     * about to change.
+     * about to change. Nor when it names a row still waiting to be created.
      */
-    private assertOnlineForFilteredWrite(slug: string, method: string): void {
-        if (this.sendsWrites() && !this.hasPendingIn(slug)) return;
+    private assertOnlineForFilteredWrite(slug: string, method: string, values: unknown): void {
+        if (this.sendsWrites() && !this.isBehindQueue(slug, "any", values)) return;
         throw new CorabaseClientError(
             `${method}() on "${slug}" needs the server: which rows a filter matches is the server's answer, ` +
             "so a filtered write is not queued offline, nor sent ahead of writes this table still has queued.",
@@ -1030,25 +1746,177 @@ export class OfflineManager {
         );
     }
 
-    private sendsWrites(): boolean {
+    /**
+     * Make a write once the earlier ones to its rows have been: answered by the
+     * server, or put in the queue.
+     *
+     * Whether one on the wire will have to be queued is not known until its
+     * request fails. Another write to the row sent meanwhile got there first,
+     * and the queued one then replayed over it.
+     *
+     * Called before the write's first await, which is also when its ticket has
+     * to be taken. `rows` is `"any"` for a write whose rows only the server can
+     * tell.
+     */
+    private async inLine<T>(
+        slug: string,
+        rows: readonly (string | number)[] | "any",
+        write: (ticket: ScopeTicket, line: WriteInLine) => Promise<T>
+    ): Promise<T> {
+        const held = this.ticket();
+        const ids = rows === "any" ? undefined : new Set(rows.flatMap((id) => [String(id), String(this.currentId(slug, id))]));
+        const ahead = [...this.writing].filter((other) =>
+            other.slug === slug && (!ids || !other.ids || [...ids].some((id) => other.ids?.has(id))));
+        let release = () => {};
+        const done = new Promise<void>((resolve) => { release = resolve; });
+        const line: WriteInLine = { slug, ids, done, release, syncing: false };
+        this.writing.add(line);
+        try {
+            const ticket = held ?? await this.nextTicket();
+            for (const other of ahead) await other.done;
+            await this.ensureCollection(slug);
+            return await write(ticket, line);
+        } finally {
+            this.writing.delete(line);
+            release();
+        }
+    }
+
+    /** Before a write is sent: have the queue as it is now, other tabs' writes included. */
+    private async readQueueAhead(ticket: ScopeTicket): Promise<void> {
+        if (!this.sendsWrites(ticket)) return;
+        await this.ensureQueueLoaded();
+        await (this.shared ? this.reloadQueue() : this.queueTurn);
+        // Another tab may have had rows numbered that the queue, or the app
+        // itself, still names by their temporary ids.
+        if (this.shared) await this.loadRenumberedRows(ticket);
+    }
+
+    /**
+     * Whether an earlier write is still queued that this one must not overtake:
+     * one to any of its rows, or the create of a row its `values` name. Sent
+     * now, it would be overwritten when that one replays, or refused over a
+     * row the server has not heard of.
+     *
+     * Which rows an earlier write is for is not always known. An upsert by a
+     * natural key, queued because its answer was lost, may be for any of the
+     * table's; and a create that has been sent may have made the row this one
+     * is for, seen in a read under the server's id while what is queued for it
+     * still goes by the temporary one.
+     */
+    private isBehindQueue(slug: string, rows: readonly (string | number)[] | "any", values?: unknown): boolean {
+        if (this.queue.length === 0) return false;
+        if (rows === "any" ? this.hasPendingIn(slug) : rows.some((id) => this.hasPending(slug, id))) return true;
+        // Queued under the id its row had before the server numbered it, and
+        // sent under the number.
+        if (rows !== "any" && this.renumberedRows.size > 0
+            && this.queue.some((op) => rows.some((id) => this.touches(this.withServerIds(op), slug, String(id))))) return true;
+        // A UUID is kept by a server that takes one, so it is in doubt only
+        // where rows turn out to be numbered: the table was empty here when it
+        // was minted.
+        const numbered = rows !== "any" && rows.some((id) => typeof id === "number");
+        if (rows.length > 0 && this.queue.some((op, i) => op.collection === slug && op.sent !== undefined
+            && (op.sent.onConflict !== undefined
+                || mintedIdsOf(op).some((id) => (typeof id === "number" || numbered)
+                    && this.queue.slice(i + 1).some((later) => this.touches(later, slug, String(id))))))) return true;
+        return this.namesQueuedRow(values);
+    }
+
+    /**
+     * Send what is queued ahead of a write that cannot itself be queued, since
+     * only the server can tell which row it is for or whether it applies.
+     *
+     * Not from within `onConflict`: the replay is waiting for that to return.
+     */
+    private async settleQueueAhead(
+        slug: string,
+        rows: readonly (string | number)[] | "any",
+        values: unknown,
+        ticket: ScopeTicket,
+        line: WriteInLine
+    ): Promise<void> {
+        await this.readQueueAhead(ticket);
+        if (this.resolving > 0 || !this.sendsWrites(ticket) || !this.isBehindQueue(slug, rows, values)) return;
+        line.syncing = true;
+        await this.sync().catch(() => undefined);
+        line.syncing = false;
+    }
+
+    /**
+     * Whether a write may go to the server now. Not while the scope is the last
+     * user's, unconfirmed: it would go out with no credentials, as nobody. Nor
+     * when `ticket`'s user is no longer the one signed in: it would go out as
+     * whoever is. It queues for its author instead, as it does offline.
+     */
+    private sendsWrites(ticket?: ScopeTicket): boolean {
+        if (ticket && this.authorLeft(ticket)) return false;
         return this.connectivity.shouldAttempt() && !this.unverified;
     }
 
-    private readonly reachedUnconfirmedListeners = new Set<() => void>();
-
-    /**
-     * `listener` runs when a request made while the scope is unconfirmed
-     * reached the server: the connection is back, so the session can be asked
-     * about. The client wires it to the same confirmation the status listener
-     * runs — the status may never have said the connection was gone.
-     */
-    onReachedUnconfirmed(listener: () => void): () => void {
-        this.reachedUnconfirmedListeners.add(listener);
-        return () => this.reachedUnconfirmedListeners.delete(listener);
+    /** Whether the user an operation was asked for is no longer the one signed in. */
+    private authorLeft(ticket: ScopeTicket): boolean {
+        return ticket.scope !== SIGNED_OUT_SCOPE && ticket.scope !== this.scope;
     }
 
+    /**
+     * Refuse to replay `ticket`'s queued write once its user is no longer the
+     * one signed in. Asked right before each request: marking a write as sent
+     * waits on the store, and a sign-in can land in that wait.
+     */
+    private assertStillTheirs(ticket: ScopeTicket): void {
+        if (ticket.scope !== this.scope) throw accountChangedError();
+    }
+
+    /** Asks the server who is signed in; see {@link confirmUserWith}. */
+    private askWhoIsSignedIn?: () => Promise<void>;
+    private confirming?: { done: Promise<void>; settle: () => void };
+
+    /**
+     * `ask` finds out whose session it is while the scope is unconfirmed, and
+     * says so with {@link setScope}. It rejects when the server did not say,
+     * and is then called again as a queued write is sent again: with the retry
+     * timer, an `online` event, `sync()`, or a read that got through.
+     */
+    confirmUserWith(ask: () => Promise<void>): void {
+        this.askWhoIsSignedIn = ask;
+        this.ensureReplay();
+    }
+
+    private confirmUser(): Promise<void> {
+        if (this.confirming) return this.confirming.done;
+        const ask = this.askWhoIsSignedIn;
+        if (!ask) return Promise.resolve();
+        let settle = () => {};
+        const done = new Promise<void>((resolve) => { settle = resolve; }).finally(() => { this.confirming = undefined; });
+        this.confirming = { done, settle };
+        ask().then(() => {
+            if (this.unverified) this.connectivity.deferRetry();
+        }, (error: unknown) => {
+            // Not "offline": reads may be getting through all the same.
+            if (this.unverified) this.connectivity.deferRetry(retryAfterMs(error));
+        }).finally(settle);
+        return done;
+    }
+
+    /**
+     * A request made while the scope is unconfirmed got through, so the session
+     * can be asked about — unless that was just tried, and waits its turn.
+     */
     private reachedUnconfirmed(): void {
-        for (const listener of this.reachedUnconfirmedListeners) callSafely(listener);
+        if (!this.connectivity.retryScheduled()) void this.sync().catch(() => undefined);
+    }
+
+    /**
+     * Whether `error` answers a read that carried no credentials, since its user
+     * is not confirmed yet: a 401, mostly. It says nothing about what they may
+     * read, so the local rows answer, but the server is there.
+     */
+    private refusedForNobody(error: unknown, ticket: ScopeTicket): boolean {
+        if (!ticket.unverified || !this.isCurrent(ticket)) return false;
+        if (isNetworkError(error) || isRetryableError(error) || isForeignAnswer(error)) return false;
+        this.connectivity.markSuccess();
+        this.reachedUnconfirmed();
+        return true;
     }
 
     /** Whether an operation's user is still the signed-in one. */
@@ -1069,14 +1937,7 @@ export class OfflineManager {
         const slugs = [...this.collections.keys()];
         this.collections = new Map();
         for (const slug of slugs) {
-            this.collections.set(slug, {
-                rows: new Map(),
-                snapshots: new Map(),
-                fresh: new Set(),
-                freshRows: new Set(),
-                absent: new Set(),
-                ready: true
-            });
+            this.collections.set(slug, emptyCollection(true));
         }
     }
 
@@ -1084,12 +1945,18 @@ export class OfflineManager {
     dispose(): void {
         this.disposed = true;
         this.connectivity.dispose();
+        clearTimeout(this.othersQueueTimer);
+        clearTimeout(this.sentTimer);
+        clearTimeout(this.queueTimer);
+        clearTimeout(this.reloadTimer);
+        for (const timer of this.repeatTimers) clearTimeout(timer);
         try {
             this.channel?.close();
         } catch {
             // A channel that is already closed is not a problem.
         }
         this.observers.clear();
+        this.followers.clear();
         this.queueListeners.clear();
         this.statusListeners.clear();
     }
@@ -1113,7 +1980,12 @@ export class OfflineManager {
         const findPage = async (params: FindParams<M> | undefined, walk: boolean): Promise<FindResult<M>> => {
             const ticket = this.ticket() ?? await this.nextTicket();
             const state = await this.ensureCollection(slug);
-            if (this.connectivity.shouldAttempt()) {
+            params = this.withCurrentIds(params);
+            const key = buildQueryString(params);
+            const asOf = this.tick();
+            if (!this.connectivity.shouldAttempt()) this.oweRead(slug, key, asOf);
+            else {
+                state.owed.delete(key);
                 try {
                     const res = await inner.find(params);
                     this.connectivity.markSuccess();
@@ -1123,30 +1995,33 @@ export class OfflineManager {
                     // Read with no credentials: the local rows answer.
                     if (ticket.unverified) this.reachedUnconfirmed();
                     else {
-                        await this.ingest(slug, res.data ?? [], ticket, isProjection(params));
+                        const snapshot = await this.takePage(slug, params, res, ticket, asOf);
                         if (!this.isCurrent(ticket)) return res;
-                        const snapshot = this.recordSnapshot(slug, params, res, ticket);
                         const answer = this.answer<M>(slug, params, snapshot);
+                        this.evictRows(slug);
                         this.notifyCollection(slug, false);
                         return { data: answer.data, meta: answer.meta };
                     }
                 } catch (error) {
-                    if (!isNetworkError(error)) {
+                    if (isNetworkError(error)) this.connectivity.markFailure();
+                    if (this.isCurrent(ticket) && this.isPassing(error)) this.oweRead(slug, key, asOf, error);
+                    if (!isNetworkError(error) && !this.refusedForNobody(error, ticket)) {
                         // A 5xx or a rate limit still deserves the cached
                         // answer rather than an exception the app has to
                         // special-case, but only when we have one.
-                        if (isRetryableError(error) && this.hasLocalAnswer(state, slug, params)
+                        if ((isRetryableError(error) || this.isOverQueuedRow(error, params)) && this.hasLocalAnswer(state, slug, params)
                             && !(walk && !this.snapshotFor(slug, params))) {
                             const answer = this.answer<M>(slug, params, this.snapshotFor(slug, params));
                             return { data: answer.data, meta: answer.meta };
                         }
+                        // Refused, and it will be again.
+                        if (!isRetryableError(error)) state.overtaken.delete(key);
                         throw error;
                     }
-                    this.connectivity.markFailure();
                 }
             }
             if (walk && !this.snapshotFor(slug, params)) throw unwalkable();
-            const answer = this.localFind<M>(slug, params);
+            const answer = this.localFind<M>(slug, params, asOf);
             // Falling back is a state change even when the rows are the
             // same — it is how a "showing cached data" badge lights up.
             this.notifyCollection(slug, false);
@@ -1171,7 +2046,14 @@ export class OfflineManager {
             findById: async (id: string | number, options?: ByIdReadOptions) => {
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
-                if (this.connectivity.shouldAttempt()) {
+                id = this.currentId(slug, id);
+                // Read once more when something newer overtook the answer: what
+                // is handed over is the row, and its version with it.
+                const key = this.readKey(slug, { id });
+                if (!this.connectivity.shouldAttempt()) this.oweRead(slug, key, this.tick());
+                for (let read = 0; read < 2 && this.connectivity.shouldAttempt(); read++) {
+                    this.collections.get(slug)?.owed.delete(key);
+                    const asOf = this.tick();
                     try {
                         const row = await inner.findById(id, options);
                         this.connectivity.markSuccess();
@@ -1180,18 +2062,17 @@ export class OfflineManager {
                         // server saying the user's row is gone.
                         if (ticket.unverified) {
                             this.reachedUnconfirmed();
-                            return this.localRow<M>(slug, id);
+                            break;
                         }
-                        if (row !== undefined) {
-                            // No `id` to keep it under: the server's answer is all there is.
-                            if (!hasId(row)) return row;
-                            await this.ingest(slug, [row], ticket);
-                        } else if (!this.hasPending(slug, id)) {
-                            // The server is authoritative that it is gone, and
-                            // nothing local is waiting to recreate it.
-                            this.removeLocalRow(slug, id, ticket, true);
-                        }
+                        // No `id` to keep it under: the server's answer is all there is.
+                        if (row !== undefined && !hasId(row)) return row;
+                        const overtaken = await this.takeRow(slug, id, row, ticket, asOf);
                         this.notifyCollection(slug, false);
+                        if (overtaken) {
+                            if (read > 0) this.askAgain(slug, this.readKey(slug, { id }));
+                            continue;
+                        }
+                        this.collections.get(slug)?.overtaken.delete(this.readKey(slug, { id }));
                         const local = this.localRow<M>(slug, id);
                         // The row's version, as the server reported it, so
                         // `etagOf(row)` works as it does without offline. Not
@@ -1202,8 +2083,16 @@ export class OfflineManager {
                             ? withETag({ ...local }, etag)
                             : local;
                     } catch (error) {
-                        if (!isNetworkError(error)) throw error;
-                        this.connectivity.markFailure();
+                        if (this.isCurrent(ticket) && this.isPassing(error)) this.oweRead(slug, key, asOf, error);
+                        if (isNetworkError(error)) this.connectivity.markFailure();
+                        else if (this.refusedForNobody(error, ticket)) break;
+                        else if (read === 0 && !this.isOverQueuedRow(error, id)) {
+                            if (!isRetryableError(error)) this.collections.get(slug)?.overtaken.delete(this.readKey(slug, { id }));
+                            throw error;
+                        }
+                        // The row held is newer than the one answered first.
+                        if (read > 0) this.askAgain(slug, this.readKey(slug, { id }));
+                        break;
                     }
                 }
                 const local = this.localRow<M>(slug, id);
@@ -1230,19 +2119,22 @@ export class OfflineManager {
                 return row;
             },
 
-            create: async (data: Partial<M>, id?: string | number, options?: WriteOptions) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            create: (data: Partial<M>, id?: string | number, options?: WriteOptions) => this.inLine(slug, namedIds([id ?? (data as AnyRow).id]), async (ticket) => {
                 // Named before it is sent: if the answer is lost, the queued
                 // replay presents the same key on the same request, and the
-                // server can tell it from a second create.
+                // server can tell it from a second create. A key of the app's
+                // may be from an attempt of its own, so the write is queued as
+                // one already sent, here and in every write below.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites()) {
+                await this.readQueueAhead(ticket);
+                data = this.withCurrentIds(data);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, namedIds([id ?? (data as AnyRow).id]), data)) {
                     try {
+                        const sentAt = this.tick();
                         const row = await inner.create(data, id, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
-                        await this.ingest(slug, [row], ticket);
+                        await this.ingestOwn(slug, [row], ticket, sentAt, true);
                         this.notifyCollection(slug);
                         this.scheduleRefresh(slug);
                         return row;
@@ -1261,33 +2153,35 @@ export class OfflineManager {
                     id: rowId,
                     data: row,
                     generatedId: providedId === undefined,
-                    ...(sent ? { sent: { idempotencyKey, data: { ...(data as AnyRow) }, id } } : {}),
-                    rollback: { rows: { [String(rowId)]: this.rawLocalRow(slug, rowId) ?? null } }
-                }, ticket);
-                this.setLocalRow(slug, rowId, row, ticket);
+                    ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey, data: { ...(data as AnyRow) }, id } } : {})
+                }, ticket, sent);
                 this.notifyCollection(slug);
                 return row;
-            },
+            }),
 
-            createMany: async (
+            createMany: (
                 data: Partial<M>[],
                 options?: { upsert?: boolean; onConflict?: readonly string[] } & WriteOptions
-            ) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            ) => this.inLine(slug, options?.onConflict?.length ? "any" : rowIds(data), async (ticket, line) => {
                 if (!Array.isArray(data)) {
                     throw invalidBulkBody("createMany expects an array of records.");
                 }
                 if (data.length === 0) return [];
+                let targets = options?.onConflict?.length ? "any" as const : rowIds(data);
+                if (targets === "any") await this.settleQueueAhead(slug, targets, data, ticket, line);
                 // As in `create`: the key the batch is sent under is the key
                 // its replay is sent under.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites()) {
+                await this.readQueueAhead(ticket);
+                data = this.withCurrentIds(data);
+                if (targets !== "any") targets = rowIds(data);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, targets, data)) {
                     try {
+                        const sentAt = this.tick();
                         const rows = await inner.createMany(data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
-                        await this.ingest(slug, rows, ticket);
+                        await this.ingestOwn(slug, rows, ticket, sentAt, !options?.upsert);
                         this.notifyCollection(slug);
                         this.scheduleRefresh(slug);
                         return rows;
@@ -1311,17 +2205,14 @@ export class OfflineManager {
                 }
                 const rows = data.map((r) =>
                     optimisticRow<M>(r as AnyRow, ((r as AnyRow).id as string | number) ?? this.mintOfflineId(slug)));
-                const rollback: Record<string, AnyRow | null> = {};
-                for (const row of rows) {
-                    const key = String(row.id);
-                    rollback[key] = this.rawLocalRow(slug, row.id as string | number) ?? null;
-                }
                 await this.enqueue({
                     collection: slug,
                     type: "createMany",
                     data: rows,
+                    mintedIds: rows.filter((_, i) => (data[i] as AnyRow).id === undefined || (data[i] as AnyRow).id === null)
+                        .map((row) => row.id as string | number),
                     upsert: options?.upsert,
-                    ...(sent
+                    ...(sent || options?.idempotencyKey
                         ? {
                             sent: {
                                 idempotencyKey,
@@ -1329,13 +2220,11 @@ export class OfflineManager {
                                 ...(options?.onConflict?.length ? { onConflict: [...options.onConflict] } : {})
                             }
                         }
-                        : {}),
-                    rollback: { rows: rollback }
-                }, ticket);
-                for (const row of rows) this.setLocalRow(slug, row.id as string | number, row, ticket);
+                        : {})
+                }, ticket, sent);
                 this.notifyCollection(slug);
                 return rows;
-            },
+            }),
 
             /**
              * Upsert, with the one case that cannot be resolved without the
@@ -1348,18 +2237,25 @@ export class OfflineManager {
              * keep, and inventing an id would insert a duplicate the moment the
              * queue drains — the exact outcome upsert exists to prevent.
              */
-            upsert: async (data: Partial<M>, options?: UpsertOptions<M>) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            upsert: (data: Partial<M>, options?: UpsertOptions<M>) => this.inLine(slug, upsertRows(data as AnyRow, options), async (ticket, line) => {
+                let target = upsertRows(data as AnyRow, options);
+                if (target === "any" || options?.where || options?.ignoreDuplicates) {
+                    await this.settleQueueAhead(slug, target, data, ticket, line);
+                }
                 // As in `create`: the key it is sent under is its replay's.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites()) {
+                let sendFailure: unknown;
+                await this.readQueueAhead(ticket);
+                data = this.withCurrentIds(data);
+                target = upsertRows(data as AnyRow, options);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, target, data)) {
                     try {
+                        const sentAt = this.tick();
                         const row = await inner.upsert(data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
                         // A stored row a conflict rule kept comes back as nothing.
-                        if (row) await this.ingest(slug, [row], ticket);
+                        if (row) await this.ingestOwn(slug, [row], ticket, sentAt);
                         this.notifyCollection(slug);
                         this.scheduleRefresh(slug);
                         return row;
@@ -1367,19 +2263,22 @@ export class OfflineManager {
                         if (!isNetworkError(error)) throw error;
                         this.connectivity.markFailure();
                         sent = true;
+                        sendFailure = error;
                     }
                 }
-                const rowId = (data as AnyRow).id as string | number | undefined;
                 // Whether a conflict rule keeps the stored row is the server's to
                 // decide, on the row it holds: not something to guess and queue.
                 if (options?.where || options?.ignoreDuplicates) {
+                    if (sent) throw outcomeUnknown(`an upsert into "${slug}"`, { idempotencyKey, cause: sendFailure });
                     throw new CorabaseClientError(
                         `Cannot upsert into "${slug}" with \`where\` or \`ignoreDuplicates\` while offline: ` +
                         "whether the stored row is kept is decided by the server, on the row it holds.",
                         { code: "OFFLINE_UPSERT_UNSUPPORTED" }
                     );
                 }
-                if (options?.onConflict?.length || rowId === undefined) {
+                // As in `createMany`, one already sent is queued all the same: it
+                // may have been applied, and its replay is that same request.
+                if (!sent && target === "any") {
                     throw new CorabaseClientError(
                         `Cannot upsert into "${slug}" while offline: the row it would replace can only be ` +
                         "found by the server. Upserting on the primary key, with the key in the row, is " +
@@ -1387,26 +2286,33 @@ export class OfflineManager {
                         { code: "OFFLINE_UPSERT_UNSUPPORTED" }
                     );
                 }
+                const providedId = (data as AnyRow).id as string | number | undefined;
+                const rowId = providedId ?? this.mintOfflineId(slug);
                 const row = optimisticRow<M>(data as AnyRow, rowId);
                 await this.enqueue({
                     collection: slug,
                     type: "createMany",
                     data: [row],
                     upsert: true,
-                    ...(sent ? { sent: { idempotencyKey, data: [{ ...(data as AnyRow) }] } } : {}),
-                    rollback: { rows: { [String(rowId)]: this.rawLocalRow(slug, rowId) ?? null } }
-                }, ticket);
-                this.setLocalRow(slug, rowId, row, ticket);
+                    mintedIds: providedId === undefined ? [rowId] : [],
+                    ...(sent || options?.idempotencyKey
+                        ? {
+                            sent: {
+                                idempotencyKey,
+                                data: [{ ...(data as AnyRow) }],
+                                ...(options?.onConflict?.length ? { onConflict: [...options.onConflict] } : {})
+                            }
+                        }
+                        : {})
+                }, ticket, sent);
                 this.notifyCollection(slug);
                 return row;
-            },
+            }),
 
-            updateMany: async (
+            updateMany: (
                 updates: { id: string | number; data: Partial<M> | UpdateValues<Partial<M>> }[],
                 options?: WriteOptions
-            ) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            ) => this.inLine(slug, rowIds(updates), async (ticket) => {
                 if (!Array.isArray(updates)) {
                     throw invalidBulkBody("updateMany expects an array of { id, data } entries.");
                 }
@@ -1416,15 +2322,17 @@ export class OfflineManager {
                 // later — would break the one guarantee a batch makes, that its
                 // rows land together, and would reorder writes against a row
                 // whose own create has not landed yet.
-                const anyPending = updates.some((u) => this.hasPending(slug, u.id));
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
                 let sendFailure: unknown;
-                if (this.sendsWrites() && !anyPending) {
+                await this.readQueueAhead(ticket);
+                updates = updates.map((u) => ({ id: this.currentId(slug, u.id), data: this.withCurrentIds(u.data) }));
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, rowIds(updates), updates.map((u) => u.data))) {
                     try {
+                        const sentAt = this.tick();
                         const rows = await inner.updateMany(updates, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
-                        await this.ingest(slug, rows, ticket);
+                        await this.ingestOwn(slug, rows, ticket, sentAt);
                         this.notifyCollection(slug);
                         return rows;
                     } catch (error) {
@@ -1437,25 +2345,16 @@ export class OfflineManager {
                 if (updates.some((u) => hasFieldOperation(u.data as Record<string, unknown>))) {
                     throw fieldOperationNotQueued(slug, sent ? { idempotencyKey, cause: sendFailure } : undefined);
                 }
-                const rollback: Record<string, AnyRow | null> = {};
-                const optimistic: M[] = [];
-                for (const { id, data } of updates) {
-                    const base = this.rawLocalRow(slug, id);
-                    rollback[String(id)] = base ?? null;
-                    optimistic.push(optimisticRow<M>({ ...(base ?? {}), ...(data as AnyRow) }, id));
-                }
-                await this.enqueue({
+                const rows = await this.enqueue({
                     collection: slug,
                     type: "updateMany",
                     updates: updates.map((u) => ({ id: u.id,
 data: u.data as AnyRow })),
-                    ...(sent ? { sent: { idempotencyKey } } : {}),
-                    rollback: { rows: rollback }
-                }, ticket);
-                for (const row of optimistic) this.setLocalRow(slug, row.id as string | number, row, ticket);
+                    ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {})
+                }, ticket, sent);
                 this.notifyCollection(slug);
-                return optimistic;
-            },
+                return updates.map(({ id }, i) => optimisticRow<M>(rows[i] ?? {}, id));
+            }),
 
             /**
              * Online only. Which rows a filter matches is the server's answer —
@@ -1463,38 +2362,39 @@ data: u.data as AnyRow })),
              * never applied locally or queued. The rows it updated are folded
              * into the store; a filtered delete refreshes the table.
              */
-            updateWhere: async (query: FilteredWriteParams<M>, data: Partial<M> | UpdateValues<Partial<M>>, options?: WriteOptions) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
-                this.assertOnlineForFilteredWrite(slug, "updateWhere");
-                const rows = await inner.updateWhere(query, data, options);
+            updateWhere: (query: FilteredWriteParams<M>, data: Partial<M> | UpdateValues<Partial<M>>, options?: WriteOptions) => this.inLine(slug, "any", async (ticket) => {
+                await this.readQueueAhead(ticket);
+                if (this.authorLeft(ticket)) throw accountChangedError();
+                this.assertOnlineForFilteredWrite(slug, "updateWhere", [query, data]);
+                const sentAt = this.tick();
+                const rows = await inner.updateWhere(this.withCurrentIds(query), this.withCurrentIds(data), options);
                 this.connectivity.markSuccess();
-                await this.ingest(slug, rows, ticket);
+                await this.ingestOwn(slug, rows, ticket, sentAt);
                 this.notifyCollection(slug);
                 this.scheduleRefresh(slug);
                 return rows;
-            },
+            }),
 
-            deleteWhere: async (query: FilteredWriteParams<M>, options?: WriteOptions) => {
-                await this.ensureCollection(slug);
-                this.assertOnlineForFilteredWrite(slug, "deleteWhere");
-                const deleted = await inner.deleteWhere(query, options);
+            deleteWhere: (query: FilteredWriteParams<M>, options?: WriteOptions) => this.inLine(slug, "any", async (ticket) => {
+                await this.readQueueAhead(ticket);
+                if (this.authorLeft(ticket)) throw accountChangedError();
+                this.assertOnlineForFilteredWrite(slug, "deleteWhere", query);
+                const deleted = await inner.deleteWhere(this.withCurrentIds(query), options);
                 this.connectivity.markSuccess();
                 this.scheduleRefresh(slug);
                 return deleted;
-            },
+            }),
 
-            deleteMany: async (ids: (string | number)[], options?: WriteOptions) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            deleteMany: (ids: (string | number)[], options?: WriteOptions) => this.inLine(slug, Array.isArray(ids) ? ids : [], async (ticket) => {
                 if (!Array.isArray(ids)) {
                     throw invalidBulkBody("deleteMany expects an array of ids.");
                 }
                 if (ids.length === 0) return;
-                const anyPending = ids.some((id) => this.hasPending(slug, id));
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites() && !anyPending) {
+                await this.readQueueAhead(ticket);
+                ids = ids.map((id) => this.currentId(slug, id));
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, ids)) {
                     try {
                         await inner.deleteMany(ids, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1508,28 +2408,20 @@ data: u.data as AnyRow })),
                         sent = true;
                     }
                 }
-                const rollback: Record<string, AnyRow | null> = {};
-                for (const id of ids) {
-                    rollback[String(id)] = this.rawLocalRow(slug, id) ?? null;
-                }
                 await this.enqueue({
                     collection: slug,
                     type: "deleteMany",
                     ids,
-                    ...(sent ? { sent: { idempotencyKey } } : {}),
-                    rollback: { rows: rollback }
-                }, ticket);
-                for (const id of ids) this.removeLocalRow(slug, id, ticket, false);
+                    ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {})
+                }, ticket, sent);
                 this.notifyCollection(slug);
-            },
+            }),
 
-            update: async (
+            update: (
                 id: string | number,
                 data: Partial<M> | UpdateValues<Partial<M>>,
                 options?: WriteOptions
-            ) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            ) => this.inLine(slug, [id], async (ticket) => {
                 // As in `create`: the key the edit is sent under is the key
                 // its replay is sent under, so a replay of an edit that already
                 // committed is answered from the server's record of it rather
@@ -1543,11 +2435,15 @@ data: u.data as AnyRow })),
                 // straight to a server that had never heard of the row and came
                 // back 404 — the caller's edit failing on a row they could see.
                 // Queuing keeps the order the app issued the writes in.
-                if (this.sendsWrites() && !this.hasPending(slug, id)) {
+                await this.readQueueAhead(ticket);
+                id = this.currentId(slug, id);
+                data = this.withCurrentIds(data);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, [id], data)) {
                     try {
+                        const sentAt = this.tick();
                         const row = await inner.update(id, data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
-                        await this.ingest(slug, [row], ticket);
+                        await this.ingestOwn(slug, [row], ticket, sentAt);
                         this.notifyCollection(slug);
                         return row;
                     } catch (error) {
@@ -1566,31 +2462,20 @@ data: u.data as AnyRow })),
                 if (hasFieldOperation(data as Record<string, unknown>)) {
                     throw fieldOperationNotQueued(slug, sent ? { idempotencyKey, cause: sendFailure } : undefined);
                 }
-                const base = this.rawLocalRow(slug, id);
-                // The version this edit was made against. On top of another
-                // queued write it is that write's row, which has no version
-                // until it replays — so none. A precondition the caller asked
-                // for is always kept, `onConflict` or not.
-                const ifMatch = options?.ifMatch
-                    ?? (this.onConflict && !this.hasPending(slug, id) ? this.etagFor(slug, id) : undefined);
-                await this.enqueue({
+                const [row] = await this.enqueue({
                     collection: slug,
                     type: "update",
                     id,
                     data: data as AnyRow,
-                    ...(sent ? { sent: { idempotencyKey } } : {}),
-                    ...(ifMatch ? { ifMatch } : {}),
-                    rollback: { rows: { [String(id)]: base ?? null } }
-                }, ticket);
-                const optimistic = optimisticRow<M>({ ...(base ?? {}), ...(data as AnyRow) }, id);
-                this.setLocalRow(slug, id, optimistic, ticket);
+                    ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {}),
+                    // Kept with `onConflict` or without: the caller asked for it.
+                    ...(options?.ifMatch ? { ifMatch: options.ifMatch } : {})
+                }, ticket, sent);
                 this.notifyCollection(slug);
-                return optimistic;
-            },
+                return optimisticRow<M>(row ?? {}, id);
+            }),
 
-            delete: async (id: string | number, options?: WriteOptions) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            delete: (id: string | number, options?: WriteOptions) => this.inLine(slug, [id], async (ticket) => {
                 // Keyed from the first attempt, because a delete is the write
                 // a lost answer hurts most: its replay finds the row gone and
                 // answers 404, which the queue takes for a refusal — rolling
@@ -1600,7 +2485,9 @@ data: u.data as AnyRow })),
                 // As in `update`: a delete must not overtake this row's own
                 // queued create, or it 404s and the create then lands behind
                 // it, leaving the row the caller just deleted.
-                if (this.sendsWrites() && !this.hasPending(slug, id)) {
+                await this.readQueueAhead(ticket);
+                id = this.currentId(slug, id);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, [id])) {
                     try {
                         await inner.delete(id, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1618,37 +2505,36 @@ data: u.data as AnyRow })),
                     collection: slug,
                     type: "delete",
                     id,
-                    ...(sent ? { sent: { idempotencyKey } } : {}),
-                    ...(options?.ifMatch ? { ifMatch: options.ifMatch } : {}),
-                    rollback: { rows: { [String(id)]: this.rawLocalRow(slug, id) ?? null } }
-                }, ticket);
-                this.removeLocalRow(slug, id, ticket);
+                    ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {}),
+                    ...(options?.ifMatch ? { ifMatch: options.ifMatch } : {})
+                }, ticket, sent);
                 this.notifyCollection(slug);
-            },
+            }),
 
             count: async (params?: FindParams<M>): Promise<number> => {
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
+                params = this.withCurrentIds(params);
                 if (this.connectivity.shouldAttempt()) {
                     try {
                         const n = await inner.count(params);
                         this.connectivity.markSuccess();
                         if (!this.isCurrent(ticket)) return n;
-                        if (ticket.unverified) {
-                            this.reachedUnconfirmed();
-                            const cached = await this.readCache<number>(this.countKey(slug, params));
-                            if (cached !== undefined) return Math.max(0, cached + this.pendingDelta(slug, params));
-                            throw offlineError(`No count of "${slug}" for the last user is cached, and their session is not confirmed yet.`);
+                        if (!ticket.unverified) {
+                            void this.writeCache(this.countKey(slug, params), n, this.tick());
+                            return Math.max(0, n + this.pendingDelta(slug, params));
                         }
-                        void this.writeCache(this.countKey(slug, params), n);
-                        return Math.max(0, n + this.pendingDelta(slug, params));
+                        // Counted for a visitor.
+                        this.reachedUnconfirmed();
                     } catch (error) {
-                        if (!isNetworkError(error)) throw error;
-                        this.connectivity.markFailure();
+                        if (isNetworkError(error)) this.connectivity.markFailure();
+                        else if (!this.refusedForNobody(error, ticket)) throw error;
                     }
                 }
-                const cached = await this.readCache<number>(this.countKey(slug, params));
-                if (cached !== undefined) return Math.max(0, cached + this.pendingDelta(slug, params));
+                const cached = await this.store.getCache(this.countKey(slug, params)).catch(() => undefined);
+                if (typeof cached?.value === "number") {
+                    return Math.max(0, cached.value + this.confirmedDelta(slug, params, cached.cachedAt) + this.pendingDelta(slug, params));
+                }
                 // Counting the cached rows would answer "how many rows does
                 // this device hold" under the name of "how many rows are
                 // there": 20 of 214 after a cold start, said with confidence.
@@ -1720,7 +2606,7 @@ data: u.data as AnyRow })),
         // the current user's — once it is known who that is. Before then a
         // frame is handed on as the server sent it, and kept nowhere.
         if (!isUnsupported(inner.listen)) {
-            wrapped.listen = (params, onUpdate, onError) => inner.listen(
+            wrapped.listen = (asked, onUpdate, onError) => this.follow(asked, (params) => this.withCurrentIds(params), (params) => inner.listen(
                 params,
                 (response) => {
                     const ticket = this.ticket();
@@ -1734,19 +2620,19 @@ data: u.data as AnyRow })),
                         onUpdate({ ...response, data: answer.data, meta: answer.meta });
                         return;
                     }
-                    void this.ingest(slug, response.data ?? [], ticket, isProjection(params)).then(() => {
+                    void this.takePage(slug, params, response, ticket).then((snapshot) => {
                         if (!this.isCurrent(ticket)) return;
-                        const snapshot = this.recordSnapshot(slug, params, response, ticket);
                         const answer = this.answer<M>(slug, params, snapshot);
+                        this.evictRows(slug);
                         this.notifyCollection(slug, false);
                         onUpdate({ ...response, data: answer.data, meta: answer.meta });
                     });
                 },
                 onError
-            );
+            ));
         }
         if (!isUnsupported(inner.listenById)) {
-            wrapped.listenById = (id, onUpdate, onError, options) => inner.listenById(
+            wrapped.listenById = (asked, onUpdate, onError, options) => this.follow(asked, (id) => this.currentId(slug, id), (id) => inner.listenById(
                 id,
                 (row) => {
                     const ticket = this.ticket();
@@ -1768,15 +2654,16 @@ data: u.data as AnyRow })),
                         onUpdate(row);
                         return;
                     }
-                    void this.ingest(slug, [row], ticket).then(() => {
+                    void this.ingest(slug, [row], ticket, { frame: this.readKey(slug, { id }) }).then((inDoubt) => {
                         if (!this.isCurrent(ticket)) return;
+                        if (inDoubt) this.askAgain(slug);
                         this.notifyCollection(slug, false);
                         onUpdate(this.localRow<M>(slug, id) ?? row);
                     });
                 },
                 onError,
                 options
-            );
+            ));
         }
 
         return wrapped;
@@ -1797,7 +2684,9 @@ data: u.data as AnyRow })),
      * queued delete it follows; if the queue cannot drain, the call is refused.
      */
     private wrapTrash<M extends AnyRow>(slug: string, inner: TableClient<M>): TrashClient<M> {
-        const online = async <T>(what: string, call: () => Promise<T>): Promise<T> => {
+        const online = async <T>(what: string, call: () => Promise<T>, ticket?: ScopeTicket): Promise<T> => {
+            // Syncing the queue first can be what finds another account signed in.
+            if (ticket && this.authorLeft(ticket)) throw accountChangedError();
             const message = `Offline: ${what} on the trash of "${slug}" needs the server; the trash is never cached on this device.`;
             if (!this.sendsWrites()) throw offlineError(message);
             try {
@@ -1822,7 +2711,7 @@ data: u.data as AnyRow })),
             );
         };
         const restored = async (rows: M[], ticket: ScopeTicket): Promise<void> => {
-            await this.ingest(slug, rows.filter((row) => row && typeof row === "object"), ticket);
+            await this.ingest(slug, rows.filter((row) => row && typeof row === "object"), ticket, { write: this.tick(), created: true });
             this.notifyCollection(slug);
             this.scheduleRefresh(slug);
         };
@@ -1837,8 +2726,9 @@ data: u.data as AnyRow })),
             restore: async (id: string | number, options?: RestoreOptions<M>) => {
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
+                id = this.currentId(slug, id);
                 await settleQueued("restore", [id]);
-                const row = await online("restore()", () => inner.trash.restore(id, options));
+                const row = await online("restore()", () => inner.trash.restore(id, options), ticket);
                 await restored(row ? [row] : [], ticket);
                 return row;
             },
@@ -1846,16 +2736,18 @@ data: u.data as AnyRow })),
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
                 if (!Array.isArray(ids)) throw invalidBulkBody("trash.restoreMany expects an array of ids.");
+                ids = ids.map((id) => this.currentId(slug, id));
                 await settleQueued("restore", ids);
-                const rows = await online("restoreMany()", () => inner.trash.restoreMany(ids, options));
+                const rows = await online("restoreMany()", () => inner.trash.restoreMany(ids, options), ticket);
                 await restored(rows, ticket);
                 return rows;
             },
             purge: async (id: string | number, options?: WriteOptions) => {
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
+                id = this.currentId(slug, id);
                 await settleQueued("purge", [id]);
-                await online("purge()", () => inner.trash.purge(id, options));
+                await online("purge()", () => inner.trash.purge(id, options), ticket);
                 purged([id], ticket);
             },
             purgeMany: async (ids: (string | number)[], options?: WriteOptions) => {
@@ -1863,8 +2755,9 @@ data: u.data as AnyRow })),
                 await this.ensureCollection(slug);
                 if (!Array.isArray(ids)) throw invalidBulkBody("trash.purgeMany expects an array of ids.");
                 if (ids.length === 0) return;
+                ids = ids.map((id) => this.currentId(slug, id));
                 await settleQueued("purge", ids);
-                await online("purgeMany()", () => inner.trash.purgeMany(ids, options));
+                await online("purgeMany()", () => inner.trash.purgeMany(ids, options), ticket);
                 purged(ids, ticket);
             }
         };
@@ -1882,20 +2775,23 @@ data: u.data as AnyRow })),
         options?: ObserveOptions
     ): () => void {
         let closed = false;
+        const asked = params;
         let unlisten: (() => void) | undefined;
+        const failed = onePerRefusal(onError);
 
         const observer: Observer = {
             slug,
             params,
             settled: false,
-            refresh: () => wrapped.find(params).catch(() => undefined),
+            refresh: () => wrapped.find(asked).catch(() => undefined),
             emit: () => {
                 if (closed || !this.collections.get(slug)?.ready) return;
+                const params = this.withCurrentIds(asked);
                 const result = this.answer<M>(slug, params, this.snapshotFor(slug, params));
                 // Every field the callback receives has to be in the
                 // signature, or a change to one of them is deduplicated away —
                 // a row settling from "saving" to saved is exactly that.
-                const signature = `${result.fromCache ? "c" : "s"}${result.hasPendingWrites ? "p" : "-"}`
+                const signature = `${result.fromCache ? "c" : "s"}${result.hasPendingWrites ? "p" : "-"}${result.partial ? "?" : ""}${observer.error ? "e" : ""}`
                     + this.signature(slug, result.data, result.meta.total);
                 if (observer.settled && signature === observer.signature) return;
                 observer.signature = signature;
@@ -1911,16 +2807,19 @@ data: u.data as AnyRow })),
             // Emit whatever is already local before touching the network. An
             // app that has run this query before renders instantly.
             if (this.hasLocalAnswer(this.collections.get(slug), slug, params)) observer.emit();
+            const asOf = this.tick();
             try {
                 await wrapped.find(params);
                 observer.error = undefined;
             } catch (error) {
-                observer.error = error as Error;
                 if (closed) return;
+                // Realtime may have answered the query while the read failed.
+                const answered = this.isAnsweredSince(slug, this.readKey(slug, observer), asOf);
+                observer.error = answered ? undefined : error as Error;
                 // A read that found nothing locally has nothing to emit, so the
                 // failure is all the app gets.
                 if (!observer.settled) {
-                    onError?.(error as Error);
+                    failed.read(error as Error);
                     return;
                 }
             }
@@ -1928,17 +2827,15 @@ data: u.data as AnyRow })),
         })();
 
         if (options?.realtime !== false && !isUnsupported(inner.listen)) {
-            unlisten = inner.listen(params, (response) => {
+            unlisten = this.follow(asked, (params) => this.withCurrentIds(params), (params) => inner.listen(params, (response) => {
+                failed.answered();
                 // Whose rows these are is not known yet — or not confirmed,
                 // and the socket has no credentials. The observer reads the
                 // query itself once it is.
                 const ticket = this.ticket();
                 if (!ticket || ticket.unverified) return;
-                void this.ingest(slug, response.data ?? [], ticket, isProjection(params)).then(() => {
-                    this.recordSnapshot(slug, params, response, ticket);
-                    this.notifyCollection(slug, false);
-                });
-            }, onError);
+                void this.takePage(slug, params, response, ticket).then(() => this.notifyCollection(slug, false));
+            }, failed.live));
         }
 
         return () => {
@@ -1961,11 +2858,17 @@ data: u.data as AnyRow })),
         const read = byIdRead(options);
         let closed = false;
         let unlisten: (() => void) | undefined;
+        const failed = onePerRefusal(onError);
+        const asked = id;
         /** The server's row when it has no `id` to be kept under (see {@link hasId}). */
         let unkept: { row: M; ticket: ScopeTicket } | undefined;
+        /** When realtime last said something of it ({@link clock}). */
+        let heardAt = 0;
         const load = async (): Promise<void> => {
             const ticket = this.ticket() ?? await this.nextTicket();
-            const row = await wrapped.findById(id, read);
+            const asOf = this.tick();
+            const row = await wrapped.findById(asked, read);
+            if (heardAt > asOf) return;
             unkept = row !== undefined && !hasId(row) ? { row, ticket } : undefined;
         };
         const observer: Observer = {
@@ -1975,6 +2878,7 @@ data: u.data as AnyRow })),
             refresh: () => load().then(() => observer.emit(), () => undefined),
             emit: () => {
                 if (closed || !this.collections.get(slug)?.ready) return;
+                const id = this.currentId(slug, asked);
                 const live = unkept && this.isCurrent(unkept.ticket) ? unkept.row : undefined;
                 if (live) {
                     const signature = JSON.stringify(live);
@@ -2001,13 +2905,13 @@ data: u.data as AnyRow })),
         void (async () => {
             await this.ensureCollection(slug);
             if (closed) return;
-            if (this.localRow<M>(slug, id) !== undefined) observer.emit();
+            if (this.localRow<M>(slug, this.currentId(slug, asked)) !== undefined) observer.emit();
             try {
                 await load();
             } catch (error) {
                 if (closed) return;
                 if (!observer.settled) {
-                    onError?.(error as Error);
+                    failed.read(error as Error);
                     return;
                 }
             }
@@ -2015,11 +2919,15 @@ data: u.data as AnyRow })),
         })();
 
         if (options?.realtime !== false && !isUnsupported(inner.listenById)) {
-            unlisten = inner.listenById(id, (row) => {
+            unlisten = this.follow(asked, (id) => this.currentId(slug, id), (id) => inner.listenById(id, (row) => {
+                failed.answered();
                 // As in `observe`: before the scope is known, the observer's
                 // own read is what fills it in.
                 const ticket = this.ticket();
                 if (!ticket || ticket.unverified) return;
+                heardAt = this.tick();
+                const key = this.readKey(slug, { id });
+                if (!row || hasId(row)) this.noteFrame(slug, key, row ? [row] : [], outlineOf(row ? [row] : []), { about: String(id) });
                 if (!row) {
                     unkept = undefined;
                     if (!this.hasPending(slug, id)) this.removeLocalRow(slug, id, ticket, true);
@@ -2031,8 +2939,11 @@ data: u.data as AnyRow })),
                     observer.emit();
                     return;
                 }
-                void this.ingest(slug, [row], ticket).then(() => this.notifyCollection(slug, false));
-            }, onError, read);
+                void this.ingest(slug, [row], ticket, { frame: key }).then((inDoubt) => {
+                    this.notifyCollection(slug, false);
+                    if (inDoubt) this.askAgain(slug);
+                });
+            }, failed.live, read));
         }
 
         return () => {
@@ -2075,6 +2986,7 @@ data: u.data as AnyRow })),
     private revalidateAll(): void {
         for (const slug of this.observers.keys()) {
             this.notifyCollection(slug, false);
+            this.collections.get(slug)?.owed.clear();
             this.scheduleRefresh(slug);
         }
     }
@@ -2084,14 +2996,7 @@ data: u.data as AnyRow })),
     private collectionState(slug: string): CollectionState {
         let state = this.collections.get(slug);
         if (!state) {
-            state = {
-                rows: new Map(),
-                snapshots: new Map(),
-                fresh: new Set(),
-                freshRows: new Set(),
-                absent: new Set(),
-                ready: false
-            };
+            state = emptyCollection(false);
             this.collections.set(slug, state);
         }
         return state;
@@ -2105,27 +3010,33 @@ data: u.data as AnyRow })),
             const scope = this.scope;
             state.loaded = (async () => {
                 await this.ensureQueueLoaded();
-                const [rows, snapshots, absent] = await Promise.all([
-                    this.store.listCacheEntries(`${scope}|row|${slug}|`).catch(() => []),
-                    this.store.listCacheEntries(`${scope}|q|${slug}|`).catch(() => []),
-                    this.store.listCache(`${scope}|abs|${slug}|`).catch(() => [])
+                const [rows, snapshots, absent, confirmed, counts] = await Promise.all([
+                    stubbornly(() => this.store.listCacheEntries(`${scope}|row|${slug}|`)).catch(() => []),
+                    stubbornly(() => this.store.listCacheEntries(`${scope}|q|${slug}|`)).catch(() => []),
+                    stubbornly(() => this.store.listCache(`${scope}|abs|${slug}|`)).catch(() => []),
+                    this.readConfirmed(scope, slug).catch(() => new Map<string, ConfirmedWrite[]>()),
+                    stubbornly(() => this.store.listCacheEntries(`${scope}|count|${slug}|`)).catch(() => []),
+                    this.loadRenumberedRows(this.currentTicket())
                 ]);
                 // A scope switch mid-load must not graft the previous user's
                 // rows onto the new one.
                 if (this.scope !== scope || this.collections.get(slug) !== state) return;
-                for (const entry of rows) {
-                    const row = entry.value as AnyRow | undefined;
-                    if (!row || row.id === undefined || row.id === null) continue;
-                    state.rows.set(String(row.id), {
-                        row: hydrateRow(row),
-                        cachedAt: entry.cachedAt,
-                        rev: ++this.revCounter
-                    });
+                for (const [key, stored] of this.withQueuedWrites(slug, rows)) {
+                    state.rows.set(key, { ...stored, rev: ++this.revCounter, created: this.isLocallyCreated(slug, key) });
                 }
-                for (const entry of snapshots) {
+                for (const entry of oldestFirst(snapshots)) {
                     const key = entry.key.slice(`${scope}|q|${slug}|`.length);
-                    if (entry.value) state.snapshots.set(key, readSnapshot(entry.value));
+                    if (entry.value) state.snapshots.set(key, this.placed(readSnapshot(entry.value)));
                 }
+                // The changes every answer has by now are done with. Only here,
+                // where all that any tab has stored was just read.
+                const oldest = Math.min(...[...state.snapshots.values()].map(({ asOf }) => asOf ?? 0), ...counts.map(({ cachedAt }) => cachedAt));
+                const over: string[] = [];
+                for (const [key, writes] of confirmed) {
+                    if (writes[writes.length - 1].asOf <= oldest) over.push(key);
+                    else if (!state.confirmed.has(key)) state.confirmed.set(key, writes);
+                }
+                if (over.length > 0) void this.deleteCache(over.map((key) => this.confirmedKey(slug, key)));
                 for (const entry of absent) {
                     state.absent.add(entry.key.slice(`${scope}|abs|${slug}|`.length));
                 }
@@ -2151,9 +3062,10 @@ data: u.data as AnyRow })),
      * With a snapshot, the server's own page — its ids, order and total — is
      * the skeleton, and the local rows fill it in: rows deleted locally drop
      * out, rows edited locally show the edit, and rows *created* locally join
-     * the first page if they match. Without one, the query is evaluated
-     * outright over every cached row, which is the best that can be done for a
-     * query the server has never answered here.
+     * the first page if they match — whether the server has yet to hear of it
+     * or has confirmed it since it gave that page. Without one, the query is
+     * evaluated outright over every cached row, which is the best that can be
+     * done for a query the server has never answered here.
      */
     private answer<M extends AnyRow>(
         slug: string,
@@ -2200,7 +3112,7 @@ data: u.data as AnyRow })),
             }
             // A local edit that moves a row out of its own filter should take
             // it off the list, exactly as a refetch would.
-            if (exact && this.hasPending(slug, key) && !matchesParams(entry.row, params)) {
+            if (exact && this.isNewerThan(slug, key, snapshot) && !matchesParams(entry.row, params)) {
                 removed++;
                 continue;
             }
@@ -2208,16 +3120,16 @@ data: u.data as AnyRow })),
             seen.add(key);
         }
 
-        // Rows the server has never seen belong on the first page of a
-        // matching query. Injecting them into *every* page would show the same
-        // new row once per page.
+        // Rows the server had not seen when it answered belong on the first
+        // page of a matching query. Injecting them into *every* page would
+        // show the same new row once per page.
         let added = 0;
         if (exact && isFirstPage(params, snapshot)) {
             for (const [key, entry] of state.rows) {
-                if (seen.has(key) || !this.hasPending(slug, key)) continue;
-                if (!this.isLocallyCreated(slug, key) && !this.movedIntoFilter(slug, key, params)) continue;
+                if (seen.has(key) || !this.joinsPage(slug, key, params, snapshot)) continue;
                 if (!matchesParams(entry.row, params)) continue;
                 rows.push(entry.row as M);
+                seen.add(key);
                 added++;
             }
         }
@@ -2243,16 +3155,19 @@ data: u.data as AnyRow })),
         const sorted = Boolean(params?.orderBy && orderIsLocal);
         if (sorted && (added > 0 || !isInOrder(rows, params?.orderBy))) sortRows(rows, params?.orderBy);
 
-        const total = Math.max(rows.length, snapshot.total - removed + added);
+        const elsewhere = this.movedElsewhere(slug, params, snapshot, seen);
         const page = fitToLimit(rows, snapshot.limit, added, sorted);
+        const counted = this.countedInFrame(slug, snapshot, rows, sorted ? page : []);
+        const total = Math.max(rows.length - counted, snapshot.total - removed + added - counted + elsewhere);
         return {
             data: page,
-            meta: answerMeta(snapshot, total, page.length < rows.length),
+            meta: answerMeta(snapshot, total, page.length < rows.length - counted, elsewhere < 0 ? page.length : undefined),
             fromCache,
             hasPendingWrites: rows.some((row) => this.hasPending(slug, row.id as string | number)),
             // Not the page that was asked for if either the membership
-            // decision or the order could not be reproduced here.
-            partial: !exact || !orderIsLocal
+            // decision or the order could not be reproduced here, or a row
+            // that was never served here may belong on it by now.
+            partial: !exact || !orderIsLocal || this.mayMissRow(slug, params, snapshot, page)
         };
     }
 
@@ -2283,11 +3198,16 @@ data: u.data as AnyRow })),
         for (const row of served) {
             const key = row.id === undefined || row.id === null ? undefined : String(row.id);
             if (key !== undefined) seen.add(key);
-            if (key === undefined || !this.hasPending(slug, key)) {
+            if (key === undefined || !this.isNewerThan(slug, key, snapshot)) {
                 rows.push(row);
                 continue;
             }
             const local = state.rows.get(key)?.row;
+            // Merely evicted: what the server served is the last word held.
+            if (!local && !state.absent.has(key) && !this.hasPending(slug, key)) {
+                rows.push(row);
+                continue;
+            }
             if (!local || (exact && !matchesParams(local, params))) {
                 removed++;
                 continue;
@@ -2302,14 +3222,14 @@ data: u.data as AnyRow })),
             const placeable = !params?.distinct
                 && (normalizeOrderBy(params?.orderBy) ?? []).every(([field]) => shape.includes(field));
             for (const [key, entry] of state.rows) {
-                if (seen.has(key) || !this.hasPending(slug, key)) continue;
-                if (!this.isLocallyCreated(slug, key) && !this.movedIntoFilter(slug, key, params)) continue;
+                if (seen.has(key) || !this.joinsPage(slug, key, params, snapshot)) continue;
                 if (!matchesParams(entry.row, params)) continue;
                 if (!placeable) {
                     unplaced = true;
                     continue;
                 }
                 rows.push(pick(entry.row, shape));
+                seen.add(key);
                 added++;
             }
         }
@@ -2317,22 +3237,28 @@ data: u.data as AnyRow })),
         const sorted = Boolean(added > 0 && params?.orderBy && orderIsLocal);
         if (sorted) sortRows(rows, params!.orderBy!);
         const page = fitToLimit(rows, snapshot.limit, added, sorted);
+        const elsewhere = this.movedElsewhere(slug, params, snapshot, seen);
+        const counted = this.countedInFrame(slug, snapshot, rows, sorted ? page : []);
+        const total = Math.max(rows.length - counted, snapshot.total - removed + added - counted + elsewhere);
 
         return {
             data: page as M[],
-            meta: answerMeta(snapshot, Math.max(rows.length, snapshot.total - removed + added), page.length < rows.length),
+            meta: answerMeta(snapshot, total, page.length < rows.length - counted, elsewhere < 0 ? page.length : undefined),
             fromCache,
             hasPendingWrites: rows.some((row) => row.id !== undefined && row.id !== null
                 && this.hasPending(slug, row.id as string | number)),
-            partial: !exact || !orderIsLocal || unplaced
+            partial: !exact || !orderIsLocal || unplaced || this.mayMissRow(slug, params, snapshot, page)
         };
     }
 
-    private localFind<M extends AnyRow>(slug: string, params?: FindParams): LiveResult<M> {
+    /** Answer from this device a read that was made at `asOf`. */
+    private localFind<M extends AnyRow>(slug: string, params?: FindParams, asOf = this.tick()): LiveResult<M> {
         const state = this.collections.get(slug);
         const snapshot = this.snapshotFor(slug, params);
-        // However recent it looks, this answer did not come from the server.
-        state?.fresh.delete(buildQueryString(params));
+        // However recent it looks, this answer did not come from the server;
+        // unless the server has answered a later read meanwhile.
+        const key = buildQueryString(params);
+        if (!this.isAnsweredSince(slug, key, asOf)) state?.fresh.delete(key);
         if (!snapshot && !this.hasLocalAnswer(state, slug, params)) {
             throw offlineError(`Offline: no cached data for "${slug}".`);
         }
@@ -2394,8 +3320,8 @@ data: u.data as AnyRow })),
         if (!this.isCurrent(ticket)) return;
         const state = this.collectionState(slug);
         const key = String(id);
-        const cachedAt = Date.now();
-        state.rows.set(key, { row: { ...row }, cachedAt, rev: ++this.revCounter });
+        const cachedAt = this.now();
+        state.rows.set(key, { row: { ...row }, cachedAt, rev: ++this.revCounter, created: this.isLocallyCreated(slug, key) });
         state.freshRows.delete(key);
         this.forgetTombstone(slug, key);
         void this.writeCache(this.rowKey(slug, key), dehydrateRow(row), cachedAt);
@@ -2408,24 +3334,94 @@ data: u.data as AnyRow })),
      * it, opening a deleted row while offline would report a missing local
      * database instead of a missing row.
      */
-    private removeLocalRow(slug: string, id: string | number, ticket: ScopeTicket, known = false): void {
+    private removeLocalRow(
+        slug: string,
+        id: string | number,
+        ticket: ScopeTicket,
+        known = false,
+        asOf = this.tick(true),
+        before: AnyRow | null | undefined = this.collections.get(slug)?.rows.get(String(id))?.row
+    ): void {
         if (!this.isCurrent(ticket)) return;
         // "The server says it is gone" is not something a request with no
         // credentials can say.
         if (known && ticket.unverified) return;
         const state = this.collectionState(slug);
         const key = String(id);
-        const existed = state.rows.delete(key);
+        state.rows.delete(key);
         state.etags?.delete(key);
         if (known) {
             state.absent.add(key);
             state.freshRows.add(key);
+            this.noteRow(state, key, { asOf, time: this.now() });
+            const { key: confirmedKey, entry } = this.noteConfirmed(slug, state, key, asOf, before);
+            void this.writeCache(confirmedKey, entry.value);
             void this.writeCache(this.absentKey(slug, key), true);
             this.capTombstones(slug);
         } else {
             state.freshRows.delete(key);
         }
-        if (existed) void this.deleteCache([this.rowKey(slug, key)]);
+        // Held here or not: the tab that stored it may be another.
+        void this.deleteCache([this.rowKey(slug, key)]);
+    }
+
+    /**
+     * Take a read's word that a row is not there — unless a queued write is to
+     * recreate it, or it has been heard of since the read was sent, which is
+     * what the answer says.
+     */
+    private takeAbsence(slug: string, id: string | number, ticket: ScopeTicket, asOf: number): boolean {
+        if (this.hasPending(slug, id)) return false;
+        const state = this.collectionState(slug);
+        const key = String(id);
+        if (state.rows.has(key) && (state.news.get(key)?.asOf ?? 0) > asOf) return true;
+        this.removeLocalRow(slug, id, ticket, true, asOf);
+        return false;
+    }
+
+    /** Keep the server's answer about one row, or answer that something newer is known. */
+    private async takeRow(slug: string, id: string | number, row: AnyRow | undefined, ticket: ScopeTicket, asOf: number): Promise<boolean> {
+        const overtaken = row
+            ? await this.ingest(slug, [row], ticket, { read: asOf })
+            : this.takeAbsence(slug, id, ticket, asOf);
+        if (!overtaken && this.isCurrent(ticket)) {
+            this.confirmAgainstFrames(slug, new Map([[String(id), row]]), { key: this.readKey(slug, { id }), page: outlineOf(row ? [row] : []) });
+        }
+        return overtaken;
+    }
+
+    private noteRow(state: CollectionState, key: string, news: RowNews): void {
+        const known = state.news.get(key);
+        // Set anew, so the map stays in the order the news came and gives up
+        // the oldest: only a read still on its way can be older than it.
+        state.news.delete(key);
+        state.news.set(key, {
+            ...news,
+            asOf: Math.max(known?.asOf ?? 0, news.asOf),
+            written: news.written ?? known?.written
+        });
+        if (state.news.size <= Math.max(this.maxCachedRows, 1_000)) return;
+        for (const oldest of state.news.keys()) {
+            state.news.delete(oldest);
+            break;
+        }
+    }
+
+    /**
+     * Whether something else may be newer than what `source` says of a row: it
+     * was heard of since a read was sent, or a write was. A frame has no time
+     * of its own. One that brings back a deleted row, undoes a write just made
+     * here, or differs from what another subscription just said may have been
+     * overtaken on its way.
+     */
+    private isInDoubt(state: CollectionState, key: string, source: RowSource): boolean {
+        const known = state.news.get(key);
+        if ("read" in source) return (known?.asOf ?? 0) > source.read;
+        if ("write" in source) return (known?.asOf ?? 0) > source.write;
+        if (!state.rows.has(key)) return true;
+        const now = this.now();
+        return (known?.written ?? 0) > now - FRAME_DELAY_MS
+            || (known !== undefined && known.frame !== source.frame && known.time > now - FRAMES_APART_MS);
     }
 
     private forgetTombstone(slug: string, key: string): void {
@@ -2448,24 +3444,53 @@ data: u.data as AnyRow })),
      * stored as one, it replaced the full row every other query reads and
      * wrote the narrowed copy to disk, so a list lost its columns because a
      * dropdown elsewhere asked for titles.
+     *
+     * Where something newer may be known of a row that `source` contradicts
+     * ({@link isInDoubt}), a read is not taken; a write is, being what the user
+     * just did, and so is a frame, which mostly is the newer one. Answers
+     * whether there was any such row: what is right is then the server's to say.
      */
-    private async ingest(slug: string, rows: AnyRow[], ticket: ScopeTicket, projection = false): Promise<void> {
-        if (rows.length === 0 || !this.isCurrent(ticket) || ticket.unverified) return;
+    private async ingest(
+        slug: string,
+        rows: AnyRow[],
+        ticket: ScopeTicket,
+        source: RowSource,
+        projection = false
+    ): Promise<boolean> {
+        if (rows.length === 0 || !this.isCurrent(ticket) || ticket.unverified) return false;
+        const asOf = "read" in source ? source.read : this.tick("write" in source);
+        let doubted = false;
         const state = await this.ensureCollection(slug);
-        if (!this.isCurrent(ticket)) return;
-        const cachedAt = Date.now();
+        if (!this.isCurrent(ticket)) return false;
+        const cachedAt = this.now();
         const writes: { key: string; entry: { value: unknown; cachedAt: number } }[] = [];
         const deletes: string[] = [];
         for (const raw of rows) {
             if (!raw || raw.id === undefined || raw.id === null) continue;
             const key = String(raw.id);
-            this.noteETag(state, key, raw);
             const existing = state.rows.get(key);
-            if (projection && !existing) continue;
             const base = projection && existing ? { ...existing.row, ...raw } : { ...raw };
             const merged = this.hasPending(slug, key)
                 ? this.applyPendingToRow(slug, key, base)
                 : base;
+            if (merged !== undefined && this.isInDoubt(state, key, source)
+                && (existing ? contradicts(existing.row, merged) : state.absent.has(key))) {
+                doubted = true;
+                if ("read" in source) continue;
+            }
+            this.noteETag(state, key, raw);
+            if ("write" in source) {
+                // Heard of since the write was sent, the row held may have it already.
+                const before = this.isInDoubt(state, key, source) ? undefined : existing?.row;
+                writes.push(this.noteConfirmed(slug, state, key, asOf, before ?? (source.created ? null : undefined)));
+            }
+            if (projection && !existing) continue;
+            this.noteRow(state, key, {
+                asOf,
+                time: cachedAt,
+                ...("frame" in source ? { frame: source.frame } : {}),
+                ...("write" in source ? { written: cachedAt } : {})
+            });
             if (merged === undefined) {
                 // A queued delete says this row is gone; do not resurrect it.
                 state.rows.delete(key);
@@ -2484,7 +3509,231 @@ data: u.data as AnyRow })),
         }
         if (writes.length > 0) void this.store.setCacheMany(writes).catch(() => undefined);
         if (deletes.length > 0) void this.deleteCache(deletes);
-        this.evictRows(slug);
+        // Not these: whoever asked for them has yet to be answered with them.
+        this.evictRows(slug, new Set(rows.map((row) => String(row?.id))));
+        return doubted;
+    }
+
+    /** Keep the rows a write sent at `sentAt` came to. */
+    private async ingestOwn(slug: string, rows: AnyRow[], ticket: ScopeTicket, sentAt: number, created = false): Promise<void> {
+        if (await this.ingest(slug, rows, ticket, { write: sentAt, created })) this.askAgain(slug);
+    }
+
+    /**
+     * Keep the server's answer to a query, and return the one to show: this, or
+     * the one held if that is newer. A frame has no `sentAt`.
+     */
+    private async takePage(
+        slug: string,
+        params: FindParams | undefined,
+        result: FindResult<AnyRow>,
+        ticket: ScopeTicket,
+        sentAt?: number
+    ): Promise<QuerySnapshot> {
+        const key = buildQueryString(params);
+        const asOf = sentAt ?? this.tick();
+        const source = sentAt === undefined ? { frame: key } : { read: sentAt };
+        // Rows only an older answer has may be the ones that have left since.
+        const newest = !this.isAnsweredSince(slug, key, asOf);
+        const rows = result.data ?? [];
+        const doubted = newest && await this.ingest(slug, rows, ticket, source, isProjection(params));
+        const snapshot = this.recordSnapshot(slug, params, result, ticket, asOf, sentAt === undefined);
+        if (newest && this.isCurrent(ticket) && !ticket.unverified) {
+            const page = outlineOf(rows, result.meta?.total);
+            if (sentAt === undefined) this.noteFrame(slug, key, rows, page, { asOf, doubted });
+            else this.confirmAgainstFrames(slug, rowsById(rows), { key, page: this.shownOf(slug, key, snapshot) });
+        }
+        // A frame's rows are on other screens as well by now.
+        if (doubted || (sentAt === undefined && this.lacksWrite(slug, params, snapshot))) this.askAgain(slug, sentAt === undefined ? undefined : key);
+        return snapshot;
+    }
+
+    /**
+     * Whether a frame lacks a row written here that would be in it: it was
+     * overtaken on its way, or somebody else has taken the row out again. A
+     * full page says so of a row that its order puts before the last one it
+     * has; any other may be on a later page.
+     */
+    private lacksWrite(slug: string, params: FindParams | undefined, snapshot: QuerySnapshot): boolean {
+        const state = this.collections.get(slug);
+        if (!state || !isExactlyEvaluable(params) || !isFirstPage(params, snapshot)) return false;
+        const has = new Set(snapshot.ids.map(String));
+        const full = snapshot.ids.length >= snapshot.limit;
+        const last = full ? state.rows.get(String(snapshot.ids.at(-1)))?.row : undefined;
+        /** By the order the list puts it in, ties too: what it shows is what the frame is to agree with. */
+        const isBeforeLast = (row: AnyRow) => last !== undefined && params?.orderBy !== undefined
+            && isLocallySortable([row, last], params.orderBy) && sortRows([last, row], params.orderBy)[0] === row;
+        return [...state.confirmed.keys()].some((key) => {
+            const row = state.rows.get(key)?.row;
+            return row !== undefined && !has.has(key) && !this.hasPending(slug, key)
+                && this.joinsPage(slug, key, params, snapshot) && matchesParams(row, params) && (!full || isBeforeLast(row));
+        });
+    }
+
+    /**
+     * What a list on screen comes to with `snapshot`, but for what is still
+     * queued: with a row created elsewhere that realtime said is gone before
+     * this tab heard of it, or that a read then on its way had counted already.
+     */
+    private shownOf(slug: string, key: string, snapshot: QuerySnapshot): PageOutline {
+        const observer = this.hasPendingIn(slug) ? undefined : this.observerOf(slug, key);
+        const { ids, rows, total } = snapshot;
+        if (!observer || observer.id !== undefined) return outlineOf(rows ?? ids.map((id) => ({ id })), total);
+        const { data, meta } = this.answer(slug, observer.params, snapshot);
+        return outlineOf(data, meta.total);
+    }
+
+    private noteFrame(slug: string, key: string, rows: readonly AnyRow[], page: PageOutline, more: Pick<LiveFrame, "about" | "asOf" | "doubted">): void {
+        const { frames } = this.collectionState(slug);
+        const before = frames.get(key);
+        if (before) this.cancelConfirm(before);
+        frames.delete(key);
+        if (!this.observerOf(slug, key)) return;
+        frames.set(key, { ...more, rows: rowsById(rows), page, asked: new Set(), confirming: false });
+    }
+
+    private cancelConfirm(frame: LiveFrame): void {
+        if (!frame.timer) return;
+        clearTimeout(frame.timer);
+        this.repeatTimers.delete(frame.timer);
+        frame.timer = undefined;
+    }
+
+    /**
+     * Have what is on screen read once more where a read differs from what
+     * realtime last said of it, and realtime does not follow.
+     *
+     * It mostly does, within moments. But of a row created and deleted at once,
+     * or a value changed and changed back, it says nothing: the query reads as
+     * it did when the server last sent it. A read made in between had it, and
+     * it stayed on screen.
+     *
+     * Once per difference, and never for what the second read says: where a
+     * hook makes the two differ for good, no number of reads would settle it.
+     * A row that is `undefined` is gone; `read` is the read they are all of, its
+     * page as the list shows it ({@link shownOf}), `stored` where another tab
+     * made it and `rows` is what is new here.
+     */
+    private confirmAgainstFrames(
+        slug: string,
+        rows: ReadonlyMap<string, AnyRow | undefined>,
+        read?: { key: string; page: PageOutline; stored?: true }
+    ): void {
+        const frames = this.collections.get(slug)?.frames;
+        if (!frames || (read && frames.get(read.key)?.confirming)) return;
+        for (const [key, frame] of frames) {
+            const differs: unknown[] = [...rows].filter(([id, row]) => {
+                const live = frame.rows.get(id);
+                if (!live) return row !== undefined && frame.about === id;
+                return row === undefined || contradicts(live, row);
+            });
+            if (read?.key === key) {
+                const { ids, total } = read.page;
+                if (ids !== frame.page.ids) differs.push(ids);
+                if (total !== undefined && frame.page.total !== undefined && total !== frame.page.total) differs.push(total);
+                if (differs.length === 0 && !read.stored) {
+                    // Whatever it was, it has passed.
+                    this.cancelConfirm(frame);
+                    frame.asked.clear();
+                    // The same answer, so what it shows of a write holds for both.
+                    frame.asOf = this.collections.get(slug)?.answersAsOf.get(key);
+                    frame.doubted = false;
+                }
+            }
+            if (differs.length === 0) continue;
+            const difference = JSON.stringify(differs);
+            if (frame.asked.has(difference)) continue;
+            frame.asked.add(difference);
+            this.confirmLater(slug, key, frame);
+        }
+    }
+
+    private confirmLater(slug: string, key: string, frame: LiveFrame): void {
+        const { frames } = this.collectionState(slug);
+        if (frame.timer || this.disposed) return;
+        const timer = setTimeout(() => {
+            this.repeatTimers.delete(timer);
+            frame.timer = undefined;
+            if (this.collections.get(slug)?.frames.get(key) !== frame) return;
+            const observer = this.observerOf(slug, key);
+            if (!observer) {
+                frames.delete(key);
+                return;
+            }
+            // Back online, everything on screen is read again.
+            if (!this.connectivity.shouldAttempt()) return;
+            frame.confirming = true;
+            void observer.refresh().then(() => { frame.confirming = false; });
+        }, CONFIRM_AFTER_MS);
+        unref(timer);
+        frame.timer = timer;
+        this.repeatTimers.add(timer);
+    }
+
+    /** Whether a read that failed like this may well succeed later. */
+    private isPassing(error: unknown): boolean {
+        return isRetryableError(error) || verdictOn(error, this.scope === SIGNED_OUT_SCOPE) === "unavailable";
+    }
+
+    /** A read of what is on screen failed, or was not worth sending: it is made with the next retry. */
+    private oweRead(slug: string, key: string, asOf: number, error?: unknown): void {
+        const state = this.collectionState(slug);
+        // One that was overtaken is being repeated as it is.
+        if (!this.autoSync || state.overtaken.has(key) || !this.observerOf(slug, key)) return;
+        state.owed.set(key, asOf);
+        if (error !== undefined && !isNetworkError(error) && !this.connectivity.retryScheduled()) this.connectivity.deferRetry(retryAfterMs(error));
+        this.ensureReplay();
+    }
+
+    /**
+     * The reads on screen that wait for the server to be well: those that
+     * failed, or every one while it cannot be reached, since they are all made
+     * again when it can.
+     */
+    private readsOwed(): { slug: string; key: string; observer: Observer }[] {
+        if (this.scopeHold || this.unverified) return [];
+        const offline = !this.connectivity.isOnline();
+        const reads = new Map<string, { slug: string; key: string; observer: Observer }>();
+        for (const [slug, observers] of this.observers) {
+            const owed = this.collections.get(slug)?.owed;
+            if (!offline && !owed?.size) continue;
+            for (const observer of observers) {
+                const key = this.readKey(slug, observer);
+                if (offline || owed?.has(key)) reads.set(`${slug}|${key}`, { slug, key, observer });
+            }
+        }
+        return [...reads.values()];
+    }
+
+    /** The wait is over: what is queued is sent, and what is owed to the screen is read. */
+    private async retryDue(): Promise<void> {
+        const { failures } = this.connectivity;
+        if (this.scopeHold || this.unverified || this.canSend()) await this.sync().catch(() => undefined);
+        if (this.disposed) return;
+        if (this.connectivity.isOnline()) await Promise.all(this.readsOwed().map(({ observer }) => observer.refresh()));
+        else if (this.connectivity.failures === failures) {
+            // One is enough to find out whether it is worth asking for the rest.
+            for (const { slug, key, observer } of this.readsOwed()) {
+                // For this read alone: with none to make, a queued write's wait stands.
+                this.connectivity.allowAttempt();
+                if (!this.connectivity.shouldAttempt()) break;
+                await observer.refresh();
+                if (this.connectivity.failures !== failures) break;
+                // Refused is answered too.
+                const state = this.collections.get(slug);
+                if (this.observerOf(slug, key) && !state?.owed.has(key) && !state?.overtaken.has(key)) this.connectivity.markSuccess();
+                if (this.connectivity.isOnline()) break;
+            }
+        }
+        if (this.readsOwed().length > 0 && !this.connectivity.retryScheduled()) this.connectivity.deferRetry();
+    }
+
+    private observerOf(slug: string, key: string): Observer | undefined {
+        return [...this.observers.get(slug) ?? []].find((observer) => this.readKey(slug, observer) === key);
+    }
+
+    private isAnsweredSince(slug: string, key: string, asOf: number): boolean {
+        return (this.collections.get(slug)?.answersAsOf.get(key) ?? 0) > asOf;
     }
 
     /**
@@ -2506,42 +3755,89 @@ data: u.data as AnyRow })),
                 if (op.mutationId === afterMutationId) skipping = false;
                 continue;
             }
-            if (op.collection !== slug) continue;
-            if (op.type === "createMany") {
-                const match = (op.data as AnyRow[] | undefined)?.find((r) => String(r.id) === idKey);
-                if (match) row = { ...match };
-                continue;
-            }
-            // The bulk verbs name their rows in a list rather than in `id`,
-            // and were skipped here — so a server row arriving before the
-            // replay (a realtime frame, a refetch) put back what an offline
-            // bulk edit had changed, and a row deleted in bulk.
-            if (op.type === "updateMany") {
-                const update = op.updates?.find((u) => String(u.id) === idKey);
-                if (update) row = { ...(row ?? {}), ...update.data, id: update.id };
-                continue;
-            }
-            if (op.type === "deleteMany") {
-                if (op.ids?.some((id) => String(id) === idKey)) row = undefined;
-                continue;
-            }
-            if (op.id === undefined || String(op.id) !== idKey) continue;
-            if (op.type === "create") row = { ...(op.data as AnyRow) };
-            else if (op.type === "update") row = { ...(row ?? {}), ...(op.data as AnyRow), id: op.id };
-            else if (op.type === "delete") row = undefined;
+            row = this.afterWrite(op, slug, idKey, row);
         }
         return row;
+    }
+
+    /**
+     * A table's stored rows with every queued write on top. The queue is what
+     * was promised, and the stored rows can lack a write in it: the page
+     * closed, or the storage was full, after the write was queued and before
+     * its row was stored; or two tabs edited one row, and the last to store it
+     * left out the other's edit.
+     */
+    private withQueuedWrites(slug: string, stored: readonly OfflineCacheRecord[]): Map<string, Omit<RowEntry, "rev">> {
+        const rows = new Map<string, Omit<RowEntry, "rev">>();
+        for (const { value, cachedAt } of stored) {
+            const row = value as AnyRow | undefined;
+            if (row && row.id !== undefined && row.id !== null) rows.set(String(row.id), { row: hydrateRow(row), cachedAt });
+        }
+        const put = (key: string, row: AnyRow | undefined, op: PendingMutation) => {
+            const id = this.currentId(slug, key);
+            // Created by a replay that was cut short: still queued, and there
+            // already under the id the server gave it.
+            if (String(id) !== key) {
+                rows.delete(key);
+                if (row && !rows.has(String(id))) rows.set(String(id), { row: { ...row, id }, cachedAt: op.queuedAt });
+            } else if (row) rows.set(key, { row, cachedAt: rows.get(key)?.cachedAt ?? op.queuedAt });
+            else rows.delete(key);
+        };
+        for (const queued of this.queue) {
+            if (queued.collection !== slug) continue;
+            const op = this.withServerIds(queued);
+            if (op.type === "createMany") {
+                for (const row of (op.data as AnyRow[] | undefined) ?? []) put(String(row.id), { ...row }, op);
+                continue;
+            }
+            for (const key of this.idsOf(op)) {
+                const before = rows.get(key)?.row ?? op.rollback?.rows?.[key] ?? undefined;
+                put(key, this.afterWrite(op, slug, key, before), op);
+            }
+        }
+        return rows;
+    }
+
+    /** A row, or its absence, as one queued write leaves it. */
+    private afterWrite(op: PendingMutation, slug: string, idKey: string, row: AnyRow | undefined): AnyRow | undefined {
+        if (op.collection !== slug) return row;
+        if (op.type === "createMany") {
+            const match = (op.data as AnyRow[] | undefined)?.find((r) => String(r.id) === idKey);
+            return match ? { ...match } : row;
+        }
+        // The bulk verbs name their rows in a list rather than in `id`,
+        // and were skipped here — so a server row arriving before the
+        // replay (a realtime frame, a refetch) put back what an offline
+        // bulk edit had changed, and a row deleted in bulk.
+        if (op.type === "updateMany") {
+            return (op.updates ?? [])
+                .filter((u) => String(u.id) === idKey)
+                .reduce<AnyRow | undefined>((held, u) => ({ ...(held ?? {}), ...u.data, id: u.id }), row);
+        }
+        if (op.type === "deleteMany") return op.ids?.some((id) => String(id) === idKey) ? undefined : row;
+        if (op.id === undefined || String(op.id) !== idKey) return row;
+        if (op.type === "create") return { ...(op.data as AnyRow) };
+        if (op.type === "update") return { ...(row ?? {}), ...(op.data as AnyRow), id: op.id };
+        return undefined;
     }
 
     private recordSnapshot(
         slug: string,
         params: FindParams | undefined,
         result: FindResult<AnyRow>,
-        ticket: ScopeTicket
+        ticket: ScopeTicket,
+        asOf: number,
+        frame = false
     ): QuerySnapshot {
         const window = resolvePagination(params);
         const meta = result.meta ?? { total: result.data?.length ?? 0, ...window, hasMore: false };
+        const key = buildQueryString(params);
+        const held = this.collections.get(slug)?.snapshots.get(key);
         const snapshot: QuerySnapshot = {
+            // A frame has no time of its own, and may be from before a write
+            // just made, unless an answer held already has that.
+            asOf: frame ? Math.max(held?.asOf ?? 0, asOf - FRAME_DELAY_MS) : asOf,
+            ...(frame ? { frame } : {}),
             ids: (result.data ?? []).map((row) => row.id as string | number).filter((id) => id !== undefined),
             total: meta.total ?? result.data?.length ?? 0,
             limit: meta.limit ?? window.limit,
@@ -2552,9 +3848,17 @@ data: u.data as AnyRow })),
         };
         if (!this.isCurrent(ticket) || ticket.unverified) return snapshot;
         const state = this.collectionState(slug);
-        const key = buildQueryString(params);
+        if (held && this.isAnsweredSince(slug, key, asOf)) return held;
+        // Set anew: the first in the map is the first to be evicted.
+        state.snapshots.delete(key);
         state.snapshots.set(key, snapshot);
+        state.answersAsOf.set(key, asOf);
         state.fresh.add(key);
+        state.overtaken.delete(key);
+        if ((state.owed.get(key) ?? asOf) <= asOf) state.owed.delete(key);
+        for (const observer of this.observers.get(slug) ?? []) {
+            if (observer.error && this.readKey(slug, observer) === key) observer.error = undefined;
+        }
         void this.writeCache(
             `${this.scope}|q|${slug}|${key}`,
             snapshot.rows ? { ...snapshot, rows: snapshot.rows.map((row) => dehydrateRow(row)) } : snapshot
@@ -2585,11 +3889,81 @@ data: u.data as AnyRow })),
         });
     }
 
-    private evictRows(slug: string): void {
+    /** What an observer reads: a row, or a query by its key. */
+    private readKey(slug: string, { id, params }: Pick<Observer, "id" | "params">): string {
+        return id === undefined ? buildQueryString(this.withCurrentIds(params)) : `id:${String(this.currentId(slug, id))}`;
+    }
+
+    /**
+     * Have what is on screen read again because something newer overtook an
+     * answer: of the read `key` names, or of any on the table. Repeated until an
+     * answer comes that nothing overtook, or the old one would stay; at growing
+     * intervals, since on a table that never rests that may be a while.
+     */
+    private askAgain(slug: string, key?: string): void {
+        const { overtaken } = this.collectionState(slug);
+        for (const observer of this.observers.get(slug) ?? []) {
+            const read = this.readKey(slug, observer);
+            if (key === undefined || read === key) overtaken.add(read);
+        }
+        this.repeatReads(slug);
+    }
+
+    private repeatReads(slug: string): void {
+        const state = this.collections.get(slug);
+        if (!state || state.repeating || this.disposed) return;
+        if (state.overtaken.size === 0) return;
+        if (this.now() - state.repeatedAt > MAX_REPEAT_WAIT_MS) state.repeats = 0;
+        state.repeating = true;
+        const wait = Math.max(
+            state.repeats === 0 ? 0 : Math.min(MAX_REPEAT_WAIT_MS, 500 * 2 ** state.repeats),
+            this.connectivity.msUntilRetry()
+        );
+        const timer = setTimeout(() => {
+            this.repeatTimers.delete(timer);
+            if (this.collections.get(slug) !== state) return;
+            const reads = new Map<string, Observer>();
+            for (const observer of this.observers.get(slug) ?? []) reads.set(this.readKey(slug, observer), observer);
+            // Nobody is looking any more: the next read is a fresh one.
+            for (const key of state.overtaken) if (!reads.has(key)) state.overtaken.delete(key);
+            state.repeats++;
+            state.repeatedAt = this.now();
+            const now = this.connectivity.shouldAttempt() ? [...state.overtaken] : [];
+            void Promise.all(now.map((key) => reads.get(key)?.refresh())).then(() => {
+                state.repeating = false;
+                this.repeatReads(slug);
+            });
+        }, wait);
+        unref(timer);
+        this.repeatTimers.add(timer);
+    }
+
+    /** What is on screen: the queries, and the rows they and the single-row reads show. */
+    private onScreen(slug: string): { queries: Set<string>; rows: Set<string> } {
+        const queries = new Set<string>();
+        const rows = new Set<string>();
+        for (const observer of this.observers.get(slug) ?? []) {
+            if (observer.id !== undefined) {
+                rows.add(String(this.currentId(slug, observer.id)));
+                continue;
+            }
+            const key = this.readKey(slug, observer);
+            queries.add(key);
+            for (const id of this.collections.get(slug)?.snapshots.get(key)?.ids ?? []) rows.add(String(id));
+        }
+        return { queries, rows };
+    }
+
+    /**
+     * Never what is on screen: taken from under a list, its rows left it one by
+     * one while another part of the app read the table to its end.
+     */
+    private evictRows(slug: string, keep?: ReadonlySet<string>): void {
         const state = this.collections.get(slug);
         if (!state || state.rows.size <= this.maxCachedRows) return;
+        const shown = this.onScreen(slug).rows;
         const evictable = [...state.rows.entries()]
-            .filter(([key]) => !this.hasPending(slug, key))
+            .filter(([key]) => !shown.has(key) && !keep?.has(key) && !this.hasPending(slug, key))
             .sort((a, b) => a[1].cachedAt - b[1].cachedAt);
         const excess = state.rows.size - this.maxCachedRows;
         const doomed = evictable.slice(0, excess);
@@ -2618,11 +3992,14 @@ data: u.data as AnyRow })),
     private evictSnapshots(slug: string): void {
         const state = this.collections.get(slug);
         if (!state || state.snapshots.size <= this.maxCachedQueries) return;
-        // Insertion order is recency order for a Map that re-sets on write.
+        // In the order they were last answered; see `recordSnapshot`.
         const excess = state.snapshots.size - this.maxCachedQueries;
-        const doomed = [...state.snapshots.keys()].slice(0, excess);
+        const shown = this.onScreen(slug).queries;
+        const doomed = [...state.snapshots.keys()].filter((key) => !shown.has(key)).slice(0, excess);
+        if (doomed.length === 0) return;
         for (const key of doomed) {
             state.snapshots.delete(key);
+            state.answersAsOf.delete(key);
             state.fresh.delete(key);
         }
         void this.deleteCache(doomed.map((key) => `${this.scope}|q|${slug}|${key}`));
@@ -2634,124 +4011,370 @@ data: u.data as AnyRow })),
         if (this.scopeHold) return this.scopeKnown().then(() => this.ensureQueueLoaded());
         if (!this.queueLoad) {
             const scope = this.scope;
-            this.queueLoad = this.readQueue(`${scope}|`).then((queue) => {
+            const load = this.queueLoad = stubbornly(() => this.readQueue(`${scope}|`)).then((queue) => {
                 // A scope switch during the load must not graft the old
                 // user's queue onto the new one.
                 if (this.scope !== scope) return;
-                this.queue = queue;
-                this.patchStatus({ pending: queue.length });
+                this.queue = this.notSent(queue);
+                this.queueReady = true;
+                this.queueWait = SENT_RETRY_MS;
+                this.patchStatus({ pending: this.queue.length });
                 this.notifyQueue();
-            }).catch(() => undefined);
+                // Left by an earlier visit: nothing was set in this one to send it.
+                void this.resume();
+            }).catch(() => {
+                // The next to ask reads it again: what is in it is still to be sent.
+                if (this.queueLoad !== load) return;
+                this.queueLoad = undefined;
+                this.loadQueueLater();
+            });
         }
         return this.queueLoad;
     }
 
-    private enqueue(mutation: Omit<PendingMutation, "mutationId" | "queuedAt">, ticket: ScopeTicket): Promise<void> {
-        const result = this.enqueueChain.then(async () => {
-            await this.ensureQueueLoaded();
+    /** Nobody may ask again in this visit, and until the queue is read nothing in it is sent. */
+    private loadQueueLater(): void {
+        if (this.disposed || this.queueTimer !== undefined) return;
+        this.queueTimer = setTimeout(() => {
+            this.queueTimer = undefined;
+            void this.ensureQueueLoaded();
+        }, this.queueWait);
+        unref(this.queueTimer);
+        this.queueWait = Math.min(this.queueWait * 2, MAX_SENT_RETRY_MS);
+    }
 
+    /**
+     * Run `step` once every step asked for before it is done.
+     *
+     * The queue is read, decided on and written across awaits, so two steps
+     * at once each acted on what the other was changing: a replay re-reading
+     * the queue put back an entry as it was before an edit merged into it, and
+     * sent that. In turns there is one state to act on. No step waits for the
+     * network, or takes a turn of its own.
+     */
+    private inTurn<T>(step: () => Promise<T>): Promise<T> {
+        const result = this.queueTurn.then(step);
+        // The next turn must survive a failed one, or every later write dies
+        // on the same stale rejection.
+        this.queueTurn = result.catch(() => undefined);
+        return result;
+    }
+
+    /**
+     * Change the queue of the user `ticket` is for: `decide` is given its
+     * entries in replay order (only those in `ids`, when given, leaving out what
+     * is no longer there, or was sent), and all that is `stored`, and answers
+     * what to write and remove. In a store
+     * other tabs write to as well, reading, deciding and writing are one step
+     * for them too.
+     *
+     * With `added`, `decide` only adds to the queue: the entries this tab has in
+     * memory are not read again, except the last. Reading a queue of thousands
+     * for each write made each slower than the one before.
+     *
+     * Only ever within {@link inTurn}. `decide` must leave the entries it is
+     * given as they are, and put changed copies: they may be the ones in memory.
+     */
+    private async changeQueue<T>(
+        ticket: ScopeTicket,
+        ids: readonly string[] | undefined,
+        decide: (entries: PendingMutation[], stored: PendingMutation[]) => QueueStep<T>,
+        added = false
+    ): Promise<T> {
+        const prefix = `${ticket.scope}|`;
+        let entries: PendingMutation[] = [];
+        let step: QueueStep<T> | undefined;
+        const take = (stored: PendingMutation[]): QueueStep<T> => {
+            const read = stored.map((op) => this.withMark(op));
+            entries = this.notSent(read);
+            return step = decide(entries, read);
+        };
+        if (this.shared) {
+            const inMemory = added && this.isCurrent(ticket)
+                ? new Map(this.queue.map((op) => [prefix + op.mutationId, op]))
+                : undefined;
+            const change = (stored: PendingMutation[]) => {
+                const read = stored.map((op) => inMemory?.get(prefix + op.mutationId) === op ? op : hydrateMutation(op));
+                const { put = [], remove, refused = [] } = take(read.sort(byMutationId));
+                return {
+                    put: [
+                        ...put.map((op) => ({ key: prefix + op.mutationId, mutation: dehydrateMutation(op) })),
+                        ...refused.map((op) => ({ key: refusedPrefix(ticket.scope) + op.mutationId, mutation: dehydrateMutation(op) }))
+                    ],
+                    remove: remove?.map((id) => prefix + id),
+                    result: undefined
+                };
+            };
+            await this.changeSharedQueue(prefix, ids?.map((id) => prefix + id), change, inMemory && ((key) => inMemory.get(key)));
+        } else {
+            // Nobody else writes to it, so what is in memory is what is stored.
+            const all = this.isCurrent(ticket) ? this.queue : await this.readQueue(prefix);
+            const { put, remove, refused } = take(ids ? all.filter((op) => ids.includes(op.mutationId)) : [...all]);
+            for (const op of put ?? []) await this.persistMutation(prefix + op.mutationId, op);
+            for (const op of refused ?? []) await this.persistMutation(refusedPrefix(ticket.scope) + op.mutationId, op);
+            for (const id of remove ?? []) await this.store.dequeue(prefix + id);
+        }
+        if (this.isCurrent(ticket)) this.mirror(entries, step!, ids);
+        return step!.result;
+    }
+
+    /**
+     * {@link changeQueue} for a replay, which goes on when the store fails: a
+     * queue that never drains is worse than one this tab alone keeps right.
+     */
+    private changeQueueAnyway<T>(
+        ticket: ScopeTicket,
+        ids: readonly string[] | undefined,
+        decide: (entries: PendingMutation[]) => QueueStep<T>,
+        onFailure?: () => void
+    ): Promise<T> {
+        return this.inTurn(() => this.changeQueue(ticket, ids, decide).catch(() => {
+            onFailure?.();
+            const all = this.isCurrent(ticket) ? this.queue : [];
+            const entries = all.filter((op) => !ids || ids.includes(op.mutationId));
+            const step = decide(entries);
+            if (this.isCurrent(ticket)) this.mirror(entries, step, ids);
+            for (const op of entries) if (step.remove?.includes(op.mutationId)) this.sent.set(op.mutationId, { op, ticket });
+            if (step.remove?.length) this.dropSentLater();
+            return step.result;
+        }));
+    }
+
+    /** A queued write, marked `sent` if it was and the store does not say so. */
+    private withMark(op: PendingMutation): PendingMutation {
+        const sent = op.sent ? undefined : this.unmarked.get(op.mutationId);
+        return sent ? { ...op, sent } : op;
+    }
+
+    private notSent(queue: PendingMutation[]): PendingMutation[] {
+        return this.sent.size === 0 ? queue : queue.filter((op) => !this.sent.has(op.mutationId));
+    }
+
+    /** Bring the queue in memory up to what one step read (`entries`) and did. */
+    private mirror(entries: PendingMutation[], { put = [], remove = [] }: QueueStep<unknown>, ids?: readonly string[]): void {
+        const written = new Map([...entries, ...put].map((op) => [op.mutationId, op]));
+        const gone = new Set([...remove, ...(ids ?? []).filter((id) => !written.has(id))]);
+        const next: PendingMutation[] = [];
+        for (const op of ids ? this.queue : entries) {
+            if (!gone.has(op.mutationId)) next.push(written.get(op.mutationId) ?? op);
+            written.delete(op.mutationId);
+        }
+        const added = [...written.values()].filter((op) => !gone.has(op.mutationId));
+        const last = next[next.length - 1];
+        next.push(...added);
+        if (last && added.some((op) => byMutationId(last, op) > 0)) next.sort(byMutationId);
+        this.queue = next;
+    }
+
+    /**
+     * {@link SharedQueue.changeQueue}, or for a store of the app's own, which
+     * has no such step, the same under a lock the other tabs take too.
+     */
+    private async changeSharedQueue(
+        prefix: string,
+        keys: readonly string[] | undefined,
+        change: (stored: PendingMutation[]) => QueueChange<undefined>,
+        known?: (key: string) => PendingMutation | undefined
+    ): Promise<void> {
+        const store = this.store;
+        // Not a class an app made out of the memory store: what that one does
+        // with a write is in the methods it overrides.
+        if (store instanceof IndexedDBOfflineStore
+            || (store instanceof MemoryOfflineStore && store.constructor === MemoryOfflineStore)) {
+            await store.changeQueue(prefix, keys, change, known);
+            return;
+        }
+        const run = async () => {
+            const stored = await store.listQueue(prefix);
+            const { put, remove } = change(keys ? stored.filter((op) => keys.includes(prefix + op.mutationId)) : stored);
+            for (const { key, mutation } of put ?? []) await store.enqueue(key, mutation);
+            for (const key of remove ?? []) await store.dequeue(key);
+        };
+        await this.withWebLock(`corabase-offline-queue:${prefix}`, run, run);
+    }
+
+    /**
+     * Put a write in the queue and in the local database.
+     *
+     * Everything about it that depends on what is there already — the rows
+     * it starts from, whether it joins the write before it — is decided in its
+     * turn, on the queue as it is then. Read when the write was called, it was
+     * out of date for two edits made at once, and the second put back the
+     * row without the first.
+     *
+     * Answers with the rows as the write leaves them, in the order it names them.
+     * One that `wentOut`, with no answer, and that the store does not take, may
+     * have been applied all the same: told only that the disk is full, an app
+     * that tried it again had the row twice.
+     */
+    private enqueue(
+        mutation: Omit<PendingMutation, "mutationId" | "queuedAt" | "rollback">,
+        ticket: ScopeTicket,
+        wentOut: boolean
+    ): Promise<(AnyRow | undefined)[]> {
+        return this.inTurn(async () => {
+            if (this.isCurrent(ticket)) await this.ensureQueueLoaded();
             // Made by a user who has since signed out. It is still their
             // write, so it is kept under their scope — it replays when they
             // are back — but it must not join the queue that now replays
-            // under someone else's credentials.
-            if (!this.isCurrent(ticket)) {
-                const orphan: PendingMutation = {
+            // under someone else's credentials, nor start from their rows.
+            const theirs = this.isCurrent(ticket);
+            const targets = this.targetsOf(mutation);
+            const rows = await this.changeQueue(ticket, undefined, (entries) => {
+                const before = new Map(targets.map((id) => [String(id), theirs ? this.rowUnder(entries, mutation.collection, id) : undefined]));
+                const after = new Map([...before].map(([key, row]) => [key, this.afterWrite({ ...mutation, mutationId: "", queuedAt: 0 }, mutation.collection, key, row)]));
+                const step = this.joinQueue(entries, mutation, () => ({
                     ...mutation,
-                    mutationId: createMutationId(),
+                    ...(theirs ? this.versionOf(entries, mutation) : {}),
+                    mutationId: createMutationIdAfter(entries[entries.length - 1]?.mutationId),
                     queuedAt: Date.now(),
-                    schemaVersion: QUEUE_SCHEMA_VERSION
-                };
-                await this.persistMutation(`${ticket.scope}|${orphan.mutationId}`, orphan);
-                return;
+                    schemaVersion: QUEUE_SCHEMA_VERSION,
+                    ...(theirs
+                        ? { rollback: { rows: Object.fromEntries([...before].map(([key, row]) => [key, row ?? null])) } }
+                        : {})
+                }));
+                return { ...step, result: targets.map((id) => after.get(String(id))) };
+            }, !this.mayCancel(mutation)).catch((cause: unknown) => {
+                if (!wentOut || !mutation.sent) throw cause;
+                throw outcomeUnknown(`a write to "${mutation.collection}"`, { idempotencyKey: mutation.sent.idempotencyKey, cause });
+            });
+            if (!this.isCurrent(ticket)) {
+                // Signed in again since, or their data was cleared: the queue
+                // in memory is theirs, and was read before this joined it.
+                if (ticket.scope === this.scope) void this.reloadQueue().then(() => this.ensureReplay());
+                return rows;
             }
+            targets.forEach((id, i) => {
+                const row = rows[i];
+                if (row) this.setLocalRow(mutation.collection, id, row, ticket);
+                else this.removeLocalRow(mutation.collection, id, ticket);
+            });
+            this.afterQueueChange();
+            this.requestPersistence();
+            this.ensureReplay();
+            return rows;
+        });
+    }
 
-            // Tail coalescing: repeated edits to the most recently written row
-            // (typing in a form) collapse into the queued op instead of
-            // growing the queue. Only the queue *tail* may absorb an update —
-            // merging into an earlier op would move this write across ops
-            // queued after it, silently reordering what the app did.
-            if (mutation.type === "update") {
-                const tail = this.queue[this.queue.length - 1];
-                if (tail
-                    && !this.inFlight.has(tail.mutationId)
-                    // Not into a create already sent: if that one committed,
-                    // its replay is answered from the server's record of the
-                    // first request, which an edit merged in here predates —
-                    // so the edit stays a write of its own.
-                    && tail.sent === undefined
-                    // Nor into an entry a newer version wrote: this one cannot
-                    // vouch for what it would be merging into.
-                    && (tail.schemaVersion ?? 1) <= QUEUE_SCHEMA_VERSION
-                    && tail.collection === mutation.collection
-                    && (tail.type === "create" || tail.type === "update")
-                    && tail.id === mutation.id
-                    // Nor an edit with a precondition of its own the tail does
-                    // not share: merged, it would be sent with the tail's.
-                    && (mutation.ifMatch === undefined || mutation.ifMatch === tail.ifMatch)) {
+    /**
+     * How a write joins the queue: into the edit before it, cancelling out what
+     * is there, or as the entry `create` makes of it.
+     */
+    private joinQueue(
+        entries: PendingMutation[],
+        mutation: Omit<PendingMutation, "mutationId" | "queuedAt" | "rollback">,
+        create: () => PendingMutation
+    ): { put?: PendingMutation[]; remove?: string[] } {
+        // Tail coalescing: repeated edits to the most recently written row
+        // (typing in a form) collapse into the queued op instead of
+        // growing the queue. Only the queue *tail* may absorb an update —
+        // merging into an earlier op would move this write across ops
+        // queued after it, silently reordering what the app did.
+        const tail = entries[entries.length - 1];
+        if (mutation.type === "update"
+            && tail
+            && !this.inFlight.has(tail.mutationId)
+            // Not into a write already sent, by this tab or another: if that
+            // one committed, its replay is answered from the server's record
+            // of the first request, which an edit merged in here predates —
+            // so the edit stays a write of its own.
+            && tail.sent === undefined
+            // Nor into an entry a newer version wrote: this one cannot
+            // vouch for what it would be merging into.
+            && (tail.schemaVersion ?? 1) <= QUEUE_SCHEMA_VERSION
+            // Nor into one edit of a merged write that was refused and split:
+            // those stand or fall one at a time.
+            && !isPieceMutationId(tail.mutationId)
+            && tail.collection === mutation.collection
+            && (tail.type === "create" || tail.type === "update")
+            && tail.id === mutation.id
+            // Nor an edit that names the row it is made to into the row's
+            // create: the number the server gives it is not known until that
+            // has been sent.
+            && !(tail.type === "create" && tail.generatedId === true && tail.id !== undefined
+                && replaceMintedId({ ...(mutation.data as AnyRow), id: undefined }, tail.id, "").changed)
+            // Nor an edit with a precondition of its own the tail does
+            // not share: merged, it would be sent with the tail's.
+            && (mutation.ifMatch === undefined || mutation.ifMatch === tail.ifMatch)) {
+            const data = mutation.data as AnyRow;
+            return {
+                put: [{
+                    ...tail,
+                    // An update also remembers the edits it is made of, so a
+                    // refusal of one of them is not a refusal of all (see
+                    // `splitCoalesced`).
+                    ...(tail.type === "update"
+                        ? { parts: [...(tail.parts ?? [{ ...(tail.data as AnyRow) }]), { ...data }] }
+                        : {}),
                     // The id must survive the merge: a queued create carries
                     // the client-generated id inside its data. The rollback
                     // stays the tail's — the state before the *first* of the
                     // merged writes, which is what undoing them all restores.
-                    //
-                    // An update also remembers the edits it is made of, so a
-                    // refusal of one of them is not a refusal of all (see
-                    // `splitCoalesced`).
-                    if (tail.type === "update") {
-                        tail.parts = [...(tail.parts ?? [{ ...(tail.data as AnyRow) }]), { ...(mutation.data as AnyRow) }];
-                    }
-                    tail.data = { ...(tail.data as AnyRow), ...(mutation.data as AnyRow), id: tail.id };
-                    await this.persistMutation(this.queueKey(tail), tail);
-                    return;
-                }
-            }
-
-            // Cancel-out: deleting a row whose create is still queued — and
-            // whose id the SDK generated, so the server cannot already have a
-            // row under it — means the server never saw the row. Remove every
-            // queued op for it and queue nothing. Creates with caller-supplied
-            // ids do NOT cancel (the id may name an existing server row, which
-            // the delete must still remove), and neither do rows queued inside
-            // a createMany (the bulk op replays first, then the delete).
-            if (mutation.type === "delete") {
-                // An in-flight create disqualifies the shortcut entirely: the
-                // server is being told about the row as we speak, so "it never
-                // saw it" is false and the delete has to replay after it.
-                // A create already sent once disqualifies it the same way: it
-                // may have reached the server before the connection failed.
-                const hasPendingCreate = this.queue.some((m) =>
-                    m.collection === mutation.collection && m.type === "create"
-                    && m.id === mutation.id && m.generatedId === true
-                    && m.sent === undefined
-                    && !this.inFlight.has(m.mutationId));
-                if (hasPendingCreate) {
-                    const doomed = this.queue.filter((m) =>
-                        m.collection === mutation.collection
-                        && m.id === mutation.id
-                        && (m.type === "create" || m.type === "update")
-                        && !this.inFlight.has(m.mutationId));
-                    for (const op of doomed) await this.store.dequeue(this.queueKey(op));
-                    this.queue = this.queue.filter((m) => !doomed.includes(m));
-                    this.afterQueueChange();
-                    return;
-                }
-            }
-
-            const full: PendingMutation = {
-                ...mutation,
-                mutationId: createMutationId(),
-                queuedAt: Date.now(),
-                schemaVersion: QUEUE_SCHEMA_VERSION
+                    data: { ...(tail.data as AnyRow), ...data, id: tail.id }
+                }]
             };
-            await this.persistMutation(this.queueKey(full), full);
-            this.queue.push(full);
-            this.queueChangedInPlace();
-            this.afterQueueChange();
-            this.requestPersistence();
-        });
-        // The chain must survive a failed enqueue, or every later write dies
-        // on the same stale rejection.
-        this.enqueueChain = result.catch(() => undefined);
-        return result;
+        }
+
+        // Cancel-out: deleting a row whose create is still queued — and
+        // whose id the SDK generated, so the server cannot already have a
+        // row under it — means the server never saw the row. Remove every
+        // queued op for it and queue nothing. Creates with caller-supplied
+        // ids do NOT cancel (the id may name an existing server row, which
+        // the delete must still remove), and neither do rows queued inside
+        // a createMany (the bulk op replays first, then the delete).
+        //
+        // A create already sent, or on the wire now, disqualifies the shortcut:
+        // the server has been told about the row, so "it never saw it" is false
+        // and the delete has to replay after it.
+        if (mutation.type === "delete" && mutation.id !== undefined) {
+            const { collection, id } = mutation;
+            const own = entries.filter((m) =>
+                m.collection === collection && m.id === id && (m.type === "create" || m.type === "update"));
+            const cancels = own.some((m) => m.type === "create" && m.generatedId === true)
+                && own.every((m) => m.sent === undefined && !this.inFlight.has(m.mutationId))
+                // Another write names the row, in a batch with other rows or as
+                // a reference, and would be refused over a row never created.
+                && !entries.some((m) => !own.includes(m)
+                    && (this.touches(m, collection, String(id)) || mentionsMintedId(m, id)));
+            if (cancels) return { remove: own.map((m) => m.mutationId) };
+        }
+
+        return { put: [create()] };
+    }
+
+    /**
+     * May this delete cancel out a create that is queued ({@link joinQueue})?
+     * Whether that one has been sent is then for the store to say.
+     */
+    private mayCancel({ type, collection, id }: Pick<PendingMutation, "type" | "collection" | "id">): boolean {
+        return type === "delete"
+            && this.queue.some((op) => op.type === "create" && op.collection === collection && op.id === id && op.generatedId === true);
+    }
+
+    /**
+     * A row as it stands under `entries`: the local one, with the writes other
+     * tabs have queued that this tab has not heard of yet.
+     */
+    private rowUnder(entries: PendingMutation[], slug: string, id: string | number): AnyRow | undefined {
+        const known = new Set(this.queue.map((op) => op.mutationId));
+        return entries
+            .filter((op) => !known.has(op.mutationId))
+            .reduce((row, op) => this.afterWrite(op, slug, String(id), row), this.rawLocalRow(slug, id));
+    }
+
+    /**
+     * The version of the row an edit was made against, for `onConflict`. On top
+     * of another queued write it is that write's row, which has no version
+     * until it replays — so none.
+     */
+    private versionOf(
+        entries: PendingMutation[],
+        { type, collection, id, ifMatch }: Pick<PendingMutation, "type" | "collection" | "id" | "ifMatch">
+    ): { ifMatch?: string } {
+        if (!this.onConflict || type !== "update" || id === undefined || ifMatch) return {};
+        if (entries.some((op) => this.touches(op, collection, String(id)))) return {};
+        const version = this.etagFor(collection, id);
+        return version ? { ifMatch: version } : {};
     }
 
     /**
@@ -2809,9 +4432,131 @@ data: u.data as AnyRow })),
         return before !== undefined && before !== null && !matchesParams(before, params);
     }
 
-    /** The queue's entries were changed without replacing the array. */
-    private queueChangedInPlace(): void {
-        this.pendingIndex = undefined;
+    /**
+     * The first change to a row that the server confirmed since `asOf`, which an
+     * answer from then does not have.
+     */
+    private changeSince(slug: string, idKey: string, asOf = 0): ConfirmedWrite | undefined {
+        return this.collections.get(slug)?.confirmed.get(idKey)?.find((write) => write.asOf > asOf);
+    }
+
+    /** Whether the row held is newer than what `snapshot` says of it. */
+    private isNewerThan(slug: string, idKey: string, { asOf }: QuerySnapshot): boolean {
+        return this.hasPending(slug, idKey) || this.changeSince(slug, idKey, asOf) !== undefined;
+    }
+
+    /** Whether a row that is not in `snapshot`, and matches its query, was brought into it since. */
+    private joinsPage(slug: string, idKey: string, params: FindParams | undefined, { asOf, ids, limit, hasMore }: QuerySnapshot): boolean {
+        const change = this.changeSince(slug, idKey, asOf);
+        const pending = this.hasPending(slug, idKey);
+        if (!change && !pending) return false;
+        // The answer was all there were. It may have had a write whose own
+        // answer came later, or never, so the row before that does not tell.
+        if (!hasMore && ids.length < limit) return true;
+        // One that matched already is on a page after this one.
+        if (change?.before !== undefined) return change.before === null || !matchesParams(change.before, params);
+        return pending && (this.isLocallyCreated(slug, idKey) || this.movedIntoFilter(slug, idKey, params));
+    }
+
+    /**
+     * Whether a row that `snapshot` does not have may be on its page by now: a
+     * row was written since that came onto the page, left it, or crossed it.
+     * Only another answer tells then. A frame is one for the rows it has as
+     * they are now, for it has no time to go by ({@link FRAME_DELAY_MS}).
+     */
+    private mayMissRow(slug: string, params: FindParams | undefined, snapshot: QuerySnapshot, page: readonly AnyRow[]): boolean {
+        const first = isFirstPage(params, snapshot);
+        if (first && !snapshot.hasMore) return false;
+        const state = this.collectionState(slug);
+        const pending = this.pendingIds(slug);
+        const orderBy = params?.orderBy;
+        const query = buildQueryString(params);
+        const last = state.frames.get(query);
+        const frame = last?.asOf !== undefined && last.asOf === state.answersAsOf.get(query) ? last : undefined;
+        if (frame?.doubted) return true;
+        const now = (key: string): AnyRow | undefined => state.rows.get(key)?.row;
+        /** The row as the snapshot saw it: `null` for none, `undefined` where that is not known. */
+        const then = (key: string): AnyRow | null | undefined => {
+            // Of a projection's row, what it is ordered by may not be there.
+            const [row, live] = [now(key), snapshot.rows ? undefined : frame?.rows.get(key)];
+            if (!this.isNewerThan(slug, key, snapshot) || (row && live && !contradicts(row, live))) return row;
+            const change = this.changeSince(slug, key, snapshot.asOf);
+            return change ? change.before : pending?.first.get(key)?.rollback?.rows?.[key];
+        };
+        /** Behind it for certain: rows that tie are the server's to order, and so are texts. */
+        const isAfter = (row: AnyRow, other: AnyRow) => isLocallySortable([row, other], orderBy) && !isInOrder([row, other], orderBy);
+        const inQuery = (row: AnyRow | null | undefined) => (row && matchesParams(row, params) ? row : undefined);
+        const moved = [...new Set([...state.confirmed.keys(), ...pending?.writes ?? []])].filter((key) => {
+            if (!this.isNewerThan(slug, key, snapshot)) return false;
+            const before = then(key);
+            if (before === undefined) return true;
+            const [was, is] = [inQuery(before), inQuery(now(key))];
+            if (!was || !is) return was !== is;
+            return (normalizeOrderBy(orderBy) ?? []).some(([field]) => !looseEquals(was[field], is[field]));
+        });
+        if (first && page.length < snapshot.limit) return true;
+        if (moved.length === 0) return false;
+        const served = snapshot.ids.map(String);
+        const [start, end] = [then(served[0]), then(served[served.length - 1])];
+        if (!orderBy || !start || !end) return true;
+        if (first) {
+            // What was never served comes after the last row that was, so the
+            // page is whole up to there, but for rows known from a later one.
+            const shown = new Set(page.map((row) => String(row.id)));
+            const bottom = now(String(page[page.length - 1].id));
+            if (!bottom || (moved.includes(String(bottom.id)) && !isAfter(end, bottom))) return true;
+            return moved.some((key) => {
+                const row = shown.has(key) ? undefined : inQuery(now(key));
+                return row !== undefined && !isAfter(row, bottom);
+            });
+        }
+        const sideOf = (row: AnyRow | undefined) => {
+            if (!row || isAfter(row, end)) return "after";
+            if (isAfter(start, row)) return "before";
+            return isAfter(row, start) && isAfter(end, row) ? "on" : undefined;
+        };
+        return moved.some((key) => {
+            const before = then(key);
+            const side = sideOf(inQuery(now(key)));
+            return before === undefined || side === undefined || side !== (served.includes(key) ? "on" : sideOf(inQuery(before)));
+        });
+    }
+
+    /** Keep a change the server confirmed, for the answers from before it. Answers what is to be stored of it. */
+    private noteConfirmed(
+        slug: string,
+        state: CollectionState,
+        idKey: string,
+        asOf: number,
+        before: AnyRow | null | undefined
+    ): { key: string; entry: { value: unknown; cachedAt: number } } {
+        const writes = [...state.confirmed.get(idKey) ?? [], { asOf, ...(before === undefined ? {} : { before }) }];
+        // Told apart no further back, the two oldest count as one.
+        if (writes.length > MAX_CONFIRMED_PER_ROW) writes.splice(0, 2, { ...writes[0], asOf: writes[1].asOf });
+        // Set anew, so the map stays in the order they came and gives up the oldest.
+        state.confirmed.delete(idKey);
+        state.confirmed.set(idKey, writes);
+        if (state.confirmed.size > this.maxCachedRows) {
+            const stale = [...state.confirmed.keys()].slice(0, state.confirmed.size - this.maxCachedRows);
+            for (const key of stale) state.confirmed.delete(key);
+            void this.deleteCache(stale.map((key) => this.confirmedKey(slug, key)));
+        }
+        const value = writes.map(({ before, ...write }) => before === undefined ? write : { ...write, before: before && dehydrateRow(before) });
+        return { key: this.confirmedKey(slug, idKey), entry: { value, cachedAt: this.now() } };
+    }
+
+    private async readConfirmed(scope: string, slug: string): Promise<Map<string, ConfirmedWrite[]>> {
+        const prefix = `${scope}|w|${slug}|`;
+        const stored = await stubbornly(() => this.store.listCacheEntries(prefix));
+        return new Map(stored.map(({ key, value }) => [key.slice(prefix.length), (value as ConfirmedWrite[]).map((write) => (
+            this.placed(write.before ? { ...write, before: hydrateRow<AnyRow>(write.before) } : write)
+        ))]));
+    }
+
+    /** What another visit or tab has put in time, with the {@link clock} moved past it. */
+    private placed<T extends { asOf?: number }>(known: T): T {
+        this.clock = Math.max(this.clock, known.asOf ?? 0);
+        return known;
     }
 
     private hasPending(slug: string, id: string | number): boolean {
@@ -2828,50 +4573,229 @@ data: u.data as AnyRow })),
         return this.pendingIds(slug)?.creates.has(idKey) ?? false;
     }
 
+    /**
+     * How far rows that went from `before` to `after` move a count of the
+     * query. Not at all where the server alone can say which of them match.
+     */
+    private movedBy(params: FindParams | undefined, changes: RowChange[]): number {
+        const rows = changes.flat().filter((row): row is AnyRow => Boolean(row));
+        if (!isExactlyEvaluable(params, rows)) return 0;
+        const counts = (row: AnyRow | null | undefined) => (row && matchesParams(row, params) ? 1 : 0);
+        return changes.reduce((delta, [before, after]) => delta + counts(after) - counts(before), 0);
+    }
+
+    /**
+     * How far rows written since `snapshot` that are not on its page move its
+     * total. `onPage` are those that are, which the page itself accounts for.
+     */
+    private movedElsewhere(slug: string, params: FindParams | undefined, snapshot: QuerySnapshot, onPage: ReadonlySet<string>): number {
+        // The first page was all there were; and a distinct read counts values, not rows.
+        if ((isFirstPage(params, snapshot) && !snapshot.hasMore) || params?.distinct) return 0;
+        const state = this.collectionState(slug);
+        const pending = this.pendingIds(slug);
+        // A frame may have been counted after a write confirmed at about the
+        // same time: only what is still queued is known to be missing from it.
+        const isRead = snapshot.asOf !== undefined && !snapshot.frame;
+        const served = new Set(snapshot.ids.map(String));
+        const changes: RowChange[] = [];
+        for (const key of new Set([...isRead ? state.confirmed.keys() : [], ...pending?.writes ?? []])) {
+            if (onPage.has(key) || served.has(key)) continue;
+            const change = isRead ? this.changeSince(slug, key, snapshot.asOf) : undefined;
+            if (!change && !this.hasPending(slug, key)) continue;
+            const before = change ? change.before
+                : pending?.first.get(key)?.rollback?.rows?.[key] ?? (this.isLocallyCreated(slug, key) ? null : undefined);
+            const after = state.rows.get(key)?.row ?? (state.absent.has(key) || this.hasPending(slug, key) ? null : undefined);
+            // Not known to have been counted, or merely evicted: it moves
+            // nothing rather than a guess.
+            if (before !== undefined && after !== undefined) changes.push([before, after]);
+        }
+        return this.movedBy(params, changes);
+    }
+
+    /**
+     * How many of the `rows` added to a frame its total has already. A frame
+     * may be from after a write confirmed at about the same time, and does not
+     * say so when the row is on a later page: only one that its order puts on
+     * the `placed` page, and that is not there, is known to be missing from it.
+     * One that is full may be so by chance, and be all there are.
+     */
+    private countedInFrame(slug: string, { frame, limit, ids }: QuerySnapshot, rows: readonly AnyRow[], placed: readonly AnyRow[]): number {
+        if (!frame || ids.length < limit) return 0;
+        const served = new Set(ids.map(String));
+        const here = new Set(placed);
+        return rows.filter((row) => !served.has(String(row.id)) && !here.has(row) && !this.hasPending(slug, String(row.id))).length;
+    }
+
     /** How many rows the queue adds to (or removes from) a server-side count. */
     private pendingDelta(slug: string, params?: FindParams): number {
-        if (!isExactlyEvaluable(params)) return 0;
         // Each write moves the count by whether its row matched before it
         // and after it. "Before" is the row the write's rollback keeps; a row
         // that was not cached when it was written is unknown, and moves
         // nothing rather than a guess.
-        const counts = (row: AnyRow | null | undefined) => (row && matchesParams(row, params) ? 1 : 0);
-        const before = (op: PendingMutation, id: string | number | undefined) =>
-            id === undefined ? undefined : op.rollback?.rows?.[String(id)];
-        let delta = 0;
+        const changes: RowChange[] = [];
         for (const op of this.queue) {
             if (op.collection !== slug) continue;
+            const before = (id: string | number | undefined) => id === undefined ? undefined : op.rollback?.rows?.[String(id)];
+            const edited = (id: string | number | undefined, data: unknown) => {
+                const was = before(id);
+                if (was) changes.push([was, { ...was, ...(data as AnyRow) }]);
+            };
             if (op.type === "create" || op.type === "createMany") {
                 const rows = op.type === "create" ? [op.data as AnyRow] : (op.data as AnyRow[] | undefined) ?? [];
                 // A create over a row this device already held (a
                 // caller-supplied id) replaces it rather than adding one.
-                for (const row of rows) delta += counts(row) - counts(before(op, row?.id as string | number | undefined));
-            } else if (op.type === "update") {
-                const was = before(op, op.id);
-                if (was) delta += counts({ ...was, ...(op.data as AnyRow) }) - counts(was);
-            } else if (op.type === "updateMany") {
-                for (const update of op.updates ?? []) {
-                    const was = before(op, update.id);
-                    if (was) delta += counts({ ...was, ...update.data }) - counts(was);
-                }
-            } else if (op.type === "delete") {
-                delta -= counts(before(op, op.id));
-            } else if (op.type === "deleteMany") {
-                for (const id of op.ids ?? []) delta -= counts(before(op, id));
-            }
+                for (const row of rows) changes.push([before(row?.id as string | number | undefined), row]);
+            } else if (op.type === "update") edited(op.id, op.data);
+            else if (op.type === "updateMany") for (const update of op.updates ?? []) edited(update.id, update.data);
+            else if (op.type === "delete") changes.push([before(op.id), undefined]);
+            else if (op.type === "deleteMany") for (const id of op.ids ?? []) changes.push([before(id), undefined]);
         }
-        return delta;
+        return this.movedBy(params, changes);
+    }
+
+    /** How many rows the writes confirmed since `asOf` add to (or remove from) a count taken then. */
+    private confirmedDelta(slug: string, params: FindParams | undefined, asOf: number): number {
+        const state = this.collections.get(slug);
+        if (!state) return 0;
+        const changes: RowChange[] = [];
+        for (const key of state.confirmed.keys()) {
+            const before = this.changeSince(slug, key, asOf)?.before;
+            if (before === undefined) continue;
+            // As the server has it: what is queued on top is {@link pendingDelta}'s.
+            const queued = this.pendingIds(slug)?.first.get(key)?.rollback?.rows?.[key];
+            const now = queued !== undefined ? queued : state.rows.get(key)?.row ?? (state.absent.has(key) ? null : undefined);
+            if (now !== undefined) changes.push([before, now]);
+        }
+        return this.movedBy(params, changes);
     }
 
     // ─── Replay ──────────────────────────────────────────────────────────────
 
     sync(): Promise<{ flushed: number; remaining: number }> {
-        if (this.flushPromise) return this.flushPromise;
+        if (this.flushPromise) {
+            // One still running for a user who has since signed out says
+            // nothing about the queue of the one signed in now, and the same
+            // user signed in anew has theirs still to be read.
+            if (this.flushEpoch === undefined || this.flushEpoch === this.scopeEpoch) return this.flushPromise;
+            const next = () => this.sync();
+            return this.flushPromise.then(next, next);
+        }
+        this.connectivity.retryStarted();
         // The lock is per user, so it is taken once the user is known.
-        const run = () => this.withLock(() => this.flush());
-        this.flushPromise = (this.scopeHold ? this.scopeKnown().then(run) : run())
-            .finally(() => { this.flushPromise = undefined; });
+        const run = () => {
+            const { scope } = this;
+            this.flushEpoch = this.scopeEpoch;
+            // Another user by the time the lock is ours has a lock of their
+            // own, which another tab may hold; their sign-in asked for a
+            // replay, and it runs next.
+            return this.withLock(async () => this.scope === scope ? this.flush() : { flushed: 0, remaining: 0 });
+        };
+        this.flushPromise = (this.scopeHold || this.unverified ? this.userKnown().then(run) : run())
+            .catch((error: unknown) => {
+                // Not the server's answer: the replay itself failed, and would
+                // again at once.
+                if (!this.connectivity.retryScheduled()) this.connectivity.deferRetry();
+                throw error;
+            })
+            .finally(() => {
+                this.flushPromise = undefined;
+                this.flushEpoch = undefined;
+                this.ensureReplay();
+            });
         return this.flushPromise;
+    }
+
+    /**
+     * While anything is queued that may be sent, a user is unconfirmed, or a
+     * read on screen waits for the server to be well, that is under way or a
+     * retry is scheduled. This is the one place that holds it, so it is called
+     * wherever either half can have changed: a read failed, a write joined the
+     * queue, a replay ended (whatever it did, and whatever joined meanwhile),
+     * the queue was read from the store, the connection was found back. A
+     * replay that is asked for takes the place of the retry that was waiting,
+     * and may end without having sent anything, so "offline" does not mean that
+     * a retry is on its way.
+     */
+    private ensureReplay(): void {
+        if (!this.autoSync || this.disposed || this.flushPromise) return;
+        if (this.scopeHold || this.connectivity.retryScheduled()) return;
+        if (!(this.unverified ? this.askWhoIsSignedIn : this.canSend())) {
+            if (this.readsOwed().length > 0) this.connectivity.ensureRetry();
+            return;
+        }
+        if (this.connectivity.shouldAttempt()) void this.sync().catch(() => undefined);
+        else this.connectivity.ensureRetry();
+    }
+
+    private canSend(): boolean {
+        const next = this.nextToSend();
+        // One from a newer version of the SDK waits for that, which no replay here can be.
+        return next !== undefined && (this.queue[next.index].schemaVersion ?? 1) <= QUEUE_SCHEMA_VERSION;
+    }
+
+    /**
+     * The server answered a request that did not go through here: a sign-in, a
+     * refreshed session. After {@link setScope}, or what is read again and sent
+     * at this news would be the previous user's.
+     */
+    serverAnswered(): void {
+        this.connectivity.markSuccess();
+    }
+
+    /**
+     * The tables whose queued writes were answered that it takes somebody
+     * signed in, or {@link EVERY_TABLE} when the account's own token is what was
+     * refused. They are not sent again until something can have changed that: a
+     * sign-in, `sync()` called by the app, a page loaded again.
+     */
+    private readonly signInNeeded = new Set<string>();
+
+    /**
+     * Queued writes refused when they were sent ahead of ones that wait, over
+     * something those may be about to change. Not judged until they are gone.
+     */
+    private readonly outOfOrder = new Map<string, readonly string[]>();
+
+    private nothingWaits(): void {
+        this.signInNeeded.clear();
+        this.outOfOrder.clear();
+    }
+
+    /** Somebody signed in, or the app set another token: what waited for that can go. */
+    credentialsChanged(): void {
+        if (this.signInNeeded.size === 0) return;
+        this.signInNeeded.clear();
+        void this.sync().catch(() => undefined);
+    }
+
+    /**
+     * The first queued write that can be sent, and the ones ahead of it that
+     * wait. `failed` are those that failed in this drain, and `failing` the
+     * tables where nothing says yet whether the write or the server is to blame.
+     */
+    private nextToSend(failed?: ReadonlySet<string>, failing?: ReadonlySet<string>): { index: number; waiting: WaitingWrites } | undefined {
+        if (this.signInNeeded.has(EVERY_TABLE)) return undefined;
+        const waiting = new WaitingWrites();
+        const queued = this.outOfOrder.size > 0 ? new Set(this.queue.map((op) => op.mutationId)) : undefined;
+        for (let index = 0; index < this.queue.length; index++) {
+            const op = this.queue[index];
+            const targets = this.idsOf(op);
+            if (!failed?.has(op.mutationId)
+                && !failing?.has(op.collection)
+                && !this.signInNeeded.has(op.collection)
+                && !this.outOfOrder.get(op.mutationId)?.some((id) => queued?.has(id))
+                && !waiting.hold(op, targets)) return { index, waiting };
+            waiting.add(op, targets);
+        }
+        return undefined;
+    }
+
+    /** Finish what a tab now closed left: writes to send, or refusals to report. */
+    private async resume(): Promise<void> {
+        this.ensureReplay();
+        if (!this.autoSync || this.queue.length > 0 || this.scopeHold) return;
+        const left = await this.unreported(this.scope);
+        if (left.length > 0 && !this.disposed) void this.sync().catch(() => undefined);
     }
 
     private async flush(): Promise<{ flushed: number; remaining: number }> {
@@ -2879,6 +4803,7 @@ data: u.data as AnyRow })),
         await this.ensureQueueLoaded();
         // Another tab may have queued or drained work since we last looked.
         await this.reloadQueue();
+        await this.reportRefused(ticket);
         if (this.queue.length === 0) return { flushed: 0, remaining: 0 };
         // A user taken without a session: nobody's credentials are theirs to
         // replay under yet. See `keepLastUser`.
@@ -2887,45 +4812,90 @@ data: u.data as AnyRow })),
         // retry timer, an `online` event, a sign-in — is asking for a real
         // attempt, and its outcome is what reopens the connection.
 
+        await this.loadRenumberedRows(ticket);
         this.patchStatus({ syncing: true });
         const touched = new Set<string>();
-        const queuedAtStart = this.queue.length;
+        const queuedAtStart = this.queue.map((op) => op.mutationId);
         let flushed = 0;
         // Creates a folded replay was refused or deferred for: from then on,
         // in this drain, they go one at a time — see `replayBatchSize`.
         const unbatched = new Set<string>();
+        // Writes the server failed over in this drain, and those of them that
+        // may not be to blame: it may be failing over everything. Another write
+        // going through tells, or a read when none does. A read says less, so
+        // after one a second failure ends the drain.
+        const failed = new Set<string>();
+        const doubted = new Map<PendingMutation, Error>();
+        let readTold = false;
+        let noTurns = 0;
+        const serverAnswered = async (): Promise<void> => {
+            const failures = [...doubted];
+            doubted.clear();
+            for (const [op, error] of failures) await this.countFailure(op, error, ticket);
+        };
         try {
             // Stops at a change of user: the queue in memory is theirs now.
-            while (this.queue.length > 0 && !this.disposed && this.isCurrent(ticket)) {
-                const op = this.queue[0];
+            while (!this.disposed && this.isCurrent(ticket)) {
+                const failing = new Set([...doubted.keys()].map((op) => op.collection));
+                let next = this.nextToSend(new Set([...failed, ...this.hadNoTurn]), failing);
+                if (!next && failing.size === 0) {
+                    for (const id of this.hadNoTurn) if (!failed.has(id)) this.hadNoTurn.delete(id);
+                    next = this.nextToSend(failed, failing);
+                }
+                if (!next) {
+                    if (readTold || failing.size === 0 || !await this.answersReads(failing, ticket)) break;
+                    readTold = true;
+                    await serverAnswered();
+                    continue;
+                }
+                const { waiting } = next;
+                const head = this.queue[next.index];
                 // Written by a newer version of the SDK, in a layout this one
                 // may misread. It waits — with everything behind it, which may
                 // depend on it — for a client that can replay it.
-                if ((op.schemaVersion ?? 1) > QUEUE_SCHEMA_VERSION) {
+                if ((head.schemaVersion ?? 1) > QUEUE_SCHEMA_VERSION) {
                     this.patchStatus({
-                        lastError: `A queued write was saved by a newer version of the SDK (layout ${String(op.schemaVersion)}); ` +
+                        lastError: `A queued write was saved by a newer version of the SDK (layout ${String(head.schemaVersion)}); ` +
                             "it is kept, and replays once this page runs that version."
                     });
                     break;
                 }
-                touched.add(op.collection);
-                const run = this.foldableRun(unbatched);
+                touched.add(head.collection);
+                const run = this.foldableRun(unbatched, next.index, waiting);
                 if (run.length > 1) {
                     const outcome = await this.replayRun(run, ticket);
-                    if (outcome === "offline") break;
-                    if (outcome === "unbatch") {
+                    if (outcome === "later") break;
+                    if (outcome === "signIn") continue;
+                    if (outcome === "changed") {
+                        this.afterQueueChange(false);
+                        continue;
+                    }
+                    if (outcome === "unbatch" || outcome === "noTurn") {
                         for (const member of run) unbatched.add(member.mutationId);
+                        if (outcome === "noTurn" && ++noTurns >= NO_TURNS_IN_A_ROW) break;
                         continue;
                     }
                     flushed += run.length;
+                    await this.tableServed(run, ticket);
+                    readTold = false;
+                    noTurns = 0;
+                    await serverAnswered();
                     continue;
                 }
                 // Held across `drop` as well as `replay`: between the ACK and
                 // the dequeue the op is still in `queue`, still the tail, and
                 // still about to be removed — coalescing into it there loses
                 // the write exactly as coalescing during the request does.
-                this.inFlight.add(op.mutationId);
+                this.inFlight.add(head.mutationId);
                 try {
+                    const claimed = await this.claim([head], ticket);
+                    // Gone since it was read: cancelled out, or cleared, in
+                    // another tab.
+                    if (!claimed) {
+                        this.afterQueueChange(false);
+                        continue;
+                    }
+                    const [op] = claimed;
                     try {
                         await this.replay(op, ticket);
                     } catch (error) {
@@ -2945,55 +4915,50 @@ data: u.data as AnyRow })),
                             await this.resolveConflict(op, error, ticket);
                             continue;
                         }
-                        op.lastError = (error as Error)?.message ?? String(error);
-                        // The token was refused, not the write: its refresh
-                        // failed for now (a rate limit, a restarting server) or
-                        // for good, which signs the user out and leaves their
-                        // queue for their next sign-in. Neither judges the
-                        // write, so it keeps its place and its attempts.
-                        if (isTokenRefusedError(error)) {
-                            await this.persistMutation(`${ticket.scope}|${op.mutationId}`, op).catch(() => undefined);
-                            this.connectivity.deferRetry();
-                            if (this.isCurrent(ticket)) this.patchStatus({ lastError: op.lastError });
+                        const verdict = verdictOn(error, ticket.scope === SIGNED_OUT_SCOPE);
+                        // Kept with its place in line, since later writes may
+                        // depend on it, and with its attempts.
+                        if (verdict === "unavailable") {
+                            await this.postpone(op, error, ticket);
                             break;
                         }
-                        op.attempts = (op.attempts ?? 0) + 1;
-                        // A key the server is still holding gets a longer
-                        // budget than a busy server does. The claim outlives
-                        // the request that took it — the process was killed
-                        // between the write and its answer — so it is refused
-                        // until the claim's lease runs out, which is longer
-                        // than the default five retries reach. Giving up on
-                        // that schedule rolls back precisely the write the key
-                        // exists to save.
-                        const limit = isIdempotencyInProgressError(error)
-                            ? Math.max(this.maxRetries, IN_PROGRESS_MIN_RETRIES)
-                            : this.maxRetries;
-                        if (isRetryableError(error) && op.attempts < limit) {
-                            // The server is busy, not unhappy. Keep the op — and
-                            // its place in line, since later writes may depend on
-                            // it — and come back after a backoff.
-                            await this.persistMutation(`${ticket.scope}|${op.mutationId}`, op).catch(() => undefined);
-                            this.connectivity.deferRetry();
-                            this.patchStatus({ lastError: op.lastError });
-                            break;
-                        }
-                        // A delete of a row that is already gone did what it
-                        // was for. Rolling it back put a row the server no
-                        // longer has back on screen, and reported the opposite
-                        // of what happened.
-                        if (op.type === "delete" && isNotFoundError(error)) {
-                            this.connectivity.markSuccess();
-                            this.removeLocalRow(op.collection, op.id!, ticket, true);
-                            await this.drop(op, ticket);
-                            flushed++;
+                        if (verdict === "signIn") {
+                            await this.awaitSignIn(op, error, ticket);
                             continue;
                         }
+                        if (verdict === "unserved" && await this.unservedTooLong(op, ticket)) {
+                            await this.rejectMutation(op, error as Error, ticket);
+                            continue;
+                        }
+                        if (verdict !== "refused") {
+                            failed.add(op.mutationId);
+                            await this.postpone(op, error, ticket);
+                            if (verdict === "noTurn") {
+                                this.hadNoTurn.add(op.mutationId);
+                                if (++noTurns >= NO_TURNS_IN_A_ROW) break;
+                            }
+                            if (readTold) break;
+                            doubted.set(op, error as Error);
+                            continue;
+                        }
+                        op.unservedSince = undefined;
+                        await this.tableServed([op], ticket);
+                        op.lastError = messageOf(error);
+                        if (waiting.ids.length > 0 && mayBeOutOfOrder(error)) {
+                            await this.saveOutcome(op, ticket);
+                            this.outOfOrder.set(op.mutationId, [...waiting.ids]);
+                            continue;
+                        }
+                        op.attempts = (op.attempts ?? 0) + 1;
                         // Several edits merged into one request, refused as a
                         // whole: maybe over just one of them. Split it back,
                         // and let each edit stand or fall on its own.
                         if (isFieldRefusal(error) && (op.parts?.length ?? 0) > 1) {
-                            await this.splitCoalesced(op, ticket);
+                            if (!await this.splitCoalesced(op, ticket)) {
+                                // Whole for now, and what depends on it waits.
+                                failed.add(op.mutationId);
+                                await this.postpone(op, error, ticket);
+                            }
                             continue;
                         }
                         await this.rejectMutation(op, error as Error, ticket);
@@ -3003,9 +4968,13 @@ data: u.data as AnyRow })),
                     // Acknowledged, so it leaves the queue of the user who
                     // made it — even if that is no longer the signed-in one.
                     await this.drop(op, ticket);
+                    await this.tableServed([op], ticket);
                     flushed++;
+                    readTold = false;
+                    noTurns = 0;
+                    await serverAnswered();
                 } finally {
-                    this.inFlight.delete(op.mutationId);
+                    this.inFlight.delete(head.mutationId);
                 }
             }
         } finally {
@@ -3016,7 +4985,10 @@ data: u.data as AnyRow })),
         // is done; nothing on screen is theirs any more.
         if (!this.isCurrent(ticket)) return { flushed, remaining: this.queue.length };
 
-        if (this.queue.length !== queuedAtStart) {
+        // By what left it, not by its length: a write queued meanwhile, here or
+        // in another tab, makes up for one that was sent.
+        const left = new Set(this.queue.map((op) => op.mutationId));
+        if (queuedAtStart.some((id) => !left.has(id))) {
             for (const slug of touched) {
                 this.notifyCollection(slug);
                 // The server has now seen these writes, and its page
@@ -3046,12 +5018,12 @@ data: u.data as AnyRow })),
      * server may give that row a different id, which only a replay one at a
      * time can carry over.
      */
-    private foldableRun(unbatched: ReadonlySet<string>): PendingMutation[] {
+    private foldableRun(unbatched: ReadonlySet<string>, from: number, waiting: WaitingWrites): PendingMutation[] {
         if (this.replayBatchSize < 2) return [];
         // A run already sent once (its answer lost) is sent again only as the
         // same request: the same members, under the same key. Never sent,
         // members join while they fit.
-        const head = this.queue[0];
+        const head = this.queue[from];
         const resent = head?.sent?.run;
         const foldable = (op: PendingMutation | undefined, collection?: string): op is PendingMutation =>
             op !== undefined
@@ -3062,12 +5034,14 @@ data: u.data as AnyRow })),
             && !op.upsert
             && (op.schemaVersion ?? 1) <= QUEUE_SCHEMA_VERSION
             && !unbatched.has(op.mutationId)
+            && !this.hadNoTurn.has(op.mutationId)
             && (collection === undefined || op.collection === collection);
         if (!foldable(head)) return [];
         const run = [head];
-        for (let i = 1; i < this.queue.length && (resent !== undefined || run.length < this.replayBatchSize); i++) {
+        for (let i = from + 1; i < this.queue.length && (resent !== undefined || run.length < this.replayBatchSize); i++) {
             const next = this.queue[i];
             if (!foldable(next, head.collection)) break;
+            if (resent === undefined && waiting.hold(next, this.idsOf(next))) break;
             if (run.some((member) => mentionsMintedId(next, member.id!))) break;
             run.push(next);
         }
@@ -3080,8 +5054,14 @@ data: u.data as AnyRow })),
      * Replay a {@link foldableRun} as one `createMany`.
      *
      * - `"done"`: every member is acknowledged, adopted and dropped.
-     * - `"offline"`: the connection failed; the members stay queued, as one
-     *   write would.
+     * - `"later"`: the connection failed, or what answered does not say
+     *   whether the request was carried out; the members stay queued, as one
+     *   write would, to be sent again as this same request.
+     * - `"signIn"`: it takes somebody signed in; the members wait for that.
+     * - `"changed"`: nothing was sent, since another tab took a member out of
+     *   the queue. What is left is another run.
+     * - `"noTurn"`: the database had no turn for it. As `"unbatch"`, but
+     *   counted: one at a time may not fare better.
      * - `"unbatch"`: anything else — a refusal, a busy server. Nothing was
      *   written (a bulk write is one transaction), and the caller replays the
      *   members one at a time, where each refusal, retry budget and recovery
@@ -3092,24 +5072,56 @@ data: u.data as AnyRow })),
      * same request under the same key, and is answered from the server's
      * record of it.
      */
-    private async replayRun(run: PendingMutation[], ticket: ScopeTicket): Promise<"done" | "offline" | "unbatch"> {
-        const inner = this.innerFor(run[0].collection);
-        const idempotencyKey = runKey(run);
-        for (const member of run) this.inFlight.add(member.mutationId);
+    private async replayRun(members: PendingMutation[], ticket: ScopeTicket): Promise<"done" | "later" | "signIn" | "changed" | "unbatch" | "noTurn"> {
+        const inner = this.innerFor(members[0].collection);
+        const idempotencyKey = runKey(members);
+        for (const member of members) this.inFlight.add(member.mutationId);
         try {
             // Every member is marked sent before the request goes out, as a
             // single create is: from then on the server may hold its row, so a
             // later edit queues as an update and a delete is sent rather than
             // cancelled against it. The mark names the run, which is sent
             // again whole if this answer is lost.
-            for (const member of run) await this.markCreateSent(member, ticket, idempotencyKey);
+            const run = await this.claim(members, ticket, idempotencyKey);
+            if (!run) return "changed";
+            // The caller stops there: the queue in memory is another user's.
+            if (ticket.scope !== this.scope) return "unbatch";
             let rows: AnyRow[];
             try {
-                rows = await inner.createMany(run.map((member) => member.data as AnyRow), { idempotencyKey });
+                rows = await this.sendCreate(
+                    run.map((member) => member.data as AnyRow), run.map((member) => member.id!), idempotencyKey, ticket,
+                    (data, key) => inner.createMany(data, { idempotencyKey: key })
+                );
             } catch (error) {
-                if (!isNetworkError(error)) return "unbatch";
-                this.connectivity.markFailure();
-                return "offline";
+                if (isNetworkError(error)) {
+                    this.connectivity.markFailure();
+                    return "later";
+                }
+                const [first] = run;
+                const verdict = verdictOn(error, ticket.scope === SIGNED_OUT_SCOPE);
+                if (verdict === "noTurn") {
+                    await this.postpone(first, error, ticket);
+                    return "noTurn";
+                }
+                if (verdict === "signIn") {
+                    await this.awaitSignIn(first, error, ticket);
+                    return "signIn";
+                }
+                // Alone, each would go under a key of its own, and on a table
+                // that numbers its rows be a second one next to what this
+                // request wrote. Timeouts are counted, on the first member, so
+                // that a batch too big for a proxy to wait for does go one by
+                // one at last.
+                if (!isOutcomeUnknown(error)) return "unbatch";
+                if (isTimeout(error)) first.attempts = (first.attempts ?? 0) + 1;
+                if ((first.attempts ?? 0) >= this.maxRetries) {
+                    // On its own it starts over.
+                    first.attempts = undefined;
+                    await this.saveOutcome(first, ticket);
+                    return "unbatch";
+                }
+                await this.postpone(first, error, ticket);
+                return "later";
             }
             this.connectivity.markSuccess();
             for (let i = 0; i < run.length; i++) {
@@ -3118,32 +5130,28 @@ data: u.data as AnyRow })),
             }
             return "done";
         } finally {
-            for (const member of run) this.inFlight.delete(member.mutationId);
+            for (const member of members) this.inFlight.delete(member.mutationId);
         }
     }
 
     private async replay(op: PendingMutation, ticket: ScopeTicket): Promise<void> {
+        // Whatever kind of write it is, before the first thing it sends.
+        this.assertStillTheirs(ticket);
         const inner = this.innerFor(op.collection);
         if (op.type === "create") {
-            // Recorded as sent before the request goes out, as an update is:
-            // tail coalescing and cancel-out both read an unmarked create as
-            // one the server cannot hold. Left unmarked, a create that
-            // committed and lost its answer took the next edit into its body
-            // — whose replay answered 409 and adopted the old row, dropping
-            // the edit — and a delete cancelled it out and was never sent.
-            await this.markCreateSent(op, ticket);
             // The queued row already carries its (client-generated) id.
             let row: AnyRow | undefined;
             try {
                 // The mutation id names this write, so a server that stores keys
                 // recognises a replay instead of inserting a second row. This is
                 // the only defence for a table with a server-assigned id: the id
-                // the client chose was never used, so a duplicate is invisible
+                // the client chose is not sent, so a duplicate is invisible
                 // from here. Ignored by servers that do not support it.
                 row = await this.sendQueuedWrite(
                     op,
-                    (idempotencyKey) => inner.create(op.data as AnyRow, undefined, { idempotencyKey }),
-                    (sent) => inner.create(sent.data as AnyRow, sent.id, { idempotencyKey: sent.idempotencyKey })
+                    ticket,
+                    (data, idempotencyKey, id) => this.unlessUnreadable((unread) =>
+                        inner.create(data as AnyRow, id, { idempotencyKey, ...unread }), ticket)
                 );
             } catch (error) {
                 // A lost response, not a rejection. The request reached the
@@ -3160,7 +5168,9 @@ data: u.data as AnyRow })),
                 // Without this, `rejectMutation` rolled the write back and
                 // DELETED the local row — the one case where the row does exist
                 // on the server. The user watched their own saved record vanish.
-                if (!(op.generatedId === true && isDuplicateKeyError(error))) throw error;
+                // Nor for a number, which was not sent.
+                if (!(op.generatedId === true && typeof op.id === "string" && isDuplicateKeyError(error))) throw error;
+                this.assertStillTheirs(ticket);
                 // Only a row that reads back under our id proves the 409 was
                 // our own first attempt. A 409 says nothing more than "a
                 // unique constraint refused this": another row holding the
@@ -3174,9 +5184,12 @@ data: u.data as AnyRow })),
                 // write queued, anything else is judged like any other
                 // failure. A read that finds nothing means the conflict was
                 // with some other row, and the original refusal is the answer.
-                row = await inner.findById(op.id!) as AnyRow | undefined;
+                row = await inner.findById(op.id) as AnyRow | undefined;
                 if (!row) throw error;
             }
+            row ??= await this.unansweredRow(op, ticket);
+            // Filed under a number that nothing here says: the next read has it.
+            if (!row) this.removeLocalRow(op.collection, op.id!, ticket);
             await this.adoptServerRow(op, op.id, row, ticket);
         } else if (op.type === "createMany") {
             const queued = (op.data as AnyRow[]) ?? [];
@@ -3193,19 +5206,36 @@ data: u.data as AnyRow })),
             // A natural-key upsert is only ever the request already sent: the
             // ids minted here must not reach a statement that decides for
             // itself which row each one lands on.
-            const rows = op.sent?.onConflict?.length
-                ? await asSent(op.sent)
-                : await this.sendQueuedWrite(
-                    op,
-                    (idempotencyKey) => inner.createMany(queued, {
-                        ...(op.upsert ? { upsert: true } : {}),
-                        idempotencyKey
-                    }),
-                    asSent
-                );
+            let rows: AnyRow[];
+            try {
+                rows = op.sent?.onConflict?.length
+                    ? await asSent(op.sent)
+                    : await this.sendQueuedWrite(
+                        op,
+                        ticket,
+                        (data, idempotencyKey) => op.upsert
+                            ? inner.createMany(data as AnyRow[], { upsert: true, idempotencyKey })
+                            : this.unlessUnreadable((unread) =>
+                                inner.createMany(data as AnyRow[], { idempotencyKey, ...unread }), ticket)
+                    );
+            } catch (error) {
+                // As for a single create: the server had carried it out, and
+                // no longer has the key that says so. A batch is written whole
+                // or not at all, so one row under an id made here tells for
+                // all of them. The rest are as they were sent until the next
+                // read of them.
+                const ours = mintedIdsOf(op).find((id) => typeof id === "string");
+                if (op.upsert || ours === undefined || !isDuplicateKeyError(error)) throw error;
+                this.assertStillTheirs(ticket);
+                const landed = await inner.findById(ours) as AnyRow | undefined;
+                if (!landed) throw error;
+                rows = queued.map((row) => row.id === ours ? landed : row);
+            }
             for (let i = 0; i < rows.length; i++) {
                 await this.adoptServerRow(op, queued[i]?.id as string | number | undefined, rows[i], ticket);
             }
+            // Stored, and not theirs to read: see `unlessUnreadable`.
+            if (rows.length === 0) for (const row of queued) this.removeLocalRow(op.collection, row.id as string | number, ticket);
         } else if (op.type === "updateMany") {
             const queued = op.updates ?? [];
             // Keyed like every other replay: an update re-applied in full is
@@ -3221,23 +5251,17 @@ data: u.data as AnyRow })),
                 await this.ingestReplaced(op, queued[i].id, rows[i], ticket);
             }
         } else if (op.type === "update") {
-            // Always keyed. An edit only ever queued is given its key here, on
-            // its first send, and recorded as sent before the request goes
-            // out: from then on its body is frozen (tail coalescing skips an
-            // op with `sent`, so a later edit queues as a write of its own),
-            // and a replay is the same request under the same key. Sent bare,
-            // a replay whose first attempt committed and lost its answer wrote
+            // Always keyed, and by now recorded as sent (see `claim`), so a
+            // replay is the same request under the same key. Sent bare, a
+            // replay whose first attempt committed and lost its answer wrote
             // the queued values again — over whatever a colleague had written
             // since.
-            if (!op.sent) {
-                op.sent = { idempotencyKey: op.mutationId };
-                await this.persistMutation(`${ticket.scope}|${op.mutationId}`, op).catch(() => undefined);
-            }
-            const row = await inner.update(op.id!, op.data as AnyRow, {
-                idempotencyKey: op.sent.idempotencyKey,
+            const answered: AnyRow | undefined = await inner.update(op.id!, op.data as AnyRow, {
+                idempotencyKey: op.sent?.idempotencyKey ?? op.mutationId,
                 ...(op.ifMatch ? { ifMatch: op.ifMatch } : {})
             });
-            await this.ingestReplaced(op, op.id!, row, ticket);
+            const row = answered ?? await this.unansweredRow(op, ticket);
+            if (row) await this.ingestReplaced(op, op.id!, row, ticket);
         } else if (op.type === "deleteMany") {
             const ids = op.ids ?? [];
             try {
@@ -3249,69 +5273,407 @@ data: u.data as AnyRow })),
                 // deleted one at a time, each under a key of its own, and a
                 // row that is gone by then counts as deleted too. Treated as a
                 // refusal, every row of the batch was put back.
-                if (!isNotFoundError(error)) throw error;
+                await this.assertRowGone(op.collection, error, ticket);
                 for (const id of ids) {
+                    this.assertStillTheirs(ticket);
                     try {
                         await inner.delete(id, { idempotencyKey: `${op.mutationId}:${String(id)}` });
                     } catch (rowError) {
-                        if (!isNotFoundError(rowError)) throw rowError;
+                        if (!namesNoRow(rowError)) throw rowError;
                     }
                 }
             }
-            for (const id of ids) this.removeLocalRow(op.collection, id, ticket, true);
+            for (const id of ids) this.removeLocalRow(op.collection, id, ticket, true, undefined, rowBefore(op, id));
         } else if (op.type === "delete") {
             // A delete's request is its id, which nothing rewrites once it has
             // been sent, so it is always keyed: a replay of one that committed
             // is answered from the key instead of a 404 for the missing row.
-            await inner.delete(op.id!, {
-                idempotencyKey: op.sent?.idempotencyKey ?? op.mutationId,
-                ...(op.ifMatch ? { ifMatch: op.ifMatch } : {})
-            });
-            this.removeLocalRow(op.collection, op.id!, ticket, true);
+            // One of a row that is already gone did what it was for. Rolled
+            // back, it put a row the server no longer has back on screen, and
+            // reported the opposite of what happened.
+            try {
+                await inner.delete(op.id!, {
+                    idempotencyKey: op.sent?.idempotencyKey ?? op.mutationId,
+                    ...(op.ifMatch ? { ifMatch: op.ifMatch } : {})
+                });
+            } catch (error) {
+                await this.assertRowGone(op.collection, error, ticket);
+            }
+            this.removeLocalRow(op.collection, op.id!, ticket, true, undefined, rowBefore(op, op.id!));
         }
     }
 
     /**
-     * Record a queued create as sent, with the request about to go out, and
-     * persist it — before the request, so a lost answer cannot leave it
-     * unmarked. One already marked (sent online before it was queued, or by
-     * an earlier replay) keeps what it holds: that is the request the server
-     * may have stored.
+     * Send a create, and if it is refused, once more without asking for the
+     * row. That is how a table takes rows from who may not read them, and the
+     * app may have asked it so (`returning: false`), which the queue does not
+     * say: refused, their message was gone. The refusal stored nothing, so the
+     * key is free. First with the row, for what is queued behind it needs the
+     * id the server gave it.
      */
-    private async markCreateSent(op: PendingMutation, ticket: ScopeTicket, run?: string): Promise<void> {
-        if (op.sent) return;
-        op.sent = { idempotencyKey: op.mutationId, data: { ...(op.data as AnyRow) }, ...(run ? { run } : {}) };
-        await this.persistMutation(`${ticket.scope}|${op.mutationId}`, op).catch(() => undefined);
+    private async unlessUnreadable<T>(send: (unread: { returning?: false }) => Promise<T>, ticket: ScopeTicket): Promise<T> {
+        try {
+            return await send({});
+        } catch (error) {
+            if (!(error instanceof CorabaseApiError) || error.code !== "WRITE_DENIED") throw error;
+            this.assertStillTheirs(ticket);
+            return send({ returning: false });
+        }
+    }
+
+    /** The row of a write that the server answered as done, and not with what. */
+    private async unansweredRow(op: PendingMutation, ticket: ScopeTicket): Promise<AnyRow | undefined> {
+        this.assertStillTheirs(ticket);
+        // A number minted here was not sent, and names no row there.
+        if (op.type === "create" && op.generatedId === true && typeof op.id === "number") return undefined;
+        try {
+            return await this.innerFor(op.collection).findById(op.id!);
+        } catch (error) {
+            // A row they may not read was written all the same.
+            if (this.isPassing(error) || isNetworkError(error)) throw error;
+            return undefined;
+        }
     }
 
     /**
-     * Send a queued write under its key.
+     * Throw what a delete failed with, unless it is that the row is not there.
+     * A table the server no longer has, or serves under another name, answers
+     * the same 404 for every row in it: taken for a row gone, the delete
+     * counted as done, and nobody heard that nothing was deleted.
+     */
+    private async assertRowGone(slug: string, error: unknown, ticket: ScopeTicket): Promise<void> {
+        if (!namesNoRow(error)) throw error;
+        this.assertStillTheirs(ticket);
+        try {
+            await this.innerFor(slug).find({ limit: 1 });
+        } catch (readError) {
+            if (isNetworkError(readError) || verdictOn(readError, ticket.scope === SIGNED_OUT_SCOPE) !== "refused") throw readError;
+            if (isNotFoundError(readError)) throw error;
+        }
+    }
+
+    /**
+     * Take queued writes to send them: as they are stored now, not as this tab
+     * last saw them, since another tab may have merged an edit into one. A
+     * create or an update is recorded as sent in the same step, with the
+     * request about to go out, so from here on nothing is merged into it and
+     * no delete cancels it. One already recorded (sent online before it was
+     * queued, or by an earlier replay) keeps what it holds: that is the request
+     * the server may have stored.
+     *
+     * Before the request, so that a lost answer cannot leave it unmarked. A
+     * create that committed and lost its answer used to take the next edit
+     * into its body — whose replay answered 409 and adopted the old row,
+     * dropping the edit — and a delete cancelled it out and was never sent.
+     *
+     * A browser with no room for that sends them all the same, and tells the
+     * other tabs: one that did not know cancelled the create of a row deleted
+     * there, which the server had stored, or merged an edit into a write whose
+     * key was then refused, and the edit was gone.
+     *
+     * Nothing when one of them is no longer queued.
+     */
+    private async claim(ops: PendingMutation[], ticket: ScopeTicket, run?: string): Promise<PendingMutation[] | undefined> {
+        const ids = ops.map((op) => op.mutationId);
+        const claimed = (op: PendingMutation): PendingMutation => {
+            if (op.sent || (op.type !== "create" && op.type !== "update")) return { ...op };
+            return {
+                ...op,
+                sent: {
+                    idempotencyKey: op.mutationId,
+                    ...(op.type === "create" ? { data: { ...withoutIds(op.data as AnyRow, mintedIdsOf(op).filter(isNumber)) } } : {}),
+                    ...(run ? { run } : {})
+                }
+            };
+        };
+        let stored = true;
+        const taken = await this.changeQueueAnyway<PendingMutation[] | undefined>(ticket, ids, (entries) => {
+            if (entries.length < ids.length) return { result: undefined };
+            const current = entries.map((op) => this.withServerIds(op));
+            const taken = current.map(claimed);
+            return { put: taken.filter((op, i) => current[i] !== entries[i] || op.sent !== entries[i].sent || this.unmarked.has(op.mutationId)), result: taken };
+        }, () => { stored = false; });
+        const marks = (taken ?? []).flatMap(({ mutationId, sent }) => sent ? [{ mutationId, sent }] : []);
+        for (const { mutationId, sent } of marks) {
+            if (stored) this.unmarked.delete(mutationId);
+            else this.unmarked.set(mutationId, sent);
+        }
+        if (!stored && marks.length > 0) this.broadcast({ type: "sent", marks }, ticket.scope);
+        // A write queued under a temporary id after the server replaced it put
+        // that row back in the local database as well.
+        taken?.forEach((op, i) => {
+            const moved = this.targetsOf(op).map(String);
+            for (const id of this.targetsOf(ops[i])) {
+                if (moved.includes(String(id)) || !this.isCurrent(ticket)) continue;
+                this.removeLocalRow(op.collection, id, ticket);
+            }
+        });
+        return taken;
+    }
+
+    /** A queued write with every temporary id the server has since replaced ({@link renumberedRows}). */
+    private withServerIds(op: PendingMutation): PendingMutation {
+        if (this.renumberedRows.size === 0) return op;
+        const named = scalarsIn([this.targetsOf(op), op.data, op.updates?.map((u) => u.data)]);
+        // Not the rows it creates itself. A replay cut short while they were
+        // being renumbered has to be this same request again: with other ids in
+        // it, its key was refused, and rows that had been saved were undone.
+        for (const id of mintedIdsOf(op)) named.delete(String(id));
+        let current = op;
+        for (const id of named) {
+            for (const moved of this.renumberedRows.get(id) ?? []) current = renumbered(current, moved) ?? current;
+        }
+        return current;
+    }
+
+    private async loadRenumberedRows(ticket: ScopeTicket): Promise<void> {
+        const entries = await stubbornly(() => this.store.listCacheEntries(`${ticket.scope}|alias|`)).catch(() => []);
+        if (!this.isCurrent(ticket)) return;
+        const stale = entries.filter((entry) => entry.cachedAt < this.now() - RENUMBERED_KEPT_MS);
+        if (stale.length > 0) void this.deleteCache(stale.map((entry) => entry.key));
+        for (const entry of entries) {
+            if (stale.includes(entry)) continue;
+            const moved = entry.value as RenumberedRow;
+            this.noteRenumbered(moved);
+            this.moveRow(moved);
+        }
+    }
+
+    /**
+     * A row another tab had numbered, held here under its temporary id. That
+     * tab says so at the end of its replay, unless it was closed before.
+     */
+    private moveRow({ collection, from, to }: RenumberedRow): void {
+        const state = this.collections.get(collection);
+        const held = state?.rows.get(String(from));
+        if (!state || !held) return;
+        state.rows.delete(String(from));
+        state.freshRows.delete(String(from));
+        if (!state.rows.has(String(to)) && !state.absent.has(String(to))) {
+            state.rows.set(String(to), { ...held, row: { ...held.row, id: to }, rev: ++this.revCounter });
+        }
+        this.notifyCollection(collection, false);
+    }
+
+    private noteRenumbered(moved: RenumberedRow): void {
+        const id = String(moved.from);
+        const noted = this.renumberedRows.get(id) ?? [];
+        if (!noted.some(({ collection }) => collection === moved.collection)) this.renumberedRows.set(id, [...noted, moved]);
+    }
+
+    /**
+     * The id a row goes by now. The app may hold a temporary one for as long
+     * as the row is on screen, and use it after the server has replaced it.
+     */
+    private currentId(slug: string, id: string | number): string | number {
+        return this.renumberedRows.get(String(id))?.find(({ collection }) => collection === slug)?.to ?? id;
+    }
+
+    /** The same for every temporary id that values, or a query, name. */
+    private withCurrentIds<T>(value: T): T {
+        if (this.renumberedRows.size === 0) return value;
+        let current: unknown = value;
+        for (const id of scalarsIn(value)) {
+            for (const { from, to } of this.renumberedRows.get(id) ?? []) current = replaceMintedId(current, from, to).value;
+        }
+        return current as T;
+    }
+
+    /** Whether `value` names a row still queued to be created, by the temporary id the server does not know. */
+    private namesQueuedRow(value: unknown): boolean {
+        return this.queue.some((op) => mintedIdsOf(op).some((id) => replaceMintedId(value, id, "").changed));
+    }
+
+    /** A question the server cannot answer, since it is about a row it was not told of yet. */
+    private isOverQueuedRow(error: unknown, value: unknown): boolean {
+        return error instanceof CorabaseApiError && error.code === "INVALID_FILTER_VALUE" && this.namesQueuedRow(value);
+    }
+
+    /**
+     * A subscription to a row, or to a query, that may be named by a temporary
+     * id. It is opened once the server knows the row, under the id it has there.
+     */
+    private follow<K>(asked: K, now: (target: K) => K, open: (target: K) => () => void): () => void {
+        let target = asked;
+        let key: string | undefined;
+        let close: (() => void) | undefined;
+        const check = () => {
+            // From the last one: a user who leaves takes what is known with them.
+            target = now(target);
+            const wanted = JSON.stringify(target) ?? "";
+            if (wanted === key || this.namesQueuedRow(target)) return;
+            close?.();
+            // First: what it opens may answer at once.
+            key = wanted;
+            close = open(target);
+        };
+        const start = () => {
+            this.followers.add(check);
+            check();
+        };
+        let closed = false;
+        // On a page just loaded, whether an id is temporary is not known yet.
+        const inDoubt = !this.queueReady && !this.scopeHold
+            && [...scalarsIn(asked)].some((id) => Number(id) < -1e12 || looksMinted(id, 0));
+        if (!inDoubt) start();
+        else {
+            void this.ensureQueueLoaded()
+                .then(() => this.loadRenumberedRows(this.currentTicket()))
+                .then(() => { if (!closed) start(); });
+        }
+        return () => {
+            closed = true;
+            this.followers.delete(check);
+            close?.();
+        };
+    }
+
+    /** Change a queued write in place, if it is still queued. */
+    private async amend(op: PendingMutation, ticket: ScopeTicket, change: (stored: PendingMutation) => PendingMutation): Promise<void> {
+        await this.changeQueueAnyway(ticket, [op.mutationId], (entries) => ({ put: entries.map(change), result: undefined }));
+    }
+
+    /** Record how the last attempt at a write went, for the next one to count on. */
+    private saveOutcome(op: PendingMutation, ticket: ScopeTicket): Promise<void> {
+        return this.amend(op, ticket, (stored) => ({ ...stored, attempts: op.attempts, lastError: op.lastError, unservedSince: op.unservedSince }));
+    }
+
+    /**
+     * Whether the server has not served a write's table for as long as the
+     * write waits for it. Noted on every write to the table, since only the
+     * first is sent while it is away: counted from its own first sending, each
+     * would wait a week after the one before.
+     */
+    private async unservedTooLong(op: PendingMutation, ticket: ScopeTicket): Promise<boolean> {
+        const now = Date.now();
+        op.unservedSince ??= now;
+        if (now - op.unservedSince >= UNSERVED_KEPT_MS) return true;
+        if (this.queue.some((other) => other.collection === op.collection && other.unservedSince === undefined)) {
+            await this.changeQueueAnyway(ticket, undefined, (entries) => ({
+                put: entries
+                    .filter((other) => other.collection === op.collection && other.unservedSince === undefined)
+                    .map((other) => ({ ...other, unservedSince: now })),
+                result: undefined
+            }));
+        }
+        return false;
+    }
+
+    /** The server judged these, so it serves their table: one that waits for it again has its whole time. */
+    private async tableServed(sent: readonly PendingMutation[], ticket: ScopeTicket): Promise<void> {
+        const [{ collection }] = sent;
+        if (!this.queue.some((other) => other.collection === collection && other.unservedSince !== undefined)) return;
+        await this.changeQueueAnyway(ticket, undefined, (entries) => ({
+            put: entries
+                .filter((other) => other.collection === collection && other.unservedSince !== undefined)
+                .map((other) => ({ ...other, unservedSince: undefined })),
+            result: undefined
+        }));
+    }
+
+    /** Keep a write, and the ones the same answer is waiting for, until somebody signs in. */
+    private async awaitSignIn(op: PendingMutation, error: unknown, ticket: ScopeTicket): Promise<void> {
+        op.lastError = messageOf(error);
+        await this.saveOutcome(op, ticket);
+        if (!this.isCurrent(ticket)) return;
+        // Signed out, another table may take writes from anybody. An account
+        // whose token is refused has nothing any table would take.
+        this.signInNeeded.add(ticket.scope === SIGNED_OUT_SCOPE ? op.collection : EVERY_TABLE);
+        this.patchStatus({ lastError: op.lastError });
+    }
+
+    /** The server is well, so it is this write it fails over. That does not go on for ever. */
+    private async countFailure(op: PendingMutation, error: Error, ticket: ScopeTicket): Promise<void> {
+        if (verdictOn(error, ticket.scope === SIGNED_OUT_SCOPE) !== "failing") return;
+        op.attempts = (op.attempts ?? 0) + 1;
+        if (op.attempts < this.maxRetries) await this.saveOutcome(op, ticket);
+        else await this.rejectMutation(op, error, ticket);
+    }
+
+    /** Whether the server has a proper answer, a refusal too, to a read of one of these tables. */
+    private async answersReads(tables: ReadonlySet<string>, ticket: ScopeTicket): Promise<boolean> {
+        for (const slug of tables) {
+            if (!this.isCurrent(ticket)) return false;
+            try {
+                await this.innerFor(slug).find({ limit: 1, count: "none" });
+                return true;
+            } catch (error) {
+                if (verdictOn(error, ticket.scope === SIGNED_OUT_SCOPE) === "refused" && !isNetworkError(error)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Keep a write as it is and come back after a backoff, or when the server said to. */
+    private async postpone(op: PendingMutation, error: unknown, ticket: ScopeTicket): Promise<void> {
+        op.lastError = messageOf(error);
+        await this.saveOutcome(op, ticket);
+        this.connectivity.deferRetry(retryAfterMs(error), true);
+        if (this.isCurrent(ticket)) this.patchStatus({ lastError: op.lastError });
+    }
+
+    /**
+     * Send a queued create under its key.
      *
      * A write the queue sent once already, before it was queued, carries that
      * attempt's key and is sent under it again, as queued. If the server holds
-     * the key for a different request, the difference is the ids minted here
-     * — so the first attempt committed and only its answer was lost, and
-     * sending that request again returns the stored answer instead of a
-     * second copy of the rows.
+     * the key for a different request, the first attempt committed and only its
+     * answer was lost: the difference is an id minted here, or one the server
+     * has replaced since. Sending that request again returns the stored answer
+     * instead of a second copy of the rows.
      */
-    private async sendQueuedWrite<T>(
+    private sendQueuedWrite<T>(
         op: PendingMutation,
-        asQueued: (idempotencyKey: string) => Promise<T>,
-        asSent: (sent: NonNullable<PendingMutation["sent"]>) => Promise<T>
+        ticket: ScopeTicket,
+        send: (data: PendingMutation["data"], idempotencyKey: string, id?: string | number) => Promise<T>
+    ): Promise<T> {
+        // By 0.43, whose requests held the numbers too.
+        const before = rowIds([op.sent?.data ?? []].flat());
+        return this.sendCreate(op.data, mintedIdsOf(op), op.sent?.idempotencyKey ?? op.mutationId, ticket, async (data, key, left) => {
+            try {
+                return await send(data, key);
+            } catch (error) {
+                if (!op.sent || !isIdempotencyKeyReusedError(error)) throw error;
+                this.assertStillTheirs(ticket);
+                return send(withoutIds(op.sent.data, left), key, op.sent.id);
+            }
+        }, before);
+    }
+
+    /**
+     * Send rows to be created, with the ids minted here for them left to the
+     * server where it numbers them. A table takes an id that comes with a row
+     * as that row's key: a temporary number was refused, or stored for good in
+     * a `bigint`.
+     *
+     * A number is never sent. A UUID may be the key of a table that has UUIDs,
+     * and is what a row of a table nothing is known of gets as well: it is
+     * sent, and left out once the server has refused it. That request is
+     * another one, under a key of its own that follows from the first, so
+     * sending both again after a lost answer comes to the same.
+     */
+    private async sendCreate<D extends PendingMutation["data"], T>(
+        data: D,
+        minted: readonly (string | number)[],
+        idempotencyKey: string,
+        ticket: ScopeTicket,
+        send: (data: D, idempotencyKey: string, left: readonly (string | number)[]) => Promise<T>,
+        before: readonly (string | number)[] = []
     ): Promise<T> {
         try {
-            return await asQueued(op.sent?.idempotencyKey ?? op.mutationId);
+            return await send(withoutIds(data, minted.filter(isNumber)), idempotencyKey, []);
         } catch (error) {
-            if (!op.sent || !isIdempotencyKeyReusedError(error)) throw error;
-            return asSent(op.sent);
+            if (!isOverMintedId(error, minted.filter((id) => !isNumber(id) || before.includes(id)))) throw error;
+            this.assertStillTheirs(ticket);
+            return send(withoutIds(data, minted), `${idempotencyKey}:numbered`, minted);
         }
     }
 
     /**
      * Take the server's version of a row the client created offline.
      *
-     * The server may have assigned a different id — a serial column ignores
-     * the id we invented — in which case every local trace of the temporary id
+     * The server may have assigned a different id — a table that numbers its
+     * rows never keeps the one we invented — in which case every local trace of the temporary id
      * has to move with it, including queued writes that were made against it
      * before it was ever sent.
      */
@@ -3326,76 +5688,52 @@ data: u.data as AnyRow })),
         const serverId = row.id as string | number | undefined;
         if (localId !== undefined && serverId !== undefined && String(serverId) !== String(localId)) {
             const oldKey = String(localId);
-            this.removeLocalRow(slug, localId, ticket);
-            // The writes queued against the temporary id are the queue of the
-            // user who made them, which is only the one in memory while they
-            // are still signed in.
-            const queue = this.isCurrent(ticket)
-                ? this.queue
-                : await this.readQueue(`${ticket.scope}|`).catch(() => []);
+            const shown = this.isCurrent(ticket) ? this.rawLocalRow(slug, localId) : undefined;
             // A minted id names nothing but this row, so wherever another
             // queued write carries it — a post's `author_id`, in any
             // table — it is a reference to this row, and has to follow it.
             // The queue is ordered across tables for exactly this case;
             // the id used to be moved only in the row's own table, so the
             // post replayed pointing at an author that never existed.
-            const minted = op.type === "create" && op.generatedId === true;
-            for (const queued of queue) {
-                let dirty = false;
-                if (minted && queued !== op) {
-                    const data = replaceMintedId(queued.data, localId, serverId);
-                    if (data.changed) {
-                        queued.data = data.value as PendingMutation["data"];
-                        dirty = true;
-                    }
-                    if (queued.updates) {
-                        const updates = replaceMintedId(queued.updates.map((u) => u.data), localId, serverId);
-                        if (updates.changed) {
-                            const values = updates.value as AnyRow[];
-                            queued.updates = queued.updates.map((u, i) => ({ id: u.id, data: values[i] }));
-                            dirty = true;
-                        }
-                    }
-                }
-                if (queued.collection !== slug) {
-                    if (dirty) await this.persistMutation(`${ticket.scope}|${queued.mutationId}`, queued).catch(() => undefined);
-                    continue;
-                }
-                if (queued.id !== undefined && String(queued.id) === oldKey) {
-                    queued.id = serverId;
-                    this.queueChangedInPlace();
-                    if (queued.data && !Array.isArray(queued.data)) {
-                        (queued.data as AnyRow).id = serverId;
-                    }
-                    dirty = true;
-                }
-                // A bulk write names its rows in a list of its own. Left on
-                // the temporary id, a queued `updateMany` was refused as
-                // naming a row that does not exist and rolled back, and a
-                // queued `deleteMany` found nothing to delete, counted the
-                // row as already gone, and left the server's copy in place.
-                if (queued.updates?.some((u) => String(u.id) === oldKey)) {
-                    queued.updates = queued.updates.map((u) => String(u.id) === oldKey ? { id: serverId, data: u.data } : u);
-                    this.queueChangedInPlace();
-                    dirty = true;
-                }
-                if (queued.ids?.some((id) => String(id) === oldKey)) {
-                    queued.ids = queued.ids.map((id) => String(id) === oldKey ? serverId : id);
-                    this.queueChangedInPlace();
-                    dirty = true;
-                }
-                // The rollback map is keyed by row id too, and restoring it
-                // under a name the server never had would resurrect a ghost.
-                const rollbackRows = queued.rollback?.rows;
-                if (rollbackRows && oldKey in rollbackRows) {
-                    rollbackRows[String(serverId)] = rollbackRows[oldKey];
-                    delete rollbackRows[oldKey];
-                    dirty = true;
-                }
-                if (dirty) await this.persistMutation(`${ticket.scope}|${queued.mutationId}`, queued).catch(() => undefined);
+            const minted = mintedIdsOf(op).some((id) => String(id) === oldKey);
+            const moved = { collection: slug, from: localId, to: serverId, minted };
+            // Before the row itself: were this tab closed between the two, the
+            // others would take them for two rows. With no room to say so in the
+            // store they are told: a write to the number overtook the ones queued
+            // under the temporary id, and those were refused.
+            const key = `${ticket.scope}|alias|${slug}|${oldKey}`;
+            const noted = minted
+                ? this.store.setCache(key, { value: moved, cachedAt: this.now() }).catch(() => {
+                    const unstored = this.unstoredNumbers.get(op.mutationId) ?? new Map<string, RenumberedRow>();
+                    this.unstoredNumbers.set(op.mutationId, unstored.set(key, moved));
+                    this.broadcast({ type: "renumbered", moved }, ticket.scope);
+                })
+                : undefined;
+            this.removeLocalRow(slug, localId, ticket);
+            if (minted) {
+                // Before the queue is moved: a write that misses that joins
+                // the queue later, and is sent later.
+                if (this.isCurrent(ticket)) this.noteRenumbered(moved);
+                // On screen until the queue has been moved as well.
+                if (shown) this.setLocalRow(slug, serverId, { ...row, ...shown, id: serverId }, ticket);
+                await noted;
             }
+            await this.changeQueueAnyway(ticket, undefined, (entries) => ({
+                put: entries.filter((queued) => queued.mutationId !== op.mutationId)
+                    .flatMap((queued) => renumbered(queued, moved) ?? []),
+                result: undefined
+            }));
+            await this.ingestReplaced(op, serverId, row, ticket, rowBefore(op, localId) ?? null);
+            // What is open on this row, or on rows that name it, is about its new id now.
+            for (const [open, observers] of this.isCurrent(ticket) ? this.observers : []) {
+                if (![...observers].some(({ id, params }) => replaceMintedId([id, params], localId, serverId).changed)) continue;
+                this.notifyCollection(open);
+                this.scheduleRefresh(open);
+            }
+            return;
         }
-        await this.ingestReplaced(op, serverId ?? localId!, row, ticket);
+        const id = serverId ?? localId!;
+        await this.ingestReplaced(op, id, row, ticket, rowBefore(op, id) ?? null);
     }
 
     /**
@@ -3406,12 +5744,26 @@ data: u.data as AnyRow })),
      * back to the server's version in front of the user, only to change again
      * when they replay a moment later.
      */
-    private async ingestReplaced(op: PendingMutation, id: string | number, row: AnyRow, ticket: ScopeTicket): Promise<void> {
+    private async ingestReplaced(
+        op: PendingMutation,
+        id: string | number,
+        row: AnyRow,
+        ticket: ScopeTicket,
+        before: AnyRow | null | undefined = rowBefore(op, id)
+    ): Promise<void> {
         if (!this.isCurrent(ticket)) return;
         const slug = op.collection;
         const state = await this.ensureCollection(slug);
         if (!this.isCurrent(ticket)) return;
         const key = String(id);
+        const asOf = this.tick(true);
+        // Out of the queue already, another tab sent it as well and was answered
+        // first: the row before it is not what was there until now, nor is this
+        // answer, the same one again, the row as it is now.
+        const first = this.queue.some(({ mutationId }) => mutationId === op.mutationId);
+        const confirmed = this.noteConfirmed(slug, state, key, asOf, first ? before : undefined);
+        void this.writeCache(confirmed.key, confirmed.entry.value);
+        if (!first && state.rows.has(key)) return;
         this.noteETag(state, key, row);
         const merged = this.applyPendingToRow(slug, key, { ...row }, op.mutationId);
         if (merged === undefined) {
@@ -3419,7 +5771,8 @@ data: u.data as AnyRow })),
             this.removeLocalRow(slug, key, ticket);
             return;
         }
-        const cachedAt = Date.now();
+        const cachedAt = this.now();
+        this.noteRow(state, key, { asOf, time: cachedAt, written: cachedAt });
         state.rows.set(key, { row: merged, cachedAt, rev: ++this.revCounter });
         if (this.applyPendingToRow(slug, key, undefined, op.mutationId) === undefined) {
             // Nothing local is left on top of it, so this *is* the server's row.
@@ -3446,75 +5799,143 @@ data: u.data as AnyRow })),
         // in now; it stays in their queue and is refused again, to them, when
         // they are back.
         if (!this.isCurrent(ticket)) return;
-        const ids = new Set(Object.keys(op.rollback?.rows ?? {}));
-        if (op.id !== undefined) ids.add(String(op.id));
-
-        const doomed: PendingMutation[] = [op];
-        const orphaned = new Set(ids);
-        // Rows created offline that the server will now never have. A write
-        // anywhere in the queue that references one — a post whose author's
-        // create was refused — can only fail on the reference, or worse, be
-        // written pointing at nothing. See `replaceMintedId` for why matching
-        // by value is sound for a minted id.
-        const neverCreated: (string | number)[] = op.type === "create" && op.generatedId === true && op.id !== undefined
-            ? [op.id]
-            : [];
-        const position = this.queue.indexOf(op);
-        for (const later of this.queue.slice(position + 1)) {
-            if (neverCreated.some((id) => mentionsMintedId(later, id))) {
-                doomed.push(later);
-                if (later.type === "create" && later.generatedId === true && later.id !== undefined) neverCreated.push(later.id);
-                continue;
-            }
-            if (later.collection !== op.collection) continue;
-            const hit = this.idsOf(later).filter((id) => orphaned.has(id));
-            if (hit.length === 0) continue;
-            if (later.type === "update") doomed.push(later);
-            else for (const id of hit) orphaned.delete(id);
-        }
-
-        for (const dropped of doomed) await this.drop(dropped, ticket);
-        if (!this.isCurrent(ticket)) return;
-
-        // A write discarded for its reference was applied to rows of its own,
-        // possibly in another table; put those back as well.
-        const touched = new Set([op.collection]);
-        for (const dropped of doomed) {
-            if (dropped === op || !neverCreated.length || dropped.collection === op.collection && dropped.type === "update") continue;
-            touched.add(dropped.collection);
-            for (const [idKey, previous] of Object.entries(dropped.rollback?.rows ?? {})) {
-                const restored = this.applyPendingToRow(dropped.collection, idKey, previous ?? undefined);
-                if (restored === undefined) this.removeLocalRow(dropped.collection, idKey, ticket);
-                else this.setLocalRow(dropped.collection, idKey, restored, ticket);
-            }
-        }
-
         // An edit refused because its row is gone on the server: the row the
         // edit started from is not there to restore. Putting it back showed a
         // row nobody has, and served it offline until something refetched.
         const goneKey = op.type === "update" && isNotFoundError(error) ? String(op.id) : undefined;
-        for (const [idKey, previous] of Object.entries(op.rollback?.rows ?? {})) {
-            const gone = idKey === goneKey;
-            // With the doomed writes gone, whatever survives in the queue is
-            // what the row should still look like on top of the restored base.
-            const restored = this.applyPendingToRow(op.collection, idKey, gone ? undefined : previous ?? undefined);
-            if (restored === undefined) this.removeLocalRow(op.collection, idKey, ticket, gone);
-            else this.setLocalRow(op.collection, idKey, restored, ticket);
+        // One step, on the queue as it is stored: another tab may have queued
+        // more on top of the write since this one last read it.
+        const undone = await this.changeQueueAnyway(ticket, undefined, (entries) => {
+            const position = entries.findIndex((m) => m.mutationId === op.mutationId);
+            const later = position < 0 ? [] : [...this.addedSince(op, entries[position]), ...entries.slice(position + 1)];
+            const doomed = [op, ...this.doomedWith(op, later, error)];
+            const kept = later.filter((m) => !doomed.includes(m));
+            // Each row goes back to what it was before the first write
+            // discarded, with whatever is still queued after that on top. What
+            // is kept was written over rows the discarded writes had changed,
+            // so the state its own refusal would restore moves with it.
+            const rows: UndoneRow[] = [];
+            const rebased = new Map<string, Record<string, AnyRow | null>>();
+            for (const dropped of doomed) {
+                for (const [idKey, previous] of Object.entries(dropped.rollback?.rows ?? {})) {
+                    if (rows.some((row) => row.slug === dropped.collection && row.idKey === idKey)) continue;
+                    const gone = dropped === op && idKey === goneKey;
+                    let row = gone ? undefined : previous ?? undefined;
+                    for (const next of kept) {
+                        if (byMutationId(next, dropped) < 0 || !this.touches(next, dropped.collection, idKey)) continue;
+                        if (next.rollback && idKey in next.rollback.rows) {
+                            rebased.set(next.mutationId, { ...rebased.get(next.mutationId), [idKey]: row ?? null });
+                        }
+                        row = this.afterWrite(next, dropped.collection, idKey, row);
+                    }
+                    rows.push({ slug: dropped.collection, idKey, row, gone });
+                }
+            }
+            return {
+                put: kept.flatMap((next) => {
+                    const changed = rebased.get(next.mutationId);
+                    return changed ? { ...next, rollback: { rows: { ...next.rollback?.rows, ...changed } } } : [];
+                }),
+                // The refused one last: a store that takes them out one by one,
+                // cut short, still has the write that dooms the rest.
+                remove: doomed.map((m) => m.mutationId).reverse(),
+                refused: this.onSyncError
+                    ? doomed.filter((m) => m !== op || report).map((m) => ({ ...m, refusal: storedRefusal(m === op ? error : dependencyRejected(op, error)) }))
+                    : [],
+                result: { doomed, rows }
+            };
+        });
+        if (!this.isCurrent(ticket)) return;
+        this.afterQueueChange(false);
+
+        const { doomed } = undone;
+        const touched = new Set([op.collection]);
+        for (const { slug, idKey, row, gone } of undone.rows) {
+            touched.add(slug);
+            if (row === undefined) this.removeLocalRow(slug, idKey, ticket, gone);
+            else this.setLocalRow(slug, idKey, row, ticket);
         }
 
         this.patchStatus({ lastError: error.message });
         for (const slug of touched) {
-            this.notifyCollection(slug);
+            this.notifyCollection(slug, false);
             this.scheduleRefresh(slug);
         }
+        // Rows as this tab had them, which another may have known better.
+        this.broadcast({ type: "rows", slugs: [...touched], undone: true });
         // The refused write is reported with the server's answer; the ones
         // discarded along with it were never sent, and say so — with that
         // answer as their cause, so "why" is one property away.
         for (const dropped of doomed) {
             // A write the app chose to discard is not news to it.
             if (dropped === op && !report) continue;
-            callSafely(() => this.onSyncError?.(dropped === op ? error : dependencyRejected(op, error), dropped));
+            callSafely(() => this.onSyncError?.(dropped === op ? error : dependencyRejected(op, error), forApp(dropped)));
         }
+        await this.forgetRefused(doomed, ticket);
+    }
+
+    /**
+     * Report the refused writes a tab took out of the queue and was closed, or
+     * signed out, before it could report. Only while holding the replay lock:
+     * without it, the tab that is about to may still be there.
+     */
+    private async reportRefused(ticket: ScopeTicket): Promise<void> {
+        const left = await this.unreported(ticket.scope);
+        if (left.length === 0 || !this.isCurrent(ticket)) return;
+        const queued = new Set(this.queue.map((op) => op.mutationId));
+        for (const { refusal, ...op } of left) {
+            // Still queued, in a store that could not do both at once: the
+            // server is about to judge it again.
+            if (!queued.has(op.mutationId) && !this.told.has(op.mutationId)) callSafely(() => this.onSyncError?.(refusalError(refusal), forApp(op)));
+        }
+        await this.forgetRefused(left, ticket);
+    }
+
+    /** The refused writes nobody was told about — none on a page with nobody to tell. */
+    private async unreported(scope: string): Promise<RefusedMutation[]> {
+        if (!this.onSyncError) return [];
+        const kept: PendingMutation[] = await this.readQueue(refusedPrefix(scope)).catch(() => []);
+        return kept.filter(isRefused);
+    }
+
+    private async forgetRefused(ops: PendingMutation[], ticket: ScopeTicket): Promise<void> {
+        if (!this.onSyncError) return;
+        for (const op of ops) {
+            // Kept, it is reported once more by a later visit, which is better than never.
+            await this.store.dequeue(refusedPrefix(ticket.scope) + op.mutationId).then(
+                () => this.told.delete(op.mutationId),
+                () => this.told.add(op.mutationId)
+            );
+        }
+    }
+
+    /** The writes queued after a refused one that are discarded with it — see {@link rejectMutation}. */
+    private doomedWith(op: PendingMutation, later: PendingMutation[], error: Error): PendingMutation[] {
+        const doomed: PendingMutation[] = [];
+        const orphaned = new Set([...Object.keys(op.rollback?.rows ?? {}), ...this.idsOf(op)]);
+        // Rows created offline that the server will now never have. A write
+        // anywhere in the queue that references one — a post whose author's
+        // create was refused — can only fail on the reference, or worse, be
+        // written pointing at nothing. See `replaceMintedId` for why matching
+        // by value is sound for a minted id.
+        const neverCreated = [...mintedIdsOf(op)];
+        // One of several edits that were sent merged, refused over what it
+        // contains: the ones after it were made apart from it, and each is
+        // judged on its own. Discarding them lost good edits to a bad one.
+        const alone = isPieceMutationId(op.mutationId) && isFieldRefusal(error);
+        for (const next of later) {
+            if (neverCreated.some((id) => mentionsMintedId(next, id))) {
+                doomed.push(next);
+                neverCreated.push(...mintedIdsOf(next));
+                continue;
+            }
+            if (alone || next.collection !== op.collection) continue;
+            const hit = this.idsOf(next).filter((id) => orphaned.has(id));
+            if (hit.length === 0) continue;
+            if (next.type === "update") doomed.push(next);
+            else for (const id of hit) orphaned.delete(id);
+        }
+        return doomed;
     }
 
     /**
@@ -3526,17 +5947,23 @@ data: u.data as AnyRow })),
     private async resolveConflict(op: PendingMutation, error: CorabaseApiError, ticket: ScopeTicket): Promise<ConflictResolution> {
         let resolution: ConflictResolution = "overwrite";
         if (this.onConflict) {
+            this.resolving++;
+            // A write the callback makes must not wait for one that is itself
+            // waiting for this replay.
+            for (const line of this.writing) if (line.syncing) line.release();
             try {
-                resolution = await this.onConflict(error, op) === "discard" ? "discard" : "overwrite";
+                resolution = await this.onConflict(error, forApp(op)) === "discard" ? "discard" : "overwrite";
             } catch (callbackError) {
                 console.error("Error in offline onConflict:", callbackError);
+            } finally {
+                this.resolving--;
             }
         }
         if (resolution === "overwrite") {
             // Sent again under the same key: a refused precondition hands the
             // key back, and the body is the same.
             delete op.ifMatch;
-            await this.persistMutation(`${ticket.scope}|${op.mutationId}`, op).catch(() => undefined);
+            await this.amend(op, ticket, ({ ifMatch: _, ...stored }) => stored);
             return resolution;
         }
         await this.rejectMutation(op, error, ticket, false);
@@ -3545,10 +5972,10 @@ data: u.data as AnyRow })),
         const slug = op.collection;
         const id = op.id!;
         try {
+            const asOf = this.tick();
             const row = await this.innerFor(slug).findById(id);
             if (this.isCurrent(ticket)) {
-                if (row) await this.ingest(slug, [row], ticket);
-                else if (!this.hasPending(slug, id)) this.removeLocalRow(slug, id, ticket, true);
+                await this.takeRow(slug, id, row, ticket, asOf);
                 this.notifyCollection(slug);
             }
         } catch {
@@ -3564,58 +5991,165 @@ data: u.data as AnyRow })),
      *
      * Their ids extend the merged op's, which sorts them after it and before
      * whatever was queued next, so the queue's order survives a reload.
+     *
+     * Answers whether the store took them. Apart in memory only, they were
+     * taken for gone when their turn came, since what is stored is the merged
+     * one, and that was sent again after the writes behind it.
      */
-    private async splitCoalesced(op: PendingMutation, ticket: ScopeTicket): Promise<void> {
-        const parts = op.parts ?? [];
+    private async splitCoalesced(op: PendingMutation, ticket: ScopeTicket): Promise<boolean> {
+        const pieces = this.piecesOf(op, op.parts ?? [], op.rollback?.rows?.[String(op.id)] ?? null);
+        try {
+            await stubbornly(() => this.inTurn(() => this.changeQueue(ticket, [op.mutationId], (entries) =>
+                entries.length === 0
+                    ? { result: undefined }
+                    : { put: [...pieces, ...this.addedSince(op, entries[0])], remove: [op.mutationId], result: undefined })));
+        } catch {
+            return false;
+        }
+        if (this.isCurrent(ticket)) this.afterQueueChange(false);
+        return true;
+    }
+
+    /** Edits made to the row of a queued write, the first of them to `before`, each as a write of its own. */
+    private piecesOf(op: PendingMutation, parts: AnyRow[], before: AnyRow | null, from = 0): PendingMutation[] {
         const idKey = String(op.id);
-        let before: AnyRow | null = op.rollback?.rows?.[idKey] ?? null;
-        const pieces: PendingMutation[] = parts.map((part, index) => {
+        return parts.map((part, index) => {
             const piece: PendingMutation = {
-                mutationId: `${op.mutationId}:${index}`,
+                mutationId: pieceMutationId(op.mutationId, from + index),
                 collection: op.collection,
                 type: "update",
                 id: op.id,
                 data: { ...part },
                 queuedAt: op.queuedAt,
+                ...(op.schemaVersion !== undefined ? { schemaVersion: op.schemaVersion } : {}),
                 // The version the first edit was made against; the rest were
                 // made on top of it.
-                ...(index === 0 && op.ifMatch ? { ifMatch: op.ifMatch } : {}),
+                ...(from + index === 0 && op.ifMatch ? { ifMatch: op.ifMatch } : {}),
                 rollback: { rows: { [idKey]: before === null ? null : { ...before } } }
             };
             if (before !== null) before = { ...before, ...part };
             return piece;
         });
-        for (const piece of pieces) {
-            await this.persistMutation(`${ticket.scope}|${piece.mutationId}`, piece).catch(() => undefined);
-        }
-        await this.store.dequeue(`${ticket.scope}|${op.mutationId}`).catch(() => undefined);
-        if (!this.isCurrent(ticket)) return;
-        const position = this.queue.indexOf(op);
-        this.queue.splice(position < 0 ? 0 : position, position < 0 ? 0 : 1, ...pieces);
-        this.queueChangedInPlace();
-        this.afterQueueChange(false);
     }
 
     /** Every row id a mutation writes to. */
-    private idsOf(op: PendingMutation): string[] {
+    private targetsOf(op: Pick<PendingMutation, "type" | "id" | "ids" | "updates" | "data">): (string | number)[] {
         if (op.type === "createMany") {
-            return ((op.data as AnyRow[] | undefined) ?? []).map((r) => String(r.id));
+            return ((op.data as AnyRow[] | undefined) ?? []).map((r) => r.id as string | number);
         }
-        if (op.type === "updateMany") return (op.updates ?? []).map((u) => String(u.id));
-        if (op.type === "deleteMany") return (op.ids ?? []).map((id) => String(id));
-        return op.id === undefined ? [] : [String(op.id)];
+        if (op.type === "updateMany") return (op.updates ?? []).map((u) => u.id);
+        if (op.type === "deleteMany") return op.ids ?? [];
+        return op.id === undefined ? [] : [op.id];
+    }
+
+    private touches(op: PendingMutation, slug: string, idKey: string): boolean {
+        return op.collection === slug && this.idsOf(op).includes(idKey);
+    }
+
+    /** {@link targetsOf}, as the keys rows are filed under. */
+    private idsOf(op: PendingMutation): string[] {
+        return this.targetsOf(op).map(String);
     }
 
     private async drop(op: PendingMutation, ticket: ScopeTicket): Promise<void> {
         // Under the scope it was queued in: computed from the current one, a
         // replay acknowledged after a change of user dequeued a key that did
         // not exist, and the write was sent again when its user came back.
-        await this.store.dequeue(`${ticket.scope}|${op.mutationId}`).catch(() => undefined);
+        this.sent.set(op.mutationId, { op, ticket });
+        await this.dropSent(ticket);
         if (!this.isCurrent(ticket)) return;
-        this.queue = this.queue.filter((m) => m.mutationId !== op.mutationId);
         // No broadcast per item: draining a queue of fifty would be fifty
         // messages to every other tab. The flush announces itself once, at the end.
         this.afterQueueChange(false);
+    }
+
+    /**
+     * Take what was sent, or refused, out of the queue. What the store fails to remove is
+     * gone from the queue in memory, and tried again here until it is gone
+     * there too: a later visit would send it once more, over whatever was
+     * written since.
+     */
+    private dropSent(ticket: ScopeTicket): Promise<void> {
+        return this.inTurn(async () => {
+            const sent = [...this.sent].filter(([, of]) => of.ticket.scope === ticket.scope).map(([id]) => id);
+            await this.storeNumbers(sent);
+            const kept = sent.filter((id) => this.unstoredNumbers.has(id));
+            if (kept.length > 0) {
+                if (this.isCurrent(ticket)) this.mirror([], { remove: kept, result: undefined }, kept);
+                this.dropSentLater();
+            }
+            const ids = sent.filter((id) => !kept.includes(id));
+            if (ids.length === 0) return;
+            const step: QueueStep<undefined> = { remove: ids, result: undefined };
+            let added: PendingMutation[];
+            try {
+                added = await this.changeQueue(ticket, ids, (_entries, stored) => {
+                    const put = stored.flatMap((entry) => this.addedSince(this.sent.get(entry.mutationId)?.op, entry));
+                    return { put, remove: ids, result: put };
+                });
+            } catch {
+                if (this.isCurrent(ticket)) this.mirror([], step, ids);
+                this.dropSentLater();
+                return;
+            }
+            for (const id of ids) {
+                this.sent.delete(id);
+                this.unmarked.delete(id);
+            }
+            this.sentWait = SENT_RETRY_MS;
+            if (added.length === 0 || !this.isCurrent(ticket)) return;
+            this.afterQueueChange();
+            this.ensureReplay();
+        });
+    }
+
+    /** Try once more to note the numbers these creates were answered with. */
+    private async storeNumbers(ids: readonly string[]): Promise<void> {
+        for (const id of ids) {
+            const entries = [...this.unstoredNumbers.get(id) ?? []].map(([key, value]) => ({ key, entry: { value, cachedAt: this.now() } }));
+            if (entries.length === 0) continue;
+            await this.store.setCacheMany(entries).then(() => { this.unstoredNumbers.delete(id); }, () => undefined);
+        }
+    }
+
+    /**
+     * The edits another tab merged into a write while this one sent `op`, as
+     * writes of their own in its place. It does not, once the entry says that
+     * it was sent; but a browser with no room for that sends it all the same.
+     */
+    private addedSince(op: PendingMutation | undefined, stored: PendingMutation | undefined): PendingMutation[] {
+        if (!op || !stored || (op.type !== "create" && op.type !== "update")) return [];
+        const [was, is] = [op, stored].map((of) => this.withServerIds(of));
+        const sent = was.data as AnyRow;
+        const parts = was.parts?.length ?? 1;
+        const changed = Object.entries(is.data as AnyRow)
+            .filter(([column, value]) => column !== "id" && JSON.stringify(value) !== JSON.stringify(sent[column]));
+        const added = op.type === "update" ? is.parts?.slice(parts) ?? [] : changed.length > 0 ? [Object.fromEntries(changed)] : [];
+        const start = op.type === "create" ? {} : is.rollback?.rows?.[String(is.id)];
+        return this.piecesOf(is, added, start ? { ...start, ...sent } : null, parts);
+    }
+
+    private dropSentLater(): void {
+        if (this.sentTimer !== undefined || this.disposed) return;
+        this.sentTimer = setTimeout(() => {
+            this.sentTimer = undefined;
+            const scopes = new Map([...this.sent.values()].map(({ ticket }) => [ticket.scope, ticket]));
+            for (const ticket of scopes.values()) {
+                const late = [...this.sent.values()].filter((of) => of.ticket.scope === ticket.scope).map(({ op }) => op);
+                void this.dropSent(ticket).then(() => {
+                    // Another tab's message may have had it read back in the meantime.
+                    if (this.isCurrent(ticket)) this.afterQueueChange(false);
+                    // The other tabs read it as queued until now, and put it on
+                    // top of all the server said of its rows since.
+                    const slugs = late.filter(({ mutationId }) => !this.sent.has(mutationId)).map(({ collection }) => collection);
+                    if (slugs.length === 0) return;
+                    this.broadcast({ type: "queue" }, ticket.scope);
+                    this.broadcast({ type: "rows", slugs: [...new Set(slugs)], undone: true }, ticket.scope);
+                });
+            }
+        }, this.sentWait);
+        unref(this.sentTimer);
+        this.sentWait = Math.min(this.sentWait * 2, MAX_SENT_RETRY_MS);
     }
 
     /** Replay uses unwrapped clients: a failure must never re-enqueue itself. */
@@ -3628,10 +6162,19 @@ data: u.data as AnyRow })),
         return inner;
     }
 
-    private async withLock<T>(fn: () => Promise<T>): Promise<T> {
+    /**
+     * Two tabs replaying the same queue would each send every mutation. The
+     * lock keeps its name from before the rename, with the database it guards:
+     * a tab on an older build takes this same one.
+     */
+    private withLock<T>(fn: () => Promise<T>): Promise<T> {
+        return this.withWebLock(`rebase-offline-sync:${this.scope}`, fn, () => this.withLeaseFallback(fn));
+    }
+
+    /** Run `fn` under a Web Lock, or `otherwise` in a browser that has none or denies it. */
+    private async withWebLock<T>(name: string, fn: () => Promise<T>, otherwise: () => Promise<T>): Promise<T> {
         const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-        // Two tabs replaying the same queue would each send every mutation.
-        if (!locks?.request) return this.withLeaseFallback(fn);
+        if (!locks?.request) return otherwise();
         // The request settles with the callback's own outcome, so a failure
         // of the work and a refusal of the lock look the same from here. Only
         // the refusal may fall back: a replay that had started and thrown was
@@ -3639,9 +6182,7 @@ data: u.data as AnyRow })),
         // waiting for it.
         let started = false;
         try {
-            // The lock keeps its name from before the rename, with the database
-            // it guards: a tab on an older build takes this same one.
-            return await locks.request(`rebase-offline-sync:${this.scope}`, () => {
+            return await locks.request(name, () => {
                 started = true;
                 return fn();
             }) as T;
@@ -3649,7 +6190,7 @@ data: u.data as AnyRow })),
             if (started) throw error;
             // A browser that denies the lock (or a policy that blocks it) must
             // not stop the queue from draining at all.
-            return this.withLeaseFallback(fn);
+            return otherwise();
         }
     }
 
@@ -3666,10 +6207,17 @@ data: u.data as AnyRow })),
 
     // ─── Cross-tab ───────────────────────────────────────────────────────────
 
-    private broadcast(message: { type: "rows"; slugs: string[] } | { type: "queue" }, scope = this.scope): void {
+    private broadcast(
+        message: { type: "rows"; slugs: string[]; undone?: true } | { type: "queue" } | { type: "sent"; marks: SentMark[] }
+            | { type: "renumbered"; moved: RenumberedRow },
+        scope = this.scope
+    ): void {
         if (!this.channel) return;
         try {
-            this.channel.postMessage({ ...message, scope, sender: this.tabId });
+            // A write made after `close()` is still queued, for whoever is left to send.
+            const channel = this.disposed ? new BroadcastChannel(CHANNEL_NAME) : this.channel;
+            channel.postMessage({ ...message, scope, sender: this.tabId, at: this.now() });
+            if (this.disposed) channel.close();
         } catch {
             // Structured-clone failures here would only cost cross-tab freshness.
         }
@@ -3677,67 +6225,187 @@ data: u.data as AnyRow })),
 
     private onBroadcast(message: unknown): void {
         if (this.disposed || !message || typeof message !== "object") return;
-        const msg = message as { type?: string; scope?: string; sender?: string; slugs?: string[] };
+        const msg = message as { type?: string; scope?: string; sender?: string; slugs?: string[]; undone?: boolean; at?: number; marks?: SentMark[]; moved?: RenumberedRow };
         // Held, this tab is nobody's yet: there is nothing in memory to keep fresh.
         if (this.scopeHold || msg.sender === this.tabId || msg.scope !== this.scope) return;
         if (msg.type === "rows") {
-            for (const slug of msg.slugs ?? []) void this.reloadCollection(slug);
+            for (const slug of msg.slugs ?? []) {
+                void this.reloadCollection(slug, msg.at).then(() => { if (msg.undone) this.askAgain(slug); });
+            }
         } else if (msg.type === "queue") {
-            void this.reloadQueue();
+            void this.reloadQueue().then((read) => { if (!read) this.reloadLater(EVERY_TABLE); });
+        } else if (msg.type === "sent") {
+            for (const { mutationId, sent } of msg.marks ?? []) this.unmarked.set(mutationId, sent);
+            this.queue = this.queue.map((op) => this.withMark(op));
+        } else if (msg.type === "renumbered" && msg.moved) {
+            this.noteRenumbered(msg.moved);
+            this.moveRow(msg.moved);
         }
     }
 
-    /** Re-read one table from the store, replacing what is in memory. */
-    private async reloadCollection(slug: string): Promise<void> {
+    /**
+     * Read what another tab wrote again when the browser failed to: the tab says
+     * so once. What it had undone or renumbered stayed on screen here.
+     */
+    private reloadLater(slug: string, writtenAt?: number): void {
+        this.unread.set(slug, writtenAt);
+        if (this.reloadTimer !== undefined || this.disposed) return;
+        this.reloadTimer = setTimeout(() => {
+            this.reloadTimer = undefined;
+            const unread = [...this.unread];
+            this.unread.clear();
+            void Promise.all(unread.map(([table, at]) => table === EVERY_TABLE
+                ? this.reloadQueue().then((read) => { if (!read) this.reloadLater(table); })
+                : this.reloadCollection(table, at)
+            )).then(() => { if (this.unread.size === 0) this.reloadWait = SENT_RETRY_MS; });
+        }, this.reloadWait);
+        unref(this.reloadTimer);
+        this.reloadWait = Math.min(this.reloadWait * 2, MAX_SENT_RETRY_MS);
+    }
+
+    /**
+     * Send what another tab queued if it does not do so itself. It has every
+     * reason to, and is left the time; but closed before it could, it left the
+     * write with nothing to send it for as long as this tab stayed online.
+     */
+    private watchOthersQueue(): void {
+        if (!this.autoSync || this.disposed || this.othersQueueTimer !== undefined || this.queue.length === 0) return;
+        this.othersQueueTimer = setTimeout(() => {
+            this.othersQueueTimer = undefined;
+            void this.resume();
+        }, OTHERS_QUEUE_WAIT_MS);
+        unref(this.othersQueueTimer);
+    }
+
+    /** Re-read one table from the store, replacing what is in memory. `writtenAt` is when the other tab wrote to it. */
+    private async reloadCollection(slug: string, writtenAt?: number): Promise<void> {
         const state = this.collections.get(slug);
         if (!state?.loaded || this.scopeHold) return; // never loaded here — nothing to keep fresh
-        await this.reloadQueue();
+        const queueRead = await this.reloadQueue();
         const scope = this.scope;
-        const [rows, snapshots, absent] = await Promise.all([
-            this.store.listCacheEntries(`${scope}|row|${slug}|`).catch(() => []),
-            this.store.listCacheEntries(`${scope}|q|${slug}|`).catch(() => []),
-            this.store.listCache(`${scope}|abs|${slug}|`).catch(() => [])
-        ]);
+        const asOf = this.tick();
+        const stored = await Promise.all([
+            stubbornly(() => this.store.listCacheEntries(`${scope}|row|${slug}|`)),
+            stubbornly(() => this.store.listCacheEntries(`${scope}|q|${slug}|`)),
+            stubbornly(() => this.store.listCache(`${scope}|abs|${slug}|`)),
+            this.readConfirmed(scope, slug),
+            this.loadRenumberedRows(this.currentTicket())
+        ]).catch(() => undefined);
+        // Could not be read: what this tab holds is better than nothing at all.
+        if (!stored || !queueRead) this.reloadLater(slug, writtenAt);
+        if (!stored) return;
+        const [rows, snapshots, absent, confirmed] = stored;
         if (this.scope !== scope || this.collections.get(slug) !== state) return;
         const next = new Map<string, RowEntry>();
-        for (const entry of rows) {
-            const row = entry.value as AnyRow | undefined;
-            if (!row || row.id === undefined || row.id === null) continue;
-            const key = String(row.id);
+        for (const [key, stored] of this.withQueuedWrites(slug, rows)) {
             const existing = state.rows.get(key);
-            const hydrated = hydrateRow(row);
             // Keep the previous revision when nothing actually changed, so a
             // cross-tab ping does not re-render every observer.
-            const unchanged = existing && JSON.stringify(existing.row) === JSON.stringify(hydrated);
-            next.set(key, {
-                row: hydrated,
-                cachedAt: entry.cachedAt,
-                rev: unchanged ? existing!.rev : ++this.revCounter
-            });
+            const unchanged = existing && JSON.stringify(existing.row) === JSON.stringify(stored.row);
+            next.set(key, { ...stored, rev: unchanged ? existing.rev : ++this.revCounter, created: this.isLocallyCreated(slug, key) });
+        }
+        const gone = new Set(absent.map((entry) => entry.key.slice(`${scope}|abs|${slug}|`.length)));
+        const pages = new Map<string, QuerySnapshot>();
+        for (const entry of oldestFirst(snapshots)) {
+            const key = entry.key.slice(`${scope}|q|${slug}|`.length);
+            if (entry.value) pages.set(key, this.placed(readSnapshot(entry.value)));
+        }
+        // What this tab has heard since the store was read is not in it.
+        for (const [key, news] of state.news) {
+            if (news.asOf <= asOf) continue;
+            const held = state.rows.get(key);
+            if (held) next.set(key, held);
+            else next.delete(key);
+            if (state.absent.has(key)) gone.add(key);
+            else gone.delete(key);
+        }
+        for (const [key, writes] of state.confirmed) if (writes[writes.length - 1].asOf > asOf) confirmed.set(key, writes);
+        for (const [key, heard] of state.answersAsOf) {
+            const held = state.snapshots.get(key);
+            if (heard > asOf && held) pages.set(key, held);
+        }
+        // Evicted by a tab that shows something else, not deleted; one that
+        // cleared the store left no page at all.
+        if (pages.size > 0) {
+            const shown = this.onScreen(slug);
+            for (const key of shown.queries) {
+                const held = state.snapshots.get(key);
+                if (held && !pages.has(key)) pages.set(key, held);
+            }
+            for (const key of shown.rows) {
+                const held = state.rows.get(key);
+                // One created here that is queued no longer was refused, or deleted.
+                if (held && !held.created && !next.has(key) && !gone.has(key) && !this.hasPending(slug, key)) next.set(key, held);
+            }
+        }
+        // And what the other tab has is news to the reads this one is waiting
+        // for, though what it stored may be older than what this one just heard.
+        const time = this.now();
+        let inDoubt = this.isStraddled(state, writtenAt);
+        const changed = new Map<string, AnyRow | undefined>();
+        for (const [key, { row, rev }] of next) {
+            const held = state.rows.get(key);
+            if (held?.rev === rev) continue;
+            if (this.isInDoubt(state, key, { frame: "another tab" }) && (held ? contradicts(held.row, row) : state.absent.has(key))) inDoubt = true;
+            this.noteRow(state, key, { asOf, time });
+            if (!this.hasPending(slug, key)) changed.set(key, row);
+        }
+        for (const key of gone) {
+            if (state.absent.has(key)) continue;
+            this.noteRow(state, key, { asOf, time });
+            changed.set(key, undefined);
         }
         state.rows = next;
-        state.snapshots = new Map();
-        for (const entry of snapshots) {
-            const key = entry.key.slice(`${scope}|q|${slug}|`.length);
-            if (entry.value) state.snapshots.set(key, readSnapshot(entry.value));
+        state.snapshots = pages;
+        state.absent = gone;
+        state.confirmed = confirmed;
+        // A read the other tab made, which realtime may say nothing of either.
+        this.confirmAgainstFrames(slug, changed);
+        for (const [key, page] of pages) {
+            if (state.frames.has(key)) this.confirmAgainstFrames(slug, changed, { key, page: this.shownOf(slug, key, page), stored: true });
         }
-        state.absent = new Set(absent.map((entry) => entry.key.slice(`${scope}|abs|${slug}|`.length)));
+        if (inDoubt) this.askAgain(slug);
         this.notifyCollection(slug, false);
     }
 
-    private async reloadQueue(): Promise<void> {
-        if (this.scopeHold) return;
-        const scope = this.scope;
-        const queue = await this.readQueue(`${scope}|`).catch(() => undefined);
-        if (!queue || this.scope !== scope) return;
-        this.queue = queue;
-        this.afterQueueChange(false);
+    /**
+     * Whether an answer that may be from before another tab's write at `at`
+     * came after it, and went over it in the store both tabs keep.
+     */
+    private isStraddled({ news }: CollectionState, at: number | undefined): boolean {
+        if (at === undefined) return false;
+        return [...news.values()].some(({ asOf, time, frame }) => time >= at && (frame !== undefined || asOf <= at));
+    }
+
+    /** Answers whether the queue could be read. */
+    private reloadQueue(): Promise<boolean> {
+        return this.inTurn(async () => {
+            if (this.scopeHold) return true;
+            const scope = this.scope;
+            const queue = await this.readQueue(`${scope}|`).then((stored) => this.notSent(stored), () => undefined);
+            if (!queue || this.scope !== scope) return queue !== undefined;
+            // Created by another tab since: under which ids has to be known
+            // before anything asks the server about those rows.
+            const left = new Set(queue.map((op) => op.mutationId));
+            if (this.queue.some((op) => !left.has(op.mutationId) && mintedIdsOf(op).length > 0)) {
+                await this.loadRenumberedRows(this.currentTicket());
+                if (this.scope !== scope) return true;
+            }
+            const resized = queue.length !== this.currentStatus.pending;
+            const held = new Set(this.queue.map((op) => op.mutationId));
+            this.queue = queue;
+            if (resized) this.afterQueueChange(false);
+            // However it was found out about.
+            if (queue.length !== held.size || queue.some((op) => !held.has(op.mutationId))) this.watchOthersQueue();
+            return true;
+        });
     }
 
     // ─── Notifications ───────────────────────────────────────────────────────
 
     private afterQueueChange(broadcast = true): void {
         this.patchStatus({ pending: this.queue.length });
+        for (const check of [...this.followers]) check();
         this.notifyQueue();
         if (broadcast) this.broadcast({ type: "queue" });
     }
@@ -3769,12 +6437,12 @@ data: u.data as AnyRow })),
         return `${this.scope}|row|${slug}|${String(id)}`;
     }
 
-    private absentKey(slug: string, id: string | number): string {
-        return `${this.scope}|abs|${slug}|${String(id)}`;
+    private confirmedKey(slug: string, id: string | number): string {
+        return `${this.scope}|w|${slug}|${String(id)}`;
     }
 
-    private queueKey(mutation: PendingMutation): string {
-        return `${this.scope}|${mutation.mutationId}`;
+    private absentKey(slug: string, id: string | number): string {
+        return `${this.scope}|abs|${slug}|${String(id)}`;
     }
 
     /** Queue a write in the store, its rows encoded as the cache's are. */
@@ -3782,9 +6450,9 @@ data: u.data as AnyRow })),
         return this.store.enqueue(key, dehydrateMutation(op));
     }
 
-    /** The store's queue under `prefix`, its rows revived. */
+    /** The store's queue under `prefix`, its rows revived, in the order it replays in. */
     private async readQueue(prefix: string): Promise<PendingMutation[]> {
-        return (await this.store.listQueue(prefix)).map(hydrateMutation);
+        return (await this.store.listQueue(prefix)).map((op) => this.withMark(hydrateMutation(op))).sort(byMutationId);
     }
 
     private async readCache<T>(key: string): Promise<T | undefined> {
@@ -3797,7 +6465,7 @@ data: u.data as AnyRow })),
         }
     }
 
-    private async writeCache(key: string, value: unknown, cachedAt = Date.now()): Promise<void> {
+    private async writeCache(key: string, value: unknown, cachedAt = this.now()): Promise<void> {
         try {
             await this.store.setCache(key, { value, cachedAt });
         } catch {

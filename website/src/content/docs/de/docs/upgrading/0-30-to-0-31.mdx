@@ -1,5 +1,5 @@
 ---
-sourceHash: a0e558e8d553cfb8
+sourceHash: c81ac07329351668
 slug: de/docs/upgrading/0-30-to-0-31
 title: Upgrade von 0.30 auf 0.31
 sidebar_label: 0.30 → 0.31
@@ -484,7 +484,7 @@ Jeder Name, den 0.31 in ein anderes Paket verschoben oder entfernt hat, ist unte
 | ein Zeitstempel | `{ "__type": "date", "value": … }` | ein RFC 3339-String |
 | ein `belongsTo` | `{ "__type": "relation", "id", "path" }` unter dem Namen der Relation | der Fremdschlüssel unter seinem eigenen Schlüssel (`authorId`) |
 | eine verknüpfte Zeile | jede von `fetchOne` geladene Relation | nur eine Relation, die `include` benennt, als eigene Zeile des Ziels |
-| ein Vektor, ein `bytea` | `{ "__type": "Vector" }`, eine Data-URL | wie von REST ausgeliefert |
+| ein Vektor, ein `bytea` | `{ "__type": "Vector" }`, eine Data-URL | wie von REST ausgeliefert (ein `bytea` ab 1.0 als Base64-Text) |
 
 `FetchOneProps` nimmt `include` entgegen (`ListenOneTarget` wurde entfernt: verwenden Sie `FetchOneProps`). `rebase.data`, `context.data` und das SDK gaben diese Form bereits zurück und bleiben unverändert.
 
@@ -536,7 +536,7 @@ Jeder Name, den 0.31 in ein anderes Paket verschoben oder entfernt hat, ist unte
 | ein Vektor | eine Liste von Zahlen | ein `Vector` oder `{ "value": [...] }`: `400`, "'embedding' expects a vector as a list of numbers" |
 | ein Datum, eine Uhrzeit | ISO-Text (`Date` prozessintern) | — |
 | ein Geopoint | `{ latitude, longitude }` | — |
-| ein `bytea` | eine `data:application/octet-stream;base64,`-URL (`Buffer` / `Uint8Array` prozessintern) | — |
+| ein `bytea` | eine `data:application/octet-stream;base64,`-URL (`Buffer` / `Uint8Array` prozessintern); ab 1.0 auch Base64-Text | — |
 | ein Filter auf einer Relation | der Schlüssel | ein Objekt wird nicht mehr aufgelöst: Es wird exakt wie angegeben verglichen |
 
 0.30 akzeptierte eine als Objekt geschriebene To-One-Relation und extrahierte stillschweigend deren `id`; dieses Format war nie dokumentiert und entsprach dem ViewModel des Admin-Panels. Das Admin-Panel wandelt sein ViewModel nun vor jedem Schreib- und Filtervorgang im Browser in die Werte der Übertragungsschicht um.

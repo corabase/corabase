@@ -1,5 +1,5 @@
 ---
-sourceHash: a0e558e8d553cfb8
+sourceHash: c81ac07329351668
 slug: it/docs/upgrading/0-30-to-0-31
 title: Aggiornamento da 0.30 a 0.31
 sidebar_label: 0.30 → 0.31
@@ -486,7 +486,7 @@ Tutti i simboli eliminati o trasferiti a un altro pacchetto in 0.31 sono consult
 | timestamp | `{ "__type": "date", "value": … }` | stringa RFC 3339 |
 | relazione `belongsTo` | `{ "__type": "relation", "id", "path" }` identificata dal nome della relazione | la foreign key identificata dal proprio campo (`authorId`) |
 | riga correlata | ogni relazione popolata automaticamente da `fetchOne` | unicamente le relazioni specificate in `include`, strutturate come entità di destinazione |
-| vector, `bytea` | `{ "__type": "Vector" }`, data URL | come serializzati da REST |
+| vector, `bytea` | `{ "__type": "Vector" }`, data URL | come serializzati da REST (un `bytea` come testo base64 dalla 1.0 in poi) |
 
 `FetchOneProps` accetta il parametro `include` (`ListenOneTarget` è rimosso: impiegare `FetchOneProps`). Le proprietà `rebase.data`, `context.data` e l'SDK gestivano già questa struttura e non hanno subito variazioni.
 
@@ -538,7 +538,7 @@ Il pacchetto `@corabase/client` analizza i payload REST e i frame socket conside
 | vector | un array di numeri | istanze di `Vector`, o `{ "value": [...] }`: errore `400`, "'embedding' expects a vector as a list of numbers" |
 | date, time | testo in formato ISO (o oggetti `Date` in-process) | — |
 | geopoint | `{ latitude, longitude }` | — |
-| `bytea` | URL `data:application/octet-stream;base64,` (`Buffer` / `Uint8Array` in-process) | — |
+| `bytea` | URL `data:application/octet-stream;base64,` (`Buffer` / `Uint8Array` in-process); dalla 1.0 in poi anche testo base64 | — |
 | filtro su una relazione | il valore della chiave | gli oggetti non vengono estratti: il confronto viene eseguito letteralmente contro l'oggetto fornito |
 
 La versione 0.30 consentiva la scrittura di relazioni to-one passando un oggetto da cui estraeva implicitamente la proprietà `id`; tale meccanismo non era documentato e rifletteva la struttura interna del view model del pannello di amministrazione. Attualmente, il pannello provvede a convertire il proprio view model nei corrispondenti tipi di rete nel browser prima di ciascuna scrittura o applicazione di filtri.

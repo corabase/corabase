@@ -1,5 +1,6 @@
 import { probeDataSource } from "../src/boot/driver";
 import type { InitializedDataSource } from "../src/boot/driver";
+import { DATABASE_PROBE_TIMEOUT_MS } from "../src/init/health";
 import { fakeDataDriver } from "./helpers/server-a-fakes";
 
 /**
@@ -38,7 +39,7 @@ describe("probeDataSource", () => {
                     return {};
                 }
             }
-        }));
+        }), undefined);
 
         expect(result).toEqual({ healthy: true });
         expect(calls).toEqual(["SELECT 1"]);
@@ -53,7 +54,7 @@ describe("probeDataSource", () => {
                     throw new Error("ECONNREFUSED");
                 }
             }
-        }));
+        }), undefined);
 
         expect(result?.healthy).toBe(false);
         expect(result?.error).toContain("ECONNREFUSED");
@@ -63,7 +64,7 @@ describe("probeDataSource", () => {
         const result = await probeDataSource(source({
             db: {},
             query: async () => ({})
-        }));
+        }), undefined);
 
         expect(result).toEqual({ healthy: true });
     });
@@ -71,8 +72,34 @@ describe("probeDataSource", () => {
     it("returns undefined when there is no way to ask", async () => {
         // Unknown, not unhealthy — a driver that cannot be probed must not fail
         // the health check.
-        expect(await probeDataSource(source({ db: {} }))).toBeUndefined();
+        expect(await probeDataSource(source({ db: {} }), undefined)).toBeUndefined();
         expect(await probeDataSource(source({ db: {},
-            pool: { end: async () => {} } }))).toBeUndefined();
+            pool: { end: async () => {} } }), undefined)).toBeUndefined();
+    });
+
+    describe("with a driver that probes on a connection of its own", () => {
+        // Every connection of the pool is serving a slow request, so its
+        // `SELECT 1` never gets one.
+        const busy = () => source({
+            db: {},
+            pool: { end: async () => {}, query: () => new Promise(() => {}) }
+        });
+        const admin = (probe: (timeoutMs: number) => Promise<void>) => ({ executeSql: async () => [], probe });
+
+        it("does not wait for the busy pool", async () => {
+            const timeouts: number[] = [];
+            const answer = await Promise.race([
+                probeDataSource(busy(), admin(async (ms) => { timeouts.push(ms); })),
+                new Promise(resolve => setTimeout(resolve, 200, "still waiting for the pool"))
+            ]);
+
+            expect(answer).toEqual({ healthy: true });
+            expect(timeouts).toEqual([DATABASE_PROBE_TIMEOUT_MS]);
+        });
+
+        it("is unhealthy when that probe fails", async () => {
+            const down = admin(async () => { throw new Error("ECONNREFUSED"); });
+            expect(await probeDataSource(busy(), down)).toEqual({ healthy: false, error: "ECONNREFUSED" });
+        });
     });
 });

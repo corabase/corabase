@@ -1,5 +1,5 @@
 ---
-sourceHash: 399e8fd0da6aa1c0
+sourceHash: 1d5e9c3a48978e84
 title: Tabellen
 sidebar_label: Tabellen
 description: "Deklarieren Sie Postgres-Tabellen in backend/schema mit defineTable: Spalten, Relationen und eine obligatorische Row-Level-Security-Einstellung. Jede Tabelle wird zu SQL, Policies, REST-, Realtime- und MCP-Routen sowie SDK-Typen."
@@ -48,7 +48,7 @@ Drei Dinge sollten Sie an diesem Beispiel vor allem anderen beachten:
 :::note[Kommen Sie von Collections?]
 Tabellen ersetzen die `config/collections`-Dateien früherer Releases. Das CMS
 liest seine Standardwerte aus den Tabellen; seine eigenen Anpassungen befinden sich im
-Frontend. Die Upgrade-Anleitung für dieses Release behandelt die Migration.
+Frontend. [Upgrade von 0.30 auf 0.31](/docs/upgrading/0-30-to-0-31/) behandelt die Migration.
 :::
 
 ## Das Verzeichnis `backend/schema`
@@ -151,7 +151,7 @@ Die Pipeline von der Deklaration bis zur Datenbank wird in
 | `search` | Gerankte Volltextsuche über die angegebenen Spalten. Siehe [Suche](/docs/backend/search/). |
 | `indexes` | Indizes, jeweils mit der Abfrage, die sie bedienen. Siehe [Indizes](/docs/backend/indexes/). |
 | `hooks` | Serverseitige Lifecycle-Hooks. Siehe [Tabellen-Hooks](/docs/collections/callbacks/). |
-| `strictWrites` | Ein Schreibvorgang, der eine Spalte benennt, die die Tabelle nicht deklariert, führt zu einem 400-Fehler. `false` akzeptiert dies für eine Spalte, die in der Datenbank existiert, ohne deklariert zu sein (z. B. durch einen Trigger befüllt). Die Spalte muss dennoch existieren. |
+| `strictWrites` | Ein Schreibvorgang, der eine Spalte benennt, die die Tabelle nicht deklariert, führt zu einem 400-Fehler. `false` akzeptiert dies für eine Spalte, die in der Datenbank existiert, ohne deklariert zu sein (z. B. durch einen Trigger befüllt). Die Spalte muss dennoch existieren. Kein Lesevorgang gibt sie zurück, bis Sie sie deklarieren. |
 | `metadata` | Beliebige Daten, die mit dem Deskriptor der Tabelle bereitgestellt werden sollen. Corabase liest diese nicht. |
 
 Zwei weitere Definitionen teilen die meisten dieser Schlüssel:
@@ -182,6 +182,10 @@ sich keinen Namen, Slug oder keine SQL-Tabelle teilen. Der Slug ist über die UR
 Fremdschlüssel- und Junction-Spaltennamen werden davon abgeleitet, sodass die Änderung des Slugs einer
 bereits bereitgestellten Tabelle Spalten umbenennen kann. Setzen Sie `slug` explizit, wenn er
 vom Namen der Tabelle abweichen soll, und ändern Sie ihn danach nicht mehr.
+
+Eine Tabelle, deren SQL-Name mit `drizzle_` oder `rebase_` beginnt, wird nicht bereitgestellt:
+Der Server hält sie für interne Verwaltungsdaten, und eine Anfrage an sie wird mit 500 beantwortet.
+Geben Sie der Tabelle einen anderen SQL-Namen.
 
 ## Primärschlüssel
 

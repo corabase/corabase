@@ -55,7 +55,7 @@ const findUsers = vi.fn(async () => ({ data: [
     { id: "u-ana", email: "ana@acme.test" }
 ] }));
 const deleteMember = vi.fn(async (_id: string) => ({}));
-const updateMember = vi.fn(async (_id: string, _data: Record<string, unknown>) => ({}));
+const updateMember = vi.fn(async (id: string, data: Record<string, unknown>) => ({ id, ...data }));
 
 const client = fakeCloudClient({
     invoke,

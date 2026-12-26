@@ -1,4 +1,5 @@
 import { CorabaseApiError } from "@corabase/types";
+import { uncodedConnectionFailure } from "./connection-failures";
 
 /**
  * The code a write carries when a collection callback rejected it and did not
@@ -11,6 +12,33 @@ import { CorabaseApiError } from "@corabase/types";
  * write did not happen and which hook decided that.
  */
 export const CALLBACK_REJECTED = "CALLBACK_REJECTED";
+
+/**
+ * Did the callback run into a failure of the database, or of a service it
+ * called, rather than raise a refusal of its own? Read off the cause chain: a
+ * SQLSTATE, a connection that was lost or could not be had, or a system call
+ * that failed.
+ *
+ * With one exception. An error of the author's around a value the database
+ * refused (class 22 or 23) is the rule speaking: "That name is taken", with
+ * the unique violation as its cause.
+ */
+function isFailureUnderneath(thrown: unknown): boolean {
+    for (let error = thrown, depth = 0; typeof error === "object" && error !== null && depth < 8; depth++) {
+        const code: unknown = Reflect.get(error, "code");
+        const message: unknown = Reflect.get(error, "message");
+        if (typeof Reflect.get(error, "syscall") === "string") return true;
+        if (uncodedConnectionFailure(message)) return true;
+        // A SQLSTATE always has a digit; `EPIPE` and an application's own five letters do not.
+        if (typeof code === "string" && /^(?=.*\d)[0-9A-Z]{5}$/.test(code)) {
+            const itsOwnWords = error !== thrown && typeof Reflect.get(Object(thrown), "query") !== "string";
+            return !(itsOwnWords && /^2[23]/.test(code));
+        }
+        const inner: unknown = Reflect.get(error, "errors");
+        error = Reflect.get(error, "cause") ?? (Array.isArray(inner) ? inner[0] : undefined);
+    }
+    return false;
+}
 
 /**
  * Turn whatever a user callback threw into something the API layer can answer
@@ -53,6 +81,12 @@ export const CALLBACK_REJECTED = "CALLBACK_REJECTED";
  * structurally rather than by `instanceof` because a monorepo can resolve two
  * copies of a package and `instanceof` is false across them.
  *
+ * And a failure the callback only ran into: a query of its own the database
+ * refused or could not take, a connection lost, a service that did not answer.
+ * That is not the application judging the request, so it is answered as the
+ * same failure is outside a callback, with none of its text: as a 400 it told
+ * the caller the statement and its values, and an outage read as their mistake.
+ *
  * @param error What the callback threw.
  * @param stage The callback name, for the log line.
  * @param path  The collection path, for the log line.
@@ -64,11 +98,14 @@ export function toCallbackError(error: unknown, stage: string, path: string): un
         if (typeof carried.statusCode === "number" || typeof carried.status === "number") {
             return error;
         }
+        if (isFailureUnderneath(error)) return error;
     }
 
+    // An object with a message is what several SDKs throw in place of an `Error`.
+    const own: unknown = error !== null && typeof error === "object" ? Reflect.get(error, "message") : error;
     const message = error instanceof Error
         ? error.message
-        : typeof error === "string" ? error : `${stage} rejected the write`;
+        : typeof own === "string" && own !== "" ? own : `${stage} rejected the write`;
 
     return new CorabaseApiError(message, {
         status: 400,

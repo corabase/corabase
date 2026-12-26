@@ -18,6 +18,7 @@ import { extractCauseMessage } from "../utils/error-cause";
 import { cliRlsSettings, type GrantsMode, type ProvisionRoleMode, type RequestIdentity, type RlsSettings } from "./rls-settings";
 import { VIEW_ROWS_COMMENT_PREFIX } from "../schema/plan/view-names";
 import { ADMIN_POLICY_ROLE_SQL, ADMIN_REQUEST_ROLE_SQL } from "../schema/rls-bootstrap-sql";
+import { AUTH_SCHEMA_TABLES } from "../auth/schema-version";
 import { readCoraSchemaState } from "../schema/legacy-schema";
 
 /**
@@ -164,6 +165,11 @@ const USER_TABLE_PRIVILEGES = "SELECT, INSERT, UPDATE, DELETE";
  * Every request role, as this database recorded them (`rls.requestRole`), and
  * each only if it exists: one statement, for the boot's policies step and its
  * final posture check alike, without either being handed the roles.
+ *
+ * Raises when a request role can still reach the table: a REVOKE by a role
+ * that made none of the grants is a warning and takes nothing back, and a
+ * grant to PUBLIC is not the request role's to lose. The callers report a
+ * table as closed on the strength of this statement.
  */
 export const revokeUserRoleSql = (schema: string, table: string): string => `
     DO $cora_withhold$
@@ -175,6 +181,9 @@ export const revokeUserRoleSql = (schema: string, table: string): string => `
         FOREACH request_role IN ARRAY request_roles LOOP
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = request_role) THEN
                 EXECUTE format('REVOKE ALL PRIVILEGES ON %I.%I FROM %I', ${sqlLiteral(schema)}, ${sqlLiteral(table)}, request_role);
+                IF has_table_privilege(request_role, format('%I.%I', ${sqlLiteral(schema)}, ${sqlLiteral(table)}), '${USER_TABLE_PRIVILEGES}') THEN
+                    RAISE EXCEPTION '% still holds privileges on %.% that this connection cannot revoke', request_role, ${sqlLiteral(schema)}, ${sqlLiteral(table)};
+                END IF;
             END IF;
         END LOOP;
     END
@@ -398,6 +407,33 @@ function membershipGrantSql(connectionRole: string, role: string = CORABASE_USER
 }
 
 /**
+ * The grant on one schema for an administrator to run: what the project keeps
+ * there. Not the stored rows of a materialized view, and in `cora` none of
+ * Corabase's own tables; what an earlier `ON ALL TABLES` gave away of those is
+ * taken back.
+ */
+const grantSchemaTablesSql = (schema: string, role: string): string => `
+DO $cora_tables$
+DECLARE
+    each record;
+BEGIN
+    FOR each IN
+        SELECT format('%I.%I', n.nspname, c.relname) AS name,
+               ${isViewRows("c")}${schema === CORABASE_SCHEMA ? `
+               OR (${isWithheldTable("c", "n")} AND NOT c.relrowsecurity)` : ""} AS closed
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ${sqlLiteral(schema)} AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+    LOOP
+        IF each.closed THEN
+            EXECUTE 'REVOKE ALL ON ' || each.name || ' FROM ${role}';
+        ELSE
+            EXECUTE 'GRANT ${USER_TABLE_PRIVILEGES} ON ' || each.name || ' TO ${role}';
+        END IF;
+    END LOOP;
+END
+$cora_tables$;`.trim();
+
+/**
  * Human-actionable instructions for when the connection cannot provision the
  * user role itself (no CREATEROLE and role not pre-created by the platform),
  * or holds it without the right to switch to it.
@@ -419,7 +455,7 @@ export function appRoleSetupInstructions(
     // connection makes those itself once it may switch.
     const grants = mode !== "schema" ? "" : schemas.map((s) =>
         `GRANT USAGE ON SCHEMA ${quoteIdent(s)} TO ${role};\n` +
-        `GRANT ${USER_TABLE_PRIVILEGES} ON ALL TABLES IN SCHEMA ${quoteIdent(s)} TO ${role};\n` +
+        `${grantSchemaTablesSql(s, role)}\n` +
         `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${quoteIdent(s)} TO ${role};`
     ).join("\n");
     return (
@@ -700,10 +736,27 @@ export interface EnsureAppRoleOptions {
     inheritRoles?: readonly string[];
 }
 
+/** {@link EnsureAppRoleOptions}, with what only a boot knows. Not exported by the package. */
+export interface BootAppRoleOptions extends EnsureAppRoleOptions {
+    /** See {@link AppRoleGrantOptions.unprotectedTables}. */
+    unprotectedTables?: readonly UnprotectedTable[];
+    /** See {@link AppRoleGrantOptions.authSchema}. */
+    authSchema?: string;
+}
+
 /** A table Corabase serves, by schema and name. */
 export interface ManagedTable {
     schema: string;
     table: string;
+}
+
+/** A table the grant tier passes over: while its row-level security is off, or `always`. */
+export interface UnprotectedTable extends ManagedTable {
+    /**
+     * Passed over with row-level security on too: its policies are not yet, or
+     * could not be made, the ones the table declares.
+     */
+    always?: boolean;
 }
 
 /**
@@ -725,7 +778,7 @@ export interface ManagedTable {
  * Boot fails then, rather than serving an API whose every signed-in request is
  * refused — or, worse, allowed.
  */
-export async function ensureAppRole(run: RawSqlRunner, schemas: string[], options: EnsureAppRoleOptions = {}): Promise<void> {
+export async function ensureAppRole(run: RawSqlRunner, schemas: string[], options: BootAppRoleOptions = {}): Promise<void> {
     const uniqueSchemas = Array.from(new Set(schemas.filter(Boolean)));
     const role = options.role ?? CORABASE_USER_ROLE;
     const provision = options.provisionRole !== "never";
@@ -814,7 +867,9 @@ export async function ensureAppRole(run: RawSqlRunner, schemas: string[], option
         mode: options.grants,
         managedTables: options.managedTables,
         declaredTables: options.declaredTables,
-        declaredTablesUnknown: options.declaredTablesUnknown
+        declaredTablesUnknown: options.declaredTablesUnknown,
+        unprotectedTables: options.unprotectedTables,
+        authSchema: options.authSchema
     });
 
     logger.debug(`🔐 [rls] User role "${role}" provisioned (schemas: ${uniqueSchemas.join(", ")})`);
@@ -840,6 +895,18 @@ const isWithheldTable = (c: string, n: string, declared: readonly ManagedTable[]
         `(SELECT * FROM unnest(${textArray(projects.map((t) => t.schema))}, ${textArray(projects.map((t) => t.table))})))`;
 };
 
+/** The stored rows of a materialized view the project declares, which only their owner reads (`view-names.ts`). */
+const isViewRows = (c: string): string =>
+    `(${c}.relkind = 'm' AND COALESCE(obj_description(${c}.oid, 'pg_class'), '') LIKE '${VIEW_ROWS_COMMENT_PREFIX}%')`;
+
+/**
+ * Whether a table with one of Corabase's names is known to be Corabase's: in
+ * `cora`, or an auth table where built-in auth keeps them. Anywhere else the
+ * name proves nothing.
+ */
+const isKnownToBeOurs = ({ schema, table }: ManagedTable, authSchema: string): boolean =>
+    schema === CORABASE_SCHEMA || (schema === authSchema && AUTH_SCHEMA_TABLES.includes(table));
+
 /**
  * The framework's internal tables in `schemas` that the request role can
  * reach — `schema.table`, sorted — when nothing is left to take it back off.
@@ -857,13 +924,23 @@ const isWithheldTable = (c: string, n: string, declared: readonly ManagedTable[]
  * gets. A table with RLS on is somebody's declared table by that same rule as the
  * sweep's, and is left out — and so is one in `declared`, the project's own
  * tables, whatever their RLS.
+ *
+ * All of that for a table known to be Corabase's ({@link isKnownToBeOurs}). One
+ * that only has the name, in a database other applications share, counts where
+ * the role itself was granted it, which the sweep takes back; what its owner
+ * gives PUBLIC is that application's business.
+ *
+ * @param authSchema where built-in auth keeps its tables (`resolveAuthSchema`), when not in `cora`.
  */
 export async function findExposedInternalTables(
     run: RawSqlRunner,
     schemas: string[],
     role: string = CORABASE_USER_ROLE,
-    declared: readonly ManagedTable[] = []
+    declared: readonly ManagedTable[] = [],
+    authSchema: string = CORABASE_SCHEMA
 ): Promise<string[]> {
+    // Not what it holds as the owner: such a table is the role's own, and no REVOKE ends that.
+    const toRole = `a.grantee = (SELECT oid FROM pg_roles WHERE rolname = ${sqlLiteral(role)}) AND a.grantee <> c.relowner`;
     const rows = await run(`
         SELECT n.nspname || '.' || c.relname AS name
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -873,9 +950,289 @@ export async function findExposedInternalTables(
           AND NOT c.relrowsecurity
           AND (has_table_privilege(${sqlLiteral(role)}, c.oid, 'SELECT, INSERT, UPDATE, DELETE')
                OR has_any_column_privilege(${sqlLiteral(role)}, c.oid, 'SELECT, INSERT, UPDATE'))
+          AND (n.nspname = ${sqlLiteral(CORABASE_SCHEMA)}
+               OR (n.nspname = ${sqlLiteral(authSchema)} AND c.relname = ANY(${textArray(AUTH_SCHEMA_TABLES)}))
+               OR EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE ${toRole})
+               OR EXISTS (SELECT 1 FROM pg_attribute att, aclexplode(att.attacl) a WHERE att.attrelid = c.oid AND ${toRole}))
         ORDER BY 1
     `);
     return rows.map(row => String(row.name));
+}
+
+/** One way the request role reaches a framework table, and what ends it. */
+interface OpenGrant {
+    /** `direct`: to the role or PUBLIC. `inherited`: to a role it inherits. `membership`: comes with a role it inherits. `owner`: it owns the table. */
+    how: "direct" | "inherited" | "membership" | "owner";
+    /** Who holds it: `PUBLIC`, or a role. */
+    holder: string;
+    /** Whether this connection may end it. */
+    may: boolean;
+    /** Whether a boot or a push takes it back by itself. */
+    swept: boolean;
+    /** What ends it, for a person to run. */
+    statement: string;
+    /** The REVOKE in it, without the switch to the grantor. */
+    revoke?: string;
+    /** The role that made it, where that is not the owner. */
+    grantor?: string;
+    /** Set where the grantor cannot take it back any more: whose right to pass the grant on the statement ends instead. */
+    ends?: string[];
+    /** Set where the grantor counts as this owner by now: the statement makes its grants the owner's. */
+    owner?: string;
+    /** Gives the connection the switch to the grantor, where the statement needs one it lacks. */
+    needs?: string;
+    /** The other roles that lose what they were granted when the statement runs. */
+    takes: string[];
+}
+
+/** A relation of Corabase's own that the request role can still reach. */
+export interface OpenFrameworkTable extends ManagedTable {
+    /** `schema.table`. */
+    name: string;
+    grants: OpenGrant[];
+}
+
+/** Roles that give every table with the membership. */
+const READS_EVERYTHING = ["pg_read_all_data", "pg_write_all_data"];
+
+/** One entry of a table's ACL or of its columns', by names; the owner's own are left out. */
+interface AclEdge {
+    holder: string;
+    /** Absent for the owner. */
+    grantor?: string;
+}
+
+/** Everyone who holds something because `role` passed it on, at any remove. */
+function passedOnBy(role: string, edges: readonly AclEdge[], found = new Set<string>()): Set<string> {
+    for (const { holder } of edges.filter(({ grantor }) => grantor === role)) {
+        if (found.has(holder)) continue;
+        found.add(holder);
+        passedOnBy(holder, edges, found);
+    }
+    return found;
+}
+
+/** The roles the owner gave what `role` passes on: `role` itself, or whoever `role` has it from. */
+function firstHoldersOf(role: string, edges: readonly AclEdge[], seen = new Set<string>()): Set<string> {
+    const first = new Set<string>();
+    if (seen.has(role)) return first;
+    seen.add(role);
+    for (const { grantor } of edges.filter(({ holder }) => holder === role)) {
+        if (grantor === undefined) first.add(role);
+        else for (const each of firstHoldersOf(grantor, edges, seen)) first.add(each);
+    }
+    return first;
+}
+
+/**
+ * The tables known to be Corabase's ({@link isKnownToBeOurs}) that the request
+ * role can reach, auth's wherever they are, and the stored rows of materialized
+ * views in any of `schemas` (Corabase's comment marks those), each with every grant that opens it and the SQL that closes
+ * it: what a push and a boot take back or complain about. Empty where there is
+ * no such role.
+ */
+export async function findOpenFrameworkTables(
+    run: RawSqlRunner,
+    schemas: string[],
+    role: string = CORABASE_USER_ROLE,
+    { declaredTables, authSchema = CORABASE_SCHEMA }: Pick<AppRoleGrantOptions, "declaredTables" | "authSchema"> = {}
+): Promise<OpenFrameworkTable[]> {
+    const [present] = await run(`SELECT to_regrole(${sqlLiteral(quoteIdent(role))}) IS NOT NULL AS present`);
+    if (present?.present !== true) return [];
+    const own = [...schemas.filter((schema) => schema === CORABASE_SCHEMA), ...(authSchema === CORABASE_SCHEMA ? [] : [authSchema])];
+    const authTables = AUTH_SCHEMA_TABLES.map((table) => `${authSchema}.${table}`);
+    const exposed = (await findExposedInternalTables(run, own, role, declaredTables, authSchema))
+        .filter((name) => name.startsWith(`${CORABASE_SCHEMA}.`) || authTables.includes(name));
+    return readOpenings(run, role, authSchema, `(n.nspname || '.' || c.relname) = ANY(${textArray(exposed)})
+        OR (n.nspname = ANY(${textArray(Array.from(new Set(schemas)))}) AND ${isViewRows("c")} AND has_table_privilege(${sqlLiteral(role)}, c.oid, 'SELECT'))`);
+}
+
+/**
+ * The same for the tables {@link findExposedInternalTables} named, wherever
+ * they are. For one that only has the name of a Corabase table, the request
+ * role's own grant alone: SQL against PUBLIC's would break the application it
+ * belongs to.
+ */
+export async function findExposedGrants(
+    run: RawSqlRunner,
+    exposed: readonly string[],
+    role: string = CORABASE_USER_ROLE,
+    authSchema: string = CORABASE_SCHEMA
+): Promise<OpenFrameworkTable[]> {
+    if (exposed.length === 0) return [];
+    const open = await readOpenings(run, role, authSchema, `(n.nspname || '.' || c.relname) = ANY(${textArray(exposed)})`);
+    return open.map((table) => isKnownToBeOurs(table, authSchema)
+        ? table
+        : { ...table, grants: table.grants.filter(({ how, holder }) => how === "direct" && holder !== "PUBLIC") });
+}
+
+/**
+ * What opens each table `which` selects (over `pg_class c`, `pg_namespace n`)
+ * to the request role, and the SQL that ends it.
+ *
+ * The grantor matters: a REVOKE takes back only what the role running it
+ * granted, and one by the owner or a superuser counts as the owner's. What a
+ * third role granted on its grant option stays, without a word from Postgres,
+ * unless the REVOKE is run as that role. Two grantors cannot do that:
+ *
+ * - One without USAGE on the schema cannot name the table. Ending its grant
+ *   option ends what it granted, all of it.
+ * - One that became a superuser or a member of the owner counts as the owner,
+ *   in a REVOKE and in a CASCADE alike. Owning the table for a moment turns its
+ *   grants into the owner's, which the owner's REVOKE reaches.
+ */
+async function readOpenings(run: RawSqlRunner, role: string, authSchema: string, which: string): Promise<OpenFrameworkTable[]> {
+    const target = `(SELECT oid FROM pg_roles WHERE rolname = ${sqlLiteral(role)})`;
+    const setOption = `current_setting('server_version_num')::int >= ${SET_OPTION_SINCE}`;
+    const rows = await run(`
+        WITH open AS (
+            SELECT c.oid, c.relacl, c.relowner, n.oid AS nspoid, n.nspname, c.relname, format('%I.%I', n.nspname, c.relname) AS sql, ${isViewRows("c")} AS marked
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE ${which}
+        ), ways AS (
+            SELECT o.oid,
+                   CASE WHEN g.grantee IN (0, ${target}) THEN 'direct' WHEN pg_has_role(${sqlLiteral(role)}, g.grantee, 'USAGE') THEN 'inherited' END AS how,
+                   CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(g.grantee)::text END AS holder,
+                   CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(g.grantee)) END AS holder_sql,
+                   CASE WHEN g.grantor <> o.relowner THEN pg_get_userbyid(g.grantor)::text END AS grantor,
+                   g.grantor <> o.relowner AND pg_has_role(g.grantor, o.relowner, 'USAGE') AS as_owner,
+                   NOT has_schema_privilege(g.grantor, o.nspoid, 'USAGE') AS shut_out,
+                   pg_has_role(current_user, o.relowner, 'USAGE') AS owns,
+                   pg_has_role(current_user, g.grantor, CASE WHEN ${setOption} THEN 'SET' ELSE 'MEMBER' END) AS switches
+            FROM open o, LATERAL (
+                SELECT grantee, grantor FROM aclexplode(o.relacl)
+                UNION SELECT x.grantee, x.grantor FROM pg_attribute col, aclexplode(col.attacl) x WHERE col.attrelid = o.oid
+            ) g
+            WHERE g.grantee <> o.relowner
+            UNION ALL
+            SELECT o.oid, CASE WHEN r.oid = ${target} THEN 'owner' ELSE 'membership' END, r.rolname::text, quote_ident(r.rolname), NULL, false, false, false, false
+            FROM open o JOIN pg_roles r ON r.oid = o.relowner OR r.rolname = ANY(${textArray(READS_EVERYTHING)})
+            WHERE pg_has_role(${sqlLiteral(role)}, r.oid, 'USAGE')
+        )
+        SELECT o.nspname AS schema, o.relname AS table, o.sql, o.marked, w.how, w.holder, w.holder_sql, w.grantor, quote_ident(w.grantor) AS grantor_sql, w.as_owner, w.shut_out, w.owns, w.switches,
+               pg_get_userbyid(o.relowner)::text AS owner, quote_ident(pg_get_userbyid(o.relowner)) AS owner_sql,
+               quote_ident(${sqlLiteral(role)}) AS role_sql, ${setOption} AS set_option
+        FROM open o LEFT JOIN ways w ON w.oid = o.oid
+        ORDER BY o.nspname, o.relname, w.holder = 'PUBLIC' DESC, w.holder, w.grantor NULLS FIRST
+    `);
+    const text = (value: unknown): string | undefined => typeof value === "string" ? value : undefined;
+    const byTable = new Map<string, Record<string, unknown>[]>();
+    for (const row of rows) byTable.set(String(row.sql), [...(byTable.get(String(row.sql)) ?? []), row]);
+    return [...byTable].map(([sql, ways]) => {
+        const [schema, table] = [String(ways[0].schema), String(ways[0].table)];
+        const edges: AclEdge[] = ways.filter(({ how, holder }) => holder !== null && how !== "owner" && how !== "membership")
+            .map(({ holder, grantor }) => ({ holder: String(holder), grantor: text(grantor) }));
+        const quoted = new Map(ways.map(({ holder, holder_sql }) => [String(holder), String(holder_sql)]));
+        const grants = ways.flatMap((row): OpenGrant[] => {
+            const { how } = row;
+            const [holder, holderSql, grantor, grantorSql] = [String(row.holder), String(row.holder_sql), text(row.grantor), text(row.grantor_sql)];
+            const plain = { holder, may: false, swept: false, takes: [] };
+            if (how === "owner") return [{ ...plain, how, statement: `ALTER TABLE ${sql} OWNER TO CURRENT_USER;` }];
+            if (how === "membership") return [{ ...plain, how, statement: `REVOKE ${holderSql} FROM ${String(row.role_sql)};` }];
+            if (how !== "direct" && how !== "inherited") return [];
+            const others = (lost: Iterable<string>): string[] => [...new Set(lost)].filter((each) => each !== "PUBLIC" && each !== role && each !== holder).sort();
+            const passedOn = passedOnBy(holder, edges);
+            const revoke = `REVOKE ALL ON ${sql} FROM ${holderSql}${passedOn.size > 0 ? " CASCADE" : ""};`;
+            const first = grantor === undefined ? [] : [...firstHoldersOf(grantor, edges)].sort();
+            // No first holder: the grantor's own grant is gone, and what it granted outlived it.
+            if (grantor !== undefined && (row.as_owner === true || first.length === 0)) {
+                return [{
+                    how, holder, grantor, owner: String(row.owner), may: false, swept: false, takes: others(passedOn),
+                    statement: `BEGIN; ALTER TABLE ${sql} OWNER TO ${grantorSql}; ALTER TABLE ${sql} OWNER TO ${String(row.owner_sql)}; ${revoke} COMMIT;`
+                }];
+            }
+            if (grantor !== undefined && row.shut_out === true) {
+                return [{
+                    how, holder, grantor, ends: first, may: row.owns === true, swept: false,
+                    takes: others(first.flatMap((each) => [...passedOnBy(each, edges)])),
+                    statement: first.map((each) => `REVOKE GRANT OPTION FOR ALL ON ${sql} FROM ${quoted.get(each) ?? quoteIdent(each)} CASCADE;`).join(" ")
+                }];
+            }
+            const may = (grantor === undefined ? row.owns : row.switches) === true;
+            return [{
+                how, holder, grantor, may, takes: others(passedOn), revoke,
+                // Of a table elsewhere a boot takes back the request role's own grant alone.
+                swept: how === "direct" && may && others(passedOn).length === 0
+                    && (isKnownToBeOurs({ schema, table }, authSchema) || row.marked === true || (holder !== "PUBLIC" && grantor === undefined)),
+                statement: grantor === undefined ? revoke : `SET ROLE ${grantorSql}; ${revoke} RESET ROLE;`,
+                needs: grantor === undefined || may ? undefined
+                    : `GRANT ${grantorSql} TO CURRENT_USER${row.set_option === true ? " WITH SET TRUE, INHERIT FALSE" : ""};`
+            }];
+        });
+        return { name: `${schema}.${table}`, schema, table, grants };
+    });
+}
+
+/**
+ * Why framework tables stay open and what to run, one entry per reason. Every
+ * grant of theirs is in one. `run` is the second half of `reason`: who is to
+ * run the SQL, and what else it takes away.
+ */
+export function describeOpenFrameworkTables(
+    open: readonly OpenFrameworkTable[],
+    role: string,
+    mode: GrantsMode
+): { reason: string; run: string; statements: string[] }[] {
+    const said = new Map<string, { run: string; statements: Set<string> }>();
+    const names = (roles: readonly string[]): string => roles.map((each) => `"${each}"`).join(", ");
+    for (const { how, holder, may, statement, grantor, ends, owner, needs, takes } of open.flatMap(({ grants }) => grants)) {
+        const why = how === "owner" ? `"${role}" owns them.`
+            : how === "membership" ? `"${role}" reaches them through "${holder}", a role it is a member of.`
+                : how === "inherited" ? `"${role}" reaches them through "${holder}", a role it is a member of, whose grants Corabase does not take back.`
+                    : mode === "none" ? "rls.grants is \"none\", so Corabase takes no grant back."
+                        : owner ? `"${grantor}" made the grant and counts as the owner by now, so neither can take it back.`
+                            : ends ? `"${grantor}" made the grant and may not use the schema any more, so it cannot take it back.`
+                            : takes.length > 0 ? `"${holder}" passed its grant on, so Corabase does not take it back.`
+                                : may ? "They were not taken back." : "This connection may not take that back.";
+        const who = how === "owner" || how === "membership" ? "a superuser"
+            : owner ? `a superuser or a role that may switch to "${grantor}" and "${owner}", which then both need CREATE on the schema`
+            : grantor === undefined || ends ? "the table's owner or a superuser"
+                : `a superuser or a role that may switch to "${grantor}"${needs ? ` (one with ADMIN on it gets that with ${needs})` : ""}`;
+        const also = [
+            ...(ends ? [`ends the right of ${names(ends)} to grant access to them`] : []),
+            ...(takes.length > 0 ? [`takes away what ${names(takes)} got that way`] : []),
+            ...(owner ? [`makes what "${grantor}" granted on them the owner's, and "${grantor}"'s own grants on them become the owner's; grant them again by name if it needs them`] : [])
+        ];
+        const run = `Run this as ${who}${also.length > 0 ? `; it also ${also.join(" and ")}` : ""}:`;
+        const entry = said.get(`${why} ${run}`) ?? { run, statements: new Set<string>() };
+        said.set(`${why} ${run}`, entry);
+        entry.statements.add(statement);
+    }
+    return [...said].map(([reason, { run, statements }]) => ({ reason, run, statements: [...statements] }));
+}
+
+/** The SQL of {@link describeOpenFrameworkTables} alone, for pasting whole, with who runs it and what it takes away as comments. */
+export const openFrameworkTablesSql = (open: readonly OpenFrameworkTable[], role: string, mode: GrantsMode): string[] =>
+    describeOpenFrameworkTables(open, role, mode).flatMap(({ run, statements }) => [`-- ${run}`, ...statements]);
+
+/**
+ * Take back what the request role and PUBLIC hold on framework tables, whoever
+ * granted it, where this connection may. Another role's grant is left: that
+ * role may be somebody's reporting login. Answers what is open afterwards.
+ */
+async function closeFrameworkTables(
+    run: RawSqlRunner, schema: string, role: string, options: Pick<AppRoleGrantOptions, "declaredTables" | "authSchema">
+): Promise<OpenFrameworkTable[]> {
+    const before = (await findOpenFrameworkTables(run, [schema], role, options)).filter((table) => table.schema === schema);
+    const mine = before.flatMap(({ name, grants }) => grants.filter(({ swept }) => swept).map(grant => ({ name, ...grant })));
+    if (mine.length === 0) return before;
+    for (const { revoke, grantor } of mine) {
+        // A block, so a refusal undoes the role switch and leaves the caller's transaction usable.
+        await run(`DO $cora_close$ DECLARE before text := current_setting('role'); BEGIN ` +
+            (grantor === undefined ? "" : `PERFORM set_config('role', ${sqlLiteral(grantor)}, true); `) +
+            `${revoke} PERFORM set_config('role', before, true); ` +
+            "EXCEPTION WHEN insufficient_privilege OR dependent_objects_still_exist THEN NULL; END $cora_close$");
+    }
+    const after = (await findOpenFrameworkTables(run, [schema], role, options)).filter((table) => table.schema === schema);
+    const stillPublic = new Set(after.filter(({ grants }) => grants.some(({ holder }) => holder === "PUBLIC")).map(({ name }) => name));
+    const closed = [...new Set(mine.filter(({ holder }) => holder === "PUBLIC").map(({ name }) => name))].filter(name => !stillPublic.has(name));
+    if (closed.length > 0) {
+        logger.warn(
+            `🔐 [rls] Took back a grant to PUBLIC, which let every role of this server, "${role}" too, reach tables that are Corabase's own: ${closed.join(", ")}. ` +
+            "A role that needs one is to be granted it by name."
+        );
+    }
+    return after;
 }
 
 /** The connection role's oid, for a catalogue read. */
@@ -968,6 +1325,12 @@ interface SchemaGrants {
      * back after it.
      */
     viewRowsGranted: string[];
+    /**
+     * The user role or PUBLIC holds a privilege, on the table or a column and
+     * whoever granted it, on a table known to be Corabase's or on such stored
+     * rows. Not on another with such a name, which proves nothing.
+     */
+    internalOpen: boolean;
 }
 
 /**
@@ -985,13 +1348,20 @@ async function readSchemaGrants(
     schemas: string[],
     role: string = CORABASE_USER_ROLE,
     managedTables?: readonly ManagedTable[],
-    declared: readonly ManagedTable[] = []
+    declared: readonly ManagedTable[] = [],
+    unprotected: readonly UnprotectedTable[] = [],
+    authSchema: string = CORABASE_SCHEMA
 ): Promise<Map<string, SchemaGrants>> {
+    const pairs = (tables: readonly ManagedTable[]): string =>
+        `(SELECT * FROM unnest(${textArray(tables.map((t) => t.schema))}, ${textArray(tables.map((t) => t.table))}))`;
     // `grants: "managed"`: only the tables Corabase serves, and the sequences
     // those tables own (serial and identity columns).
-    const managed = managedTables
-        ? `(SELECT * FROM unnest(${textArray(managedTables.map((t) => t.schema))}, ${textArray(managedTables.map((t) => t.table))}))`
-        : undefined;
+    const managed = managedTables ? pairs(managedTables) : undefined;
+    const leftOut = (tables: readonly UnprotectedTable[], when = ""): string => tables.length > 0
+        ? `AND NOT ((n.nspname, c.relname::text) IN ${pairs(tables)}${when})`
+        : "";
+    const notUnprotected = leftOut(unprotected.filter((t) => !t.always), " AND NOT c.relrowsecurity") +
+        leftOut(unprotected.filter((t) => t.always));
     const onlyManagedTables = managed ? `AND (n.nspname, c.relname::text) IN ${managed}` : "";
     const onlyManagedSequences = managed
         ? `AND EXISTS (SELECT 1 FROM pg_depend d JOIN pg_class t ON t.oid = d.refobjid
@@ -1005,8 +1375,6 @@ async function readSchemaGrants(
         `${grantor ? ` AND a.grantor IN (${grantor}, ${CURRENT_ROLE_OID})` : ""} AND a.privilege_type IN (${privileges.map(sqlLiteral).join(", ")}))`;
     const DML = ["SELECT", "INSERT", "UPDATE", "DELETE"];
     const SEQ = ["USAGE", "SELECT"];
-    const viewRows = (alias: string): string =>
-        `(${alias}.relkind = 'm' AND COALESCE(obj_description(${alias}.oid, 'pg_class'), '') LIKE '${VIEW_ROWS_COMMENT_PREFIX}%')`;
     const rows = await run(`
         SELECT n.nspname AS schema,
                -- Settled as well when this connection cannot grant it: a schema
@@ -1020,7 +1388,8 @@ async function readSchemaGrants(
                      AND NOT (${isWithheldTable("c", "n", declared)} AND NOT c.relrowsecurity)
                      AND ${mayGrant("table", "c.oid", "c.relowner", DML)}
                      ${onlyManagedTables}
-                     AND NOT ${viewRows("c")}
+                     ${notUnprotected}
+                     AND NOT ${isViewRows("c")}
                      AND ${held("c.relacl", DML, "c.relowner")} < ${DML.length}
                    ORDER BY 1
                ) AS tables,
@@ -1052,10 +1421,18 @@ async function readSchemaGrants(
                ) AS internal_granted,
                ARRAY(
                    SELECT c.relname::text FROM pg_class c
-                   WHERE c.relnamespace = n.oid AND ${viewRows("c")}
+                   WHERE c.relnamespace = n.oid AND ${isViewRows("c")}
                      AND EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = ${target})
                    ORDER BY 1
-               ) AS view_rows_granted
+               ) AS view_rows_granted,
+               EXISTS (
+                   SELECT 1 FROM pg_class c
+                   WHERE c.relnamespace = n.oid
+                     AND (((n.nspname = ${sqlLiteral(CORABASE_SCHEMA)} OR (n.nspname = ${sqlLiteral(authSchema)} AND c.relname = ANY(${textArray(AUTH_SCHEMA_TABLES)})))
+                           AND ${isWithheldTable("c", "n", declared)} AND NOT c.relrowsecurity) OR ${isViewRows("c")})
+                     AND (EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee IN (0, ${target}))
+                          OR EXISTS (SELECT 1 FROM pg_attribute att, aclexplode(att.attacl) a WHERE att.attrelid = c.oid AND a.grantee IN (0, ${target})))
+               ) AS internal_open
         FROM pg_namespace n
         WHERE n.nspname = ANY(${textArray(schemas)})
     `);
@@ -1070,7 +1447,8 @@ async function readSchemaGrants(
             defaultTables: row.default_tables === true,
             defaultSequences: row.default_sequences === true,
             internalGranted: textArrayValue(internalGranted),
-            viewRowsGranted: textArrayValue(viewRowsGranted)
+            viewRowsGranted: textArrayValue(viewRowsGranted),
+            internalOpen: row.internal_open === true
         });
     }
     return grants;
@@ -1104,6 +1482,19 @@ export interface AppRoleGrantOptions {
      * ARE Corabase's tokens); the next boot, which knows, settles it.
      */
     declaredTablesUnknown?: boolean;
+    /**
+     * Tables the request role is not granted yet, or not any more: before the
+     * policies step, the ones it is about to secure; after it, the ones whose
+     * privileges it took back. Granted, SQL run as the caller would reach rows
+     * the table's rules do not allow. A privilege already held is left alone.
+     */
+    unprotectedTables?: readonly UnprotectedTable[];
+    /**
+     * Where built-in auth keeps its tables (`resolveAuthSchema`), `cora` when
+     * left out. What opens them there is closed as in `cora`, whether or not
+     * the schema is among the ones granted on.
+     */
+    authSchema?: string;
 }
 
 /**
@@ -1496,12 +1887,17 @@ async function adminRequestGroupHolders(
  * be live for this database's request roles, and nothing but their admin
  * roles holds {@link CORABASE_ADMIN_REQUEST_ROLE}. `db push` and `cora doctor`
  * ask this before taking a live companion for Corabase's own — otherwise it is
- * an orphan, and push drops it. Anything it cannot read answers `false`.
+ * an orphan, and push drops it. `db migrate` asks it before writing one.
+ * Anything it cannot read answers `false`, and so does a missing role.
  */
 export async function adminRequestCompanionsSafeForCli(run: RawSqlRunner): Promise<boolean> {
     try {
         const settings = cliRlsSettings(await readRecordedRequestRoles(run));
         if (settings.adminPolicies !== "adminRole" || settings.adminRoles.size === 0) return false;
+        // Before PostgreSQL 16 nothing creates the role (`settleAdminRequestGroup`),
+        // and a companion written TO it fails the migration.
+        const [group] = await run(`SELECT to_regrole('${CORABASE_ADMIN_REQUEST_ROLE}') IS NOT NULL AS present`);
+        if (group?.present !== true) return false;
         const { others } = await adminRequestGroupHolders(run, [...settings.adminRoles.values()]);
         return others.length === 0;
     } catch {
@@ -1560,7 +1956,12 @@ export async function ensureAppRoleGrants(run: RawSqlRunner, schemas: string[], 
     if (mode === "none") return;
     const uniqueSchemas = Array.from(new Set(schemas.filter(Boolean)));
     const declared = options.declaredTables ?? options.managedTables ?? [];
-    const grants = await readSchemaGrants(run, uniqueSchemas, role, mode === "managed" ? options.managedTables ?? [] : undefined, declared);
+    const { authSchema = CORABASE_SCHEMA } = options;
+    // A push grants on `public` and `cora` alone, and auth's tables may be elsewhere.
+    const closedOnly = uniqueSchemas.includes(authSchema) || authSchema === CORABASE_SCHEMA ? [] : [authSchema];
+    const grants = await readSchemaGrants(
+        run, [...uniqueSchemas, ...closedOnly], role, mode === "managed" ? options.managedTables ?? [] : undefined, declared, options.unprotectedTables, authSchema
+    );
     for (const schema of uniqueSchemas) {
         const state = grants.get(schema);
         // Not there (yet): a later call, once provisioning has created it, grants it.
@@ -1597,16 +1998,29 @@ export async function ensureAppRoleGrants(run: RawSqlRunner, schemas: string[], 
         // taking back what someone else gave them covers every table that
         // already exists, and each creator revokes on the table it just made,
         // for the boot that creates them for the first time.
-        if (state.internalGranted.length === 0) continue;
-        if (options.declaredTablesUnknown && schema !== CORABASE_SCHEMA) continue;
-        await revokeInternalTableAccess(async (text) => { await run(text); }, schema, {
-            tables: state.internalGranted,
-            onError: (table, error) => logger.warn(
-                `🔐 [rls] Could not revoke "${role}" access to "${schema}"."${table}" — ` +
-                "it stays reachable by authenticated requests: " +
-                (error instanceof Error ? error.message : String(error))
-            )
-        });
+        if (state.internalGranted.length > 0 && !(options.declaredTablesUnknown && schema !== CORABASE_SCHEMA)) {
+            await revokeInternalTableAccess(async (text) => { await run(text); }, schema, {
+                tables: state.internalGranted,
+                onError: (table, error) => {
+                    logger.warn(
+                        `🔐 [rls] Could not revoke "${role}" access to "${schema}"."${table}": ` +
+                        (error instanceof Error ? error.message : String(error))
+                    );
+                }
+            });
+        }
+    }
+    // PUBLIC's grants, another grantor's and those on columns; and what is
+    // open still, by what the catalogue says and not by the REVOKE's answer.
+    for (const schema of [...uniqueSchemas, ...closedOnly]) {
+        if (!grants.get(schema)?.internalOpen) continue;
+        const open = await closeFrameworkTables(run, schema, role, { declaredTables: declared, authSchema });
+        if (open.length > 0) {
+            logger.warn(
+                `🔐 [rls] "${role}" can still read or write framework tables: ${open.map(({ name }) => name).join(", ")}.\n` +
+                describeOpenFrameworkTables(open, role, mode).map(({ reason, statements }) => [reason, ...statements.map(statement => `  ${statement}`)].join("\n")).join("\n")
+            );
+        }
     }
 }
 
@@ -1641,13 +2055,29 @@ export async function internalTablesGrantedToUserRole(run: RawSqlRunner, schema:
  * rather than trusting every caller (e.g. realtime subscription auth) to do it.
  * That sentinel is exported from `@corabase/types` because it leaks into rule
  * semantics: it is why `cora.uid() IS NOT NULL` is true for anonymous requests.
+ *
+ * With `snapshot`, the same statement also answers `pg_current_snapshot()`:
+ * which commits this transaction's reads see at the least.
  */
-export async function applyAuthContext(tx: SqlTx, auth: AuthContext, userRole?: string | RequestIdentity): Promise<void> {
+export async function applyAuthContext(
+    tx: SqlTx, auth: AuthContext, userRole?: string | RequestIdentity, options: { snapshot?: boolean } = {}
+): Promise<string | undefined> {
     const settings = authContextSettings(auth, userRole);
-    await tx.execute(drizzleSql`SELECT ${drizzleSql.join(
+    const result = await tx.execute(drizzleSql`SELECT ${drizzleSql.join(
         settings.map(([name, value]) => drizzleSql`${drizzleSql.raw(`set_config(${settingNameLiteral(name)}, `)}${value}, true)`),
         drizzleSql`, `
-    )}`);
+    )}${drizzleSql.raw(options.snapshot ? `, ${SNAPSHOT_COLUMN}` : "")}`);
+    return options.snapshot ? snapshotOf(result) : undefined;
+}
+
+/** What a statement selects for {@link snapshotOf} to read. */
+export const SNAPSHOT_COLUMN = "pg_current_snapshot()::text AS snapshot";
+
+/** The {@link SNAPSHOT_COLUMN} of a statement's first row. */
+export function snapshotOf(result: unknown): string | undefined {
+    if (typeof result !== "object" || result === null || !("rows" in result) || !Array.isArray(result.rows)) return undefined;
+    const row: unknown = result.rows[0];
+    return typeof row === "object" && row !== null && "snapshot" in row && typeof row.snapshot === "string" ? row.snapshot : undefined;
 }
 
 /**
@@ -1839,7 +2269,7 @@ export function warnOnAnonymousGrants(tables: readonly TableRules[]): void {
  * depth under `and`, `or`, `not` and an `existsIn`'s `where`. A shorthand
  * object (`{ status: "published" }`) carries none.
  */
-function rawSqlIn(condition: PolicyCondition | undefined): string[] {
+export function rawSqlIn(condition: PolicyCondition | undefined): string[] {
     if (condition === undefined || isPolicyShorthand(condition)) return [];
     switch (condition.kind) {
         case "raw": return [condition.sql];

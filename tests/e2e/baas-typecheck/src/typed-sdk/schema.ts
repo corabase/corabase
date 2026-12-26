@@ -64,13 +64,22 @@ export const posts = defineTable("posts", {
     },
     relations: {
         author: rel.belongsTo(() => authors, { localKey: "author_id" }),
-        tags: rel.manyToMany(() => tags, { pivot: { position: col.integer() } }),
-        // A single-hop to-many `via`: one junction table holds the links.
+        tags: rel.manyToMany(() => tags, { pivot: { position: col.integer().default(0) } }),
+        topics: rel.manyToMany(() => tags, { through: "posts_topics", sourceKey: "post_id", targetKey: "tag_id" }),
+        // A single-hop to-many `via`: one junction table holds the links and nothing else, so it is writable.
+        topicsVia: rel.via(() => tags, {
+            cardinality: "many",
+            steps: [
+                { table: "posts_topics", on: { from: "id", to: "post_id" } },
+                { table: "tags", on: { from: "tag_id", to: "id" } }
+            ]
+        }),
+        // Through the junction that also holds each link's position: read-only, since writing it would lose them.
         tagsVia: rel.via(() => tags, {
             cardinality: "many",
             steps: [
-                { table: "posts_tags", on: { from: "id", to: "posts_id" } },
-                { table: "tags", on: { from: "tags_id", to: "id" } }
+                { table: "posts_tags", on: { from: "id", to: "post_id" } },
+                { table: "tags", on: { from: "tag_id", to: "id" } }
             ]
         })
     },
@@ -116,8 +125,8 @@ export const comments = defineTable("comments", {
             cardinality: "many",
             steps: [
                 { table: "posts", on: { from: "post_id", to: "id" } },
-                { table: "posts_tags", on: { from: "id", to: "posts_id" } },
-                { table: "tags", on: { from: "tags_id", to: "id" } }
+                { table: "posts_tags", on: { from: "id", to: "post_id" } },
+                { table: "tags", on: { from: "tag_id", to: "id" } }
             ]
         })
     },

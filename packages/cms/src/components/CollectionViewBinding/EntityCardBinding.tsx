@@ -19,11 +19,18 @@ import { useCollectionSlotKeys, useRowSlots, useImagePlace } from "./usePreviewS
 import { Highlighted } from "./SearchHighlight";
 import { useSearchExplanation, MatchExplanation, fieldLabel } from "./SearchExplanation";
 import { SlotValue, TagChips } from "./SlotValue";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+
+/** The names its props had before. */
+const ROW = { entity: "adminRow" } as const;
 
 export type RowCardBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     /** The active search, so a card can mark the hit and say where it was. */
     searchString?: string;
-    entity: AdminRow<M>;
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<M>;
+    /** @deprecated Use `adminRow` instead. */
+    entity?: AdminRow<M>;
     collection: AdminCollection<M>;
     /**
      * The card was clicked.
@@ -56,18 +63,19 @@ export type RowCardBindingProps<M extends Record<string, unknown> = Record<strin
  * Card component for displaying a entity in a grid view.
  * Shows thumbnail, title, and preview properties via the shared slot system.
  */
-export function RowCardBinding<M extends Record<string, unknown> = Record<string, unknown>>({
-    entity,
-    collection,
-    onClick,
-    selected,
-    highlighted,
-    onSelectionChange,
-    selectionEnabled,
-    size = "m",
-    searchString,
-    renderActions
-}: RowCardBindingProps<M>) {
+export function RowCardBinding<M extends Record<string, unknown> = Record<string, unknown>>(given: OrOldNames<RowCardBindingProps<M>, typeof ROW>) {
+    const {
+        adminRow: entity,
+        collection,
+        onClick,
+        selected,
+        highlighted,
+        onSelectionChange,
+        selectionEnabled,
+        size = "m",
+        searchString,
+        renderActions
+    } = readRenamedProps<RowCardBindingProps<M>>("RowCardBinding", given, ROW);
     const { t } = useTranslation();
     const authController = useAuthController();
     const analyticsController = useAnalyticsController();
@@ -197,7 +205,7 @@ export function RowCardBinding<M extends Record<string, unknown> = Record<string
                             {checkbox}
                         </div>
                     )}
-                    <div className="flex-1 min-w-0 line-clamp-2 text-[14px] font-medium leading-snug tracking-[-0.01em] text-text-primary dark:text-text-primary-dark">
+                    <div dir="auto" className="flex-1 min-w-0 text-left line-clamp-2 text-[14px] font-medium leading-snug tracking-[-0.01em] text-text-primary dark:text-text-primary-dark">
                         {slots.title ? (
                             terms.length > 0 && typeof slots.title.value === "string"
                                 ? <Highlighted text={slots.title.value} terms={terms}/>
@@ -217,7 +225,7 @@ export function RowCardBinding<M extends Record<string, unknown> = Record<string
                         label={fieldLabel(collection.properties as Record<string, unknown>, offSlot.field)}
                     />
                 ) : slots.subtitle && (
-                    <div className="line-clamp-2 [&_div]:line-clamp-2 text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark [&_p]:!my-0">
+                    <div dir="auto" className="text-left line-clamp-2 [&_div]:line-clamp-2 text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark [&_p]:!my-0">
                         {terms.length > 0 && typeof slots.subtitle.value === "string"
                             ? <Highlighted text={slots.subtitle.value} terms={terms}/>
                             : <SlotValue slot={slots.subtitle} size="small"/>}

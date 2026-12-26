@@ -22,6 +22,7 @@ import {
 } from "./helpers/mcp-harness";
 import { grantIdentityFromRepository, type McpGrantIdentity } from "../src/mcp/oauth-routes";
 import type { UserData } from "../src/auth/interfaces";
+import type { OAuthStore } from "../src/mcp/oauth-store";
 
 configureJwt({ secret: JWT_SECRET, accessExpiresIn: "1h" });
 
@@ -165,6 +166,17 @@ describe("disconnecting", () => {
         expect((await app.request(url, { method: "DELETE", headers: { Authorization: `Bearer ${session}` } })).status).toBe(404);
     });
 
+    it("voids a code the application has yet to redeem", async () => {
+        const { app } = buildApp();
+        const { clientId, code, verifier } = await authorize(app, { uid: "user-1" });
+        const disconnected = await app.request(`/api/oauth/grants/${clientId}`, {
+            method: "DELETE", headers: { Authorization: `Bearer ${await sessionFor("user-1")}` }
+        });
+        expect(disconnected.status).toBe(200);
+        const { res, body } = await redeem(app, clientId, code, verifier);
+        expect([res.status, body.error, body.access_token]).toEqual([400, "invalid_grant", undefined]);
+    });
+
     it("lets the user reconnect afterwards", async () => {
         // Revocation forgets the consent, so the next authorization is a fresh
         // decision rather than a permanent block.
@@ -178,6 +190,62 @@ describe("disconnecting", () => {
         expect(again.code).not.toBe("");
         const { res } = await redeem(app, clientId, again.code, again.verifier);
         expect(res.status).toBe(200);
+    });
+});
+
+describe("approving an application again for less", () => {
+    it("ends what the earlier approval gave it", async () => {
+        const { app } = buildApp();
+        const wide = await connectedClient(app, { scope: "data:read data:write data:delete" });
+        const { code, verifier } = await authorize(app, { clientId: wide.clientId, scope: "data:read" });
+        const { body } = await redeem(app, wide.clientId, code, verifier);
+
+        const old = await refreshWith(app, wide.clientId, wide.refreshToken);
+        expect([old.status, (await old.json() as { scope?: string }).scope]).toEqual([400, undefined]);
+        expect((await refreshWith(app, wide.clientId, String(body.refresh_token))).status).toBe(200);
+    });
+});
+
+describe("a refresh under way when its grant is revoked", () => {
+    // The endpoint spends the token, then stores the next one. Whatever kills
+    // the grant in between used to miss the one still on its way, which then
+    // lived on with nobody left to see it.
+    async function refreshInterruptedBy(interrupt: (world: { store: OAuthStore; clientId: string; refreshToken: string }) => Promise<unknown>) {
+        const { app, store } = buildApp();
+        const { clientId, refreshToken } = await connectedClient(app, { uid: "user-1" });
+        const consume = store.consumeRefreshToken.bind(store);
+        store.consumeRefreshToken = async token => {
+            store.consumeRefreshToken = consume;
+            const spent = await consume(token);
+            await interrupt({ store, clientId, refreshToken });
+            return spent;
+        };
+        const res = await refreshWith(app, clientId, refreshToken);
+        return { status: res.status, body: await res.json() as Record<string, unknown> };
+    }
+
+    it("hands out nothing for a code when the Disconnect lands while it is redeemed", async () => {
+        const { app, store } = buildApp();
+        const { clientId, code, verifier } = await authorize(app, { uid: "user-1" });
+        const consume = store.consumeAuthorizationCode.bind(store);
+        store.consumeAuthorizationCode = async presented => {
+            const spent = await consume(presented);
+            await store.revokeGrant("user-1", clientId);
+            return spent;
+        };
+        const { res, body } = await redeem(app, clientId, code, verifier);
+        expect([res.status, body.error, body.access_token]).toEqual([400, "invalid_grant", undefined]);
+    });
+
+    it.each([
+        ["a Disconnect", ({ store, clientId }) => store.revokeGrant("user-1", clientId)],
+        ["a replay of the same token", ({ store, refreshToken }) => store.consumeRefreshToken(refreshToken)],
+        ["the client's own /revoke", ({ store, clientId, refreshToken }) => store.revokeTokenForClient(refreshToken, clientId)]
+    ] as Array<[string, Parameters<typeof refreshInterruptedBy>[0]]>)("hands out nothing after %s", async (_name, interrupt) => {
+        expect(await refreshInterruptedBy(interrupt)).toEqual({
+            status: 400,
+            body: { error: "invalid_grant", error_description: "Refresh token is invalid, expired or revoked." }
+        });
     });
 });
 
@@ -312,7 +380,8 @@ describe("the consent screen's promise", () => {
         // The consent page must never send a password to the OAuth surface.
         const { app } = buildApp();
         const { html } = await authorize(app);
-        // Every request goes through one `post(url, …)` helper. The MFA step
+        // Every request goes through one helper, `request`, by way of `post(url, …)` but for the
+        // one that reads which factors a signed-in account has. The MFA step
         // (an account with a second factor) adds the two existing challenge
         // routes, which take a code and the pending token — never the password.
         const targets = [...html.matchAll(/post\((\"[^\"]+\")/g)].map(m => JSON.parse(m[1]));
@@ -321,6 +390,9 @@ describe("the consent screen's promise", () => {
         const passwordPosts = [...html.matchAll(/post\((\"[^\"]+\")[^\n]*password\.value/g)].map(m => JSON.parse(m[1]));
         expect(passwordPosts).toEqual(["/api/auth/login"]);
         expect(html.match(/password\.value/g)).toHaveLength(1);
+        expect([...html.matchAll(/ request\(([^)]*)\)/g)].map(m => m[1])).toEqual([
+            "\"POST\", url, body, bearer, options", "method, url, body, bearer, options", "\"GET\", factorsUrl, undefined, token"
+        ]);
     });
 
     it("tells search engines not to index it", async () => {
@@ -369,6 +441,7 @@ describe("a grant follows the account it was made for", () => {
         const roles = new Map<string, string[]>([["user-1", ["admin"]]]);
         const validAfter = new Map<string, Date>();
         let failLookups = 0;
+        let failMark = false;
         const identity: McpGrantIdentity = {
             async currentRoles(uid) {
                 if (failLookups > 0) {
@@ -377,14 +450,26 @@ describe("a grant follows the account it was made for", () => {
                 }
                 return roles.get(uid) ?? null;
             },
-            revocation: { async getTokensValidAfter(uid) { return validAfter.get(uid) ?? null; } }
+            revocation: {
+                async getTokensValidAfter(uid) {
+                    if (failMark) {
+                        failMark = false;
+                        throw new Error("connection terminated");
+                    }
+                    return validAfter.get(uid) ?? null;
+                }
+            }
         };
         return {
             identity,
             roles,
             /** What `revokeAllSessions` stamps. A second ahead, so every token minted so far predates it. */
             signOutEverywhere(uid: string) { validAfter.set(uid, new Date(Date.now() + 1000)); },
-            failNextLookup() { failLookups = 1; }
+            signOutAt(uid: string, at: number) { validAfter.set(uid, new Date(at)); },
+            /** The same, dated as it is really dated. */
+            signOutEverywhereNow(uid: string) { validAfter.set(uid, new Date()); },
+            failNextLookup() { failLookups = 1; },
+            failNextMarkRead() { failMark = true; }
         };
     }
 
@@ -433,6 +518,104 @@ describe("a grant follows the account it was made for", () => {
         // would no longer say so.
         account.identity.revocation = undefined;
         expect((await refreshWith(app, clientId, refreshToken)).status).toBe(400);
+    });
+
+    it("renews nothing while it cannot read whether the account signed out, and the retry works", async () => {
+        const account = accounts();
+        const { app } = buildApp({ identity: account.identity });
+        const { clientId, refreshToken } = await connectedClient(app, { roles: ["admin"] });
+
+        account.failNextMarkRead();
+        const refused = await refreshed(await refreshWith(app, clientId, refreshToken));
+        expect([refused.status, refused.body.error]).toEqual([503, "temporarily_unavailable"]);
+        expect((await refreshWith(app, clientId, refreshToken)).status).toBe(200);
+    });
+
+    it("redeems no code while it cannot read whether the account signed out", async () => {
+        const account = accounts();
+        const { app } = buildApp({ identity: account.identity });
+        const { clientId, code, verifier } = await authorize(app);
+
+        account.failNextMarkRead();
+        const { res, body } = await redeem(app, clientId, code, verifier);
+        expect([res.status, body.error, body.access_token]).toEqual([503, "temporarily_unavailable", undefined]);
+    });
+
+    it("hands out nothing when the mark cannot be read again after the token was stored", async () => {
+        const account = accounts();
+        const { app, store } = buildApp({ identity: account.identity });
+        const { clientId, code, verifier } = await authorize(app);
+        const save = store.saveRefreshToken.bind(store);
+        store.saveRefreshToken = async (...args) => {
+            account.failNextMarkRead();
+            return save(...args);
+        };
+        const { res, body } = await redeem(app, clientId, code, verifier);
+        expect([res.status, body.error, body.access_token]).toEqual([503, "temporarily_unavailable", undefined]);
+        expect((await store.listGrants("user-1"))[0]?.activeTokens ?? 0).toBe(0);
+    });
+
+    /** Half a second into a second, where whole seconds cannot tell before from after. */
+    function midSecond() {
+        const clock = { at: Math.floor(Date.now() / 1000) * 1000 + 200 };
+        jest.spyOn(Date, "now").mockImplementation(() => clock.at);
+        return clock;
+    }
+
+    it("refuses to redeem a code once the account signed out everywhere", async () => {
+        const account = accounts();
+        const { app, store } = buildApp({ identity: account.identity });
+        const { clientId, code, verifier } = await authorize(app);
+        await new Promise(resolve => setTimeout(resolve, 2));
+        account.signOutEverywhereNow("user-1");
+
+        const { res, body } = await redeem(app, clientId, code, verifier);
+        expect([res.status, body.error, body.access_token]).toEqual([400, "invalid_grant", undefined]);
+        expect((await store.listGrants("user-1"))[0]?.activeTokens ?? 0).toBe(0);
+    });
+
+    it("ends a refresh token minted earlier in the second of the sign-out", async () => {
+        const account = accounts();
+        const { app } = buildApp({ identity: account.identity });
+        const clock = midSecond();
+        try {
+            const { clientId, refreshToken } = await connectedClient(app);
+            clock.at += 300;
+            account.signOutAt("user-1", clock.at);
+            clock.at += 5000;
+            expect((await refreshWith(app, clientId, refreshToken)).status).toBe(400);
+        } finally {
+            jest.restoreAllMocks();
+        }
+    });
+
+    it.each(["code", "refresh token"])("hands out nothing for a %s when the sign-out lands while it is answered", async (kind) => {
+        const account = accounts();
+        const { app, store } = buildApp({ identity: account.identity });
+        const connected = await connectedClient(app);
+        const pending = await authorize(app);
+        await new Promise(resolve => setTimeout(resolve, 2));
+        const save = store.saveRefreshToken.bind(store);
+        store.saveRefreshToken = async (...args) => {
+            account.signOutEverywhereNow("user-1");
+            await new Promise(resolve => setTimeout(resolve, 2));
+            return save(...args);
+        };
+        const res = kind === "code"
+            ? (await redeem(app, pending.clientId, pending.code, pending.verifier)).res
+            : await refreshWith(app, connected.clientId, connected.refreshToken);
+        expect(res.status).toBe(400);
+        const live = (await store.listGrants("user-1")).find(grant => grant.clientId === (kind === "code" ? pending : connected).clientId);
+        expect(live?.activeTokens ?? 0).toBe(0);
+    });
+
+    it("still connects an application after a sign-out everywhere", async () => {
+        const account = accounts();
+        const { app } = buildApp({ identity: account.identity });
+        account.signOutEverywhereNow("user-1");
+        await new Promise(resolve => setTimeout(resolve, 1100));
+        const { clientId, refreshToken } = await connectedClient(app);
+        expect((await refreshWith(app, clientId, refreshToken)).status).toBe(200);
     });
 
     it("mints each refreshed token with the roles the account has now", async () => {

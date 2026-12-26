@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
     Alert,
     Button,
@@ -65,7 +65,7 @@ import {
     type ScopeSelection,
     type TargetChoice
 } from "./scopes";
-import { everyTargetLabel, heldScopeLine, keyErrorTitle, localizeScopes, planeHint, planeLabel, type Translate } from "./scope-words";
+import { everyTargetLabel, heldScopeLine, keyErrorTitle, keyProofText, localizeScopes, planeHint, planeLabel, type Translate } from "./scope-words";
 
 /** The scope catalogue as the panel holds it: still loading, read, or not readable. */
 export type ScopeListingState =
@@ -150,7 +150,7 @@ function ScopeRow({ summary, choice, reach, options, draft, onToggle, onChoice, 
             {choice && targetKind && (
                 <div className="flex flex-wrap items-center gap-2 pl-9">
                     {reach === "all" && (
-                        <div className="w-52 shrink-0">
+                        <div className="w-52 max-w-full shrink-0">
                             <Select
                                 size="small"
                                 fullWidth
@@ -175,6 +175,7 @@ function ScopeRow({ summary, choice, reach, options, draft, onToggle, onChoice, 
                                 <MultiSelect
                                     size="small"
                                     className="w-full"
+                                    aria-label={t("studio_api_keys_target_pick")}
                                     value={choice.targets}
                                     placeholder={t("studio_api_keys_target_pick")}
                                     onValueChange={(targets) => onChoice({ mode: "some", targets })}
@@ -249,6 +250,13 @@ export function CreateApiKeyDialog({
     const [expiry, setExpiry] = useState<ExpiryChoice>("never");
     const [creating, setCreating] = useState(false);
     const [error, setError] = useState<KeyError | null>(null);
+    // The form scrolls and the refusal is at its end: without this "Create key" looks dead.
+    const errorRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (error) errorRef.current?.scrollIntoView?.({ block: "center" });
+    }, [error]);
+    /** The account's current password, once the server asked for it; null until then. */
+    const [password, setPassword] = useState<string | null>(null);
 
     const selection = chosen ?? defaultSelection(grantable);
 
@@ -357,14 +365,16 @@ export function CreateApiKeyDialog({
     const granted = groupKeyScopes(scopes, catalogue);
     const labelOf = (scope: string) => catalogue.find(summary => summary.scope === scope)?.label ?? scope;
 
-    const canSubmit = !!listing && !!name.trim() && scopes.length > 0 && incomplete.length === 0 && !creating;
+    const canSubmit = !!listing && !!name.trim() && scopes.length > 0 && incomplete.length === 0 && password !== "" && !creating;
     const submitBlockedReason = !name.trim()
         ? t("studio_api_keys_block_name")
         : scopes.length === 0
             ? t("studio_api_keys_block_scopes")
             : incomplete.length > 0
                 ? t("studio_api_keys_block_targets")
-                : "";
+                : password === ""
+                    ? t("studio_api_keys_needs_password")
+                    : "";
 
     const handleCreate = async () => {
         if (!canSubmit || !client) return;
@@ -380,14 +390,19 @@ export function CreateApiKeyDialog({
                     rate_limit: rateLimitFrom(rateLimit),
                     expires_at
                 })
-                : await client.personalKeys?.createKey({ name: name.trim(), scopes, expires_at });
+                : await client.personalKeys?.createKey(
+                    { name: name.trim(), scopes, expires_at },
+                    password ? { password } : undefined
+                );
             if (!created) {
                 setError({ code: null, message: t("studio_api_keys_unsupported") });
                 return;
             }
             onCreated(created.key);
         } catch (e: unknown) {
-            setError(readKeyError(e));
+            const refusal = readKeyError(e);
+            if (refusal.proof === "password" || refusal.proof === "wrong_password") setPassword("");
+            setError(refusal);
         } finally {
             setCreating(false);
         }
@@ -637,14 +652,30 @@ export function CreateApiKeyDialog({
                 )}
 
                 {error && (
-                    <Alert color="error" size="small">
-                        <Typography variant="body2" gutterBottom={false} className="font-medium">
-                            {keyErrorTitle(t, error.code)}
-                        </Typography>
-                        <Typography variant="caption" gutterBottom={false} className="block leading-snug">
-                            {error.message}
-                        </Typography>
-                    </Alert>
+                    <div ref={errorRef}>
+                        <Alert color="error" size="small">
+                            <Typography variant="body2" gutterBottom={false} className="font-medium">
+                                {error.proof ? keyProofText(t, error.proof) : keyErrorTitle(t, error.code)}
+                            </Typography>
+                            {!error.proof && (
+                                <Typography variant="caption" gutterBottom={false} className="block leading-snug">
+                                    {error.message}
+                                </Typography>
+                            )}
+                        </Alert>
+                    </div>
+                )}
+
+                {password !== null && (
+                    <TextField
+                        label={t("current_password")}
+                        type="password"
+                        autoComplete="current-password"
+                        size="small"
+                        autoFocus
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                    />
                 )}
 
             </DialogContent>

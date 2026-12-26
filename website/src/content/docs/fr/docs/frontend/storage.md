@@ -1,5 +1,5 @@
 ---
-sourceHash: 1a23311806c5dc31
+sourceHash: 3c62796b6010adc3
 title: Stockage et téléversement de fichiers
 sidebar_label: Stockage et téléversement de fichiers
 description: Ajoutez des champs de téléversement de fichiers à vos collections, gérez les fichiers par programmation et routez les téléversements vers différents backends de stockage.
@@ -17,22 +17,18 @@ Corabase prend en charge nativement le téléversement de fichiers dans les form
 
 ## Champs de téléversement de fichiers
 
-Un champ de fichier est une propriété de type chaîne avec un bloc `storage`, ou un tableau de chaînes pour plusieurs fichiers. La page [Champs de téléversement de fichiers](/docs/collections/file-uploads/) aborde leur déclaration : chaque option `storage`, et lesquelles sont appliquées par le serveur plutôt qu'uniquement par l'outil de téléversement du panneau.
+Un champ de fichier est une colonne `col.storage()`, avec `.multiple()` pour plusieurs fichiers. La page [Champs de téléversement de fichiers](/docs/collections/file-uploads/) aborde leur déclaration : chaque option `storage`, et lesquelles sont appliquées par le serveur plutôt qu'uniquement par l'outil de téléversement du panneau.
 
 ## Stockage multi-backend
 
-Lorsque plusieurs backends de stockage sont configurés sur votre backend (par ex., local + S3 + GCS), vous pouvez router des propriétés individuelles vers des backends spécifiques à l'aide de `storageSource` :
+Lorsque plusieurs backends de stockage sont configurés sur votre backend (par ex., local + S3 + GCS), vous pouvez envoyer les fichiers de chaque colonne vers l'un d'eux avec `source`, la clé du bucket dans `backend/resources.ts` :
 
 ```typescript
-image: {
-    type: "string",
-    name: "Product Image",
-    storage: {
-        storageSource: "firebase",     // Routes to the "firebase" backend
-        storagePath: "products/{id}",
-        acceptedFiles: ["image/*"],
-    }
-}
+image: col.storage({
+    source: "firebase",     // the bucket called "firebase"
+    path: "products/{id}/",
+    accept: ["image/*"],
+}),
 ```
 
 ### Sources directes côté frontend
@@ -55,12 +51,12 @@ import type { CorabaseStorageSource } from "@corabase/app";
 
 | Propriété | Type | Description |
 |-----------|------|-------------|
-| `key` | `string` | Identifiant unique — doit correspondre à `storageSource` dans les configurations de propriété |
+| `key` | `string` | Identifiant unique — doit correspondre au `source` de la colonne |
 | `engine` | `string` | Nom du moteur de stockage (par ex., `"firebase"`, `"gcs"`, `"s3"`) |
 | `transport` | `"server" \| "direct"` | `"server"` passe par le backend (proxy) ; `"direct"` téléverse directement depuis le navigateur |
 | `source` | `StorageSource` | Implémentation côté client de `StorageSource` (requise pour le transport `"direct"`) |
 
-Le système résout automatiquement la source appropriée par propriété — les propriétés de collection avec `storageSource: "firebase"` utiliseront la source directe correspondante, tandis que les propriétés sans `storageSource` (ou avec `transport: "server"`) passeront par le backend Corabase.
+Le système résout automatiquement la source appropriée par colonne : une colonne avec `source: "firebase"` utilise la source directe correspondante, et celles sans `source` (ou avec `transport: "server"`) passeront par le backend Corabase.
 
 ## Hook useStorageSource
 

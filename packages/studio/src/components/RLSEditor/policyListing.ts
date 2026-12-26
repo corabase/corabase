@@ -230,3 +230,26 @@ export function listPolicies(
 
     return [...listed.values()];
 }
+
+/** The policies one declared rule compiles to, or the ones no rule holds. */
+export interface PolicyGroup {
+    /** A rule's index in the table's `rls.rules`; the database's own; Corabase's. */
+    from: number | "database" | "corabase";
+    policies: ListedPolicy[];
+}
+
+/**
+ * The list by where each policy comes from: the declared rules in the order
+ * they are written, then what only the database has, then what Corabase adds.
+ * One rule for four operations is four policies, and beside a dozen others in
+ * the order of the alphabet nobody saw that they were one thing.
+ */
+export function groupPolicies(listed: readonly ListedPolicy[]): PolicyGroup[] {
+    const groups = new Map<PolicyGroup["from"], ListedPolicy[]>();
+    for (const policy of listed) {
+        const from = policy.generated ? "corabase" : policy.rule ?? "database";
+        groups.set(from, [...groups.get(from) ?? [], policy]);
+    }
+    const place = (from: PolicyGroup["from"]) => from === "corabase" ? Infinity : from === "database" ? Number.MAX_SAFE_INTEGER : from;
+    return [...groups].map(([from, policies]) => ({ from, policies })).sort((a, b) => place(a.from) - place(b.from));
+}

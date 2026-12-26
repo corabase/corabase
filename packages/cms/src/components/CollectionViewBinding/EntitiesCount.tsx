@@ -19,7 +19,8 @@ export function EntitiesCount({
     sortBy,
     searchString,
     onCountChange,
-    refreshKey
+    refreshKey,
+    countedWithRows
 }: {
     path: string,
     collection: AdminCollection,
@@ -40,6 +41,13 @@ export function EntitiesCount({
      * all matching" offered it over the rows that were left.
      */
     refreshKey?: number,
+    /**
+     * The total the list of the same query was sent with, `null` while it is
+     * on its way (`tableController.totalCount`). Reported as it is, and
+     * nothing is counted here: every push of a live list counts its rows, and
+     * a second subscription for the number alone counted them twice.
+     */
+    countedWithRows?: number | null,
 }) {
 
     const dataClient = useData();
@@ -63,12 +71,15 @@ export function EntitiesCount({
     // The query the reported total answers. The order does not change a total.
     const countedQueryRef = React.useRef<string | undefined>(undefined);
 
+    const fromRows = countedWithRows !== undefined;
+
     useEffect(() => {
         // Another query's total is withdrawn until this one's arrives; a
         // refresh of the same query keeps it.
         const query = JSON.stringify([path, filterKey, searchString ?? ""]);
         if (countedQueryRef.current !== undefined && countedQueryRef.current !== query) onCountChangeRef.current?.(null);
         countedQueryRef.current = query;
+        if (fromRows) return;
 
         const accessor = dataClientRef.current.table(path);
         if (!accessor.count && !accessor.listenCount) {
@@ -133,7 +144,12 @@ export function EntitiesCount({
         // fire a count request per render. The keys change exactly when the
         // values do, which is the condition this effect actually wants.
         // eslint-disable-next-line react-hooks/exhaustive-deps -- `filterKey` and `sortKey` are `filter` and `sortBy`, serialized
-    }, [path, filterKey, sortKey, searchString, refreshKey, changeVersion]);
+    }, [path, filterKey, sortKey, searchString, refreshKey, changeVersion, fromRows]);
+
+    // After the effect above, which withdraws the total of another query.
+    useEffect(() => {
+        if (typeof countedWithRows === "number") onCountChangeRef.current?.(countedWithRows);
+    }, [countedWithRows]);
 
     // The toolbar renders the count; this component only fetches and reports it
     return null;

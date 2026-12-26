@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { AuthControllerContext } from "../../src/contexts/AuthControllerContext";
 import { UserSettingsView } from "../../src/components/UserSettingsView";
 import "@testing-library/jest-dom";
@@ -79,9 +79,15 @@ describe("UserSettingsView password change", () => {
 });
 
 describe("UserSettingsView email change", () => {
-    function EmailHost({ changeEmail, pendingEmail }: { changeEmail: (email: string) => Promise<{ pendingEmail: string; expiresAt: string }>; pendingEmail?: string }) {
+    type ChangeEmail = (email: string, options?: { password?: string }) => Promise<{ pendingEmail: string; expiresAt: string }>;
+    function EmailHost({ changeEmail, pendingEmail, providerId = "google", signOut = async () => undefined }: {
+        changeEmail: ChangeEmail;
+        pendingEmail?: string;
+        providerId?: string;
+        signOut?: () => Promise<void>;
+    }) {
         const authController = {
-            ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com", displayName: "Me", pendingEmail: pendingEmail ?? null }) }),
+            ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com", displayName: "Me", providerId, pendingEmail: pendingEmail ?? null }), signOut }),
             changeEmail
         };
         return (
@@ -103,8 +109,51 @@ describe("UserSettingsView email change", () => {
             fireEvent.click(screen.getByRole("button", { name: "email_change_button" }));
         });
 
-        expect(changeEmail).toHaveBeenCalledWith("new@corp.com");
+        expect(changeEmail).toHaveBeenCalledWith("new@corp.com", { password: undefined });
         expect(screen.getByText("email_change_pending")).toBeInTheDocument();
+    });
+
+    const submit = () => act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "email_change_button" }));
+    });
+    const refusal = (needs: string) => Object.assign(new Error("server words"), { code: "REAUTHENTICATION_REQUIRED", details: { needs } });
+
+    it("asks someone who signed in with a password for it", async () => {
+        const changeEmail = jest.fn<ReturnType<ChangeEmail>, Parameters<ChangeEmail>>(async (email) => ({ pendingEmail: email, expiresAt: "2026-10-03T10:00:00.000Z" }));
+        render(<EmailHost changeEmail={changeEmail} providerId="password"/>);
+        fireEvent.change(screen.getByLabelText("email_address"), { target: { value: "new@corp.com" } });
+        expect(screen.getByRole("button", { name: "email_change_button" })).toBeDisabled();
+        fireEvent.change(screen.getByLabelText("current_password"), { target: { value: "0ldPassword!" } });
+        await submit();
+        expect(changeEmail).toHaveBeenCalledWith("new@corp.com", { password: "0ldPassword!" });
+        expect(screen.getByLabelText<HTMLInputElement>("current_password").value).toBe("");
+    });
+
+    it("asks for the password when the server says the account has one", async () => {
+        const changeEmail = jest.fn<ReturnType<ChangeEmail>, Parameters<ChangeEmail>>(async () => { throw refusal("password"); });
+        render(<EmailHost changeEmail={changeEmail}/>);
+        expect(screen.queryByLabelText("current_password")).toBeNull();
+        fireEvent.change(screen.getByLabelText("email_address"), { target: { value: "new@corp.com" } });
+        await submit();
+        expect(screen.getByText("email_change_needs_password")).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText("current_password"), { target: { value: "wrong" } });
+        changeEmail.mockRejectedValueOnce(Object.assign(new Error("server words"), { code: "INVALID_CREDENTIALS" }));
+        await submit();
+        expect(screen.getByText("auth_verify_email_wrong_password")).toBeInTheDocument();
+        expect(screen.getByLabelText("current_password")).toBeInTheDocument();
+    });
+
+    it("offers to sign in again when the account has none and the sign-in is old", async () => {
+        const signOut = jest.fn(async () => undefined);
+        render(<EmailHost changeEmail={async () => { throw refusal("recent_sign_in"); }} signOut={signOut}/>);
+        fireEvent.change(screen.getByLabelText("email_address"), { target: { value: "new@corp.com" } });
+        await submit();
+        expect(screen.getByText("email_change_needs_sign_in")).toBeInTheDocument();
+        expect(screen.queryByLabelText("current_password")).toBeNull();
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "auth_mfa_sign_in_again" }));
+        });
+        expect(signOut).toHaveBeenCalledTimes(1);
     });
 
     it("says what a refusal means rather than the server's words", async () => {
@@ -211,5 +260,102 @@ describe("UserSettingsView session revoke", () => {
         expect(screen.queryByText("Laptop")).not.toBeInTheDocument();
         expect(screen.queryByText("Phone")).not.toBeInTheDocument();
         expect(screen.getByText("Tablet")).toBeInTheDocument();
+    });
+});
+
+/**
+ * The photo field is empty for anyone without a photo. Sent as it stood, it
+ * was refused as an invalid URL, so such a user could not save their name.
+ */
+describe("UserSettingsView profile", () => {
+    async function save(photoURL: string | null, edit?: string) {
+        const updateProfile = jest.fn(async () => undefined);
+        const authController = {
+            ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com", displayName: "Me", photoURL }) }),
+            updateProfile
+        };
+        render(
+            <AuthControllerContext.Provider value={authController}>
+                <UserSettingsView/>
+            </AuthControllerContext.Provider>
+        );
+        fireEvent.change(screen.getByLabelText("display_name"), { target: { value: "Ann" } });
+        if (edit !== undefined) fireEvent.change(screen.getByLabelText("photo_url"), { target: { value: edit } });
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "save_profile" }));
+        });
+        return updateProfile;
+    }
+
+    it("saves a name without sending a photo the user does not have", async () => {
+        expect(await save(null)).toHaveBeenCalledWith("Ann", undefined);
+    });
+
+    it("sends the photo a user has", async () => {
+        expect(await save("https://corp.com/me.png")).toHaveBeenCalledWith("Ann", "https://corp.com/me.png");
+    });
+
+    it("sends an empty photo when the user removes theirs", async () => {
+        expect(await save("https://corp.com/me.png", "")).toHaveBeenCalledWith("Ann", "");
+    });
+
+    it("says that a photo's address is none, in the user's language", async () => {
+        expect(await save(null, "me.png")).not.toHaveBeenCalled();
+        expect(screen.getByText("validation_url")).toBeInTheDocument();
+    });
+
+    it("says that it saved, until the next change", async () => {
+        await save(null);
+        expect(screen.getByText("saved_correctly")).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText("display_name"), { target: { value: "Anna" } });
+        expect(screen.queryByText("saved_correctly")).toBeNull();
+    });
+
+    it("keeps what was typed when another tab is looked at, or the session is renewed", async () => {
+        const host = (displayName: string) => {
+            const authController = {
+                ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com", displayName }) }),
+                fetchSessions: async () => []
+            };
+            return (
+                <AuthControllerContext.Provider value={authController}>
+                    <UserSettingsView/>
+                </AuthControllerContext.Provider>
+            );
+        };
+        const { rerender } = render(host("Me"));
+        fireEvent.change(screen.getByLabelText("display_name"), { target: { value: "Ann" } });
+        await act(async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "sessions" })); });
+        await act(async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "profile" })); });
+        expect(screen.getByLabelText<HTMLInputElement>("display_name").value).toBe("Ann");
+        // A user object of its own, with nothing changed in it.
+        rerender(host("Me"));
+        expect(screen.getByLabelText<HTMLInputElement>("display_name").value).toBe("Ann");
+        rerender(host("Anna"));
+        expect(screen.getByLabelText<HTMLInputElement>("display_name").value).toBe("Anna");
+    });
+});
+
+/** It ends this session too, and did so on the click. */
+describe("UserSettingsView revoke all sessions", () => {
+    it("asks first, and says that this device is signed out too", async () => {
+        const revokeAllSessions = jest.fn(async () => undefined);
+        const authController = {
+            ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com" }) }),
+            fetchSessions: async () => [{ id: "s1", userAgent: "Laptop", createdAt: "2026-01-03T00:00:00Z" }],
+            revokeAllSessions
+        };
+        render(
+            <AuthControllerContext.Provider value={authController}>
+                <UserSettingsView/>
+            </AuthControllerContext.Provider>
+        );
+        await act(async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "sessions" })); });
+        fireEvent.click(await screen.findByRole("button", { name: "revoke_all_sessions" }));
+        expect(revokeAllSessions).not.toHaveBeenCalled();
+        const dialog = screen.getByRole("dialog");
+        expect(within(dialog).getByText("revoke_all_sessions_body")).toBeInTheDocument();
+        await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "revoke_all_sessions" })); });
+        expect(revokeAllSessions).toHaveBeenCalledTimes(1);
     });
 });

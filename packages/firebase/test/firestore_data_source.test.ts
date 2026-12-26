@@ -94,6 +94,11 @@ describe("useFirestoreDataSource", () => {
         expect(render({ key: "firestore" }).driver.initialised).toBe(false);
     });
 
+    it("says what is missing when it is read before that", async () => {
+        const { driver } = render({ key: "firestore" });
+        await expect(driver.fetchCollection({ path: "events" })).rejects.toThrow(/no Firebase app.*firebaseApp/s);
+    });
+
     it("registers Firestore's capabilities when it runs", () => {
         const key = Symbol.for("@corabase/types.dataSourceCapabilities.v1");
         const registered: unknown = Reflect.get(globalThis, key);

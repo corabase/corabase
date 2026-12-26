@@ -6,9 +6,11 @@
  * Each slot holds one built-in part, drawn where the comment says. A
  * contribution (`{ slot, Component }` on `<Corabase slots>`, a plugin's
  * `slots`, or a table's `slots`) is handed the part's props and the part
- * itself as `OriginalComponent`.
+ * itself as `OriginalComponent`. It is handed a required prop that was renamed
+ * under both names, so one written against the old name reads it as before.
  */
 import type { LoginViewProps } from "@corabase/app";
+import type { WithOldNames } from "@corabase/cms-types";
 import type { DefaultAppBarProps } from "../components/DefaultAppBar";
 import type { DrawerProps } from "../components/app/Drawer";
 import type { DrawerNavigationItemProps } from "../components/DrawerNavigationItem";
@@ -43,17 +45,17 @@ declare module "@corabase/cms-types" {
         /** A collection's table view. */
         "collection.table": CollectionTableBindingProps<Record<string, unknown>>;
         /** One row's card in the card view. */
-        "collection.card": RowCardBindingProps;
+        "collection.card": WithOldNames<RowCardBindingProps, { entity: "adminRow" }>;
         /** The buttons at the end of a collection's toolbar; `collection.actions` contributions render inside it. */
-        "collection.action-bar": CollectionViewActionsProps<Record<string, unknown>>;
+        "collection.action-bar": WithOldNames<CollectionViewActionsProps<Record<string, unknown>>, { parentEntityIds: "parentRowIds" }>;
         /** A row's form. */
         "row.form": RowFormBindingProps<Record<string, unknown>>;
         /** The save and cancel bar of a row's form; `form.actions` contributions render inside it. */
         "form.action-bar": RowFormActionsProps;
         /** A row's page in the side panel or a route: identity bar, tabs, form. */
-        "row.detail": DetailViewBindingProps;
+        "row.detail": WithOldNames<DetailViewBindingProps, { parentEntityIds: "parentRowIds"; entityId: "rowId" }>;
         /** A related row's chip, where a reference or relation is shown. */
-        "row.preview": RowPreviewBindingProps;
+        "row.preview": WithOldNames<RowPreviewBindingProps, { entity: "adminRow" }>;
         /** What a reference to an unregistered collection shows: nothing by default. */
         "row.missing-reference": MissingReferenceProps;
     }

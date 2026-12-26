@@ -10,6 +10,7 @@
  * own — it must never `ANALYZE`, create a temp table, or otherwise write.
  */
 import { CORABASE_SCHEMA } from "@corabase/types";
+import { accessibleSql, CATALOGUE_COLUMNS } from "./catalogue-columns";
 import { CDC_TRIGGER_NAMES_SQL } from "../services/cdc/cdc-names";
 import type {
     TableRow,
@@ -17,6 +18,8 @@ import type {
     EnumValue,
     PrimaryKeyRow,
     ForeignKeyRow,
+    StampedColumnRow,
+    TableDetailRow,
     UniqueConstraintRow,
     IndexRow,
     CheckConstraintRow,
@@ -99,7 +102,8 @@ export function isUsableFileName(name: string): boolean {
 export const TABLES_QUERY = `
     SELECT c.relname AS table_name,
            c.relkind = 'p' AS is_partitioned,
-           c.relrowsecurity AS rls_enabled
+           c.relrowsecurity AS rls_enabled,
+           ${accessibleSql("c")} AS accessible
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = $1
@@ -117,6 +121,10 @@ export const TABLES_QUERY = `
  * rejects any write, so a form that offers it is offering a field that always
  * errors. `character_maximum_length` is the declared `varchar(n)` bound —
  * already enforced by the database, and free to surface as validation.
+ *
+ * From the catalogue: `information_schema.columns` leaves out what this login
+ * was not granted, and a file without those columns has the next push plan
+ * their drop.
  */
 export const COLUMNS_QUERY = `
     SELECT
@@ -134,17 +142,9 @@ export const COLUMNS_QUERY = `
         c.character_maximum_length,
         c.numeric_precision,
         c.numeric_scale,
-        (SELECT a.atttypmod FROM pg_attribute a
-         JOIN pg_class pc ON a.attrelid = pc.oid
-         WHERE pc.relname = c.table_name
-           AND a.attname = c.column_name
-           AND pc.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = c.table_schema)) as atttypmod,
-        (SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a
-         JOIN pg_class pc ON a.attrelid = pc.oid
-         WHERE pc.relname = c.table_name
-           AND a.attname = c.column_name
-           AND pc.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = c.table_schema)) as formatted_type
-    FROM information_schema.columns c
+        c.atttypmod,
+        c.formatted_type
+    FROM ${CATALOGUE_COLUMNS} c
     WHERE c.table_schema = $1
     ORDER BY c.table_name, c.ordinal_position
 `;
@@ -212,6 +212,7 @@ export const FOREIGN_KEYS_QUERY = `
                con.conkey,
                con.confkey,
                con.confdeltype,
+               con.confupdtype,
                COALESCE(pg_partition_root(con.conrelid), con.conrelid) AS root_oid,
                row_number() OVER (
                    PARTITION BY COALESCE(pg_partition_root(con.conrelid), con.conrelid),
@@ -236,6 +237,13 @@ export const FOREIGN_KEYS_QUERY = `
                WHEN 'n' THEN 'SET NULL'
                WHEN 'd' THEN 'SET DEFAULT'
            END AS delete_rule,
+           CASE fk.confupdtype
+               WHEN 'a' THEN 'NO ACTION'
+               WHEN 'r' THEN 'RESTRICT'
+               WHEN 'c' THEN 'CASCADE'
+               WHEN 'n' THEN 'SET NULL'
+               WHEN 'd' THEN 'SET DEFAULT'
+           END AS update_rule,
            tn.nspname AS foreign_schema
     FROM fk
     JOIN pg_class root ON root.oid = fk.root_oid
@@ -338,6 +346,13 @@ export const INDEX_DEFINITIONS_QUERY = `
             WHERE k.ord > i.indnkeyatts) AS include_names,
            (SELECT array_agg((o.opt & 1) = 1 ORDER BY o.ord)
             FROM unnest(i.indoption::int2[]) WITH ORDINALITY AS o(opt, ord)) AS descending,
+           i.indisvalid AND NOT EXISTS (
+               SELECT 1
+               FROM unnest(i.indclass::oid[], i.indcollation::oid[], i.indoption::int2[], (i.indkey::int2[])[0:i.indnkeyatts - 1]) AS k(opclass, coll, opt, attnum)
+               LEFT JOIN pg_opclass o ON o.oid = k.opclass
+               LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+               WHERE NOT o.opcdefault OR k.coll <> COALESCE(a.attcollation, k.coll) OR k.opt NOT IN (0, 3)
+           ) AS plain,
            pg_get_expr(i.indpred, i.indrelid) AS predicate,
            pg_get_indexdef(i.indexrelid) AS definition
     FROM pg_index i
@@ -370,6 +385,24 @@ export const ROLLUP_COMMENTS_QUERY = `
 `;
 
 /**
+ * The columns `.onUpdateNow()` stamps: the argument of every trigger bound to
+ * `cora.set_updated_at` (`plan/updated-at-trigger.ts`). The bytes of `tgargs`
+ * end in a NUL, which no text may hold.
+ */
+export const STAMPED_ON_UPDATE_QUERY = `
+    SELECT c.relname AS table_name,
+           convert_from(substring(tg.tgargs FROM 1 FOR octet_length(tg.tgargs) - 1), getdatabaseencoding()) AS column_name
+    FROM pg_trigger tg
+    JOIN pg_class c ON c.oid = tg.tgrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_proc f ON f.oid = tg.tgfoid
+    JOIN pg_namespace fn ON fn.oid = f.pronamespace
+    WHERE n.nspname = $1 AND NOT tg.tgisinternal AND tg.tgnargs = 1
+      AND fn.nspname = '${CORABASE_SCHEMA}' AND f.proname = 'set_updated_at'
+    ORDER BY 1, 2
+`;
+
+/**
  * The functions, triggers and views of the schema, and the extensions of the
  * database: objects a table definition does not carry, read only so the run
  * can say they were left behind. What an extension owns is left out.
@@ -395,7 +428,10 @@ export const DATABASE_OBJECTS_QUERY = `
       -- A rollup's bindings: carried over as the \`.rollup()\` column they keep.
       AND NOT EXISTS (
           SELECT 1 FROM pg_proc f JOIN pg_namespace fn ON fn.oid = f.pronamespace
-          WHERE f.oid = tg.tgfoid AND fn.nspname = '${CORABASE_SCHEMA}' AND starts_with(f.proname, 'rollup_')
+          WHERE f.oid = tg.tgfoid AND fn.nspname = '${CORABASE_SCHEMA}'
+            AND (starts_with(f.proname, 'rollup_')
+                 -- \`.onUpdateNow()\`'s, which the column says (STAMPED_ON_UPDATE_QUERY).
+                 OR (f.proname = 'set_updated_at' AND tg.tgnargs = 1))
       )
     UNION ALL
     SELECT 'view', c.relname, NULL, NULL
@@ -409,6 +445,95 @@ export const DATABASE_OBJECTS_QUERY = `
     WHERE e.extname <> 'plpgsql'
     ORDER BY 1, 2
 `;
+
+/**
+ * What a table holds that `defineTable` has no word for, besides its CHECKs: a
+ * UNIQUE that is not one plain column, an EXCLUDE, a foreign key with an
+ * `ON UPDATE` or a deferral, an identity that refuses a given value, a
+ * column's own collation. Read only so the run can say so.
+ */
+export const TABLE_DETAILS_QUERY = `
+    SELECT CASE con.contype WHEN 'u' THEN 'unique' WHEN 'x' THEN 'exclude' ELSE 'foreign key' END AS kind,
+           c.relname AS table_name, con.conname AS name, pg_get_constraintdef(con.oid) AS definition
+    FROM pg_constraint con
+    JOIN pg_class c ON c.oid = con.conrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = con.conkey[1]
+    WHERE n.nspname = $1 AND NOT c.relispartition
+      AND (con.contype = 'x'
+           OR (con.contype = 'u' AND pg_get_constraintdef(con.oid) <> 'UNIQUE (' || quote_ident(a.attname) || ')')
+           OR (con.contype = 'f' AND array_length(con.conkey, 1) = 1 AND con.condeferrable))
+    UNION ALL
+    SELECT 'unique index', t.relname, ic.relname, pg_get_indexdef(i.indexrelid)
+    FROM pg_index i
+    JOIN pg_class t ON t.oid = i.indrelid
+    JOIN pg_class ic ON ic.oid = i.indexrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = $1 AND NOT t.relispartition
+      AND i.indisunique AND NOT i.indisprimary AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnkeyatts > 1
+      AND NOT EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid AND con.contype IN ('u', 'x'))
+    UNION ALL
+    SELECT CASE WHEN a.attidentity = 'a' THEN 'identity' ELSE 'collation' END, c.relname, a.attname,
+           CASE WHEN a.attidentity <> 'a' THEN (SELECT quote_ident(co.collname) FROM pg_collation co WHERE co.oid = a.attcollation) END
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_type t ON t.oid = a.atttypid
+    WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+      AND a.attnum > 0 AND NOT a.attisdropped
+      AND (a.attidentity = 'a' OR (a.attcollation <> 0 AND a.attcollation <> t.typcollation))
+    UNION ALL
+    SELECT 'domain', c.relname, a.attname, format_type(t.oid, NULL)
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_type t ON t.oid = a.atttypid
+    WHERE n.nspname = $1 AND c.relkind = 'r' AND NOT c.relispartition
+      AND a.attnum > 0 AND NOT a.attisdropped AND t.typtype = 'd'
+    UNION ALL
+    SELECT 'partitioned', c.relname, c.relname, pg_get_partkeydef(c.oid)
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND c.relkind = 'p' AND NOT c.relispartition
+    UNION ALL
+    SELECT 'inheritance', c.relname, p.relname, CASE WHEN i.inhrelid = c.oid THEN 'child' ELSE 'parent' END
+    FROM pg_inherits i
+    JOIN pg_class c ON c.oid IN (i.inhrelid, i.inhparent)
+    JOIN pg_class p ON p.oid IN (i.inhrelid, i.inhparent) AND p.oid <> c.oid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND c.relkind = 'r' AND p.relkind = 'r'
+    UNION ALL
+    SELECT CASE WHEN c.relkind = 'f' THEN 'foreign table' WHEN c.relpersistence = 'u' THEN 'unlogged' ELSE 'not ours' END, c.relname, c.relname, NULL
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND NOT c.relispartition
+      AND (c.relkind = 'f' OR (c.relkind = 'r' AND (c.relpersistence = 'u' OR c.relname LIKE 'drizzle\\_%' OR c.relname LIKE 'rebase\\_%')))
+    UNION ALL
+    SELECT 'virtual', c.relname, a.attname, NULL
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = 'v'
+    UNION ALL
+    SELECT 'not valid', c.relname, con.conname, pg_get_constraintdef(con.oid)
+    FROM pg_constraint con
+    JOIN pg_class c ON c.oid = con.conrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND NOT c.relispartition AND con.contype IN ('f', 'c') AND NOT con.convalidated
+    ORDER BY 2, 1, 3
+`;
+
+/** The other schemas with tables in them, and how many. `pg_%` and Corabase's own are nobody's to read. */
+export async function otherSchemas(client: QueryableClient, schema: string): Promise<{ schema: string; tables: number }[]> {
+    const { rows } = await client.query(`
+        SELECT n.nspname AS "schema", count(*)::int AS "tables"
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND n.nspname NOT IN ($1, '${CORABASE_SCHEMA}', 'rebase', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'
+          AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+        GROUP BY 1 ORDER BY 1`, [schema]);
+    return rows.map(row => ({ schema: String(row.schema), tables: Number(row.tables) }));
+}
 
 /**
  * CHECK constraints, as the source text Postgres reproduces them from.
@@ -538,6 +663,12 @@ export async function readSchemaMetadata(
     const objects = options.forGeneration
         ? await client.query<DatabaseObjectRow>(DATABASE_OBJECTS_QUERY, [schema]).catch(() => ({ rows: [] as DatabaseObjectRow[] }))
         : undefined;
+    const stamped = options.forGeneration
+        ? await client.query<StampedColumnRow>(STAMPED_ON_UPDATE_QUERY, [schema])
+        : undefined;
+    const details = options.forGeneration
+        ? await client.query<TableDetailRow>(TABLE_DETAILS_QUERY, [schema])
+        : undefined;
     // The rollups' own record of what they keep: read so print-back writes
     // `.rollup()`. A catalogue this role cannot read just has none.
     const rollups = await client.query<{ comment: string | null }>(ROLLUP_COMMENTS_QUERY, [schema])
@@ -566,6 +697,9 @@ export async function readSchemaMetadata(
         ...(objects
             ? { objects: objects.rows.filter((o) => o.kind !== "trigger" || (o.table_name !== null && o.table_name !== undefined && known.has(o.table_name))) }
             : {}),
+        ...(stamped ? { stampedOnUpdate: scoped(stamped.rows) } : {}),
+        // Whole: some are of a table left out, which is what they say.
+        ...(details ? { details: details.rows } : {}),
         ...(rollups.length > 0 ? { rollups } : {}),
         uniques: scoped(uniques.rows),
         indexes: scoped(indexes.rows),

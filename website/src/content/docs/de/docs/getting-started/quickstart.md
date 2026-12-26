@@ -1,5 +1,5 @@
 ---
-sourceHash: 63af3b3a779e8364
+sourceHash: f5cd9aeb412faa26
 title: Schnellstart
 sidebar_label: Schnellstart
 description: Erstelle ein neues Corabase-Projekt und führe es lokal in unter 2 Minuten aus.
@@ -67,7 +67,7 @@ Mit `cora dev --port 3001` kannst du einen festen Port vorgeben.
 |---|---|---|
 | `--yes` | `init` | Niemals nachfragen. **Erforderlich, wenn kein Terminal für Eingaben vorhanden ist**, wie z. B. in CI. Überspringt git init und die Installation der Abhängigkeiten – die interaktiven Standardwerte stimmen beiden zu; übergib also `--git` / `--install`, wenn du sie möchtest |
 | `--headless` | `init` | Ein Backend ohne `backend/schema/` und ohne UI, das die eigenen Tabellen deiner Datenbank bereitstellt – siehe [Nur Backend](/docs/getting-started/headless/) |
-| `--template <name>` | `init` | Mit einem anderen Template als dem Standard starten |
+| `--template <name>` | `init` | `blog` (der Standard), `ecommerce` oder `blank` (keine Beispieltabellen). Die ersten beiden bringen Beispielzeilen mit: `pnpm run seed` lädt sie |
 | `--install` / `--no-install` | `init` | Den Paketmanager automatisch ausführen oder überspringen |
 | `--docker` | `dev` | PostgreSQL in einem Container anstelle der verwalteten Instanz verwenden. Die anderen Befehle folgen diesem Verhalten, bis `cora dev` ohne dieses Flag ausgeführt wird. Eine gesetzte `DATABASE_URL` hat Vorrang: In dem Fall wird nichts gestartet, worauf hingewiesen wird |
 | `--no-db` | `dev` | Überhaupt keine Datenbank starten – weder den Container noch die verwaltete Instanz. Setze `DATABASE_URL` selbst |
@@ -100,7 +100,7 @@ Beim Booten werden fehlende Tabellen – sowie deren
 [RLS](/docs/collections/security-rules/)-Richtlinien (PostgreSQL Row-Level
 Security, womit Corabase steuert, wer eine Zeile lesen darf) – bereits additiv erstellt.
 `db push` ist daher für Änderungen gedacht, die beim Booten bewusst unberührt bleiben:
-jede Änderung, die nicht rein additiv ist – eine umbenannte Spalte, ein eingeschränkter Datentyp oder ein entferntes Feld.
+jede Änderung, die nicht rein additiv ist – ein eingeschränkter Datentyp oder ein entferntes Feld.
 
 Das Scaffold enthält außerdem eine `docker-compose.yml` mit einem PostgreSQL-Dienst, falls du
 lieber einen Container statt einer lokal installierten Postgres-Instanz verwenden möchtest:
@@ -198,8 +198,7 @@ import { productsCms } from "./cms/products";
 
 Siehe [Anpassen einer Tabelle](/docs/frontend/customize-table/).
 
-`cora db push` ist für Änderungen gedacht, die beim Booten bewusst unberührt bleiben – eine umbenannte
-Spalte, ein eingeschränkter Datentyp, ein entferntes Feld:
+`cora db push` ist für Änderungen gedacht, die beim Booten bewusst unberührt bleiben – ein eingeschränkter Datentyp oder ein entferntes Feld:
 
 ```bash
 pnpm run db:push
@@ -207,6 +206,8 @@ pnpm run db:push
 
 Es funktioniert auf der
 verwalteten Datenbank genauso wie auf deiner eigenen.
+
+Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennst du eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 ## Referenz der Datenbankbefehle
 

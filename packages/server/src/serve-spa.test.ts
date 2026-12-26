@@ -416,6 +416,18 @@ describe("serveSPA at the root and the API's 404 envelope", () => {
         expect(await get(app, "/some/deep/link")).toEqual({ status: 200, body: "<html>WEB</html>" });
         expect(await get(app, "/api/things")).toEqual({ status: 200, body: "{\"ok\":true}" });
     });
+
+    // Studio's API explorer is the page `/api`: reached by a click it opened,
+    // and a reload of it showed `{"error":{"message":"No route for GET /api…`.
+    it("answers a browser that opens /api itself with the app, and a caller with the envelope", async () => {
+        const app = wired();
+        const page = { headers: { accept: "text/html,application/xhtml+xml,*/*;q=0.8" } };
+        const res = await app.request("http://localhost/api", page);
+        expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: "<html>WEB</html>" });
+        expect(res.headers.get("content-security-policy")).not.toBeNull();
+        expect((await app.request("http://localhost/api")).status).toBe(404);
+        expect((await app.request("http://localhost/api/typo", page)).status).toBe(404);
+    });
 });
 
 /**
@@ -522,6 +534,38 @@ describe("serveSPA conditional requests", () => {
         expect(res.status).toBe(200);
         expect(await res.text()).toBe("<svg>changed</svg>");
         expect(res.headers.get("etag")).not.toBe(etag);
+    });
+
+    it("gives a deep link the document of a frontend rebuilt in place", async () => {
+        // The old document names chunks the rebuild deleted, so the page is
+        // blank, at every address but `/`.
+        const { app, dir } = build();
+        expect((await get(app, "/c/posts/123")).body).toBe("<html>SITE</html>");
+        fs.writeFileSync(path.join(dir, "index.html"), "<html>REBUILT</html>");
+
+        expect((await get(app, "/c/posts/123")).body).toBe("<html>REBUILT</html>");
+        expect((await app.request("/c/posts/123")).headers.get("etag")).toBe((await app.request("/")).headers.get("etag"));
+    });
+
+    it("keeps answering deep links while the rebuild has removed the document", async () => {
+        const { app, dir } = build();
+        await get(app, "/c/posts/123");
+        fs.rmSync(path.join(dir, "index.html"));
+
+        expect(await get(app, "/c/posts/123")).toEqual({ status: 200, body: "<html>SITE</html>" });
+    });
+
+    it("reads the document once for as long as it does not change", async () => {
+        const { app } = build();
+        const readFile = jest.spyOn(fs.promises, "readFile");
+        const readFileSync = jest.spyOn(fs, "readFileSync");
+        for (let i = 0; i < 3; i++) await get(app, `/c/posts/${i}`);
+
+        const ofIndex = (calls: unknown[][]) => calls.filter(([file]) => String(file).endsWith("index.html"));
+        expect(ofIndex(readFile.mock.calls)).toHaveLength(1);
+        expect(ofIndex(readFileSync.mock.calls)).toHaveLength(0);
+        readFile.mockRestore();
+        readFileSync.mockRestore();
     });
 
     it("sends the whole body for a validator that does not match", async () => {

@@ -82,3 +82,23 @@ describe("a card dragged over another column", () => {
         expect(onItemsReorder).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("cards that arrive while a column is dragged", () => {
+    const column = (id: string) => ({ id, data: { current: { type: "COLUMN" } } });
+    const activeColumn: DragStartEvent["active"] = { ...active, ...column("todo") };
+    const over = (id: string): DragOverEvent["over"] => ({ ...column(id), rect, disabled: false });
+
+    it.each([
+        ["on another", over("done")],
+        ["on itself", over("todo")],
+        ["outside the board", null]
+    ])("are shown once it is let go %s", (_where, target) => {
+        const view = (data: BoardItem<Task>[]) => <KanbanView<Task, string> columns={columns} data={data}
+            assignColumn={statusOf} ItemComponent={Card} allowColumnReorder={true}/>;
+        const { rerender } = render(view(tasks));
+        act(() => board.onDragStart?.({ active: activeColumn, activatorEvent: new Event("pointerdown") }));
+        rerender(view([...tasks, { id: "card-2", data: { status: "done" } }]));
+        act(() => board.onDragEnd?.({ ...event(target), active: activeColumn }));
+        expect(document.body.textContent).toContain("card-2");
+    });
+});

@@ -55,12 +55,13 @@ import type {
     QueryNarrowing,
     ReadOperation,
     ReadQuery,
-    CorabaseCallContext,
+    TableHookContext,
     TableDescriptor,
     TableHooks
 } from "@corabase/types";
 import type { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
+import { tenantScopeCondition, type ReadCaller } from "./tenant-scope";
 import { assertViewReadable } from "./view-access";
 import {
     DrizzleConditionBuilder,
@@ -76,7 +77,17 @@ import {
  * services that read through them — and because building a context costs an
  * object that a collection with no hooks should never pay for.
  */
-export type ReadCallContextProvider = () => CorabaseCallContext;
+export type ReadCallContextProvider = (() => TableHookContext) & {
+    /**
+     * The caller whose settings the transaction carries. Absent on the server's
+     * own connection, where row-level security does not apply.
+     */
+    readsFor?: ReadCaller;
+};
+
+/** `provider` for the reads of a transaction opened as `caller`. */
+export const readingAs = (caller: ReadCaller, provider: () => TableHookContext): ReadCallContextProvider =>
+    Object.assign(() => provider(), { readsFor: caller });
 
 /** The `beforeQuery` hooks of one table, in the order they run, and the table they run for. */
 interface ResolvedBeforeQuery {
@@ -188,8 +199,13 @@ export async function beforeQueryConditions(
     // Every read of a table comes through here, so a materialized view's
     // roles are judged here too (see `view-access.ts`).
     assertViewReadable(runtime?.descriptor);
+    // One row, or the rows of a parent, are found by a key already.
+    const tenant = description.operation === "get" || description.operation === "relation"
+        ? undefined
+        : tenantScopeCondition(env.registry, runtime, table, env.callContext?.readsFor);
+    const scope = tenant ? [tenant] : [];
     const { hooks, table: hookTable } = resolveBeforeQuery(env.registry, runtime);
-    if (hooks.length === 0) return [];
+    if (hooks.length === 0) return scope;
 
     if (!runtime || !hookTable) {
         // A hook reaching here with no table can only be a global one, and a
@@ -219,7 +235,7 @@ export async function beforeQueryConditions(
     const unknownFields: UnknownFilterFieldsMode = "error";
     const options: FilterCompilationOptions = { ...filterContext, unknownFields };
 
-    const conditions: SQL[] = [];
+    const conditions: SQL[] = scope;
     for (const hook of hooks) {
         const narrowing: QueryNarrowing | void = await hook({
             table: hookTable,

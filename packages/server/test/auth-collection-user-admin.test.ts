@@ -17,6 +17,7 @@ import { describe, it, expect, jest } from "@jest/globals";
 import { Hono } from "hono";
 import { RestApiGenerator } from "../src/api/rest/api-generator";
 import { errorHandler } from "../src/api/errors";
+import { createHistoryRoutes } from "../src/history";
 import type { HonoEnv } from "../src/api/types";
 import { createBuiltinAuthAdapter } from "../src/auth/builtin-auth-adapter";
 import type { AuthHooks } from "../src/auth/auth-hooks";
@@ -81,6 +82,8 @@ function harness(options: {
     /** An email service that can send, so a created user is invited. */
     email?: boolean;
     failWrites?: boolean;
+    /** A stored version of `row`, to revert to as history entry `h1`. */
+    version?: { row: string; values: Record<string, unknown> };
 }) {
     const calls: Call[] = [];
     const sent: { to: string | string[]; subject: string }[] = [];
@@ -93,6 +96,9 @@ function harness(options: {
             return holder ? fakeUser({ id: holder, email }) : null;
         },
         createPasswordResetToken: async () => undefined,
+        // What an account given another address leaves behind.
+        deleteAllPasswordResetTokensForUser: async () => undefined,
+        getUserById: async () => null,
         deleteAllRefreshTokensForUser
     });
     const emailService: EmailService = {
@@ -146,7 +152,21 @@ function harness(options: {
         c.set("user", { uid: options.caller ?? "admin-1", roles: ["admin"] });
         await next();
     });
-    app.route("/", new RestApiGenerator(tablesFromCollections(options.collections ?? [users, posts]), driver, adapter).generateRoutes());
+    const tables = tablesFromCollections(options.collections ?? [users, posts]);
+    const { version } = options;
+    if (version) app.route("/", createHistoryRoutes({
+        historyService: {
+            fetchHistory: async () => ({ data: [], total: 0 }),
+            fetchHistoryEntry: async (id) => ({
+                id, table_name: "users", entity_id: version.row, action: "update", changed_fields: null,
+                values: version.values, previous_values: null, updated_by: null, updated_at: "2026-01-01T00:00:00Z"
+            })
+        },
+        tables: () => tables,
+        driver,
+        authAdapter: adapter
+    }));
+    app.route("/", new RestApiGenerator(tables, driver, adapter).generateRoutes());
 
     const writes = () => calls.filter(([method]) => ["save", "delete", "updateMany", "deleteMany", "saveMany", "batchWrite"].includes(method));
     return { app, calls, writes, sent, deleteAllRefreshTokensForUser };
@@ -594,5 +614,39 @@ describe("an upsert on the users collection", () => {
 
         expect(res.status).toBe(200);
         expect(writes()[0][1]).toMatchObject({ upsert: true });
+    });
+});
+
+/**
+ * Reverting a user to an older version writes that version over the row. It
+ * reached the driver directly: a version from before a promotion demoted the
+ * last administrator, and one holding an address since given to someone else
+ * was written as it was.
+ */
+describe("reverting a user to an older version", () => {
+    const withHistory: LegacyCollectionConfig[] = [{ ...users, history: true }];
+    const revert = (values: Record<string, unknown>, emails: Record<string, string> = {}) => {
+        const world = harness({ admins: ["admin-1"], emails, collections: withHistory, version: { row: "admin-1", values: { id: "admin-1", ...values } } });
+        return { ...world, answer: send(world.app, "POST", "/users/admin-1/history/h1/revert") };
+    };
+
+    it("is refused when it demotes the last administrator", async () => {
+        const { answer, writes } = revert({ email: "x@y.z", roles: ["editor"] });
+        const res = await answer;
+        expect(res.status).toBe(403);
+        expect((await errorOf(res)).code).toBe("LAST_ADMIN");
+        expect(writes()).toHaveLength(0);
+    });
+
+    it("is refused when somebody else has the address now", async () => {
+        const { answer, writes } = revert({ email: "taken@y.z" }, { "editor-1": "taken@y.z" });
+        expect((await errorOf(await answer)).code).toBe("EMAIL_EXISTS");
+        expect(writes()).toHaveLength(0);
+    });
+
+    it("stores the address the way sign-in looks it up", async () => {
+        const { answer, writes } = revert({ email: "  Old@Y.z " });
+        expect((await answer).status).toBe(200);
+        expect(writes()[0][1]).toMatchObject({ values: { email: "old@y.z" } });
     });
 });

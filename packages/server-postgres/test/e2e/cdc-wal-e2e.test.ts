@@ -23,6 +23,8 @@ import { PostgresBackendDriver } from "../../src/PostgresBackendDriver.js";
 import { PostgresTableRegistry } from "../../src/model/PostgresTableRegistry.js";
 import { FixtureTableRegistry } from "../helpers/tables";
 import { RealtimeService } from "../../src/services/realtimeService.js";
+import { WalCdcListener } from "../../src/services/cdc/WalCdcListener.js";
+import type { CdcChangeEvent } from "../../src/services/cdc/CdcListener.js";
 import { collectJunctionLinks } from "../../src/services/cdc/junction-tables.js";
 import { CDC_PUBLICATION, provisionWalPublication, walCaptureBlocker } from "../../src/services/cdc/wal-cdc.js";
 import type { CdcTableRef } from "../../src/services/cdc/trigger-cdc.js";
@@ -215,6 +217,49 @@ describe("Database-level CDC from the WAL (E2E)", () => {
         expect(titlesOf(update)).toContain("edited via raw SQL");
     });
 
+    // The stream carries a commit before it waits for the synchronous standby,
+    // and until it ends no other session sees its rows: the refetch it asked
+    // for read the old ones, and nothing asked again.
+    it("delivers a commit that is announced before it can be seen", async () => {
+        const ws = new CollectingSocket();
+        const setStandby = async (name: string) => {
+            await adminClient.query(`ALTER SYSTEM SET synchronous_standby_names = '${name}'`);
+            await adminClient.query("SELECT pg_reload_conf()");
+            await waitFor(async () => (await pool.query("SHOW synchronous_standby_names")).rows[0].synchronous_standby_names === name || undefined);
+        };
+        realtime.addClient("client-sync", ws);
+        for (const [type, target] of [["subscribe_collection", {}], ["subscribe_one", { id: "1" }]] as const) {
+            await realtime.handleClientMessage("client-sync", { type, payload: { path: "posts", subscriptionId: type, ...target } });
+        }
+        const writer = new pg.Client({ connectionString: container.connectionString });
+        await writer.connect();
+        try {
+            await setStandby("not_there");
+            ws.clear();
+            const written = writer.query(`UPDATE public.posts SET title = 'seen late' WHERE id = 1`);
+            await new Promise((r) => setTimeout(r, 1_500));
+            expect(ws.messages.filter((m) => m.includes("seen late"))).toEqual([]);
+            // What tells a commit that waits from one this server never began:
+            // it has a lower id than one assigned now, which must not itself
+            // wait for the standby.
+            const waiting = await pool.query("SELECT backend_xid::text AS xid FROM pg_stat_activity WHERE wait_event = 'SyncRep'");
+            const next = await Promise.race([
+                realtime["commitVisibility"]["readNextXid"](),
+                new Promise<undefined>((r) => setTimeout(() => r(undefined), 5_000))
+            ]);
+            expect(waiting.rows).toHaveLength(1);
+            expect(Number(next)).toBeGreaterThan(Number(waiting.rows[0].xid));
+            await setStandby("");
+            await written;
+        } finally {
+            await setStandby("");
+            await writer.end();
+        }
+        await waitFor(() => ws.parsed().find((m) => m.type === "collection_update" && titlesOf(m).includes("seen late")));
+        await waitFor(() => ws.parsed().find((m) => m.type === "single_update" && m.row?.title === "seen late"));
+        await realtime.removeClient("client-sync");
+    });
+
     it("delivers a raw SQL INSERT, with the new row present", async () => {
         const ws = new CollectingSocket();
         realtime.addClient("client-insert", ws);
@@ -388,6 +433,33 @@ describe("Database-level CDC from the WAL (E2E)", () => {
         await expect(other.enableWalCdc(url.toString(), tables)).rejects.toThrow();
         expect(other.isCdcActive()).toBe(false);
         await other.destroy();
+    });
+
+    it("names a row by its date as the API does, whatever the database's DateStyle", async () => {
+        await adminClient.query("CREATE DATABASE german");
+        await adminClient.query("ALTER DATABASE german SET DateStyle = 'German, DMY'");
+        const url = new URL(container.connectionString);
+        url.pathname = "/german";
+        const writer = new pg.Client({ connectionString: url.toString() });
+        await writer.connect();
+        const events: CdcChangeEvent[] = [];
+        const listener = new WalCdcListener({
+            connectionString: url.toString(),
+            publication: CDC_PUBLICATION,
+            identityColumns: () => ["day"],
+            onEvents: (batch) => { events.push(...batch); }
+        });
+        try {
+            await writer.query("CREATE TABLE days (day date PRIMARY KEY, note text)");
+            await writer.query(`CREATE PUBLICATION ${CDC_PUBLICATION} FOR TABLE days`);
+            await listener.start();
+            await writer.query("INSERT INTO days VALUES ('2026-02-03', 'a')");
+            await waitFor(() => events);
+            expect(events).toMatchObject([{ table: "days", row: { day: "2026-02-03" } }]);
+        } finally {
+            await listener.stop();
+            await writer.end();
+        }
     });
 
     it("drops its temporary slot with the connection", async () => {

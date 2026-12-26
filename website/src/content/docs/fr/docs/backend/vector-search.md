@@ -1,5 +1,5 @@
 ---
-sourceHash: 2769ab5f8c681a15
+sourceHash: a23be1006e41c86e
 title: Recherche vectorielle
 sidebar_label: Recherche vectorielle
 description: Recherche des plus proches voisins sur une colonne col.vector() via l'API REST — paramètres de requête, seuils, embeddings trop longs pour une URL et comportement des filtres sur un index HNSW.
@@ -26,17 +26,21 @@ export const products = defineTable("products", {
 });
 ```
 
-`col.vector({ dimensions })` est une colonne pgvector `vector(dimensions)`, lue et écrite sous la forme d'un tableau `number[]`. Elle bénéficie d'un index de plus proches voisins approximatifs (ANN), à moins que `index` n'indique le contraire :
+`col.vector({ dimensions })` est une colonne pgvector `vector(dimensions)`, lue et écrite sous la forme d'un tableau `number[]`. Elle bénéficie d'un index de plus proches voisins approximatifs (ANN), à moins que `index` n'indique le contraire.
+
+Retirer la colonne de la table la supprime au prochain `cora db push --allow-destructive`. Un push ne la convertit pas vers un autre type : retirez-la, faites un push, puis déclarez-la de nouveau.
+
+Les options de `index` :
 
 | Option `index` | Par défaut | Description |
 |---|---|---|
 | `method` | `"hnsw"` | `"hnsw"` ou `"ivfflat"`. |
-| `metric` | `"cosine"` | `"cosine"`, `"l2"` ou `"ip"` (produit scalaire), ou une liste : un index est créé par métrique. |
+| `metric` | `"cosine"` | `"cosine"`, `"l2"` ou `"inner_product"`, ou une liste : un index est créé par métrique. `"ip"` est accepté aussi. |
 | `m` | Valeur de pgvector | HNSW : connexions par couche. |
 | `efConstruction` | Valeur de pgvector | HNSW : taille de la liste de candidats lors de la construction. |
 | `lists` | Valeur de pgvector | IVFFlat : nombre de listes. |
 
-`index: false` ne crée aucun index, de sorte que chaque recherche vectorielle est un scan exact. Une recherche basée sur une distance ne disposant pas de son propre index est également un scan exact ; pensez donc à indexer chaque métrique utilisée dans vos requêtes. Le paramètre de requête s'écrit `inner_product` pour le produit scalaire ; l'option de colonne s'écrit `ip`.
+`index: false` ne crée aucun index, de sorte que chaque recherche vectorielle est un scan exact. Une recherche basée sur une distance ne disposant pas de son propre index est également un scan exact ; pensez donc à indexer chaque métrique utilisée dans vos requêtes.
 
 
 ## Paramètres de requête
@@ -45,7 +49,7 @@ export const products = defineTable("products", {
 |-----------|------|-------------|
 | `vectorSearch` | `string` | La clé de la colonne vectorielle sur laquelle effectuer la requête. |
 | `vector` | `string` | Un tableau de nombres flottants sérialisé en JSON représentant le vecteur de requête. |
-| `vectorDistance` | `string` | La métrique de distance à évaluer. Valeurs prises en charge : `cosine` (par défaut, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
+| `vectorDistance` | `string` | La métrique de distance à évaluer. Valeurs prises en charge : `cosine` (par défaut, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). `ip` est accepté aussi. |
 | `vectorThreshold` | `number` | Seuil maximal de distance. Seuls les enregistrements dont la distance est inférieure à ce seuil sont renvoyés. |
 
 Avant 0.43, les paramètres s'écrivaient en snake_case (`vector_search`, `vector_distance`, `vector_threshold`). Un backend lit encore cette graphie quand le nom en camelCase est absent : une requête écrite avec elle continue de fonctionner.

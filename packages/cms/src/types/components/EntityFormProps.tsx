@@ -1,4 +1,4 @@
-import { EntityStatus } from "@corabase/types";
+import { RowStatus } from "@corabase/types";
 
 import { RowCustomViewParams, AdminCollection } from "@corabase/cms-types";
 import { FormContext } from "../fields";
@@ -31,8 +31,8 @@ export type AdminRowFormProps<M extends Record<string, unknown>> = {
     initialDirtyValues?: Partial<M>; // dirty cached entity in memory
     onFormContextReady?: (formContext: FormContext<M>) => void;
     className?: string;
-    initialStatus: EntityStatus;
-    onStatusChange?: (status: EntityStatus) => void;
+    initialStatus: RowStatus;
+    onStatusChange?: (status: RowStatus) => void;
     /** Called with the record as it now is, after each save: its row and its id. */
     onRowChange?: (params: { row: Record<string, unknown>; id: string }) => void;
     formex?: FormexController<M>;
@@ -46,6 +46,8 @@ export type AdminRowFormProps<M extends Record<string, unknown>> = {
      */
     showDefaultActions?: boolean;
 
+    RowFormActionsComponent?: React.FC<RowFormActionsProps>;
+    /** @deprecated Use `RowFormActionsComponent` instead. */
     EntityFormActionsComponent?: React.FC<RowFormActionsProps>;
 
     navigateBack?: () => void;
@@ -64,6 +66,8 @@ export type AdminRowFormProps<M extends Record<string, unknown>> = {
      * which every entity view receives. The form itself does not read them.
      */
     parentCollectionSlugs?: string[];
+    parentRowIds?: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds?: string[];
 
     /**
@@ -185,8 +189,13 @@ export type OnSavedParams = {
     /** The saved record's id: its primary key as a string, a composite one's parts joined by `:::`. */
     id: string;
     /** What the record was before this save: `"new"` or `"copy"` for a record this save created. */
-    status: EntityStatus,
+    status: RowStatus,
     path: string,
     selectedTab?: string;
-    collection: AdminCollection<Record<string, unknown>>
+    collection: AdminCollection<Record<string, unknown>>;
+    /**
+     * Whether the form holds an edit made while this save was under way. It is
+     * not in `row`: leaving the form now loses it.
+     */
+    unsavedChanges?: boolean;
 };

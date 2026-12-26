@@ -177,15 +177,27 @@ function propertyClaimCastType(
 
     switch (prop.type) {
         case "string": {
-            if (prop.enum) return "text";
+            // A Postgres enum type, named after the table and column unless the
+            // table names it — which a property does not say. A text column
+            // with a closed set of values states its `columnType`.
+            if (prop.enum && prop.columnType === undefined && collection) {
+                const column = prop.columnName ?? toSnakeCase(name);
+                const schema = isPostgresCollectionConfig(collection) ? collection.schema || "public" : "public";
+                return { enum: { schema, name: `${getTableName(collection)}_${column}` } };
+            }
             return prop.isId === "uuid" || prop.columnType === "uuid" ? "uuid" : "text";
         }
         case "number": {
-            if (prop.columnType === "numeric") return "numeric";
+            if (prop.isId === "increment") return "bigint";
+            if (prop.columnType === "numeric" || prop.columnType === "real" || prop.columnType === "double precision") return prop.columnType;
             if (prop.columnType || prop.validation?.integer || prop.isId) return "bigint";
             // A `number` with no `columnType` and no `validation.integer` is NUMERIC.
             return "numeric";
         }
+        case "boolean":
+            return "boolean";
+        case "date":
+            return prop.columnType === "date" || prop.columnType === "time" ? prop.columnType : "timestamptz";
         case "reference":
             return primaryKeyClaimCastType(resolveTargetCollection(prop.path, resolveCollection), resolveCollection, depth);
         case "relation":

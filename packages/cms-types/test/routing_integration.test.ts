@@ -1,5 +1,5 @@
 import { DataDriver } from "@corabase/types";
-import { CollectionRegistry, collectionAdminRowDataOptions, CollectionConfig, RowReference, buildCorabaseData, buildRoutedCorabaseData } from "@corabase/cms-types";
+import { CollectionRegistry, collectionAdminRowDataOptions, CollectionConfig, type PostgresProperties, type Properties, RowReference, buildCorabaseData, buildRoutedCorabaseData } from "@corabase/cms-types";
 import { resolveDataSource, createDataSourceRegistry } from "@corabase/common";
 
 /**
@@ -122,12 +122,19 @@ describe("references across data sources (hybrid Postgres + Firestore)", () => {
 
     const dsRegistry = createDataSourceRegistry([{ key: "firestore", engine: "firestore", transport: "direct" }]);
 
+    // A text column holding the id of another customer. `referenceTo` makes it a
+    // reference when the panel composes the table; no config is written with one.
+    const referredBy: Properties = {
+        referredBy: { name: "Referred by", type: "reference", path: "customers" }
+    };
+
     const customers: CollectionConfig = {
         name: "Customers", slug: "customers", table: "customers",
         properties: {
             name: { name: "Name", type: "string" },
             // A column holding the ids of Firestore documents.
-            eventIds: { name: "Events", type: "array", of: { type: "reference", path: "fs_events" } }
+            eventIds: { name: "Events", type: "array", of: { type: "reference", path: "fs_events" } },
+            ...referredBy as PostgresProperties
         }
     };
 
@@ -211,6 +218,13 @@ describe("references across data sources (hybrid Postgres + Firestore)", () => {
         const { routed } = buildHybrid({ firestore: [{ id: "e1", mirror }] });
         const { data } = await routed.table("fs_events").find();
         expect(data[0].values.mirror).toBe(mirror);
+    });
+
+    // The panel showed "Value is not a reference." in place of the record.
+    it("reads a Postgres column of ids of the same database as references", async () => {
+        const { routed } = buildHybrid({ postgres: [{ id: "1", name: "Ada", referredBy: "2" }] });
+        const { data } = await routed.table("customers").find();
+        expect(data[0].values.referredBy).toEqual(new RowReference({ id: "2", path: "customers" }));
     });
 
     it("reads a Postgres column of Firestore ids as references routed to Firestore, and stores them back as ids", async () => {

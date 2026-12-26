@@ -239,7 +239,7 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
                 <span class="block text-tone-400">{burst ? t("pricing.hero.headline2") : t("pricing.hero.headline2.noburst")}</span>
             </h1>
             <p class="mt-5 text-lg leading-8 text-tone-300 max-w-2xl">{lede}</p>
-            <p class="mt-4 text-sm text-tone-500 max-w-2xl">{fill(t("pricing.hero.default"), { smallest: eur(examples.smallest.monthlyEur), price: eur(examples.default.monthlyEur) })} {t("pricing.hero.vat")}</p>
+            <p class="mt-4 text-sm text-tone-400 max-w-2xl">{fill(t("pricing.hero.default"), { smallest: eur(examples.smallest.monthlyEur), price: eur(examples.default.monthlyEur) })} {t("pricing.hero.vat")}</p>
             <div class="mt-8 flex flex-col sm:flex-row gap-3">
                 <a href={cloudCta.href} data-track="pricing-hero-cloud"
                    class="inline-flex items-center justify-center gap-x-2 rounded-lg bg-primary px-8 min-h-(--control-large) text-base font-semibold text-white hover:bg-primary-dark transition-all btn-glow">
@@ -261,7 +261,7 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
                 <div class="frame relative overflow-hidden p-8 flex flex-col">
                     <h2 class="text-xl text-tone-max mb-2">{t("pricing.oss.name")}</h2>
                     <p class="text-4xl text-tone-max mb-1">{t("pricing.oss.price")}</p>
-                    <p class="text-sm text-tone-500 mb-5">{t("pricing.oss.priceNote")}</p>
+                    <p class="text-sm text-tone-400 mb-5">{t("pricing.oss.priceNote")}</p>
                     <p class="text-tone-400 leading-relaxed mb-6">{t("pricing.oss.desc")}</p>
                     <ul class="space-y-3 mb-8 flex-1">
                         {ossFeatures.map((feat) => (
@@ -288,7 +288,7 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
                         )}
                     </div>
                     <p class="text-3xl text-tone-max mb-1">{fill(t("pricing.cloud.from"), { price: eur(from.amount) })}</p>
-                    <p class="text-sm text-tone-500 mb-5">{t("pricing.cloud.priceNote")}</p>
+                    <p class="text-sm text-tone-400 mb-5">{t("pricing.cloud.priceNote")}</p>
                     <p class="text-tone-400 leading-relaxed mb-6">{t(offerKey("pricing.cloud.desc"))}</p>
                     <ul class="space-y-3 mb-8 flex-1">
                         {cloudFeatures.map((feat) => (
@@ -307,7 +307,7 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
                 <div class="frame relative overflow-hidden p-8 flex flex-col">
                     <h2 class="text-xl text-tone-max mb-2">{t("pricing.ent.name")}</h2>
                     <p class="text-4xl text-tone-max mb-1">{t("pricing.ent.price")}</p>
-                    <p class="text-sm text-tone-500 mb-5">{t("pricing.ent.priceNote")}</p>
+                    <p class="text-sm text-tone-400 mb-5">{t("pricing.ent.priceNote")}</p>
                     <p class="text-tone-400 leading-relaxed mb-6">{t("pricing.ent.desc")}</p>
                     <ul class="space-y-3 mb-8 flex-1">
                         {entFeatures.map((feat) => (
@@ -342,12 +342,10 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
                         <p class="mt-2 text-sm leading-relaxed text-tone-400">{receipt.note}</p>
                         <dl class="mt-6 flex-1 space-y-3 text-sm">
                             {receipt.lines.map((line) => (
-                                <div>
-                                    <div class="flex items-baseline justify-between gap-4">
-                                        <dt class="text-tone-300">{line.label}</dt>
-                                        <dd class="text-tone-300 font-mono tabular-nums">{eur(line.amount)}</dd>
-                                    </div>
-                                    {line.detail && <p class="mt-0.5 text-xs text-tone-500">{line.detail}</p>}
+                                <div class="flex flex-wrap items-baseline justify-between gap-x-4">
+                                    <dt class="text-tone-300">{line.label}</dt>
+                                    <dd class="text-tone-300 font-mono tabular-nums">{eur(line.amount)}</dd>
+                                    {line.detail && <dd class="mt-0.5 basis-full text-xs text-tone-400">{line.detail}</dd>}
                                 </div>
                             ))}
                         </dl>
@@ -355,7 +353,7 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
                             <span class="text-base text-tone-300">{t("pricing.dials.total")}</span>
                             <span class="text-3xl text-tone-max font-mono tabular-nums">{eur(receipt.total)}</span>
                         </div>
-                        <p class="mt-2 text-right text-xs text-tone-500">{fill(t("pricing.dials.hourly"), { price: hourly(receipt.total) })}</p>
+                        <p class="mt-2 text-right text-xs text-tone-400">{fill(t("pricing.dials.hourly"), { price: hourly(receipt.total) })}</p>
                     </div>
                 ))}
             </div>
@@ -370,7 +368,7 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
                     <thead>
                         <tr class="align-baseline">
                             <th scope="col" class="sr-only">{t("pricing.dials.rates.title")}</th>
-                            <th scope="col" class="pb-3 text-right font-normal text-xs text-tone-500 whitespace-nowrap">{t("pricing.dials.rates.unit")}</th>
+                            <th scope="col" class="pb-3 text-right font-normal text-xs text-tone-400 whitespace-nowrap">{t("pricing.dials.rates.unit")}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-tone-800 border-y border-tone-800">
@@ -379,7 +377,7 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
                                 <th scope="row" class="py-3.5 pr-4 text-left font-normal text-tone-300">{row.label}</th>
                                 <td class="py-3.5 text-right whitespace-nowrap">
                                     {row.value && <span class="font-mono tabular-nums text-tone-max">{row.value}</span>}
-                                    <span class:list={["text-tone-500", row.value && "ml-1.5"]}>{row.per}</span>
+                                    <span class:list={["text-tone-400", row.value && "ml-1.5"]}>{row.per}</span>
                                 </td>
                             </tr>
                         ))}
@@ -464,13 +462,22 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
                     )}
                 </div>
                 <div class="border-t border-tone-800 pt-5">
-                    <dl data-lines class="space-y-2 text-sm"></dl>
+                    {/* The default project's lines, as the script redraws them: an
+                        empty list grew under the reader once the script ran. */}
+                    <dl data-lines class="space-y-2 text-sm">
+                        {receiptLines(examples.default, lines).map((line) => (
+                            <div class="flex justify-between gap-4">
+                                <dt class="text-tone-400">{line.label}</dt>
+                                <dd class="text-tone-300 font-mono tabular-nums">{eur(line.amount)}</dd>
+                            </div>
+                        ))}
+                    </dl>
                     <div class="mt-4 flex items-baseline justify-between gap-4">
                         <span class="text-base text-tone-300">{t("pricing.calc.total")}</span>
                         <output data-total class="text-4xl text-tone-max font-mono tabular-nums">{eur(examples.default.monthlyEur)}</output>
                     </div>
-                    <p data-hourly class="mt-1 text-right text-xs text-tone-500 font-mono tabular-nums">{fill(t("pricing.calc.hourly"), { price: hourly(examples.default.monthlyEur) })}</p>
-                    <p class="mt-4 text-xs leading-relaxed text-tone-500">{fill(t("pricing.calc.note"), { requests: requestsLabel, hours: String(HOURS_IN_MONTH) })}</p>
+                    <p data-hourly class="mt-1 text-right text-xs text-tone-400 font-mono tabular-nums">{fill(t("pricing.calc.hourly"), { price: hourly(examples.default.monthlyEur) })}</p>
+                    <p class="mt-4 text-xs leading-relaxed text-tone-400">{fill(t("pricing.calc.note"), { requests: requestsLabel, hours: String(HOURS_IN_MONTH) })}</p>
                 </div>
             </form>
         </div>
@@ -540,9 +547,11 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
         labels: Record<"minimum" | "app" | "database" | "disk" | "secondCopy" | "files" | "awake" | "hourly", string>;
     }
 
-    const dataEl = document.getElementById("cloud-calc-data");
-    const form = document.getElementById("cloud-calc");
-    if (dataEl && form instanceof HTMLFormElement) {
+    function initCalculator() {
+        const dataEl = document.getElementById("cloud-calc-data");
+        const form = document.getElementById("cloud-calc");
+        if (!dataEl || !(form instanceof HTMLFormElement) || form.dataset.bound) return;
+        form.dataset.bound = "1";
         const data = JSON.parse(dataEl.textContent ?? "{}") as CalcData;
         const cents = (n: number) => Math.round(n * 100) / 100;
         const money = (n: number) => `€${n.toFixed(2)}`;
@@ -623,4 +632,9 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
         form.addEventListener("change", render);
         render();
     }
+
+    // Again after every client-side navigation: a module script runs once, and
+    // on a second visit to this page the calculator was a form nothing read.
+    initCalculator();
+    document.addEventListener("astro:page-load", initCalculator);
 </script>

@@ -36,6 +36,7 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
     item,
     isDragging,
     isGroupedOver,
+    isClone,
     style,
     collection,
     onClick,
@@ -75,6 +76,17 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
             onClick(entity);
         }
     }, [entity, onClick, onSelectionChange, selected, selectionEnabled]);
+
+    // The card is the control that opens the record, as a list row is: Enter
+    // and Space on it open it. Keys on its own controls bubble here too and
+    // are theirs. The copy that follows the pointer in a drag is no control.
+    const opens = onClick !== undefined && !isClone;
+    const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        onClick?.(entity);
+    }, [entity, onClick]);
 
     const handleThumbnailClick = useCallback((e: React.MouseEvent) => {
         if (!selectionEnabled) return;
@@ -120,7 +132,12 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
             data-testid={item.id}
             onClick={handleClick}
         >
-            <div className={cardClassName}>
+            <div
+                className={cardClassName}
+                role={opens ? "button" : undefined}
+                tabIndex={opens ? 0 : undefined}
+                onKeyDown={opens ? handleKeyDown : undefined}
+            >
                 {/* Thumbnail area with selection overlay. Where `fields` leaves
                     every image out it holds only the checkbox, and with no
                     selection it is not drawn. */}
@@ -180,16 +197,19 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
 
                 {/* Content */}
                 <div className="flex-1 min-w-0">
-                    {/* Title slot, and the record's actions beside it */}
-                    <div className="flex items-start gap-1">
-                        <div className="flex-1 min-w-0 line-clamp-2 text-sm font-medium">
+                    {/* Title slot, and the record's actions over its end while the
+                        card is hovered: beside it they took a third of the
+                        title's width from every card, unseen. Where nothing can
+                        hover they always show, so there they keep their place. */}
+                    <div className="relative flex items-start gap-1">
+                        <div dir="auto" className="flex-1 min-w-0 text-left line-clamp-2 text-sm font-medium">
                             {slots.title ? (
                                 <SlotValue slot={slots.title} size="small"/>
                             ) : (
                                 <span className="text-surface-500">{entity.id}</span>
                             )}
                         </div>
-                        <div className="opacity-0 group-hover/card:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-150">
+                        <div className="absolute top-0 right-0 rounded-md bg-surface-raised [@media(hover:none)]:static [@media(hover:none)]:bg-transparent opacity-0 group-hover/card:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-150">
                             {renderActions?.(entity)}
                         </div>
                     </div>

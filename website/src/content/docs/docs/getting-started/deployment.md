@@ -56,11 +56,17 @@ services:
   db:
     image: pgvector/pgvector:pg18
     environment:
-      POSTGRES_USER: rebase_app
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-changeme}
-      POSTGRES_DB: rebase
+      CORABASE_DB_USER: cora_app
+      CORABASE_DB_PASSWORD: ${DATABASE_PASSWORD:-changeme}
+      CORABASE_DB_NAME: corabase
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      # Creates the cora_app role and its database, the first time only.
+      - ./docker/postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-corabase-roles.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rebase_app -d rebase"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cora_app -d corabase"]
 
   api:
     # The published runtime. Upgrading Corabase is a tag change, not a rebuild.
@@ -72,7 +78,7 @@ services:
       - "${PORT:-3001}:3001"
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://rebase_app:${DATABASE_PASSWORD:-changeme}@db:5432/rebase
+      DATABASE_URL: postgresql://cora_app:${DATABASE_PASSWORD:-changeme}@db:5432/corabase
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       CORABASE_SERVICE_KEY: ${CORABASE_SERVICE_KEY:?set CORABASE_SERVICE_KEY in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS in .env}
@@ -85,10 +91,17 @@ services:
       # Your built project, from `cora build`. Read-only: the build vendors
       # the bundle's dependencies by default, so nothing has to write here.
       - ./dist-bundle:/bundle:ro
+      # Uploaded files.
+      - storage:/storage
 
 volumes:
   postgres_data:
+  storage:
 ```
+
+To run it on a server, copy `docker-compose.yml`, `.env`, `docker/` and
+`dist-bundle/` there. [One server, from your project](/docs/deployment/hetzner/#one-server-from-your-project)
+goes through it step by step, HTTPS included, on any provider's server.
 
 See [Your first admin](#your-first-admin) below for the three `CORABASE_ADMIN_*` / `DISABLE_SELF_REGISTRATION` lines.
 
@@ -120,14 +133,16 @@ go through the CLI, from a checkout or a CI job pointed at the production
 database:
 
 ```bash
-pnpm run db:push
+pnpm exec cora db push --dry-run --database-url '<the production database>'
 ```
 
-Run it for any change that is not purely additive — a renamed column, a
-narrowed type, a removed field.
+Read the SQL it prints, then run it again without `--dry-run`. Without
+`--database-url` it changes your development database.
+
+Run it for any change that is not purely additive — a narrowed type or a removed field. A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 For a **versioned, team workflow**, commit migration files with
-`pnpm run db:generate` and run `pnpm run db:migrate` as a release step instead.
+`pnpm run db:generate` and run `pnpm exec cora db migrate --database-url …` as a release step instead.
 Either way it runs from a project checkout, not inside the running container —
 the runtime image ships without the CLI.
 
@@ -200,8 +215,8 @@ Before deploying to production, ensure:
 | Item | Details |
 |------|---------|
 | **First admin** | Set `CORABASE_ADMIN_EMAIL` and `CORABASE_ADMIN_PASSWORD` **before the first boot**, and `DISABLE_SELF_REGISTRATION=true`. In production the first account to register is not promoted — see [Your first admin](#your-first-admin). |
-| **NODE_ENV** | `NODE_ENV=production`. It is what closes the bootstrap window, refuses local file storage, requires `CORS_ORIGINS`, and turns the OpenAPI docs off. A deployment left at the default is running in development mode. |
-| **Database schema** | Boot creates your declared tables and their RLS additively. Run `pnpm run db:push` (or `pnpm run db:migrate`) for anything not purely additive. |
+| **NODE_ENV** | `NODE_ENV=production`. It is what closes the bootstrap window, refuses local file storage, requires `CORS_ORIGINS`, and never serves the Swagger UI. A deployment left at the default is running in development mode. |
+| **Database schema** | Boot creates your declared tables and their RLS additively. Run `cora db push` (or `cora db migrate`) against the production database for anything not purely additive. |
 | **JWT_SECRET** | Use a cryptographically strong random string (≥ 32 chars). Never reuse across environments. |
 | **DATABASE_URL** | Use a managed Postgres instance (Neon, Supabase, RDS) with TLS enabled |
 | **CORS_ORIGINS** | Always, not only when the frontend is on another domain. The runtime refuses to start in production with neither `CORS_ORIGINS` nor `FRONTEND_URL`, because an API that guesses its allowed origins eventually allows the wrong one. |
@@ -242,7 +257,9 @@ filesystem, secrets, storage and outbound network.
 
 ## Serving the Frontend
 
-In production, the backend can serve the frontend as a static SPA:
+`cora build` builds the frontend into the bundle and the runtime serves it: there is
+nothing to do. Only a server you write yourself (after `cora eject`, or
+[a custom server](/docs/backend/custom-server)) has to serve it:
 
 ```typescript
 import { serveSPA } from "@corabase/server";
@@ -290,7 +307,7 @@ If you want the admin to run at a sub-path (e.g. `/admin`), change the app's
 "admin": {
     "type": "static",
     "root": "frontend",
-    "build": "npm run build --workspace frontend",
+    "build": "pnpm --filter ./frontend run build",
     "output": "frontend/dist",
     "path": "/admin",
     "cms": "/admin"

@@ -1,5 +1,5 @@
 ---
-sourceHash: fcb639c5f7849192
+sourceHash: 533856a770107e61
 title: Umgebung & Konfiguration
 sidebar_label: Konfiguration
 description: Alle Umgebungsvariablen und Konfigurationsoptionen für Corabase-Projekte.
@@ -167,7 +167,7 @@ mit dessen Sitzung authentifizierte Anfragen an den Dev-Server senden und die An
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | Bestätigung vor Registrierung: Keine Passwort-Anmeldung, bis die E-Mail-Adresse verifiziert wurde. Erfordert E-Mail-Konfiguration; der Start wird andernfalls verweigert. | `false` |
 | `CAPTCHA_PROVIDER` | Aktiviert die Captcha-Verifizierung für Auth-Routen: `turnstile` oder `hcaptcha`. Nicht gesetzt bedeutet kein Captcha. | — |
 | `CAPTCHA_SECRET` | Das Secret des Anbieters, das serverseitig verwendet wird, um das vom Browser gesendete Token zu überprüfen. Erforderlich, sobald `CAPTCHA_PROVIDER` gesetzt ist. | — |
-| `CAPTCHA_ROUTES` | Kommagetrennte Auth-Routen, die geschützt werden sollen (z. B. `register,login`). Nicht gesetzt schützt den Standard-Satz des Anbieters. | — |
+| `CAPTCHA_ROUTES` | Kommagetrennte Auth-Routen, die geschützt werden sollen, aus `register`, `login`, `forgotPassword`, `magicLink` und `emailOtp`. Nicht gesetzt schützt alle außer `login`. Ein anderer Name verhindert den Start. | — |
 
 ### Storage
 
@@ -203,7 +203,6 @@ einem aus `backend/storage.ts` exportierten `storageAuthorize`-Hook (Standard im
 | `STORAGE_RENDITION_CACHE` | Generierte Bildversionen (Größenanpassungen, Formatkonvertierungen) zwischenspeichern, anstatt sie pro Anfrage neu zu generieren. | `false` |
 
 ### Email (Optional)
-`MAGIC_LINK_URL`.
 
 | Variable | Beschreibung |
 |----------|--------------|
@@ -226,10 +225,10 @@ einem aus `backend/storage.ts` exportierten `storageAuthorize`-Hook (Standard im
 | `DB_POOL_IDLE_TIMEOUT` | Millisekunden, die eine ungenutzte Verbindung gehalten wird | `30000` |
 | `DB_POOL_CONNECT_TIMEOUT` | Millisekunden, die auf eine Verbindung gewartet wird | `10000` |
 | `DATABASE_DIRECT_URL` | Direkte (nicht gepoolte) Verbindung. [Realtime](/docs/backend/realtime) benötigt eine solche: `LISTEN`/`NOTIFY` übersteht keinen Transaktions-Pooler wie PgBouncer, und ohne sie werden Änderungsbenachrichtigungen mit einer Warnung deaktiviert, anstatt stillschweigend verloren zu gehen. Der [Job-Worker](/docs/backend/jobs) führt darüber auch sein Wake-up-`LISTEN` aus. Füllt das `directConnectionString` des Postgres-Adapters, wenn dieses nicht gesetzt ist. | — |
-| `DATABASE_READ_URL` | Read-Replica, wie beispielsweise ein Hot Standby. Wenn hier ein anderer Server angegeben ist, werden authentifizierte Lesezugriffe (Listen, einzelne Zeilen, Counts, Aggregate) dort unter derselben Row-Level Security bedient; Schreibvorgänge, Anmeldungen, Realtime, Crons, Jobs, die SQL-Konsole und `corabase.sql` verbleiben auf der primären Datenbank. Ein Leser, der gerade geschrieben hat, liest für die Dauer von `CORABASE_READ_STICKY_MS` von der primären Datenbank, und alle Benutzer tun dies, solange das Replikat um mehr als `CORABASE_READ_MAX_LAG_MS` hinterherhinkt oder fehlschlägt. Füllt das `readConnectionString` des Postgres-Adapters, wenn dieses nicht gesetzt ist; bis einschließlich Version 0.28 wurde der Pool des Replikats geöffnet, aber nie daraus gelesen. | — |
+| `DATABASE_READ_URL` | Read-Replica, wie beispielsweise ein Hot Standby. Wenn hier ein anderer Server angegeben ist, werden authentifizierte Lesezugriffe (Listen, einzelne Zeilen, Counts, Aggregate) dort unter derselben Row-Level Security bedient; Schreibvorgänge, Anmeldungen, Realtime, Crons, Jobs, die SQL-Konsole und `corabase.sql` verbleiben auf der primären Datenbank. Ein Leser, der gerade geschrieben hat, liest für die Dauer von `CORABASE_READ_STICKY_MS` von der primären Datenbank, und alle Benutzer tun dies, solange das Replikat um mehr als `CORABASE_READ_MAX_LAG_MS` hinterherhinkt oder fehlschlägt. Füllt das `readConnectionString` des Postgres-Adapters, wenn dieses nicht gesetzt ist. | — |
 | `CORABASE_READ_STICKY_MS` | Dauer nach einem Schreibvorgang, für die Lesezugriffe desselben Benutzers an die primäre Datenbank geleitet werden, damit nach einem Speichern und anschließendem Auflisten die Änderungen sichtbar sind. Pro Serverinstanz. | `5000` |
 | `CORABASE_READ_MAX_LAG_MS` | Verzögerung des Replikats (Lag), ab der alle Lesezugriffe an die primäre Datenbank geleitet werden. | `1000` |
-| `DATABASE_POOLED` | `true`, wenn `DATABASE_URL` über einen Pooler im Transaktionsmodus wie PgBouncer läuft. Der Pool sendet dann beim Verbindungsaufbau kein `search_path` oder `statement_timeout` (der Pooler würde diese ablehnen oder verwerfen) und setzt beides in jeder Transaktion; beim Start erhält die Datenbankrolle für Anweisungen außerhalb einer Transaktion einen Standard-`search_path` von `public`. `DATABASE_DIRECT_URL` wird dadurch erforderlich, und Realtime, das Wake-up des Job-Workers, Indexerstellungen, Branching und die SQL-Konsole verwenden diese. Die URL des Replikats wird ebenfalls als gepoolt angenommen. `DATABASE_POOLED__<KEY>` für eine andere Datenquelle. | — |
+| `DATABASE_POOLED` | `true`, wenn `DATABASE_URL` über einen Pooler im Transaktionsmodus wie PgBouncer läuft. Der Pool sendet dann beim Verbindungsaufbau kein `search_path` oder `statement_timeout` (der Pooler würde diese ablehnen oder verwerfen) und setzt beides in jeder Transaktion; beim Start erhält die Datenbankrolle für Anweisungen außerhalb einer Transaktion einen Standard-`search_path` von `public`. Hat die Rolle andere Datums- und Zahlenformate als die, die der Server liest, gibt er seine mit jeder Anweisung mit; die Rolle behält ihre eigenen. `DATABASE_DIRECT_URL` wird dadurch erforderlich, und Realtime, das Wake-up des Job-Workers, Indexerstellungen, Branching und die SQL-Konsole verwenden diese. Die URL des Replikats wird ebenfalls als gepoolt angenommen. `DATABASE_POOLED__<KEY>` für eine andere Datenquelle. | — |
 | `CORABASE_DB_POOL_MAX` | Eine Obergrenze für jeden Pool im Prozess, unabhängig davon, was der jeweilige Pool angefordert hat. Nur reine Ziffern: Ein fehlerhafter Wert wird ignoriert, anstatt den Server stillschweigend zu serialisieren. | — |
 
 ### Laufzeitverhalten
@@ -284,7 +283,7 @@ Server-Image. Ein Projekt, bei dem ein Eject durchgeführt wurde, steuert diese 
 | `CORABASE_FUNCTIONS_MAX_TIMEOUT_MS` | Das maximale Timeout, das eine Funktion für sich selbst mit `defineFunction(…, { timeoutMs })` deklarieren darf, in ms; fordert sie mehr an, erhält sie diesen Wert. Eine positive Zahl; alles andere wird als nicht gesetzt interpretiert. | `300000` |
 | `CORABASE_EXIT_ON_UNHANDLED_REJECTION` | `true` bewirkt, dass eine unbehandelte Promise-Rejection den Prozess beendet, anstatt sie nur zu protokollieren. Sinnvoll unter einem Orchestrator, der den Prozess neu startet; deaktiviert lassen, wenn ein Neustart schlimmer wäre als ein Memory Leak. | `false` |
 | `CORABASE_CRON_ALWAYS_ON` | Unterdrückt die Startwarnung auf Plattformen, die von der Runtime als Scale-to-Zero erkannt werden, bei denen ein Timer, der in einer inaktiven Instanz ausgelöst wird, in keiner Instanz feuert. Ändert sonst nichts: Setzen Sie dies, wenn Sie mindestens eine Instanz dauerhaft ausführen. | — |
-| `TRUSTED_PROXY_HOPS` | Wie viele Proxys vor diesem Server geschaltet sind, damit der Rate-Limiter die echte Client-Adresse aus `X-Forwarded-For` auslesen kann. Ausfallsicherer Standardwert `0`: Ohne Proxy würde das Vertrauen in den Header jedem Aufrufer das Fälschen einer Identität erlauben. | `0` |
+| `TRUSTED_PROXY_HOPS` | Wie viele Proxys vor diesem Server geschaltet sind, damit der Rate-Limiter die echte Client-Adresse aus `X-Forwarded-For` auslesen kann. Ausfallsicherer Standardwert `0`: Ohne Proxy würde das Vertrauen in den Header jedem Aufrufer das Fälschen einer Identität erlauben. In einem selbst geschriebenen Server ist `rateLimit.trustedProxyHops` dieselbe Einstellung. | `0` |
 
 :::note[Boot-Provisioning ist additiv und kein Migrationswerkzeug]
 Der Boot-Durchlauf läuft unbeaufsichtigt ab, ohne dass jemand ein Diff prüft. Daher wird er niemals eine Spalte löschen, einen Typ einschränken oder eine Tabelle umschreiben. Aus diesem Grund verweigert das Image auch `CORABASE_MIGRATE_ON_BOOT=push`: Ein vollständiger Push berechnet ein Diff und führt bedenkenlos ein `DROP COLUMN` aus — und ein Container-Neustart darf niemals als Nebeneffekt eines Neu-Schedulings eine Produktionsspalte zerstören können.

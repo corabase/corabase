@@ -360,13 +360,54 @@ describe("a table block", () => {
         expect(calls.filter(call => call.name === "query_table")).toEqual([]);
     });
 
-    it("reads its page where the result's page was read with other arguments", async () => {
+    it("reads its page where the result's page was read with other arguments: it opens at the first row", async () => {
         const { calls } = open(screenResult(
-            [{ key: "rows", type: "table", table: "orders", view: "list", searchString: "ORD" }],
-            { data: ROWS, meta: { limit: 50, offset: 0, hasMore: false } }), own);
+            [{ key: "rows", type: "table", table: "orders", view: "list" }],
+            { data: ROWS, meta: { limit: 50, offset: 50, hasMore: false } }), own);
 
         await findText("ORD-41 (read)");
+        const pages = calls.filter(call => call.name === "query_table");
+        expect(pages).toHaveLength(1);
+        expect(pages[0].args).not.toHaveProperty("offset");
+    });
+
+    /** What the panel asks the tools for when it opens `block`. */
+    async function readsOf(block: Record<string, unknown>) {
+        const { calls } = open(screenResult([{ key: "rows", type: "table", table: "orders", view: "list", ...block }]), own);
+        // As text: a search marks its words in the rows.
+        await vi.waitFor(() => expect(document.body.textContent).toContain("ORD-41 (read)"), { timeout: 5000 });
+        await vi.waitFor(() => expect(calls.some(call => call.name === "count_rows")).toBe(true), { timeout: 5000 });
+        const { limit: _limit, ...page } = calls.find(call => call.name === "query_table")?.args ?? {};
+        const count = calls.find(call => call.name === "count_rows")?.args;
+        return { calls, page, count };
+    }
+
+    it("searches for what the model searched for, from its first read, and shows it to clear", async () => {
+        const { calls, page, count } = await readsOf({ searchString: "ORD-41" });
+        expect(page).toEqual({ table: "orders", searchString: "ORD-41" });
+        expect(count).toEqual({ table: "orders", searchString: "ORD-41" });
         expect(calls.filter(call => call.name === "query_table")).toHaveLength(1);
+        expect(Array.from(document.querySelectorAll("input")).map(input => input.value)).toContain("ORD-41");
+    });
+
+    it("reads the deleted rows the model read, alone or with the live ones, and says so", async () => {
+        const only = await readsOf({ deleted: "only" });
+        expect(only.page).toEqual({ table: "orders", deleted: "only" });
+        expect(only.count).toEqual({ table: "orders", deleted: "only" });
+        await findText("Orders (deleted)");
+        act(() => {
+            for (const root of mounted.roots.splice(0)) root.unmount();
+        });
+        container.replaceChildren();
+
+        const both = await readsOf({ deleted: "include" });
+        expect(both.page).toEqual({ table: "orders", deleted: "include" });
+        await findText("Orders (with deleted)");
+    });
+
+    it("sorts by every key the model sorted by", async () => {
+        const { page } = await readsOf({ orderBy: [["status", "desc"], ["number", "asc"]] });
+        expect(page.orderBy).toEqual([["status", "desc"], ["number", "asc"]]);
     });
 });
 

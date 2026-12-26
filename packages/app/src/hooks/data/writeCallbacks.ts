@@ -1,4 +1,4 @@
-import type { EntityStatus } from "@corabase/types";
+import type { RowStatus } from "@corabase/types";
 import type { AdminCollection, CorabaseContext, RowValues } from "@corabase/cms-types";
 
 /**
@@ -31,7 +31,7 @@ export async function writeWithSaveCallbacks<M extends Record<string, unknown>, 
     entityId?: string | number;
     values: Partial<RowValues<M>>;
     previousValues?: Partial<RowValues<M>>;
-    status: EntityStatus;
+    status: RowStatus;
     context: CorabaseContext;
     write: (values: Partial<RowValues<M>>) => Promise<R>;
     saved: (result: R) => { id: string | number; values: RowValues<M> };

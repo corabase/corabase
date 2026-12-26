@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef7d3cb95489b4e
+sourceHash: 2c5e92682ef61993
 title: Relaciones
 sidebar_label: Relaciones
 description: "Vincula tablas con rel.belongsTo, hasOne, hasMany, manyToMany y via: claves foráneas vinculadas o derivadas, tablas de unión con columnas _pivot, reglas de eliminación, reglas de nomenclatura y uniones de múltiples saltos."
@@ -29,7 +29,7 @@ export const posts = defineTable("posts", {
 El destino es un thunk, `() => users`, por lo que dos tablas pueden apuntar entre sí sin importar el orden en que se carguen sus módulos. Ninguna necesita una anotación de tipo: lo que devuelve el thunk se verifica cuando se compila el esquema, y una relación cuyo destino no sea una tabla o vista del esquema se rechaza en ese punto.
 
 :::note[¿Vienes de collections?]
-Las relaciones ya no son propiedades. La columna de clave foránea de un `belongsTo` se deriva de la relación o se vincula a una columna declarada. La guía de actualización para esta versión muestra la correspondencia.
+Las relaciones ya no son propiedades. La columna de clave foránea de un `belongsTo` se deriva de la relación o se vincula a una columna declarada. [Actualización de 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) muestra la correspondencia.
 :::
 
 ## Los cinco tipos
@@ -124,7 +124,7 @@ export const authors = defineTable("authors", {
 `hasMany` acepta un `orderBy`: el orden en que se devuelven las filas relacionadas cuando quien hace la llamada no especifica ninguno. Es una clave de ordenamiento o varias, cada una `[column, "asc" | "desc", nulls?]`, que nombran las columnas del destino:
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 El orden declarado se aplica a un include, a la lectura de relación de un único padre y a un listado anidado (`/api/data/authors/1/posts`) siempre que quien hace la llamada no especifique un orden. El `orderBy` del llamador lo reemplaza en lugar de extenderlo. La clave del destino en orden ascendente siempre finaliza el orden, de modo que las páginas sean estables. Un `limit` de include por padre conserva las primeras filas de ese orden, y un listado anidado pagina sobre él, con un offset o un cursor.
@@ -155,6 +155,10 @@ La columna `sourceKey` debe ser única: un enlace que apunte a varias filas de o
 ## manyToMany — a través de una unión
 
 `manyToMany` vincula filas a través de una tabla de unión que Corabase crea, con su propia seguridad a nivel de fila. Eliminar un enlace borra la fila de la unión, nunca el destino.
+
+Un vínculo pertenece a la fila cuya relación lo contiene. Añadir uno, editar su `_pivot` o quitarlo, mediante `projects/1/members` o como parte de un `PATCH` del proyecto, es una actualización del proyecto: exige el derecho a actualizarlo, y ejecuta los hooks de guardado, los sellos de actualización, el webhook y el evento en tiempo real del proyecto. Un `beforeSave` que lanza un error rechaza el vínculo. Los hooks del destino solo se ejecutan cuando se crea o se escribe el propio destino, así que quitar un vínculo nunca ejecuta sus hooks de eliminación.
+
+Un vínculo a una fila que no puedes ver se guarda; un id que no existe se rechaza.
 
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
@@ -222,6 +226,8 @@ Una escritura establece los enlaces como una lista, y un elemento puede incluir 
 
 Las columnas pivot admiten todos los modificadores de columna excepto `.primaryKey()`: la clave de la unión son sus dos columnas de enlace.
 
+Un enlace es una fila de la tabla de unión. Quitarlo de la lista elimina esa fila con todo lo que contiene y, si declaras la tabla de unión como una tabla propia, los hooks de esa tabla no se ejecutan. Para una tabla con contenido, como las líneas de un pedido, declara un `hasMany` hacia ella y escribe sus filas.
+
 ### `_count`: cuántas filas relacionadas hay
 
 Un include de una relación to-many (`hasMany`, `manyToMany`, un `via` to-many) puede solicitar el total junto con una página limitada de filas, servido bajo el `_count` de la fila. Se cuenta en la misma sentencia, bajo los mismos filtros y seguridad a nivel de fila. Consulta [Contar lo que un límite deja fuera](/docs/sdk/relations#counting-what-a-limit-leaves-out).
@@ -249,14 +255,14 @@ export const members = defineTable("members", {
 });
 ```
 
-Cada paso une `table`, donde `from` nombra una columna de la tabla anterior (esta misma, para el primer paso) y `to` una columna de `table`. Una lista de columnas en ambos lados realiza la unión sobre una clave compuesta: `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Una lista de condiciones en `on` une una fila que cumpla cualquiera de ellas, y es de solo lectura.
+Cada paso une `table`, donde `from` nombra una columna de la tabla anterior (esta misma, para el primer paso) y `to` una columna de `table`. Una lista de columnas en ambos lados realiza la unión sobre una clave compuesta: `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Una lista de condiciones en `on` une una fila que cumpla cualquiera de ellas.
 
 `cardinality` es `"many"` a menos que indiques `"one"`. Se puede escribir a través de dos cadenas, de la misma forma en que se escribe para el tipo al que sustituyen:
 
-- una cadena **to-one** de **un paso**: la fila de destino contiene la clave, como ocurre con `hasOne`;
-- una cadena **to-many** de **dos pasos a través de una tabla** intermedia: esa tabla contiene los enlaces, como ocurre con `manyToMany` (sin `_pivot`).
+- una cadena **to-one** de **un paso** hacia una columna del destino que no sea su clave primaria: la fila de destino contiene la clave, como ocurre con `hasOne`;
+- una cadena **to-many** de **dos pasos a través de una tabla que solo contiene enlaces**, como ocurre con `manyToMany` (sin `_pivot`). Esa tabla debe estar declarada, tener la clave hacia ambos extremos y, aparte de ellas, solo columnas que rellena la base de datos, como un id o una marca de tiempo con valor por defecto. Una constante como valor por defecto no cuenta: una `quantity` con el valor por defecto `1` puede contener lo que alguien introdujo, y la cadena es entonces de solo lectura.
 
-Cualquier otra cadena es de solo lectura. Una creación o actualización que la especifique se rechaza con `400 RELATION_NOT_WRITABLE`, al igual que una escritura anidada a través de cualquier `via`.
+Cualquier otra cadena es de solo lectura: escribir enlaces elimina e inserta filas de la tabla intermedia, y se llevaría su contenido. También lo es la que une por una clave compuesta o por una lista de condiciones. En su lugar, escribe directamente las filas de la tabla intermedia. Una creación o actualización que la especifique se rechaza con `400 RELATION_NOT_WRITABLE`, al igual que una escritura anidada a través de cualquier `via`.
 
 Una cadena puede pasar a través de una tabla que la lectura ya contenga — un `via` de una tabla a sí misma, o nietos alcanzados a través de la misma tabla dos veces: cada paso se une bajo su propio alias. Un filtro de relación o un ordenamiento por un conteo relacionado no admite un `via`, y así lo indica.
 
@@ -271,6 +277,8 @@ Una cadena puede pasar a través de una tabla que la lectura ya contenga — un 
 | `"set default"` | Establecer la columna de clave foránea en su valor por defecto |
 
 Cuando `onDelete` no está configurado, un `belongsTo` que admite nulos vacía el puntero (`set null`), uno `NOT NULL` rechaza la eliminación (`restrict`) y un enlace `manyToMany` se elimina con cualquiera de las filas (`cascade`). `NOT NULL` indica que una fila no puede existir sin su padre; no indica que eliminar el padre deba eliminar la fila. Solicita `"cascade"` cuando eso sea lo que buscas: es el único valor que elimina filas que no especificaste.
+
+Postgres aplica estas reglas por sí mismo, y Corabase no ve las filas que tocan. No ejecutan hooks, no registran historial ni envían webhooks. Elimina antes las filas a través de la API cuando eso importe.
 
 ## Nombres
 

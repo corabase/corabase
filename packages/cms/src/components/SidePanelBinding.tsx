@@ -1,7 +1,8 @@
 
 import type { SidePanelBindingProps, AdminCollection } from "@corabase/cms-types";
+import { joinDataPath } from "@corabase/common";
 import { hasRowId } from "../util/identity";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { OnSavedParams } from "../types/components/EntityFormProps";
 import { ErrorBoundary } from "@corabase/ui";
@@ -95,6 +96,32 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
      * be the final word, not something this panel overwrites on its way out.
      */
     const onSaved = (params: OnSavedParams) => {
+        if (params.unsavedChanges) {
+            // Something was typed while the record was being stored. Closing,
+            // or going to the detail view, would take it off the screen: the
+            // panel stays on the form, and the save of the rest closes it.
+            sideDialogsController.setPendingClose(false);
+            // Whoever opened it to have a record made hears of it then.
+            if (props.closeOnSave) return;
+            if (params.status !== "existing") {
+                keepEditing.current = params.id;
+                // The edit goes along to the record's own address: nothing to
+                // ask about. The guard is read in the call.
+                setBlocked(false);
+                sidePanelController.replace({
+                    path: params.path,
+                    id: params.id,
+                    selectedTab: params.selectedTab
+                        ?? (collection?.defaultRowAction === "view" && !isDialogMode ? "edit" : undefined),
+                    updateUrl: !isDialogMode,
+                    collection: params.collection
+                });
+                setBlocked(true);
+            }
+            props.onSaved?.(params);
+            return;
+        }
+
         setEditInDialog(false);
 
         // Either "save and close" was clicked, or the opener asked for it when
@@ -125,7 +152,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
         return collectionRegistryController.getParentCollectionSlugs(path);
     }, [collectionRegistryController, path]);
 
-    const parentEntityIds = useMemo(() => {
+    const parentRowIds = useMemo(() => {
         return collectionRegistryController.getParentEntityIds(path);
     }, [collectionRegistryController, path]);
 
@@ -139,9 +166,12 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
     const showEditInPanel = isDialogMode ? editInDialog : selectedTab === "edit";
     const isDetailMode = collection?.defaultRowAction === "view" && !showEditInPanel && hasRowId(entityId);
 
+    // The record created with an edit still in its form, which stays open.
+    const keepEditing = useRef<string | undefined>(undefined);
     // Reset edit mode when switching entities
-    useEffect(() => {
-        setEditInDialog(false);
+    useLayoutEffect(() => {
+        setEditInDialog(keepEditing.current !== undefined && keepEditing.current === String(entityId));
+        keepEditing.current = undefined;
     }, [entityId]);
 
     const openEditView = useCallback(() => {
@@ -206,12 +236,14 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
     // Note: beforeunload is handled by useUnsavedChangesDialog in SideDialogView,
     // which listens to the same `blocked` state via SideDialogContext.
 
+    // The name in bold, wherever the language puts it.
+    const [unsavedBefore, unsavedAfter] = t("unsaved_changes", { collectionName: "\u0000" }).split("\u0000");
     const onValuesModified = useCallback((modified: boolean) => {
         setBlockedNavigationMessage(modified
-            ? <> You have unsaved changes in this <b>{collection?.singularName ?? collection?.name}</b>.</>
+            ? <>{unsavedBefore}<b>{collection?.singularName ?? collection?.name}</b>{unsavedAfter}</>
             : undefined)
         setBlocked(modified);
-    }, [collection?.name, setBlocked, setBlockedNavigationMessage]);
+    }, [collection?.name, setBlocked, setBlockedNavigationMessage, unsavedBefore, unsavedAfter]);
 
     if (!props || !collection) {
         return <div className={"w-full"}/>;
@@ -262,9 +294,9 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                         path={path}
                         layout={collection?.openRowMode === "dialog" ? "dialog" : "side_panel"}
                         collection={collection as AdminCollection}
-                        entityId={entityId!}
+                        rowId={entityId!}
                         parentCollectionSlugs={parentCollectionSlugs}
-                        parentEntityIds={parentEntityIds}
+                        parentRowIds={parentRowIds}
                         onEditClick={openEditView}
                         barActionsStart={barActionsStart}
                         barActions={() => windowControls(
@@ -273,7 +305,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                                 size={"small"}
                                 onClick={() => {
                                     if (hasRowId(entityId)) {
-                                        const fullScreenUrl = urlController.buildUrlCollectionPath(`${path}/${entityId}`);
+                                        const fullScreenUrl = urlController.buildUrlCollectionPath(`${path}/${joinDataPath([entityId])}`);
                                         navigate(fullScreenUrl, { state: null });
                                     }
                                 }}>
@@ -281,7 +313,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                             </IconButton>
                         )}
                         onTabChange={({
-                            entityId: tabEntityId,
+                            rowId: tabEntityId,
                             selectedTab,
                             collection: paramCollection
                         }) => {
@@ -301,10 +333,10 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                     />
                     : <EditViewBinding
                         {...props}
-                        entityId={entityId}
+                        rowId={entityId}
                         layout={collection?.openRowMode === "dialog" ? "dialog" : "side_panel"}
                         collection={collection as AdminCollection}
-                        parentCollectionSlugs={parentCollectionSlugs} parentEntityIds={parentEntityIds}
+                        parentCollectionSlugs={parentCollectionSlugs} parentRowIds={parentRowIds}
                         onValuesModified={onValuesModified}
                         onSaved={onSaved}
                         navigateBack={closeEditView}
@@ -325,7 +357,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                                     setBlocked(false);
                                     setBlockedNavigationMessage(undefined);
                                     if (hasRowId(entityId)) {
-                                        const fullScreenUrl = urlController.buildUrlCollectionPath(`${path}/${entityId}`);
+                                        const fullScreenUrl = urlController.buildUrlCollectionPath(`${path}/${joinDataPath([entityId])}`);
                                         navigate(fullScreenUrl, { state: null });
                                     } else {
                                         const fullScreenUrl = urlController.buildUrlCollectionPath(path);
@@ -336,7 +368,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                             </IconButton>
                         )}
                         onTabChange={({
-                            entityId: tabEntityId,
+                            rowId: tabEntityId,
                             selectedTab,
                             collection: paramCollection
                         }) => {

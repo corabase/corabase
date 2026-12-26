@@ -1,5 +1,5 @@
 ---
-sourceHash: 82c2508b43a8a072
+sourceHash: af6fe3c229e7332a
 title: Esecuzione di più istanze
 sidebar_label: Più istanze
 description: Ogni elemento di stato che un processo Corabase mantiene per sé e l'impostazione per condividerlo — cosa configurare prima che una seconda replica, un rolling deploy o un deployment frazionato riceva traffico.
@@ -19,7 +19,7 @@ Consulta l'elenco sottostante prima che la seconda istanza riceva traffico. Ness
 | --- | --- | --- |
 | Segreti di firma | Generati per processo in fase di sviluppo | `JWT_SECRET` e `CORABASE_SERVICE_KEY`, impostati esplicitamente e **identici** ovunque |
 | Contatori di rate-limit | In memoria | `CORABASE_RATE_LIMIT_STORE=sql` |
-| Indirizzo del client dietro un proxy | `TRUSTED_PROXY_HOPS=0` | Il numero di proxy a monte, uguale ovunque |
+| Indirizzo del client dietro un proxy | `TRUSTED_PROXY_HOPS=0`, o `rateLimit.trustedProxyHops` in un server scritto da te | Il numero di proxy a monte, uguale ovunque |
 | Sottoscrizioni alle tabelle | Condivise tramite il database quando il CDC è attivo | `REALTIME_CDC=auto` (impostazione predefinita) |
 | Canali broadcast e presenza | In memoria | `REALTIME_CHANNEL_BUS=postgres` |
 | File caricati, `STORAGE_TYPE=local` | Il disco locale dell'istanza | S3 o GCS, oppure un volume condiviso nella directory genitore di `STORAGE_PATH` |
@@ -28,7 +28,7 @@ Consulta l'elenco sottostante prima che la seconda istanza riceva traffico. Ness
 | Vista Logs di Studio | Un buffer circolare delle ultime 10.000 righe | Nulla — invia stdout a un aggregatore di log |
 | Timer dei cron | Ogni processo che esegue lo scheduler | Rivendicati nel database: una sola esecuzione per slot. `CORABASE_CRON_SCHEDULER` sceglie dove risiedono i timer |
 | Audit RLS pianificato | Ogni processo a cui è assegnato | `CORABASE_RLS_AUDIT=false` su tutte le istanze tranne una |
-| L'`index.html` di un'app statica | Letto una sola volta per processo | Riavvia ogni istanza quando la build cambia |
+| I file di un'app statica | Il disco proprio dell'istanza | Una nuova immagine o un nuovo bundle su ogni istanza, o un volume condiviso |
 | `/metrics` | Ogni processo conta le proprie | Effettua lo scraping di ogni istanza |
 
 Le sezioni seguenti spiegano cosa fa ciascun elemento se lasciato a livello di singolo processo.
@@ -69,7 +69,7 @@ L'audit RLS pianificato fa eccezione: non viene rivendicato, quindi ogni process
 
 ## App statiche
 
-Un processo che gestisce il frontend o il CMS (`CORABASE_SERVE_STATIC`, attivo per impostazione predefinita) legge l'`index.html` di ciascuna app una sola volta e lo mantiene in memoria. La sostituzione della build su un volume condiviso non ha effetto su un processo in esecuzione: questo continuerà a servire il vecchio documento, che fa riferimento a chunk che potrebbero non esistere più. Rilascia una nuova build riavviando o aggiornando a rotazione ogni istanza — operazione che una nuova immagine o bundle esegue comunque. Con una CDN a monte e `CORABASE_SERVE_STATIC=false`, questo non si applica.
+Un processo che gestisce il frontend o il CMS (`CORABASE_SERVE_STATIC`, attivo per impostazione predefinita) legge la build dal proprio disco, e una nuova immagine o un nuovo bundle porta una nuova build. Una build sostituita su un volume condiviso viene servita senza riavvio. Finché due build sono attive insieme, una pagina di un'istanza può chiedere a un'altra un chunk che questa non ha, quindi fai durare poco quel periodo. Con una CDN a monte e `CORABASE_SERVE_STATIC=false`, questo non si applica.
 
 ## Metriche
 
@@ -78,3 +78,5 @@ Un processo che gestisce il frontend o il CMS (`CORABASE_SERVE_STATIC`, attivo p
 ## Provisioning all'avvio
 
 Ogni istanza esegue il passaggio additivo sullo schema all'avvio (`CORABASE_MIGRATE_ON_BOOT=ensure`). Istanze con lo stesso ruolo possono eseguirlo contemporaneamente: è progettato per tollerare che un peer crei la stessa tabella un istante prima. In un deployment frazionato, esattamente un solo ruolo effettua il provisioning mentre tutti gli altri impostano `none` — consulta [Processi frazionati](/docs/deployment/split-processes/).
+
+Quando una nuova versione cambia l'`rls` di una tabella, le istanze della versione vecchia continuano a servire la tabella durante il rollout, con le policy che a quel punto sono nel database. Un'istanza vecchia che nel frattempo si riavvia non lo fa. Con il provisioning attivo, rimette le proprie policy precedenti, finché non parte un'istanza della nuova versione. Con `CORABASE_PROVISION=false` può rifiutare la tabella con `503 TABLE_WITHHELD`, perché le policy che si aspetta non ci sono più.

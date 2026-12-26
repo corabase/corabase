@@ -1,5 +1,5 @@
 ---
-sourceHash: 1b81667703774b15
+sourceHash: e7c1e419f965650f
 title: Campi per il caricamento di file
 sidebar_label: Caricamenti di file
 description: "Come il CMS visualizza una colonna col.storage() come campo di caricamento: le regole applicate dal server sulla colonna, le funzioni solo per il browser aggiunte da customizeTable, i campi a singolo file e multifile e cosa succede ai file memorizzati."
@@ -99,16 +99,10 @@ svuota il campo.
 
 ## Cosa verifica il server
 
-`accept` e `maxBytes` vengono applicati dal server in base a **dove viene salvato
-il file**. Il `path` di una colonna è la destinazione dei suoi file, quindi è anche dove valgono
-i suoi limiti: ogni caricamento la cui chiave è un file direttamente sotto quel percorso deve
-rispettarli, che provenga dal CMS, da `client.storage.putObject`, da un caricamento ripristinabile, dallo
-storage browser di Studio o da `curl`, indipendentemente dal fatto che indichi o meno la colonna, sul
-bucket della colonna stessa. I segnaposto corrispondono a qualsiasi valore che il CMS inserirebbe:
-`{id}`, `{rand}`, `{file}` e simili rappresentano un singolo segmento del percorso, `{path}`
-un numero qualsiasi di segmenti. Il percorso di una colonna con `public: true` si trova sotto `public/`.
+`accept` e `maxBytes` vengono applicati dal server in base a **dove viene salvato il file**. Il `path` di una colonna è la destinazione dei suoi file, quindi è anche dove valgono i suoi limiti: ogni caricamento la cui chiave è un file direttamente sotto quel percorso deve rispettarli, che provenga dal CMS, da `client.storage.putObject`, da un caricamento ripristinabile, dallo storage browser di Studio o da `curl`, indipendentemente dal fatto che indichi o meno la colonna, sul bucket della colonna stessa. I segnaposto corrispondono a qualsiasi valore che il CMS inserirebbe: `{id}`, `{rand}`, `{file}` e simili rappresentano un singolo segmento del percorso, `{path}` un numero qualsiasi di segmenti, e `{propertyKey}` la chiave della colonna stessa. Il percorso di una colonna con `public: true` si trova sotto `public/`.
 
-- Più colonne che condividono lo stesso percorso: viene accettato un file accettato da una qualsiasi di esse.
+- Più colonne che condividono lo stesso percorso: viene accettato un file accettato da una qualsiasi di esse. Una colonna senza limiti accetta qualsiasi file nel suo percorso, a meno che il percorso di un'altra colonna non nomini quella cartella più esattamente.
+- Quando una chiave corrisponde a due percorsi, decide quello che ne scrive per esteso di più.
 - Un caricamento che specifica anche la propria colonna, come fanno i caricamenti del CMS, è vincolato
   anche a quella colonna. Specificare una colonna con vincoli più permissivi non sblocca il percorso di una più restrittiva.
 - Una funzione `storage.path` in `customizeTable` non può essere letta dal server,

@@ -1,5 +1,5 @@
 ---
-sourceHash: f92b41f7014e6068
+sourceHash: 37c1e17395340e0a
 title: Vue d'ensemble du backend
 sidebar_label: Backend
 description: Le backend Corabase fournit un serveur complet avec API REST, authentification, stockage, temps réel via WebSocket et historique des entités — le tout initialisé avec un simple appel de fonction.
@@ -325,7 +325,7 @@ Chaque échec — quelle que soit la route, dans n'importe quel sous-système �
 Le statut HTTP se trouve sur la réponse, pas dans le corps. Effectuez vos branchements sur `code`, et non sur `message` — les messages sont écrits pour des humains et sont susceptibles de changer.
 
 Le SDK typé convertit chacune de ces erreurs en une `CorabaseApiError` contenant `status`, `code` et `details` — y compris les échecs qui n'ont jamais atteint de serveur. Une connexion refusée, un échec DNS, un problème de CORS ou une annulation arrive sous forme de `status: 0`, `code: "NETWORK_ERROR"`, avec l'erreur propre au runtime dans `cause`, plutôt que ce avec quoi `fetch` a choisi de rejeter la promesse. Une réponse sans enveloppe — un 413 d'un proxy, un 502 d'un équilibreur de charge — reçoit tout de même un `code` dérivé de son statut (`PAYLOAD_TOO_LARGE`, `SERVICE_UNAVAILABLE`, `INTERNAL_ERROR`, …), et un client initialisé hors navigateur sans `baseUrl` échoue avec `BASE_URL_REQUIRED` plutôt qu'avec une erreur réseau.
-Une lecture recevant un succès sans la forme attendue — un `204`, un corps vide, une page sans liste `data` — échoue avec `UNEXPECTED_RESPONSE` au lieu de se résoudre par "aucune ligne", et `createMany`, `updateMany`, `deleteMany` ou `batch` recevant autre chose qu'un tableau échoue avec `INVALID_BULK_BODY`, le code qu'utilise le serveur pour la même erreur. Le code de l'application intercepte ainsi une seule classe :
+Une lecture recevant un succès sans la forme attendue — un `204`, un corps vide, une page sans liste `data` — échoue avec `UNEXPECTED_RESPONSE` au lieu de se résoudre par "aucune ligne", une écriture recevant un succès sans sa ligne échoue de la même façon, sauf si elle y a renoncé avec `returning: false`, et `createMany`, `updateMany`, `deleteMany` ou `batch` recevant autre chose qu'un tableau échoue avec `INVALID_BULK_BODY`, le code qu'utilise le serveur pour la même erreur. Le code de l'application intercepte ainsi une seule classe :
 
 ```typescript
 async function setPrice(id: string, price: number) {

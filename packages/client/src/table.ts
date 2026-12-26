@@ -41,9 +41,11 @@ import {
     type RelationAggregateSort,
     type RestoreOptions,
     type TrashClient,
-    CorabaseClientError
+    CorabaseClientError,
+    type VectorDistanceName
 } from "@corabase/types";
-import { collectAllPages, etagOf, normalizeOrderBy, paginateFind, resolveFindWindow, withETag } from "@corabase/common";
+import { isTableNotServed } from "./errors";
+import { collectAllPages, etagOf, joinDataPath, normalizeOrderBy, paginateFind, resolveFindWindow, toVectorSearchParams, withETag } from "@corabase/common";
 
 import { SDKQueryBuilder } from "./sdk_query_builder";
 
@@ -212,12 +214,38 @@ function sendsQueryBody(
  * used to resolve as an empty page, or the row `{}`, or throw a bare
  * `TypeError` — none of which `switch (e.code)` could tell from a real answer.
  */
-function unexpectedResponse(slug: string, method: string, status: number, expected: string): CorabaseApiError {
+export function unexpectedResponse(slug: string | undefined, method: string, status: number, expected: string): CorabaseApiError {
     return new CorabaseApiError(
-        `${method} on "${slug}" got ${status === 204 ? "a 204 with no body" : `a ${status} without ${expected}`} from the server. ` +
+        `${method}${slug === undefined ? "" : ` on "${slug}"`} got ${status === 204 ? "a 204 with no body" : `a ${status} without ${expected}`} from the server. ` +
         "This usually means something other than the Corabase API answered — a proxy, or a route outside the API — so check the API URL configuration.",
         { status, code: "UNEXPECTED_RESPONSE" }
     );
+}
+
+/**
+ * The row a write answered with. The API sends one unless it was asked not to
+ * (`returning: false`), so without one it was not the API that answered, and
+ * nothing says the row was saved: a queued write taken for sent would be gone.
+ */
+function writtenRow<M>(raw: Record<string, unknown> | undefined | null, slug: string, method: string, meta: ResponseMeta, options?: WriteOptions): M {
+    if (options?.returning !== false && (!raw || Object.keys(raw).length === 0) && !answeredWithoutRow(meta)) {
+        throw unexpectedResponse(slug, method, raw ? 200 : 204, "a row");
+    }
+    return raw as M;
+}
+
+/**
+ * Whether the API itself says that it left the row out. It does so unasked to a
+ * write sent again whose first answer the database could not keep: the write is
+ * done, and will be answered like this for as long as its key is known.
+ */
+const answeredWithoutRow = ({ status, headers }: ResponseMeta): boolean => status === 204 && Boolean(headers?.get("Preference-Applied"));
+
+/** The rows a bulk write answered with: {@link writtenRow} for a list. None for a caller who asked for none. */
+function writtenRows<M>(raw: { data?: Record<string, unknown>[] } | undefined | null, slug: string, method: string, options?: WriteOptions): M[] {
+    if (options?.returning === false) return [];
+    if (!Array.isArray(raw?.data)) throw unexpectedResponse(slug, method, raw ? 200 : 204, "a `data` list");
+    return raw.data as M[];
 }
 
 /**
@@ -313,6 +341,21 @@ export interface LiveResult<M extends Record<string, unknown>> extends FindResul
     partial: boolean;
     /** The most recent revalidation failure, when the last one failed. */
     error?: Error;
+}
+
+/**
+ * `onError` for a query that is both read and subscribed to. A caller neither
+ * may serve is refused twice for one reason, and is told once.
+ */
+export function onePerRefusal(onError: ((error: Error) => void) | undefined) {
+    let told: { half: "read" | "live"; code: string | undefined } | undefined;
+    const tell = (half: "read" | "live") => (error: Error): void => {
+        const code = error instanceof CorabaseApiError ? error.code : undefined;
+        const again = told !== undefined && told.half !== half && code !== undefined && told.code === code;
+        told = again ? undefined : { half, code };
+        if (!again) onError?.(error);
+    };
+    return { read: tell("read"), live: tell("live"), answered: () => { told = undefined; } };
 }
 
 /** Snapshot metadata for a single observed row. */
@@ -446,7 +489,8 @@ function isDotSegment(segment: string): boolean {
  * and `fetch` resolves a dot segment before the request leaves: `../admin/users`
  * would read another route, as whoever this client is. The URL parser also
  * reads `\` as `/` and drops tabs and newlines, so the path is split as it
- * will.
+ * will. What is left of those, and a `?` or `#`, belongs to a key: bare, it
+ * would end the path there and address another row.
  */
 function tablePathSegment(slug: string): string {
     if (slug.replace(/[\t\n\r]/g, "").split(/[/\\]/).some(isDotSegment)) {
@@ -455,19 +499,43 @@ function tablePathSegment(slug: string): string {
             { code: "INVALID_TABLE_PATH", details: { path: slug } }
         );
     }
-    return slug;
+    return slug.replace(/[?#\\\t\n\r]|%(?![0-9a-f]{2})/gi, encodeURIComponent);
+}
+
+/**
+ * The same path for the socket, which takes it as text rather than as a URL: a
+ * key percent-encoded for the one names the same row on the other.
+ */
+function liveTablePath(slug: string): string {
+    if (!slug.includes("%")) return slug;
+    return joinDataPath(slug.split("/").map(segment => {
+        try {
+            return decodeURIComponent(segment);
+        } catch {
+            return segment;
+        }
+    }));
 }
 
 /**
  * A row id as one URL path segment. Encoded, which keeps a `/` or `?` inside
  * it; and refused when it is `.` or `..`, which encoding leaves as they are and
- * `fetch` resolves, moving the request up a level.
+ * `fetch` resolves, moving the request up a level. `routes` are the words the
+ * server answers with something else at this address: a row whose key is one
+ * would be read as the table's count, so it is refused too.
  */
-function rowIdSegment(id: string | number): string {
+function rowIdSegment(id: string | number, routes: readonly string[] = []): string {
     const segment = encodeURIComponent(String(id));
     if (isDotSegment(segment)) {
         throw new CorabaseClientError(
             `Invalid row id ${JSON.stringify(String(id))}: it would address the table, not a row.`,
+            { code: "INVALID_ID", details: { id } }
+        );
+    }
+    if (routes.includes(segment)) {
+        throw new CorabaseClientError(
+            `The row id ${JSON.stringify(segment)} cannot be used here: this address is the table's own \`${segment}\` route. ` +
+            "Read the row with `find()` and a filter on its key column, and change it with `updateMany()`.",
             { code: "INVALID_ID", details: { id } }
         );
     }
@@ -476,6 +544,11 @@ function rowIdSegment(id: string | number): string {
 
 export function createTableClient<M extends Record<string, unknown> = Record<string, unknown>>(transport: TableTransport, slug: string, ws?: TableRealtime): TableClient<M> {
     const basePath = `/data/${tablePathSegment(slug)}`;
+    const livePath = liveTablePath(slug);
+    // A nested table has a count at its row addresses, and no other route.
+    const nested = slug.includes("/");
+    const readRoutes = nested ? ["count"] : ["count", "aggregate"];
+    const updateRoutes = nested ? [] : ["bulk"];
 
     /**
      * A listing — the live rows, or with `deleted` the trash's. One reader for
@@ -558,7 +631,11 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
         // 431/414 refuses.
         const request = readWithParams<{ count: number }>(
             transport, `${basePath}/count`, `${basePath}/count`, countParams, serversWithoutCountRoute, deleted
-        ).then((raw) => raw.count ?? 0);
+        ).then((raw) => {
+            // Not 0: what answered with no body has not counted.
+            if (!raw) throw unexpectedResponse(slug, "count()", 204, "a `count`");
+            return raw.count ?? 0;
+        });
         inflight.set(key, request);
         try {
             return await request;
@@ -623,7 +700,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             try {
                 const meta: ResponseMeta = {};
                 const raw = await transport.request<Record<string, unknown>>(
-                    `${basePath}/${rowIdSegment(id)}${buildQueryString({ include: options?.include })}`,
+                    `${basePath}/${rowIdSegment(id, readRoutes)}${buildQueryString({ include: options?.include })}`,
                     { method: "GET" },
                     meta
                 );
@@ -632,7 +709,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
                 if (Object.keys(raw).length === 0) throw unexpectedResponse(slug, "findById()", meta.status ?? 200, "a row");
                 return withETag(raw as M, meta.etag);
             } catch (err) {
-                if (err instanceof CorabaseApiError && err.status === 404) {
+                if (err instanceof CorabaseApiError && err.status === 404 && !isTableNotServed(err)) {
                     return undefined;
                 }
                 throw err;
@@ -658,12 +735,13 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             if (id !== undefined) {
                 body.id = id;
             }
+            const meta: ResponseMeta = {};
             const raw = await transport.request<Record<string, unknown>>(basePath, {
                 method: "POST",
                 body: JSON.stringify(body),
                 ...writeHeaders(options)
-            });
-            return raw as M;
+            }, meta);
+            return writtenRow<M>(raw, slug, "create()", meta, options);
         },
 
         /**
@@ -700,8 +778,8 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // row — and `create` resolves to nothing there, so this does too.
             // Under a conflict rule a stored row the rule kept is not in
             // `data`, and resolves to nothing as well.
-            const row = options?.returning === false ? undefined : raw?.data?.[0];
-            return row as M;
+            const [row] = writtenRows<M>(raw, slug, "upsert()", options);
+            return row;
         },
 
         async createMany(
@@ -728,8 +806,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // the rows, and those are not `M`. Handing back `[]` is the honest
             // answer to "you said you did not want them": the alternative is a
             // typed array of objects that have one field.
-            if (options?.returning === false) return [];
-            return (raw.data || []) as M[];
+            return writtenRows<M>(raw, slug, "createMany()", options);
         },
 
         /**
@@ -744,14 +821,14 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
          */
         async update(id: string | number, data: Partial<M> | UpdateValues<Partial<M>>, options?: WriteOptions) {
             const meta: ResponseMeta = {};
-            const raw = await transport.request<Record<string, unknown>>(`${basePath}/${rowIdSegment(id)}`, {
+            const raw = await transport.request<Record<string, unknown>>(`${basePath}/${rowIdSegment(id, updateRoutes)}`, {
                 method: "PATCH",
                 body: JSON.stringify(data),
                 ...writeHeaders(options)
             }, meta);
             // The version this write produced, so `etagOf(updated)` chains
             // the next conditional write without reading the row back.
-            return withETag(raw as M, meta.etag);
+            return withETag(writtenRow<M>(raw, slug, "update()", meta, options), meta.etag);
         },
 
         async updateMany(
@@ -768,8 +845,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
                 body: JSON.stringify({ updates }),
                 ...writeHeaders(options)
             });
-            if (options?.returning === false) return [];
-            return (raw.data || []) as M[];
+            return writtenRows<M>(raw, slug, "updateMany()", options);
         },
 
         /** `PATCH .../bulk` with `{ where, logical, data }`: one statement server-side. */
@@ -779,8 +855,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
                 body: JSON.stringify({ ...writeFilterBody(query), data }),
                 ...writeHeaders(options)
             });
-            if (options?.returning === false) return [];
-            return (raw.data || []) as M[];
+            return writtenRows<M>(raw, slug, "updateWhere()", options);
         },
 
         /** `POST .../bulk/delete` with `{ where, logical }`, for the reason `deleteMany` posts. */
@@ -852,9 +927,11 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // that ordering every time.
             let liveDelivered = false;
             let signature: string | undefined;
+            const failed = onePerRefusal(onError);
 
             const deliver = (result: FindResult<M>, fromLive: boolean) => {
                 if (closed) return;
+                failed.answered();
                 // Once the socket has spoken, the fetch issued alongside it is
                 // older news — delivering it would move the app backwards.
                 if (fromLive) liveDelivered = true;
@@ -895,11 +972,11 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // count for it. Only when the socket has nothing yet does the fetch
             // go out, as the fast path to a first answer.
             const live = wantsLive
-                ? client.listen(params, (result) => deliver(result, true), onError)
+                ? client.listen(params, (result) => deliver(result, true), failed.live)
                 : undefined;
             if (!liveDelivered) {
                 client.find(params).then((result) => deliver(result, false)).catch((error) => {
-                    if (!closed) onError?.(error as Error);
+                    if (!closed) failed.read(error as Error);
                 });
             }
             return () => {
@@ -917,10 +994,12 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             let closed = false;
             let liveDelivered = false;
             let signature: string | undefined;
+            const failed = onePerRefusal(onError);
 
             // Same ordering and de-duplication rules as `observe`, for one row.
             const deliver = (row: M | undefined, fromLive: boolean) => {
                 if (closed) return;
+                failed.answered();
                 if (fromLive) liveDelivered = true;
                 else if (liveDelivered) return;
                 const next = row === undefined ? "\u0000missing" : JSON.stringify(row);
@@ -932,11 +1011,11 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // Subscribe first, for the reason `observe` does: a replayed row
             // makes the fetch one whose answer would be dropped.
             const live = options?.realtime !== false && !isUnsupported(client.listenById)
-                ? client.listenById(id, (row) => deliver(row, true), onError, byIdRead(options))
+                ? client.listenById(id, (row) => deliver(row, true), failed.live, byIdRead(options))
                 : undefined;
             if (!liveDelivered) {
                 client.findById(id, byIdRead(options)).then((row) => deliver(row, false)).catch((error) => {
-                    if (!closed) onError?.(error as Error);
+                    if (!closed) failed.read(error as Error);
                 });
             }
             return () => {
@@ -972,7 +1051,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
         vectorSearch(
             property: string,
             vector: number[],
-            options?: { distance?: "cosine" | "l2" | "inner_product"; threshold?: number }
+            options?: { distance?: VectorDistanceName; threshold?: number }
         ) {
             return new SDKQueryBuilder<M>(client).vectorSearch(property, vector, options);
         },
@@ -1009,6 +1088,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // customers came back as 50 with nothing to say it was cut off.
             // Non-enumerable, so the result is still just the rows to a spread
             // or a `JSON.stringify`.
+            if (!raw) throw unexpectedResponse(slug, "aggregate()", 204, "a `data` list");
             const rows: AggregateResult = raw.data || [];
             if (raw.meta) Object.defineProperty(rows, "meta", { value: raw.meta, enumerable: false });
             return rows;
@@ -1057,7 +1137,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             const window = resolveFindWindow(params);
             const unsub = ws.listenCollection(
                 {
-                    path: slug,
+                    path: livePath,
                     filter: params?.where,
                     // The group used to be dropped here, so a subscription
                     // filtered with `or(...)` was pushed every row instead.
@@ -1095,7 +1175,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
                     // both omitted this one, so the guard could not fire and
                     // `.vectorSearch(…).listen()` returned an ordinary
                     // `id DESC` listing with no `_distance` and no error.
-                    vectorSearch: params?.vectorSearch
+                    vectorSearch: toVectorSearchParams(params?.vectorSearch)
                 },
                 (incomingRows: Record<string, unknown>[], frameMeta?: CollectionUpdateMeta) => {
                     const currentUpdateId = ++lastUpdateId;
@@ -1204,7 +1284,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             };
             const unsub = ws.listenCollection(
                 {
-                    path: slug,
+                    path: livePath,
                     filter: params?.where,
                     logical: params?.logical,
                     searchString: params?.searchString,
@@ -1241,7 +1321,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             }
             return ws.listenOne(
                 {
-                    path: slug,
+                    path: livePath,
                     id: String(id),
                     // The relations every frame loads. Without them a to-many
                     // relation was absent from each frame, and a form built on

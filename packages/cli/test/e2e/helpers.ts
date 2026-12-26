@@ -278,7 +278,7 @@ export async function startBackend(projectDir: string, env: Record<string, strin
         const timer = setTimeout(() => {
             if (settled) return;
             settled = true;
-            killTree(proc, "SIGKILL");
+            killTree(proc);
             reject(new Error(`Backend did not report a port within ${timeoutMs}ms. Output:\n${buffer}`));
         }, timeoutMs);
 
@@ -298,7 +298,7 @@ export async function startBackend(projectDir: string, env: Record<string, strin
                 clearTimeout(timer);
                 const reportedPort = Number(match[1]);
                 if (reportedPort !== assignedPort) {
-                    killTree(proc, "SIGKILL");
+                    killTree(proc);
                     reject(new Error(
                         `Backend was told PORT=${assignedPort} but reported ${reportedPort}. `
                         + "Refusing to continue: the suite would be talking to a server it did not "
@@ -338,8 +338,12 @@ export async function startBackend(projectDir: string, env: Record<string, strin
 
 export async function stopBackend(backend: RunningBackend | undefined) {
     if (!backend) return;
-    killTree(backend.process, "SIGKILL");
-    try { await backend.process; } catch { /* killed on purpose */ }
+    // Asked, not killed: `cora dev` runs its server in another process group and
+    // stops it itself. SIGKILL left the `tsx watch` behind, on the test's database.
+    killTree(backend.process);
+    const stuck = setTimeout(() => killTree(backend.process, "SIGKILL"), 20_000);
+    try { await backend.process; } catch { /* stopped on purpose */ }
+    clearTimeout(stuck);
 }
 
 /** Poll `check` until it returns true or the deadline passes. */

@@ -42,6 +42,7 @@ export interface DatabaseAdapter {
      * Which database engine this adapter handles.
      *
      * @example "postgres"
+     * @outsidePromise Between the server and its driver.
      */
     readonly type: string;
 
@@ -52,6 +53,7 @@ export interface DatabaseAdapter {
      *
      * @param config - Coordinator-provided config: the compiled tables the
      *                 backend declares, and how the driver may open.
+     * @outsidePromise Between the server and its driver.
      */
     initializeDriver(config: DatabaseAdapterInitConfig): Promise<InitializedDriver>;
 
@@ -60,11 +62,13 @@ export interface DatabaseAdapter {
      *
      * Return `undefined` if the database does not support realtime
      * change notifications.
+     * @outsidePromise Between the server and its driver.
      */
     initializeRealtime?(driverResult: InitializedDriver): Promise<RealtimeProvider | undefined>;
 
     /**
      * Initialize auth tables / services if this driver supports them.
+     * @outsidePromise Between the server and its driver.
      */
     initializeAuth?(
         config: unknown,
@@ -75,6 +79,7 @@ export interface DatabaseAdapter {
      * The table {@link initializeAuth} stores users in, as a `defineAuthTable`:
      * served as the auth table of a project on built-in auth that declares
      * none. See `BackendBootstrapper.defaultAuthTable`.
+     * @outsidePromise Between the server and its driver.
      */
     defaultAuthTable?: import("../schema/table").AnyTableDef;
 
@@ -82,6 +87,7 @@ export interface DatabaseAdapter {
      * Initialize entity history tracking.
      *
      * Return `undefined` if the database does not support history.
+     * @outsidePromise Between the server and its driver.
      */
     initializeHistory?(
         config: HistoryConfig,
@@ -102,6 +108,7 @@ export interface DatabaseAdapter {
      * `limits` are the data API's body and per-caller rate limits, for the
      * socket's frames: it serves the same rows, and without them a frame had
      * neither. Forwarded for the same reason `adapter` is.
+     * @outsidePromise Between the server and its driver.
      */
     initializeWebsockets?(
         server: unknown,
@@ -120,8 +127,17 @@ export interface DatabaseAdapter {
      * dropping it is the failure this hook exists to prevent: a stopped database
      * reported as `Failed query: [redacted]` and a stack through drizzle
      * internals, naming no host, no port and no reason.
+     * @outsidePromise Between the server and its driver.
      */
     verifyConnection?(driverResult?: InitializedDriver): Promise<void>;
+
+    /**
+     * Keep other processes from provisioning this database until the returned
+     * function is called. See `BackendBootstrapper.holdProvisioningLock` for the
+     * contract, and forward it like the hooks below.
+     * @outsidePromise Between the server and its driver.
+     */
+    holdProvisioningLock?(driverResult?: InitializedDriver, boot?: object): Promise<() => Promise<void>>;
 
     /**
      * Bring the database's collection tables up to date, additively — the boot
@@ -156,17 +172,19 @@ export interface DatabaseAdapter {
      * Same forwarding requirement as `ensureTableSchema`: without the
      * policies, tables exist but every user-context read is denied (a public
      * collection answers 401).
+     * @outsidePromise Between the server and its driver.
      */
     ensureTablePolicies?(
         tables: readonly CompiledTable[],
         driverResult?: InitializedDriver,
         log?: (message: string) => void,
-    ): Promise<{ applied: number }>;
+    ): Promise<{ applied: number; notApplied?: { table: string; error: string }[] }>;
 
     /**
      * Apply `backend/sql/*.sql` — see `BackendBootstrapper.ensureSqlFiles`.
      * Same forwarding requirement as `ensureTableSchema`: a wrapper that drops
      * it deploys a project whose functions and triggers never arrive.
+     * @outsidePromise Between the server and its driver.
      */
     ensureSqlFiles?(
         dir: string | undefined,
@@ -184,6 +202,7 @@ export interface DatabaseAdapter {
      * denied — a collection declared on `database("analytics")` answered 401 on
      * a healthy-looking backend. Idempotent; runs before
      * `ensureTablePolicies` on every non-default source.
+     * @outsidePromise Between the server and its driver.
      */
     ensureRlsRuntime?(driverResult?: InitializedDriver): Promise<void>;
 
@@ -195,6 +214,11 @@ export interface DatabaseAdapter {
      * Same forwarding requirement as the two hooks above, and the most costly
      * one to drop: a wrapper that omits it turns a fresh deployment's first boot
      * into a server that applies no row-level policy at all, and says nothing.
+     *
+     * Postgres also grants the declared tables to the request role here, once
+     * their policies are in place, and not in `initializeDriver`: a coordinator
+     * that skips it serves "permission denied for table".
+     * @outsidePromise Between the server and its driver.
      */
     finalizeSecurityPosture?(driverResult: InitializedDriver): Promise<void>;
 
@@ -209,6 +233,7 @@ export interface DatabaseAdapter {
      * Same forwarding requirement as the two hooks above: a wrapper that omits
      * it turns the check off, and a check that is off looks exactly like a check
      * that passed.
+     * @outsidePromise Between the server and its driver.
      */
     readTablesSchemaVersion?(
         driverResult?: InitializedDriver,
@@ -220,6 +245,7 @@ export interface DatabaseAdapter {
      * Called only by the process that provisions, and only after the tables AND
      * the policies are in place — a stamp written earlier would claim a schema
      * that a half-finished boot never finished creating.
+     * @outsidePromise Between the server and its driver.
      */
     stampTablesSchemaVersion?(
         version: string,
@@ -228,11 +254,13 @@ export interface DatabaseAdapter {
 
     /**
      * Return admin capabilities for this database (SQL editor, schema browser, branching).
+     * @outsidePromise Between the server and its driver.
      */
     getAdmin?(driverResult: InitializedDriver): DatabaseAdmin | undefined;
 
     /**
      * Graceful shutdown: close connections, release resources.
+     * @outsidePromise Between the server and its driver.
      */
     destroy?(): Promise<void>;
 }

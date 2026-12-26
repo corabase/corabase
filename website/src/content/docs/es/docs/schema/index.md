@@ -1,5 +1,5 @@
 ---
-sourceHash: 399e8fd0da6aa1c0
+sourceHash: 1d5e9c3a48978e84
 title: Tablas
 sidebar_label: Tablas
 description: "Declara tablas de Postgres en backend/schema con defineTable: columnas, relaciones y una postura obligatoria de seguridad a nivel de fila. Cada tabla se convierte en SQL, políticas, rutas REST, realtime y MCP, y tipos de SDK."
@@ -48,7 +48,7 @@ Vale la pena destacar tres cosas de este ejemplo antes de continuar:
 :::note[¿Vienes de collections?]
 Las tablas reemplazan los archivos `config/collections` de versiones anteriores. El CMS
 lee sus valores predeterminados a partir de las tablas; sus propias personalizaciones residen en el
-frontend. La guía de actualización de esta versión cubre la migración.
+frontend. [Actualización de 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) cubre la migración.
 :::
 
 ## El directorio `backend/schema`
@@ -152,7 +152,7 @@ El flujo desde la declaración hasta la base de datos se describe en
 | `search` | Búsqueda de texto completo clasificada sobre las columnas especificadas. Consulta [Búsqueda](/docs/backend/search/). |
 | `indexes` | Índices, cada uno con la consulta a la que da servicio. Consulta [Índices](/docs/backend/indexes/). |
 | `hooks` | Hooks de ciclo de vida del lado del servidor. Consulta [Hooks de tabla](/docs/collections/callbacks/). |
-| `strictWrites` | Una escritura que mencione una columna que la tabla no declara devuelve un error 400. `false` la acepta, para una columna que existe en la base de datos sin estar declarada (llenada por un trigger, por ejemplo). La columna aún debe existir. |
+| `strictWrites` | Una escritura que mencione una columna que la tabla no declara devuelve un error 400. `false` la acepta, para una columna que existe en la base de datos sin estar declarada (llenada por un trigger, por ejemplo). La columna aún debe existir. Ninguna lectura la devuelve hasta que la declares. |
 | `metadata` | Cualquier dato que desees que se envíe con el descriptor de la tabla. Corabase no lo lee. |
 
 Dos definiciones adicionales comparten la mayoría de estas claves:
@@ -183,6 +183,9 @@ compartir un nombre, un slug o una tabla SQL. El slug importa más allá de la U
 de claves foráneas y de columnas de unión se derivan de él, por lo que cambiar el slug de una
 tabla que ya está desplegada puede renombrar columnas. Define `slug` explícitamente cuando
 deba diferir del nombre de la tabla, y no lo modifiques después.
+
+Una tabla cuyo nombre SQL empieza por `drizzle_` o `rebase_` no se sirve: el servidor la toma
+por datos internos, y una petición a ella responde 500. Da a la tabla otro nombre SQL.
 
 ## Claves primarias
 

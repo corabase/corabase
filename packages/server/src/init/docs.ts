@@ -1,5 +1,5 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import type { TableDescriptor } from "@corabase/types";
+import { scopeGrants, type AnyRpcDef, type TableDescriptor } from "@corabase/types";
 import { HonoEnv } from "../api/types";
 import { ApiError } from "../api/errors";
 import { schemaViewFor, schemaViewKey, serializeTables, type SchemaTablesPersons, type SchemaView } from "../api/schema-tables";
@@ -55,6 +55,8 @@ export interface OpenApiDocsOptions {
      * May be a getter so live DDL / schema reloads update `/docs` without restarting.
      */
     serverTables: readonly TableDescriptor[] | (() => readonly TableDescriptor[]);
+    /** The declared RPCs. Behind `audience`, each caller is described the ones they may call. */
+    rpc?: readonly AnyRpcDef[];
     requireAuth: boolean;
     /** The runtime's admin gate — the middlewares every admin surface sits behind — for the spec when it is not public. */
     adminGate: MiddlewareHandler<HonoEnv>[];
@@ -78,7 +80,7 @@ export interface OpenApiDocsOptions {
  * Serve the OpenAPI document, and Swagger UI outside production when swagger is on.
  */
 export function mountOpenApiDocs(app: Hono<HonoEnv>, basePath: string, options: OpenApiDocsOptions): void {
-    const { enableSwagger, serverTables: serverTablesInput, requireAuth, adminGate, generate, audience, unprotectedTables: unprotectedInput = [], revision } = options;
+    const { enableSwagger, serverTables: serverTablesInput, rpc = [], requireAuth, adminGate, generate, audience, unprotectedTables: unprotectedInput = [], revision } = options;
     const isDynamic = typeof serverTablesInput === "function";
     const getTables = (): readonly TableDescriptor[] =>
         typeof serverTablesInput === "function" ? serverTablesInput() : serverTablesInput;
@@ -117,7 +119,7 @@ export function mountOpenApiDocs(app: Hono<HonoEnv>, basePath: string, options: 
         if (tables.length === 0) return noTablesResponse(c);
         const rev = revision?.();
         if (serialized === undefined || rev !== cachedRevision) {
-            serialized = new TextEncoder().encode(JSON.stringify(generateSpec(tables, { basePath, requireAuth })));
+            serialized = new TextEncoder().encode(JSON.stringify(generateSpec(tables, { basePath, requireAuth, rpc })));
             cachedRevision = rev;
         }
         return c.body(serialized, 200, { "Content-Type": "application/json" });
@@ -126,7 +128,7 @@ export function mountOpenApiDocs(app: Hono<HonoEnv>, basePath: string, options: 
     if (isPublic) {
         app.get(`${basePath}/docs`, (c) => spec(c));
     } else if (enableSwagger === undefined && audience) {
-        mountAudienceDocs(app, basePath, audience, (tables) => generateSpec(tables, { basePath, requireAuth }), getTables, noTablesResponse, revision);
+        mountAudienceDocs(app, basePath, audience, (tables, callable) => generateSpec(tables, { basePath, requireAuth, rpc: callable }), getTables, rpc, noTablesResponse, revision);
     } else {
         app.use(`${basePath}/docs`, ...adminGate);
         app.get(`${basePath}/docs`, (c) => spec(c));
@@ -161,12 +163,20 @@ export function mountOpenApiDocs(app: Hono<HonoEnv>, basePath: string, options: 
 /** Distinct views whose document is cached; more than this and the cache starts over. */
 const MAX_CACHED_DOCUMENTS = 64;
 
+/** Whether the caller may call `def`: what `POST /rpc/<name>` decides before it runs it (`rpc/rpc-routes`). */
+function mayCall(c: Context<HonoEnv>, def: AnyRpcDef): boolean {
+    if (def.config.access === "authenticated" && !c.get("user")) return false;
+    const narrowed = c.get("scopes");
+    return !narrowed || scopeGrants(narrowed, def.config.write === true ? "data:write" : "data:read");
+}
+
 /**
  * `GET {basePath}/docs` for the schema endpoint's audience: the caller is
  * identified as `GET /schema/tables` identifies it, refused as it refuses
  * (401 anonymous unless `schemaTables.public`, 403 for a credential with no
  * schema or data scope, 404 without authentication), and served the document
- * of exactly the tables, columns and relations that endpoint describes to it.
+ * of exactly the tables, columns and relations that endpoint describes to it,
+ * and of the RPCs it may call.
  * One document per view, cached per schema revision: two callers with the same
  * view get the same bytes.
  */
@@ -174,8 +184,9 @@ function mountAudienceDocs(
     app: Hono<HonoEnv>,
     basePath: string,
     audience: OpenApiDocsAudience,
-    generate: (tables: readonly TableDescriptor[]) => unknown,
+    generate: (tables: readonly TableDescriptor[], rpc: readonly AnyRpcDef[]) => unknown,
     getTables: () => readonly TableDescriptor[],
+    rpc: readonly AnyRpcDef[],
     noTablesResponse: (c: { json: (v: unknown, s: number) => Response }) => Response,
     revision?: () => number
 ): void {
@@ -214,10 +225,11 @@ function mountAudienceDocs(
             cachedRevision = rev;
         }
         const view = viewOf(c);
-        const key = schemaViewKey(view);
+        const callable = rpc.filter(def => mayCall(c, def));
+        const key = [schemaViewKey(view), ...callable.map(def => def.name)].join(" ");
         let document = documents.get(key);
         if (!document) {
-            document = new TextEncoder().encode(JSON.stringify(generate(serializeTables(tables, view))));
+            document = new TextEncoder().encode(JSON.stringify(generate(serializeTables(tables, view), callable)));
             if (documents.size >= MAX_CACHED_DOCUMENTS) documents.clear();
             documents.set(key, document);
         }

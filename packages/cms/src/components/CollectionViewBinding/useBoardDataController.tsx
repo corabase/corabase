@@ -64,6 +64,8 @@ export interface BoardDataController<M extends Record<string, unknown> = any, CO
     refreshAll: () => void;
     /** Update column counts and optionally move item optimistically */
     moveItemOptimistically: (itemId: string, sourceColumn: COLUMN, targetColumn: COLUMN, newValues?: Record<string, any>, newIndex?: number) => void;
+    /** The last move of an item is stored: from here on the item is where the database says */
+    settleMove?: (itemId: string) => void;
     /** Decrement column counts (for optimistic updates when deleting items) */
     decrementColumnCounts: (columnDeltas: Record<COLUMN, number>) => void;
     /** Whether any column is loading */
@@ -89,6 +91,16 @@ export interface UseBoardDataControllerProps<M extends Record<string, unknown> =
     searchString?: string;
     /** Additional filter values */
     filterValues?: FilterValues<string>;
+}
+
+/** An item shown where it was dropped until the database has it there. */
+interface PendingMove<M extends Record<string, unknown>> {
+    entity: AdminRow<M>;
+    expectedValues: Record<string, any>;
+    /** The values it had before this move, and before the ones still being stored. */
+    before: Record<string, any>[];
+    /** The database has it at a place it was not dropped at here: somebody else moved it. */
+    elsewhere?: boolean;
 }
 
 /**
@@ -167,7 +179,17 @@ export function useBoardDataController<M extends Record<string, unknown> = any, 
     const isCleaningUpRef = useRef(false);
 
     // Track items that are currently in an optimistic state (awaiting DB sync)
-    const pendingItemsRef = useRef<Record<string, { entity: AdminRow<M>, expectedValues: Record<string, any> }>>({});
+    const pendingItemsRef = useRef<Record<string, PendingMove<M>>>({});
+
+    /**
+     * The count a column's live rows last came with. While a card is on its
+     * way between two columns the number shown is the one moved by hand, and
+     * the one that came waits here (`waiting`) until the card is stored.
+     */
+    const liveTotalsRef = useRef<Record<string, { total: number; waiting: boolean }>>({});
+
+    /** Paints each column's last answer again. */
+    const repaintRef = useRef<Record<string, () => void>>({});
 
     // Stable keys for dependency comparison
     const columnsKey = useMemo(() => [...columns].sort().join(","), [columns]);
@@ -225,6 +247,29 @@ export function useBoardDataController<M extends Record<string, unknown> = any, 
         return false;
     }, []);
 
+    /** Shows the counts that came with the rows, for the columns no card is on its way to or from. */
+    const showLiveTotals = useCallback(() => {
+        const property = columnPropertyRef.current;
+        const moving = new Set(Object.values(pendingItemsRef.current)
+            .flatMap(({ expectedValues, before }) => [expectedValues, ...before])
+            .map(values => String(values[property])));
+        const shown: Record<string, number> = {};
+        for (const [column, live] of Object.entries(liveTotalsRef.current)) {
+            if (!live.waiting || moving.has(column)) continue;
+            live.waiting = false;
+            shown[column] = live.total;
+        }
+        if (Object.keys(shown).length === 0) return;
+        setColumnData(prev => {
+            let next = prev;
+            for (const [column, totalCount] of Object.entries(shown)) {
+                if (!next[column] || next[column].totalCount === totalCount) continue;
+                next = { ...next, [column]: { ...next[column], totalCount } };
+            }
+            return next;
+        });
+    }, []);
+
     // Helper function to subscribe to a single column - uses refs to avoid dependency issues
     const subscribeToColumn = useCallback((column: string, itemCount: number) => {
         // Skip if we're in the middle of cleanup
@@ -264,6 +309,8 @@ export function useBoardDataController<M extends Record<string, unknown> = any, 
 
         const orderByParam: [string, "asc" | "desc"] | undefined = currentOrderProperty ? [currentOrderProperty, "asc"] : undefined;
 
+        const accessor = currentDataClient.table(currentResolvedPath);
+
         // Whether this subscription is still the column's current one. Every
         // answer — live, fallback or one-shot — checks it before it paints:
         // a read issued for the previous search, or for the page size before a
@@ -276,6 +323,29 @@ export function useBoardDataController<M extends Record<string, unknown> = any, 
         // `afterRead` below is awaited, so two answers can finish out of
         // order; only the latest one paints.
         let updateSequence = 0;
+
+        // The column's live rows come with their count, for its header. Where
+        // they do not — no realtime, a source that cannot count beside a
+        // subscription, a column read once because the socket is silent — it
+        // is asked for, once, with the search and the filters of the rows.
+        delete liveTotalsRef.current[column];
+        let countAsked = false;
+        const countSeparately = () => {
+            if (countAsked || !accessor.count) return;
+            countAsked = true;
+            accessor.count({ where: whereFilter, searchString: currentSearchString }).then(count => {
+                if (!isCurrent() || liveTotalsRef.current[column]) return;
+                setColumnData(prev => ({
+                    ...prev,
+                    [column]: {
+                        ...prev[column],
+                        totalCount: count
+                    }
+                }));
+            }).catch(e => {
+                console.warn(`Failed to get count for column ${column}:`, e);
+            });
+        };
 
         // Mark column as loading
         setColumnData(prev => ({
@@ -309,6 +379,10 @@ export function useBoardDataController<M extends Record<string, unknown> = any, 
                     if (currentOrderProperty && e.values?.[currentOrderProperty] !== expectedOrder) {
                         caughtUp = false;
                     }
+
+                    const inPlaceOf = (values: Record<string, any>) => e.values?.[currentColumnProperty] === values[currentColumnProperty]
+                        && (!currentOrderProperty || e.values?.[currentOrderProperty] === values[currentOrderProperty]);
+                    if (!caughtUp) pending.elsewhere = !pending.before.some(inPlaceOf);
 
                     if (caughtUp) {
                         // DB has caught up, clear pending state
@@ -433,9 +507,8 @@ values: { ...e.values,
                     }
                 };
             });
+            showLiveTotals();
         };
-
-        const accessor = currentDataClient.table(currentResolvedPath);
 
         // Eagerly include relations to avoid N+1 fetches.
         const includeParams = getRelationIncludeParams(currentCollection);
@@ -474,8 +547,16 @@ values: { ...e.values,
             firstPaintTimeoutMs: LIVE_FIRST_PAINT_TIMEOUT_MS,
             onChange: (state) => {
                 if (!isCurrent()) return;
+                if (state.total !== undefined) {
+                    liveTotalsRef.current[column] = { total: state.total, waiting: true };
+                } else if (state.rows || state.error) {
+                    delete liveTotalsRef.current[column];
+                    countSeparately();
+                }
                 if (state.rows) {
-                    void onUpdate(state.rows as AdminRow<M>[], state);
+                    const paint = () => void onUpdate(state.rows as AdminRow<M>[], state);
+                    repaintRef.current[column] = paint;
+                    paint();
                     return;
                 }
                 if (state.error) {
@@ -500,7 +581,9 @@ values: { ...e.values,
             if (windowsRef.current[column] === collectionWindow) delete windowsRef.current[column];
         };
         collectionWindow.start();
-    }, []); // No dependencies - uses refs for all values
+        // One read, not a subscription: its count need not wait for its rows.
+        if (!accessor.listen) countSeparately();
+    }, [isColumnExcludedByFilter, showLiveTotals]); // Neither ever changes: refs for all other values
 
     // Main effect for all column subscriptions - runs when subscriptionVersion changes (i.e., key params change)
     useEffect(() => {
@@ -518,18 +601,8 @@ values: { ...e.values,
             }
         });
 
-        const currentDataClient = dataClientRef.current;
-        const currentCollection = collectionRef.current;
-        const currentFilterValues = filterValuesRef.current;
-        const currentColumnProperty = columnPropertyRef.current;
-        const currentSearchString = searchStringRef.current;
-        const currentResolvedPath = resolvedPathRef.current;
         const currentColumns = columns;
         const currentColumnItemCounts = columnItemCounts;
-
-        // Set by this run's cleanup, so a count issued for the previous search
-        // or filter cannot land after the one that replaced it.
-        let cancelled = false;
 
         // Small delay to ensure Firestore has cleaned up previous listeners
         const timeoutId = setTimeout(() => {
@@ -538,40 +611,6 @@ values: { ...e.values,
             currentColumns.forEach(column => {
                 const itemCount = currentColumnItemCounts[column] ?? pageSize;
                 subscribeToColumn(column, itemCount);
-
-                // Skip count query for columns excluded by the filter — subscribeToColumn
-                // already set them to totalCount: 0.
-                if (isColumnExcludedByFilter(column, currentFilterValues, currentColumnProperty)) {
-                    return;
-                }
-
-                // Count query for column (for display in column header)
-                const accessor = currentDataClient.table(currentResolvedPath);
-                if (accessor.count) {
-
-                    const whereFilter: FilterValues<string> = {
-                        ...(currentFilterValues ?? {}),
-                        [currentColumnProperty]: ["==", column]
-                    };
-
-                    accessor.count({
-                        where: whereFilter,
-                        // Or the column header counts the unsearched collection
-                        // while the column beneath it shows searched rows.
-                        searchString: currentSearchString
-                    }).then(count => {
-                        if (cancelled || isCleaningUpRef.current) return;
-                        setColumnData(prev => ({
-                            ...prev,
-                            [column]: {
-                                ...prev[column],
-                                totalCount: count
-                            }
-                        }));
-                    }).catch(e => {
-                        console.warn(`Failed to get count for column ${column}:`, e);
-                    });
-                }
             });
 
             // Update the ref after subscribing all
@@ -579,7 +618,6 @@ values: { ...e.values,
         }, 0);
 
         return () => {
-            cancelled = true;
             clearTimeout(timeoutId);
             isCleaningUpRef.current = true;
             const unsubscribers = { ...unsubscribersRef.current };
@@ -593,6 +631,7 @@ values: { ...e.values,
             });
         };
 
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- other columns come with a new subscriptionVersion, and more rows of one are the next effect's: here they would end every subscription
     }, [subscriptionVersion, subscribeToColumn, pageSize]);
 
     // Track which subscription version last updated the counts
@@ -708,9 +747,11 @@ values: { ...e.values,
                 };
 
                 // Store in pending items ref
+                const earlier = pendingItemsRef.current[String(updatedEntity.id)];
                 pendingItemsRef.current[String(updatedEntity.id)] = {
                     entity: updatedEntity,
-                    expectedValues: newValuesMerged
+                    expectedValues: newValuesMerged,
+                    before: [...(earlier?.before ?? []), itemToMove.values]
                 };
 
                 const targetEntities = sourceColumn === targetColumn ? sourceEntities : [...(updated[targetColumn]?.entities || [])];
@@ -774,12 +815,26 @@ values: { ...e.values,
         });
     }, []);
 
+    // An entry is released when the database is read with the item where it was
+    // dropped. Moved on by somebody else before that was read, it never is, and
+    // the board went on showing it here.
+    const settleMove = useCallback((itemId: string) => {
+        const pending = pendingItemsRef.current[itemId];
+        if (!pending) return;
+        delete pendingItemsRef.current[itemId];
+        showLiveTotals();
+        if (pending.elsewhere) Object.values(repaintRef.current).forEach(paint => paint());
+    }, [showLiveTotals]);
+
     // Optimistic update for column counts when deleting items
     const decrementColumnCounts = useCallback((columnDeltas: Record<COLUMN, number>) => {
         setColumnData(prev => {
             const updated = { ...prev };
 
             for (const [column, delta] of Object.entries(columnDeltas) as [COLUMN, number][]) {
+                // Counted with its rows, the column is sent the new count, and
+                // may have been already.
+                if (liveTotalsRef.current[column]) continue;
                 if (updated[column]?.totalCount !== undefined) {
                     updated[column] = {
                         ...updated[column],
@@ -810,6 +865,7 @@ values: { ...e.values,
         refreshColumn,
         refreshAll,
         moveItemOptimistically,
+        settleMove,
         decrementColumnCounts,
         loading,
         error
@@ -819,6 +875,7 @@ values: { ...e.values,
         refreshColumn,
         refreshAll,
         moveItemOptimistically,
+        settleMove,
         decrementColumnCounts,
         loading,
         error

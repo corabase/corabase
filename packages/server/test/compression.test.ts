@@ -1,4 +1,4 @@
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, inflateSync } from "node:zlib";
 import { Hono } from "hono";
 import { configureMiddlewares } from "../src/init/middlewares";
 import { HonoEnv } from "../src/api/types";
@@ -178,6 +178,79 @@ describe("response compression", () => {
 
             expect(res.headers.get("Content-Encoding")).toBe("gzip");
             expect(JSON.parse(gunzipSync(Buffer.from(await res.arrayBuffer())).toString())).toEqual(body);
+        });
+    });
+
+    /**
+     * A `CompressionStream` runs on the threads that hash passwords. A page of
+     * 20 rows waited 150 ms behind 20 people signing in.
+     */
+    describe("a whole body up to 16 KB", () => {
+        const NativeCompressionStream = globalThis.CompressionStream;
+        let streams = 0;
+
+        beforeEach(() => {
+            streams = 0;
+            globalThis.CompressionStream = class extends NativeCompressionStream {
+                constructor(format: CompressionFormat) {
+                    super(format);
+                    streams++;
+                }
+            };
+        });
+        afterEach(() => {
+            globalThis.CompressionStream = NativeCompressionStream;
+        });
+
+        function app(rows: number, headers: Record<string, string> = {}) {
+            const hono = new Hono<HonoEnv>();
+            configureMiddlewares(hono, "/api", false, {});
+            hono.get("/api/rows", (c) => {
+                c.header("Set-Cookie", "a=1", { append: true });
+                c.header("Set-Cookie", "b=2", { append: true });
+                return c.json(payload.slice(0, rows), 202, { ETag: "\"v1\"", ...headers });
+            });
+            return hono;
+        }
+
+        it.each([5, 60])("is gzipped without waiting for a thread, with its status and headers (%i rows)", async (rows) => {
+            const res = await app(rows).request("/api/rows", { headers: { "Accept-Encoding": "gzip, deflate, br, zstd" } });
+
+            expect(streams).toBe(0);
+            expect(res.status).toBe(202);
+            expect(res.headers.get("Content-Encoding")).toBe("gzip");
+            expect(res.headers.get("Content-Type")).toBe("application/json");
+            expect(res.headers.get("Vary")).toBe("Accept-Encoding");
+            expect(res.headers.get("ETag")).toBe("W/\"v1\"");
+            expect(res.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+            expect(res.headers.get("X-Request-ID")).toBeTruthy();
+            expect(JSON.parse(gunzipSync(Buffer.from(await res.arrayBuffer())).toString())).toEqual(payload.slice(0, rows));
+        });
+
+        it("is left to the negotiation when the client weighs its encodings", async () => {
+            const refused = await app(20).request("/api/rows", { headers: { "Accept-Encoding": "gzip;q=0, identity" } });
+            expect(refused.headers.get("Content-Encoding")).toBeNull();
+            expect(refused.headers.get("ETag")).toBe("\"v1\"");
+            expect(await refused.json()).toEqual(payload.slice(0, 20));
+
+            const deflate = await app(20).request("/api/rows", { headers: { "Accept-Encoding": "deflate, gzip;q=0.5" } });
+            expect(deflate.headers.get("Content-Encoding")).toBe("deflate");
+            expect(JSON.parse(inflateSync(Buffer.from(await deflate.arrayBuffer())).toString())).toEqual(payload.slice(0, 20));
+        });
+
+        it("is not touched when the answer forbids transforming it", async () => {
+            const res = await app(20, { "Cache-Control": "private, no-transform" }).request("/api/rows", { headers: { "Accept-Encoding": "gzip" } });
+
+            expect(res.headers.get("Content-Encoding")).toBeNull();
+            expect(await res.json()).toEqual(payload.slice(0, 20));
+        });
+
+        it("goes to a thread when it is larger, and does not hold the event loop", async () => {
+            const res = await app(200).request("/api/rows", { headers: { "Accept-Encoding": "gzip" } });
+
+            expect(streams).toBe(1);
+            expect(res.headers.get("ETag")).toBe("W/\"v1\"");
+            expect(JSON.parse(gunzipSync(Buffer.from(await res.arrayBuffer())).toString())).toEqual(payload);
         });
     });
 

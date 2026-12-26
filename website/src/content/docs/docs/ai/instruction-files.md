@@ -118,8 +118,11 @@ session:
    is running, saving a file in `backend/schema/` is the whole step: it
    regenerates the Drizzle schema and the SDK types, and boot creates the
    missing tables and columns. `pnpm db:push` is only for what boot deliberately
-   leaves alone — a renamed column, a narrowed type, a removed column — on the
-   managed development database as on your own PostgreSQL. Production is
+   leaves alone — a narrowed type or a removed column — on the
+   managed development database as on your own PostgreSQL. A rename is planned as
+   `DROP COLUMN` and `ADD COLUMN`, which loses the data
+   ([how to rename a column](/docs/cli/migrations/#rename-a-column-and-keep-its-data)).
+   Production is
    `pnpm db:generate` then `pnpm db:migrate`.
 3. **Use the SDK.** Go through `corabase.dataAsAdmin.<table>` for work done as the
    service identity, or `getDriver(c)` inside a function when the read should run

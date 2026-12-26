@@ -41,7 +41,8 @@ my-app/
 ├── tsconfig.json           # Typechecks scripts/; each workspace typechecks on its own
 ├── docker-compose.yml      # Self-hosting: Postgres + the published runtime image
 ├── scripts/
-│   └── example.ts          # Lists the tables and reads a few rows: `pnpm example`
+│   ├── example.ts          # Lists the tables and reads a few rows: `pnpm example`
+│   └── seed.ts             # Example rows: `pnpm run seed` (not in the blank template)
 │
 ├── backend/
 │   ├── schema/             # Your tables
@@ -74,7 +75,11 @@ my-api/
 ├── .env
 ├── corabase.json
 ├── package.json
+├── docker-compose.yml
+├── scripts/
+│   └── example.ts
 └── backend/
+    ├── resources.ts
     ├── storage.ts
     └── functions/
 ```

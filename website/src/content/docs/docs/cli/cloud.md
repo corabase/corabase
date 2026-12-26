@@ -535,7 +535,9 @@ use`, and the total. Any member of the organization can read it. A token reads
 it with the `logs` capability on the project; `usage org` lists the projects the
 token holds that on.
 `--month` takes a past month. The answer carries `caveats`, each with a `code`: `storage_not_measured`
-(object storage reads 0), `multi_pod_undercount` (requests served while two or
+(object storage reads 0 in a month it was not measured), `storage_not_charged` (the overage
+is shown and not billed), `pre_transfer_days` (a project moved from another organization
+counts only the days since), `multi_pod_undercount` (requests served while two or
 more app pods run are not counted), `partial_days`, `metering_off`,
 `overage_billing_off`, `not_billed`, `billed_next_month`, `pre_claim_days` (a
 project claimed from an agent counts only the days from the claim on) and

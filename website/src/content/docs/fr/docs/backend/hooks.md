@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e97a8cedce6374d
+sourceHash: b8b0ce53ece5b24c
 title: Hooks Backend Globaux
 sidebar_label: Hooks globaux
 description: "Appliquez des hooks de cycle de vie transversaux à chaque table au niveau du serveur : exportez les hooks depuis backend/hooks.ts, selon la même structure TableHooks que celle utilisée par les hooks propres à une table."
@@ -11,7 +11,7 @@ Corabase exécute les hooks de table à deux niveaux, tous deux du type `TableHo
 `@corabase/server/schema` :
 
 - **[Hooks de table](/docs/collections/callbacks)** : la clé `hooks` d'un `defineTable`. Ils s'exécutent uniquement pour cette table.
-- **Hooks globaux** : exportés sous le nom `hooks` depuis `backend/hooks.ts`. Ils se déclenchent sur **chaque** table, sur chaque chemin de données (API REST, WebSocket / temps réel, MCP, `corabase.dataAsAdmin` côté serveur). Le seul système d'écriture qu'ils ne voient pas est le système d'authentification : l'inscription, la connexion OAuth et la gestion des utilisateurs par l'administrateur écrivent directement les lignes de l'utilisateur et exécutent à la place les [hooks d'authentification](/docs/backend/authentication/) (`afterUserCreate`, …).
+- **Hooks globaux** : exportés sous le nom `hooks` depuis `backend/hooks.ts`. Ils se déclenchent sur **chaque** table, sur chaque chemin de données (API REST, WebSocket / temps réel, MCP, `corabase.dataAsAdmin` côté serveur). Le seul système d'écriture qu'ils ne voient pas est le système d'authentification : l'inscription, la connexion OAuth et la gestion des utilisateurs par l'administrateur écrivent directement les lignes de l'utilisateur et exécutent à la place les [hooks d'authentification](/docs/backend/authentication/) (`afterUserCreate`, …). Un lien many-to-many exécute les hooks de la ligne à laquelle il appartient : voir [Relations](/docs/collections/relations/#manytomany--through-a-junction).
 
 Utilisez les hooks globaux pour :
 - **Le scoping de lignes** — `beforeQuery` sur chaque table, afin que les lectures d'un locataire (tenant) soient restreintes à un seul endroit plutôt que par table. Voir [`beforeQuery`](/docs/collections/callbacks#beforequery).
@@ -146,6 +146,8 @@ Chaque hook reçoit un objet de propriétés unique. Champs communs :
 Les versions précédentes mentionnaient que `afterSave` et `afterDelete` « s'exécutent après la validation de la transaction » et « ne bloquent pas la réponse HTTP ». Elles n'ont en réalité jamais fonctionné ainsi. Le code écrit sur la base de cette affirmation — un appel de webhook dans `afterSave`, par exemple — a maintenu une transaction de base de données ouverte pendant toute la durée d'un aller-retour HTTP, tout en annulant la ligne à chaque fois que le service distant était indisponible.
 :::
 
+Une défaillance de la base de données dans un hook n'est pas un refus du hook. Si la base disparaît, si une instruction dépasse son délai ou si une contrainte refuse quelque chose que le hook a écrit, l'écriture est annulée et l'appelant reçoit la réponse propre à cette défaillance (`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), de sorte qu'un client qui réessaie après une panne le fait toujours. Interceptez l'erreur et levez la vôtre pour répondre `CALLBACK_REJECTED`.
+
 ### Quand `afterSaveError` s'exécute-t-il
 
 Il signale une sauvegarde qui a échoué **au niveau de la base de données ou après celle-ci** — à partir de l'instruction INSERT ou UPDATE. Une sauvegarde refusée avant ce stade n'a jamais atteint la base de données, le hook n'en est donc pas informé.
@@ -155,7 +157,7 @@ Il signale une sauvegarde qui a échoué **au niveau de la base de données ou a
 | La base de données refuse l'instruction : violation de clé unique ou étrangère, contrainte CHECK ou déclencheur (trigger), politique de sécurité au niveau des lignes (RLS - `WRITE_DENIED`) | Un refus dans `beforeSave` — le hook ayant refusé est celui qui a l'information |
 | `afterRead` ou `afterSave` lève une exception (l'appelant reçoit `CALLBACK_REJECTED`) | Une requête refusée avant le pilote : validation (`VALIDATION_*`), un champ que l'appelant n'est pas autorisé à écrire, une permission manquante |
 | L'entrée d'historique ne peut pas être enregistrée | Une ligne que l'appelant ne peut pas adresser (`404`), un identifiant de locataire (tenant stamp) qu'il ne peut pas définir |
-| | Le commit est refusé après le retour de la sauvegarde : `TRANSACTION_ABORTED` (une instruction en échec interceptée par un hook), ou une contrainte différée vérifiée au moment du `COMMIT` |
+| | Le commit est refusé après le retour de la sauvegarde : `TRANSACTION_ABORTED` (une instruction en échec interceptée par un hook ; un 503 quand la base de données n'a pas pu l'accepter du tout : disque plein, interblocage, délai dépassé), ou une contrainte différée vérifiée au moment du `COMMIT` |
 | | Une suppression — il n'existe pas d'équivalent pour la suppression |
 
 Lors d'une écriture en masse ou via `_batch`, il s'exécute pour la ligne qui a échoué ; les lignes précédentes sont annulées avec le lot et ne sont pas signalées.
@@ -260,7 +262,7 @@ export const hooks: TableHooks = {
 };
 ```
 
-Notez ce que cela apporte et ce que cela implique : si la ligne d'audit ne peut pas être écrite, la suppression n'a pas lieu non plus. Pour un journal d'audit, c'est généralement ce qui est recherché. Si ce n'est pas le cas, interceptez l'erreur dans le hook et indiquez-le dans un commentaire.
+Notez ce que cela apporte et ce que cela implique : si la ligne d'audit ne peut pas être écrite, la suppression n'a pas lieu non plus. Pour un journal d'audit, c'est généralement ce qui est recherché. Si ce n'est pas le cas, interceptez l'erreur dans le hook et indiquez-le dans un commentaire. Une écriture qu'un hook fait via `context.data` est entièrement annulée quand elle échoue, avec le travail, les tâches, les webhooks et les événements de ses hooks ; un hook peut donc intercepter l'échec et continuer.
 
 ### Logique spécifique à une table
 

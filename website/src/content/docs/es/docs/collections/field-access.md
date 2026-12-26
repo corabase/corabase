@@ -1,5 +1,5 @@
 ---
-sourceHash: 5565ae2ca966b811
+sourceHash: 7c18bb1983fe8865
 title: Acceso a campos
 sidebar_label: Acceso a campos
 description: "Permisos de lectura y escritura por columna según el rol con .access(), columnas que nunca salen del servidor con .private() y columnas que los clientes no pueden escribir con .readOnly(). Un emisor de llamada al que las políticas de fila le permiten el paso sigue sin recibir una columna que sus roles no pueden leer."
@@ -290,6 +290,18 @@ en todas partes.
 Las lecturas mediante `corabase.dataAsAdmin` cuentan con el rol `admin`, por lo que una regla de rol no
 les oculta nada. `[]` sí lo sigue haciendo — incluso para `dataAsAdmin`. Utilice
 [`corabase.sql()`](/docs/backend/custom-functions) si necesita consultar la columna directamente.
+
+## Columnas en su propio SQL
+
+`.private()` y `.access({ read })` valen para las columnas propias de una tabla. El SQL que se ejecuta como quien llama,
+con `getSql(c)`, sigue devolviendo el valor cuando llega a través de una vista, una función, un `UNION`, una conversión de
+tipo o una referencia a la fila entera (`SELECT t FROM t`). Deje la columna fuera de la vista o de la función.
+
+Si ninguna consulta de quien llama debe alcanzar el valor, guárdelo en una tabla propia con `rls: "admin-only"`, y cree las
+vistas sobre esa tabla `WITH (security_invoker = true)`: una vista normal lee como su propietario y se salta las reglas. No
+revoque a `cora_user` el permiso sobre la columna. La API lo necesita, y Corabase vuelve a concederlo.
+
+Un [RPC](/docs/backend/rpc/#what-it-answers) que devuelve una fila de una tabla está sujeto a las reglas de la tabla.
 
 ## Validación
 

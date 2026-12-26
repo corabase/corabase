@@ -11,9 +11,11 @@ import {
     SearchBar,
     SearchIcon,
     Typography,
-    XIcon
+    XIcon,
+    isKeyHandled
 } from "@corabase/ui";
 import { User } from "@corabase/types";
+import { useTranslation } from "../hooks/useTranslation";
 
 /**
  * Represents a selectable user item with optional role information.
@@ -102,11 +104,13 @@ export function UserSelectPopover({
     onSearchTextChange,
     totalCount,
     currentUser,
-    defaultLabel = "Current user",
+    defaultLabel: defaultLabelProp,
     renderLimit = 100,
     className,
     size = "small"
 }: UserSelectPopoverProps) {
+    const { t } = useTranslation();
+    const defaultLabel = defaultLabelProp ?? t("user_current");
     const [open, setOpen] = useState(false);
     const [searchText, setSearchText] = useState("");
     const inputRef = useRef<HTMLInputElement>(null);
@@ -170,7 +174,7 @@ export function UserSelectPopover({
     }, []);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !isKeyHandled(e.nativeEvent)) {
             setOpen(false);
             setSearchText("");
         }
@@ -223,7 +227,7 @@ export function UserSelectPopover({
                     <span className="max-w-[120px] truncate">{effectiveUserLabel}</span>
                     {selectedUser && (
                         <span className="text-[9px] text-amber-600 dark:text-amber-400 font-semibold uppercase">
-                            impersonating
+                            {t("user_impersonating")}
                         </span>
                     )}
                     <svg className="w-3 h-3 opacity-50 ml-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -242,7 +246,7 @@ export function UserSelectPopover({
                         variant="caption"
                         className="font-semibold uppercase tracking-wider text-[9px] text-text-disabled dark:text-text-disabled-dark"
                     >
-                        Run as user
+                        {t("user_run_as")}
                     </Typography>
                     {users.length > 0 && (
                         <Typography
@@ -250,8 +254,8 @@ export function UserSelectPopover({
                             className="text-[9px] text-text-disabled dark:text-text-disabled-dark tabular-nums"
                         >
                             {totalCount !== undefined
-                                ? `${filteredUsers.length} of ${totalCount} users`
-                                : `${totalFilterable} user${totalFilterable !== 1 ? "s" : ""}`}
+                                ? t("user_count_of", { shown: filteredUsers.length, total: totalCount })
+                                : t("user_count", { count: totalFilterable })}
                         </Typography>
                     )}
                 </div>
@@ -261,7 +265,7 @@ export function UserSelectPopover({
                     <SearchBar
                         inputRef={inputRef}
                         size="smallest"
-                        placeholder="Search by name, email, or role…"
+                        placeholder={t("user_search_placeholder")}
                         onTextSearch={(val) => {
                             setSearchText(val ?? "");
                             onSearchTextChange?.(val ?? "");
@@ -296,7 +300,7 @@ export function UserSelectPopover({
                     {!loading && filteredUsers.length === 0 && searchText.trim() && (
                         <div className="flex flex-col items-center justify-center py-6 px-4">
                             <Typography variant="caption" className="text-text-disabled dark:text-text-disabled-dark text-center">
-                                No users matching &ldquo;{searchText}&rdquo;
+                                {t("user_no_match", { query: searchText })}
                             </Typography>
                         </div>
                     )}
@@ -318,7 +322,7 @@ export function UserSelectPopover({
                                 variant="caption"
                                 className="text-xs text-text-disabled dark:text-text-disabled-dark"
                             >
-                                Showing the first {filteredUsers.length} of {totalCount} users. Search to find the others.
+                                {t("user_showing_first", { shown: filteredUsers.length, total: totalCount })}
                             </Typography>
                         </div>
                     )}
@@ -330,7 +334,7 @@ export function UserSelectPopover({
                                 variant="caption"
                                 className="text-xs text-text-disabled dark:text-text-disabled-dark"
                             >
-                                Showing {renderLimit} of {totalFilterable} results. Use search to narrow down.
+                                {t("user_showing_results", { shown: renderLimit, total: totalFilterable })}
                             </Typography>
                         </div>
                     )}
@@ -350,6 +354,7 @@ interface UserRowProps {
 }
 
 function UserRow({ user, isSelected, isSelf, onClick }: UserRowProps) {
+    const { t } = useTranslation();
     return (
         <button
             onClick={onClick}
@@ -383,7 +388,7 @@ function UserRow({ user, isSelected, isSelf, onClick }: UserRowProps) {
                         className={cls(
                             "text-xs font-medium truncate",
                             isSelected
-                                ? "text-primary dark:text-primary-dark"
+                                ? "text-primary"
                                 : "text-text-primary dark:text-text-primary-dark"
                         )}
                     >
@@ -391,7 +396,7 @@ function UserRow({ user, isSelected, isSelf, onClick }: UserRowProps) {
                     </span>
                     {isSelf && (
                         <span className="text-[9px] text-text-disabled dark:text-text-disabled-dark font-medium shrink-0">
-                            (you)
+                            {t("user_you")}
                         </span>
                     )}
                 </div>
@@ -407,7 +412,7 @@ function UserRow({ user, isSelected, isSelf, onClick }: UserRowProps) {
             {/* Selection indicator */}
             {isSelected && (
                 <svg
-                    className="w-4 h-4 text-primary dark:text-primary-dark shrink-0"
+                    className="w-4 h-4 text-primary shrink-0"
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"

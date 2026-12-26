@@ -1,7 +1,6 @@
 import type { Check, DbSnapshot, Finding } from "../types";
 
 import {
-    callerIdCall,
     DML,
     exposedGrantees,
     finding,
@@ -14,6 +13,7 @@ import {
     scannedForeignTables,
     scannedTables
 } from "./util";
+import { ownerScope } from "./owner-scope";
 
 const ID = "rls-disabled";
 
@@ -38,7 +38,6 @@ export const rlsDisabled: Check = {
         "an unauthenticated or untrusted caller can reach.",
 
     run(snapshot: DbSnapshot): Finding[] {
-        const uidCall = callerIdCall(snapshot);
         const findings: Finding[] = [];
 
         for (const rel of [...scannedTables(snapshot), ...scannedForeignTables(snapshot)]) {
@@ -85,7 +84,7 @@ export const rlsDisabled: Check = {
                         `-- Enabling RLS with no policies denies every row to everyone but the owner,\n` +
                         `-- so add the policy you intend in the same migration, for example:\n` +
                         `-- CREATE POLICY ${qi(`${rel.name}_owner_select`)} ON ${qrel(rel.schema, rel.name)}\n` +
-                        `--     FOR SELECT TO ${qrole(roles[0])} USING (user_id = ${uidCall});`
+                        `--     FOR SELECT TO ${qrole(roles[0])} USING (${ownerScope(snapshot, rel).sql});`
                 })
             );
         }

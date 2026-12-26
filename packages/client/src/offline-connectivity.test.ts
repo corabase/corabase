@@ -218,3 +218,18 @@ describe("a retry interval past what a timer can hold (audit 34, L4)", () => {
         expect(delays[0]).toBeLessThanOrEqual(2_147_483_647);
     });
 });
+
+describe("a device clock set back while the next attempt is waited for", () => {
+    it("makes it no longer than the wait that was set", () => {
+        let clock = 10 * 3_600_000;
+        const monitor = new ConnectivityMonitor({ now: () => clock, setTimer: () => 1, clearTimer: () => undefined });
+        monitor.markFailure();
+        const wait = Math.ceil(monitor.msUntilRetry());
+
+        clock -= 3_600_000;
+        expect(monitor.msUntilRetry()).toBeLessThanOrEqual(wait);
+        expect(monitor.shouldAttempt()).toBe(false);
+        clock += wait;
+        expect(monitor.shouldAttempt()).toBe(true);
+    });
+});

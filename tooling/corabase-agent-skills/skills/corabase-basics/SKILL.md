@@ -59,8 +59,11 @@ Please adhere to these principles when working with Corabase, as they ensure rel
    - **Versioned changes on your own `DATABASE_URL`:** `cora db push`
      (development) or `cora db generate && cora db migrate` (production).
    - What boot's additive apply deliberately leaves alone, on either database:
-     any change that is not purely additive — a renamed column, a narrowed
-     type, a removed column. Those need `cora db push` or a migration. Since
+     any change that is not purely additive — a narrowed type, a removed column.
+     Those need `cora db push` or a migration. A renamed column is planned as
+     `DROP COLUMN` plus `ADD COLUMN`, which loses its data: rename it in the
+     database first (`ALTER TABLE … RENAME COLUMN …`), or keep the old name in
+     the builder (`new_name: col.text("old_name")`). Since
      0.25 both run on the managed database too (Atlas plans against a throwaway
      in-memory PGlite); on 0.24 and earlier they need a `DATABASE_URL`.
 
@@ -262,13 +265,15 @@ for `psql`:
 
 ```typescript
 // backend/scripts/x.ts: the backend workspace is the one that can import the driver.
+// Add `@corabase/common` to backend/package.json first; a new project does not have it.
 import { openCorabase } from "@corabase/server-postgres";
 import { compileSchema } from "@corabase/common";
 import { users, posts, defaultRls } from "../schema";
 import { hooks } from "../hooks";
 
 // The tables compiled (hooks included), and the global hooks backend/hooks.ts
-// exports, so a script write runs what a server write runs.
+// exports, so a script write runs what a server write runs. No backend/hooks.ts:
+// leave `hooks` out.
 // `cora console` loads both for you.
 const tables = compileSchema([users, posts], { defaultRls });
 
@@ -351,7 +356,7 @@ Read these when you need them, not before.
 - **Schema out of sync:** Run `cora doctor` to detect three-way drift between the tables in `backend/schema`, the generated Drizzle schema, and the live database.
 - **`schema.generated.ts` is stale:** Run `cora schema generate` to regenerate it from `backend/schema`.
 - **Migrations pending:** Run `cora db migrate` to apply outstanding migration files.
-- **Column type mismatch after manual DB edit:** Never edit the database manually. Always modify the table in `backend/schema/` → restart `cora dev`, which adds what is missing, then `cora db push` for a rename, a narrowed type or a removed column (dev, the managed database included), or `cora db generate && cora db migrate` (prod).
+- **Column type mismatch after manual DB edit:** Never edit the database manually. Always modify the table in `backend/schema/` → restart `cora dev`, which adds what is missing, then `cora db push` for a narrowed type or a removed column (dev, the managed database included), or `cora db generate && cora db migrate` (prod).
 
 ### CLI & Tooling
 

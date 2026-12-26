@@ -39,8 +39,9 @@ for (let page = 1; ; page++) {
     const response = await fetch(`${WP}?per_page=100&page=${page}&status=publish,future,draft,pending`, {
         headers: { Authorization: `Basic ${process.env.WP_APP_PASSWORD}` }
     });
-    if (!response.ok) break; // past the last page
-    const batch: WpPost[] = await response.json();
+    if (response.status === 400) break; // past the last page
+    if (!response.ok) throw new Error(`WordPress answered ${response.status} for page ${page}`);
+    const batch = (await response.json()) as WpPost[];
     if (batch.length === 0) break;
     for (const wp of batch) {
         await posts.upsert({

@@ -18,7 +18,7 @@
 import { compilePolicyExpression } from "@corabase/common";
 import { policy } from "@corabase/types";
 import type { SecurityRule, SecurityRuleBase, TableIndex, TableIndexKey } from "@corabase/types";
-import type { DatabaseObjectRow, ForeignKeyRow, IndexDefinitionRow, SchemaMetadata } from "./introspect-db-logic";
+import type { CommentRow, DatabaseObjectRow, ForeignKeyRow, IndexDefinitionRow, SchemaMetadata, TableDetailRow } from "./introspect-db-logic";
 
 /** A column DEFAULT that is the caller's id: `auth.uid()`, `cora.uid()`, either inside `(SELECT …)`. */
 export function isCallerIdDefault(raw: string | null | undefined): boolean {
@@ -100,7 +100,7 @@ export function translateSupabaseRoles(rule: SecurityRule): { rule: SecurityRule
 /**
  * The plain indexes of a table as `indexes` entries: columns only, no
  * expression, no predicate, btree / gin / brin, not unique (a unique index is
- * the column's `unique`), a btree's INCLUDE columns as its `include`. An index on a link's column alone is left out: the
+ * the column's `unique`), compared and ordered the default way, a btree's INCLUDE columns as its `include`. An index on a link's column alone is left out: the
  * relation indexes it. Everything else is returned in `unsupported`, with the
  * SQL that recreates it.
  */
@@ -114,11 +114,11 @@ export function plainIndexes(
     for (const row of rows) {
         const columns = Array.isArray(row.column_names) ? row.column_names : null;
         if (row.unique && columns && columns.length === 1) continue;
-        if (columns && columns.length === 1 && linkColumns.has(columns[0]) && row.method === "btree" && !row.predicate) continue;
+        if (columns && columns.length === 1 && linkColumns.has(columns[0]) && row.method === "btree" && row.plain !== false && !row.predicate) continue;
         const method = row.method === "btree" || row.method === "gin" || row.method === "brin" ? row.method : null;
         const keys = columns?.map(column => keyByColumn.get(column));
         const included = Array.isArray(row.include_names) ? row.include_names.map(column => keyByColumn.get(column)) : [];
-        if (!columns || !method || row.unique || row.predicate || !keys || keys.some(key => key === undefined) ||
+        if (!columns || !method || row.plain === false || row.unique || row.predicate || !keys || keys.some(key => key === undefined) ||
             (included.length > 0 && method !== "btree") || included.some(key => key === undefined)) {
             unsupported.push(row);
             continue;
@@ -147,7 +147,7 @@ export function plainIndexes(
 
 /** One line of the "not carried over" report, and the SQL to recreate it where there is one. */
 export interface LeftBehind {
-    kind: "function" | "trigger" | "view" | "extension" | "check" | "index" | "foreign key";
+    kind: "function" | "trigger" | "view" | "extension" | "check" | "index" | "foreign key" | "unique" | "exclude" | "policy" | "setting";
     name: string;
     table?: string;
     why: string;
@@ -167,6 +167,67 @@ export function objectsLeftBehind(objects: readonly DatabaseObjectRow[]): LeftBe
             : `a ${object.kind} is not part of a table definition; apply its SQL after \`db push\` (\`cora cloud db query --file\` on Corabase Cloud)`,
         ...(object.definition ? { sql: object.definition } : {})
     }));
+}
+
+/**
+ * The rules and settings of a table its definition has no word for.
+ * `cora db push` leaves each where it is; a database made from the files alone
+ * does not get it, so each is said, with its SQL where one statement adds it.
+ */
+export function detailsLeftBehind(schema: string, details: readonly TableDetailRow[], comments: readonly CommentRow[]): LeftBehind[] {
+    const quote = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
+    const items = details.map((detail): LeftBehind => {
+        const { name, table_name: table } = detail;
+        switch (detail.kind) {
+            case "unique":
+            case "exclude":
+                return {
+                    kind: detail.kind, name, table,
+                    why: detail.kind === "unique"
+                        ? "`.unique()` states one plain column; `db push` leaves this one where it is, and a new database needs its SQL"
+                        : "an EXCLUDE is not part of a table definition; `db push` leaves it where it is, and a new database needs its SQL",
+                    sql: `ALTER TABLE ${quote(schema)}.${quote(table)} ADD CONSTRAINT ${quote(name)} ${detail.definition ?? ""};`
+                };
+            case "unique index":
+                return {
+                    kind: "unique", name, table,
+                    why: "a unique index over several columns; `db push` leaves it where it is. Declare it in the table's `indexes` with `unique: true` for a new database to get one",
+                    sql: `${detail.definition ?? ""};`
+                };
+            case "foreign key":
+                return { kind: "setting", name, table, why: `the foreign key is ${detail.definition ?? ""}; a relation does not state the deferral. \`db push\` leaves it as it is, and a new database gets a key checked at once` };
+            case "identity":
+                return { kind: "setting", name, table, why: "the column is GENERATED ALWAYS, which refuses a given value; `db push` leaves it so, and a new database gets GENERATED BY DEFAULT, which accepts one" };
+            case "domain":
+                return { kind: "setting", name, table, why: `the column is of the domain ${detail.definition ?? ""}, whose rules are not read; \`db push\` leaves it so, and a new database gets the plain type, without them. \`col.custom({ dataType: "${detail.definition ?? ""}" })\` says it` };
+            case "partitioned":
+                return { kind: "setting", name, table, why: `the table is PARTITION BY ${detail.definition ?? ""}; \`db push\` leaves its columns and indexes as they are, and a new database gets a plain table` };
+            case "collation":
+                return { kind: "setting", name, table, why: `the column is COLLATE ${detail.definition ?? ""}; \`db push\` leaves it so, and on a new database it has that one's own, which can change its order and what compares equal` };
+            case "inheritance":
+                return {
+                    kind: "setting", name: "INHERITS", table,
+                    why: (detail.definition === "child" ? `the table inherits from "${name}"` : `"${name}" inherits from the table, whose rows include that one's`) +
+                        "; `db push` leaves its columns and indexes as they are, and a new database gets two plain tables"
+                };
+            case "unlogged":
+                return { kind: "setting", name: "UNLOGGED", table, why: "a crash of the server empties the table; `db push` leaves it so, and a new database gets a logged one" };
+            case "virtual":
+                return { kind: "setting", name, table, why: "the column is computed when it is read; `db push` leaves it so, and a new database stores it" };
+            case "not valid":
+                return { kind: "setting", name, table, why: "the constraint is NOT VALID: rows from before it may break it. `db push` leaves it so, and a new database checks every row" };
+            case "foreign table":
+                return { kind: "setting", name: "FOREIGN TABLE", table, why: "its rows are in another server; no table is written for it, and the API does not serve it" };
+            case "not ours":
+                return { kind: "setting", name: "its name", table, why: "a table whose name starts with `drizzle_` or `rebase_` is taken for a tool's own, and no file is written for it. Rename it if it is yours" };
+        }
+    });
+    const commented = new Map<string, string[]>();
+    for (const { table_name: table, column_name: column } of comments) commented.set(table, [...(commented.get(table) ?? []), column ?? "the table"]);
+    for (const [table, on] of commented) {
+        items.push({ kind: "setting", name: "COMMENT", table, why: `the text is in the file as its description; \`db push\` leaves the COMMENT in this database, and a new one gets none (${on.join(", ")})` });
+    }
+    return items;
 }
 
 /** The left-behind objects' SQL as one reviewable file. */

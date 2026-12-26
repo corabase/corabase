@@ -25,6 +25,7 @@ import path from "path";
 import { composeDatabaseUrl } from "../utils/dev-preflight";
 import { findProjectRoot, readEnvFile } from "../utils/project";
 import { Refusal } from "../utils/refusal";
+import { databaseUrlRefusal } from "../utils/database-url";
 import { resourceEnvSuffix } from "@corabase/types";
 import { branchUrl, databaseNameOf, readActiveBranch } from "./branch-pointer";
 import { readLastDevDocker } from "./last-dev-database";
@@ -225,6 +226,16 @@ export function resolveProjectDatabaseAndBranch(
         env?: Record<string, string | undefined>;
     } = {}
 ): ProjectDatabase {
+    // An empty flag is `--database-url "$STAGING"` with the variable unset. The
+    // command line named a database, and acting on another one is the one thing
+    // that must not follow: `db restore --clean` would empty it.
+    if (typeof options.flagUrl === "string" && options.flagUrl.trim() === "") {
+        throw new Refusal(
+            "--database-url is empty, which is what a variable that is not set leaves. " +
+            "Nothing was run. Leave the flag out to use the project's own database."
+        );
+    }
+
     const envFile = readEnvFile(projectRoot);
     const active = readActiveBranch(projectRoot);
 
@@ -311,6 +322,11 @@ export async function prepareDatabaseEnv(
             + "so the main database is used. `--docker` (or DATABASE_URL in .env) reaches the branch; "
             + "`cora db branch switch --off` clears the switch."
         );
+    }
+
+    if (database.kind === "external") {
+        const refusal = databaseUrlRefusal(database.url, database.source);
+        if (refusal) throw new Refusal(refusal);
     }
 
     if (database.kind === "external" && (database.source === "branch" || database.source === "flag")) {

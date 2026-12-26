@@ -1,5 +1,5 @@
 ---
-sourceHash: 7b8d135a2052885d
+sourceHash: 13cad5ccb54807d6
 title: Escritura de datos
 sidebar_label: Escritura de datos
 description: create, upsert, update y delete con el SDK — operaciones de campo, escrituras condicionales, claves de idempotencia, escrituras por lotes y escritura entre tablas en una sola transacción.
@@ -51,7 +51,7 @@ de `create`, no falla cuando la fila ya existe.
 
 Cuando la fila ya existe, el upsert se comporta como una actualización de esta. Los campos
 que envíe se escriben y los que omita conservan sus valores almacenados; no se restablecen
-a su `defaultValue`. `beforeSave` y `afterSave` reciben `status: "existing"`
+a su valor por defecto. `beforeSave` y `afterSave` reciben `status: "existing"`
 con los valores anteriores, y el historial registra una actualización. Una clave que haga
 referencia a una fila fuera del alcance de `beforeQuery` de quien realiza la llamada devuelve un 404.
 
@@ -65,7 +65,7 @@ cotejar (`.unique()` en la columna, o las columnas de un
 listando los objetivos válidos existentes, en lugar de un error lanzado desde el interior de
 una transacción.
 
-La marca de tiempo `on_create` y el creador `user_on_create` de una fila que ya existía
+La hora de `.onCreateNow()` y el id de `.onCreateUser()` de una fila que ya existía
 permanecen intactos: un conflicto significa que su creación es un hecho del pasado.
 
 #### Conservar la fila almacenada: `where` e `ignoreDuplicates`
@@ -123,12 +123,12 @@ await client.data.posts.update(postId, {
 });
 ```
 
-| Operador | Tipo de propiedad | Significado |
+| Operador | Tipo de columna | Significado |
 |----------|-------------------|-------------|
-| `$inc` | `number` | sumar (negativo para restar) |
-| `$push` | `array` | añadir un valor o cada elemento de un array de valores |
-| `$pull` | `array` | eliminar todas las apariciones de un valor |
-| `$merge` | `map` | fusionar superficialmente (shallow-merge) un objeto |
+| `$inc` | número | sumar (negativo para restar) |
+| `$push` | array | añadir un valor o cada elemento de un array de valores |
+| `$pull` | array | eliminar todas las apariciones de un valor |
+| `$merge` | objeto JSON | fusionar superficialmente (shallow-merge) un objeto |
 
 La razón para utilizarlos es evitar la lectura previa y la condición de carrera que dicha
 lectura introduce. `views = current + 1` implica obtener `current` primero, y dos
@@ -138,16 +138,16 @@ ocurre bajo el bloqueo de la fila.
 
 Exactamente un operador por campo, y solo en una actualización: en una fila que aún no
 existe no hay nada sobre lo que operar, por lo que una operación dentro de `create`,
-`createMany` o `upsert` devuelve un 400. Un operador sobre el tipo de propiedad incorrecto
+`createMany` o `upsert` devuelve un 400. Un operador sobre el tipo de columna incorrecto
 o un `$operator` mal escrito devuelve un 400 indicando el campo, en lugar de escribir
 un documento JSON en la columna.
 
-Una operación responde a la `validation` de la propiedad al igual que un valor, y eso
+Una operación responde a las reglas de `.validate()` de la columna al igual que un valor, y eso
 incluye el valor resultante que produce. `{ stock: { $inc: -1 } }` sobre un campo `stock` con
-`validation: { min: 0 }` tiene éxito mientras el stock sea de al menos 1 y se rechaza
+`.validate({ min: 0 })` tiene éxito mientras el stock sea de al menos 1 y se rechaza
 en 0 con el mismo error 400 (`VALIDATION_CONSTRAINT`) que recibiría `{ stock: -1 }`. Lo
-mismo se aplica a `max`, `moreThan`, `lessThan`, `positive` y `negative`, así como a los
-elementos `min` y `max` de un array tras un `$push` o `$pull`. La comprobación forma
+mismo se aplica a `max`, `moreThan`, `lessThan`, `positive` y `negative`, así como a
+`minItems` y `maxItems` de un array tras un `$push` o `$pull`. La comprobación forma
 parte de la sentencia de actualización, por lo que dos decrementos concurrentes de un
 stock de 1 no pueden completarse con éxito al mismo tiempo, y una actualización rechazada
 no escribe nada.
@@ -328,6 +328,8 @@ const [saved] = await client.data.saves.updateWhere(
     { body, rev: { $inc: 1 } }
 );
 ```
+
+Las filas que quien llama no puede escribir se omiten y no se cuentan, en todas las tablas. Un hook que rechaza una de las filas rechaza toda la petición, y no se escribe nada.
 
 Un filtro sin condiciones se rechaza con `FILTER_REQUIRED` en lugar de ejecutarse (ya que
 afectaría a todas las filas), y un campo que no sea una columna se rechaza de la misma

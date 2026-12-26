@@ -59,6 +59,8 @@ export interface UseRelationSelectorProps<M extends Record<string, any> = any> {
 
 export interface RelationSelectorController {
     items: RelationItem[];
+    /** The search `items` answer. Those of the one before stay while the next is read. */
+    itemsSearch: string;
     isLoading: boolean;
     error: Error | undefined;
     search: (searchString: string) => void;
@@ -68,6 +70,7 @@ export interface RelationSelectorController {
 }
 
 const DEFAULT_PAGE_SIZE = 10;
+const NO_ITEMS: RelationItem[] = [];
 
 /**
  * Hook to manage relation selection with data fetching from Corabase data source
@@ -91,7 +94,12 @@ export function useRelationSelector<M extends Record<string, any> = any>(
     // Held by content, not identity: callers write it inline.
     const stableFixedFilter = useStableFilterValues(fixedFilter);
 
-    const [items, setItems] = useState<RelationItem[]>([]);
+    // The options, and what they were read for. Those of a search stay while
+    // the next one is read; those of another path or filter are not this
+    // field's to pick, not while it is read and not when that fails.
+    const [read, setRead] = useState({ path, filter: stableFixedFilter, search: "", items: NO_ITEMS });
+    const isRead = read.path === path && read.filter === stableFixedFilter;
+    const items = isRead ? read.items : NO_ITEMS;
     const [isLoading, setIsLoading] = useState(false);
     const isLoadingRef = useRef(false);
     const [error, setError] = useState<Error | undefined>();
@@ -198,7 +206,12 @@ export function useRelationSelector<M extends Record<string, any> = any>(
             onChange: (state) => {
                 if (state.rows) {
                     hasLoadedRef.current = true;
-                    setItems((state.rows as AdminRow<M>[]).map((e) => entityToRelationItem(e)));
+                    setRead({
+                        path,
+                        filter: stableFixedFilter,
+                        search: currentSearch,
+                        items: (state.rows as AdminRow<M>[]).map((e) => entityToRelationItem(e))
+                    });
                     setHasMore(!state.complete && !state.error);
                 }
                 if (state.error) {
@@ -265,14 +278,15 @@ export function useRelationSelector<M extends Record<string, any> = any>(
 
     return useMemo(() => ({
         items,
+        itemsSearch: read.search,
         // Enabled but not answered yet still counts as loading, so the frame
         // between opening the picker and the request starting shows a spinner
-        // rather than "no results".
-        isLoading: isLoading || (enabled && !hasLoadedRef.current),
+        // rather than "no results". So does the frame after the filter changed.
+        isLoading: isLoading || (enabled && (!hasLoadedRef.current || (!isRead && !error))),
         error,
         search,
         loadMore,
         hasMore,
         entityToRelationItem
-    }), [items, isLoading, error, search, loadMore, hasMore, entityToRelationItem, enabled]);
+    }), [items, read.search, isLoading, error, search, loadMore, hasMore, entityToRelationItem, enabled, isRead]);
 }

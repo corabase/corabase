@@ -1,5 +1,5 @@
 ---
-sourceHash: 8081b7a5956221ea
+sourceHash: 602756e0c7ae376f
 title: SDK tipado — Primeros pasos
 sidebar_label: Primeros pasos
 description: Instala y configura el SDK tipado de Corabase para interactuar con tu backend desde cualquier aplicación JavaScript o TypeScript.
@@ -27,8 +27,8 @@ pnpm add @corabase/client
 
 `cora dev` deduce un puerto libre a partir de la ruta del proyecto en lugar de usar uno
 fijo, por lo que debes **leer `baseUrl` de la URL que imprimió**; no hay un puerto
-que todos los proyectos compartan. En un frontend de Vite, ese es el `VITE_API_URL` que el scaffold
-escribe en `.env`; en un script, una variable de entorno propia.
+que todos los proyectos compartan. En un frontend de Vite que arranca `cora dev`, es `VITE_API_URL`,
+que define `cora dev` (déjala vacía en `.env`); en un script, una variable de entorno propia.
 
 ```typescript
 import { createCorabaseClient } from "@corabase/client";
@@ -120,7 +120,13 @@ Una clave de columna que *tú* escribiste es tu clave, cualquiera que sea su for
 
 ## Ejemplo rápido
 
+La API responde 401 a quien no ha iniciado sesión, salvo que el servidor se ejecute con
+`AUTH_REQUIRE=false`. Inicia sesión primero. Un script en un servidor tuyo pasa en su lugar la clave de
+servicio como `token`, que nunca debe llegar a un navegador.
+
 ```typescript
+await client.auth.signInWithEmail(email, password);
+
 // Create
 const product = await client.data.products.create({
     name: "Camera",

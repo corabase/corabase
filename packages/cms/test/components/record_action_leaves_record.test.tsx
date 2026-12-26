@@ -14,7 +14,7 @@ import type { AdminCollection, RowAction } from "@corabase/cms-types";
  * handed. The record's overflow menu handed it the form's `navigateBack` —
  * which every layout wires to "leave the edit view for this record's detail
  * view". So deleting a record from its own menu left the split, the side panel
- * or the dialog open on a record that no longer existed ("Entity not found",
+ * or the dialog open on a record that no longer existed ("Record not found",
  * or with realtime off a stale, editable form). Only full screen was
  * special-cased in the action.
  */
@@ -80,10 +80,16 @@ import { DetailViewBinding } from "../../src/components/DetailViewBinding";
 import { UrlContext } from "../../src/hooks/navigation/contexts/UrlContext";
 import { fakeAuthController, fakeUser } from "../helpers/fakes";
 
+/** The context each run of the action below was given. */
+const contexts: Parameters<RowAction["onClick"]>[0]["context"][] = [];
+
 const archive: RowAction = {
     key: "archive",
     name: "Archive",
-    onClick: ({ navigateBack }) => navigateBack?.()
+    onClick: ({ navigateBack, context }) => {
+        contexts.push(context);
+        navigateBack?.();
+    }
 };
 
 const collection: AdminCollection = {
@@ -112,20 +118,20 @@ function renderRecord(layout: "split" | "side_panel", props: { onCloseRequest?: 
         ? <EditViewBinding
             path="posts"
             collection={collection}
-            entityId="7"
+            rowId="7"
             layout={layout}
             parentCollectionSlugs={[]}
-            parentEntityIds={[]}
+            parentRowIds={[]}
             {...props}/>
         // The read-only view had no record actions at all: a collection opened
         // on its detail view could run them only from the edit form.
         : <DetailViewBinding
             path="posts"
             collection={collection}
-            entityId="7"
+            rowId="7"
             layout={layout}
             parentCollectionSlugs={[]}
-            parentEntityIds={[]}
+            parentRowIds={[]}
             onCloseRequest={props.onCloseRequest}/>;
     return render(
         <CorabaseI18nProvider locale="en">
@@ -174,6 +180,19 @@ describe("a record action that navigates back", () => {
         expect(sideDialogClose).toHaveBeenCalledTimes(1);
         expect(sideDialogClose).toHaveBeenCalledWith(true);
         expect(navigateBack).not.toHaveBeenCalled();
+    });
+});
+
+describe("a record action's context", () => {
+
+    // The row menu hands an action the panel's own context; the record's menu
+    // handed it the app's, which has no router, and Copy threw.
+    it.each(["edit", "detail"] as const)("has the panel's controllers, on the %s view", (view) => {
+        contexts.length = 0;
+        renderRecord("side_panel", {}, view);
+        fireEvent.click(screen.getByText("Archive"));
+        expect(contexts).toHaveLength(1);
+        expect(contexts[0]?.urlController).toBe(urlController);
     });
 });
 

@@ -55,7 +55,9 @@ import type { DataDriver } from "@corabase/types";
 import { isSQLAdmin } from "@corabase/types";
 import { revokeInternalTableSql, firstSqlRow } from "@corabase/common";
 import { logger } from "../utils/logger.js";
-import { createDdlBootstrapper, provisioningExec } from "../boot/ddl-bootstrap.js";
+import { timerDelay } from "../utils/timer-delay.js";
+import { createDdlBootstrapper, provisioningExec, type SqlExec } from "../boot/ddl-bootstrap.js";
+import { leavesUnanswered } from "../cron/database-away.js";
 import { MemoryRateLimitStore, type RateLimitDecision, type RateLimitStore } from "./rate-limit-store.js";
 
 const SCHEMA = "cora";
@@ -64,6 +66,9 @@ const TABLE = `${SCHEMA}.${TABLE_NAME}`;
 
 /** How often expired buckets are deleted. */
 const DEFAULT_SWEEP_MS = 5 * 60 * 1000;
+
+/** How long to count locally before asking a database that did not answer for the table again. */
+const ASK_AGAIN_MS = 5_000;
 
 export interface SqlRateLimitStoreOptions {
     /** How often to delete expired buckets. Defaults to 5 minutes. */
@@ -118,12 +123,20 @@ export function createSqlRateLimitStore(
         options.provision
     );
 
-    const ddl = createDdlBootstrapper(exec, "rate-limit-store");
+    /** Whether a statement of the preparation under way got no answer, which says nothing about the table. */
+    let unanswered = false;
+    const preparing: SqlExec = (sqlText, execOptions) => exec(sqlText, execOptions).catch((error: unknown) => {
+        if (leavesUnanswered(error)) unanswered = true;
+        throw error;
+    });
+    const ddl = createDdlBootstrapper(preparing, "rate-limit-store");
     const now = options.now ?? Date.now;
     const sweepMs = options.sweepMs ?? DEFAULT_SWEEP_MS;
 
     let sweepTimer: ReturnType<typeof setInterval> | undefined;
     let ready: Promise<boolean> | undefined;
+    /** When to prepare the table again, after a time the database did not answer. */
+    let askAgainAt = Number.POSITIVE_INFINITY;
 
     /**
      * Where a hit is counted when the shared count cannot be: this process's
@@ -144,7 +157,10 @@ export function createSqlRateLimitStore(
      *
      * The result is cached even on failure: a store that cannot create its table
      * must not retry the DDL on every request, which would turn one broken
-     * permission into a per-request query storm.
+     * permission into a per-request query storm. A database that could not be
+     * asked, or not just then, refused nothing: it is asked again
+     * after {@link ASK_AGAIN_MS}, or one lost connection would leave this
+     * process counting on its own for as long as it lives.
      *
      * Readiness is decided by reading the table, never by the DDL not throwing —
      * `ensureObject` routes through `step`, which logs a failure and returns
@@ -153,7 +169,9 @@ export function createSqlRateLimitStore(
      * per-request error path instead of the one-time fallback.
      */
     async function ensureReady(): Promise<boolean> {
-        if (!ready) {
+        if (!ready || now() >= askAgainAt) {
+            askAgainAt = Number.POSITIVE_INFINITY;
+            unanswered = false;
             ready = (async () => {
                 try {
                     await ddl.ensureObject("Creating schema cora", "CREATE SCHEMA IF NOT EXISTS cora");
@@ -182,7 +200,12 @@ export function createSqlRateLimitStore(
                     const readable = await ddl.isReadable(TABLE);
                     if (readable) {
                         await ddl.step("Revoking end-user access to rate_limit_hits", () =>
-                            exec(revokeInternalTableSql(SCHEMA, TABLE_NAME)));
+                            preparing(revokeInternalTableSql(SCHEMA, TABLE_NAME)));
+                    } else if (unanswered) {
+                        logger.warn(
+                            "[rate-limit] The database could not be asked for the shared rate-limit table. Counting " +
+                            "in this process's memory until it can."
+                        );
                     } else if (options.provision === false) {
                         logger.error(
                             `[rate-limit] ${TABLE} does not exist, and this backend changes nothing in its ` +
@@ -195,6 +218,7 @@ export function createSqlRateLimitStore(
                             "kept in this process's memory. Every replica will enforce the limit independently."
                         );
                     }
+                    if (unanswered) askAgainAt = now() + ASK_AGAIN_MS;
                     return readable;
                 } catch (err) {
                     logger.error(
@@ -220,7 +244,7 @@ export function createSqlRateLimitStore(
                     error: err instanceof Error ? err.message : String(err)
                 });
             });
-        }, sweepMs);
+        }, timerDelay(sweepMs));
         // Never hold a process open for a garbage collection.
         sweepTimer.unref?.();
     }
@@ -241,9 +265,6 @@ export function createSqlRateLimitStore(
             const at = now();
             const bucket = Math.floor(at / windowMs);
             const elapsed = at - bucket * windowMs;
-            // How much of the previous window is still in view. 1 at the instant
-            // of rollover, 0 by the end of this one.
-            const carry = 1 - elapsed / windowMs;
             const expiresAt = new Date((bucket + 2) * windowMs).toISOString();
 
             let current: number;
@@ -272,9 +293,14 @@ export function createSqlRateLimitStore(
                 return countLocally(key, windowMs, limit);
             }
 
-            const estimate = current + previous * carry;
+            // How far the estimate is over the limit, times the window: the
+            // previous window counts by how much of it is still in view, all
+            // of it at the instant of rollover and nothing by the end of this
+            // one. In whole numbers, so that a caller back at the very
+            // millisecond it was told is not refused over a rounding error.
+            const over = (current - limit) * windowMs + previous * (windowMs - elapsed);
 
-            if (estimate > limit) {
+            if (over > 0) {
                 // Give back the hit this request was charged, so the store agrees
                 // with MemoryRateLimitStore about what a denial costs.
                 void exec(
@@ -285,16 +311,13 @@ export function createSqlRateLimitStore(
                 return {
                     allowed: false,
                     remaining: 0,
-                    // When the oldest thing still counted against this caller
-                    // leaves the window. With a bucketed window that is the end
-                    // of the current bucket.
-                    retryAfterMs: Math.max(0, (bucket + 1) * windowMs - at)
+                    retryAfterMs: untilAdmitted({ hits: current - 1, previous, limit, windowMs, elapsed })
                 };
             }
 
             return {
                 allowed: true,
-                remaining: Math.max(0, Math.floor(limit - estimate)),
+                remaining: Math.max(0, Math.floor(-over / windowMs)),
                 retryAfterMs: 0
             };
         },
@@ -306,6 +329,29 @@ export function createSqlRateLimitStore(
             local = undefined;
         }
     };
+}
+
+/**
+ * How long until a refused caller's next hit is within the limit, if nothing
+ * else is counted meanwhile. `hits` is this window's count without the refused
+ * one.
+ */
+function untilAdmitted({ hits, previous, limit, windowMs, elapsed }: {
+    hits: number;
+    previous: number;
+    limit: number;
+    windowMs: number;
+    elapsed: number;
+}): number {
+    // Nothing is ever allowed, so no wait is long enough; say a whole window.
+    if (limit < 1) return windowMs;
+    // When, in a window, `count` hits of the one before have faded to `room`.
+    const fadedAt = (count: number, room: number): number => windowMs - Math.floor(room * windowMs / count);
+    // Room in this window's own count: the previous one is what is in the way,
+    // and it is gone by the end of this one at the latest.
+    if (hits + 1 <= limit) return fadedAt(previous, limit - 1 - hits) - elapsed;
+    // None: this window has to close, and then fade in its turn.
+    return windowMs - elapsed + fadedAt(hits, limit - 1);
 }
 
 /**

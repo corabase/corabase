@@ -1,5 +1,5 @@
 ---
-sourceHash: f133c70fe687a076
+sourceHash: d707c0e47d2abc99
 title: Der Remote-MCP-Endpunkt
 sidebar_label: Remote-MCP-Endpunkt
 description: Stellen Sie MCP von einem bereitgestellten Backend unter /mcp bereit, sodass Nutzer Ihrer App Claude oder Cursor in ihrem eigenen Namen verbinden können – OAuth mit Zustimmungsbildschirm, siebzehn Tools unter drei Scopes, jeder Aufruf unter deren eigener Row-Level Security.
@@ -91,20 +91,7 @@ mit Hinweisen, wie man es einschaltet.
 
 ## Was eine Verbindung erhält
 
-- **OAuth mit einem Zustimmungsbildschirm.** Ein Client findet den Autorisierungsserver
-  über `/.well-known/oauth-protected-resource`, registriert sich selbst (dynamische
-  Registrierung ist standardmäßig aktiviert; `CORABASE_MCP_OPEN_REGISTRATION=false` beschränkt sie
-  auf von Ihnen registrierte Clients) und leitet die Person zu einem Zustimmungsbildschirm weiter, der sie
-  über Ihr bestehendes `/auth/login` anmeldet. Ein Konto mit einem zweiten Faktor
-  wird dann über die bestehenden `/auth/mfa/challenge`-Routen nach seinem Authenticator-Code
-  oder einem Wiederherstellungscode gefragt. Wenn das eigene Frontend Ihrer App
-  eine Sitzung im selben Browser hält, bietet der Bildschirm dieses Konto an, und
-  „Zulassen“ stimmt in dessen Namen ohne Passwort zu; so verbindet sich jemand, der sich nur
-  mit Google, GitHub oder einem E-Mail-Link anmeldet. Andernfalls erfolgt die Anmeldung mit einem
-  Passwort, und wer keines hat, legt zuerst über `/auth/forgot-password` eines fest
-  („Passwort vergessen“ Ihrer App); der Bildschirm weist darauf hin. Er nennt auch den Host, an den der Autorisierungscode gesendet
-  wird, und weist darauf hin, dass dieser Host nicht verifiziert ist: Jeder kann einen Client unter
-  beliebigem Namen registrieren, daher ist der Host der Teil, den eine Person überprüfen kann.
+- **OAuth mit einem Zustimmungsbildschirm.** Ein Client findet den Autorisierungsserver über `/.well-known/oauth-protected-resource`, registriert sich selbst (dynamische Registrierung ist standardmäßig aktiviert; `CORABASE_MCP_OPEN_REGISTRATION=false` beschränkt sie auf von Ihnen registrierte Clients) und leitet die Person zu einem Zustimmungsbildschirm weiter, der sie über Ihr bestehendes `/auth/login` anmeldet. Ein Konto mit einem zweiten Faktor wird dann über die bestehenden `/auth/mfa/challenge`-Routen nach seinem Authenticator-Code oder einem Wiederherstellungscode gefragt, auch wenn die Sitzung der App in diesem Browser ohne einen begonnen wurde. Wenn das eigene Frontend Ihrer App eine Sitzung im selben Browser hält, bietet der Bildschirm dieses Konto an, und „Zulassen“ stimmt in dessen Namen ohne Passwort zu; so verbindet sich jemand, der sich nur mit Google, GitHub oder einem E-Mail-Link anmeldet. Andernfalls erfolgt die Anmeldung mit einem Passwort, und wer keines hat, legt zuerst über `/auth/forgot-password` eines fest („Passwort vergessen“ Ihrer App); der Bildschirm weist darauf hin. Er sagt auch, dass es genügt, sich in diesem Browser in Ihrer App anzumelden und die Seite neu zu laden. Er nennt auch den Host, an den der Autorisierungscode gesendet wird, und weist darauf hin, dass dieser Host nicht verifiziert ist: Jeder kann einen Client unter beliebigem Namen registrieren, daher ist der Host der Teil, den eine Person überprüfen kann.
 - **Siebzehn Tools, drei Scopes.** Dieselben [Scopes](/docs/backend/roles-and-scopes/),
   die alle Anmeldeinformationen verwenden. `data:read` bietet `list_tables`, `describe_table`,
   `query_table`, `count_rows`, `aggregate_rows`, `get_row`, die drei Ansichten
@@ -170,25 +157,7 @@ mit Hinweisen, wie man es einschaltet.
   verhalten sich so wie auf einem `show_table`-Bildschirm. Dem Modell wird mitgeteilt, was geändert wurde. Es liest die Zeilen, die jedes Tool zurückgibt, nicht die Deskriptoren, mit denen
   die Ansicht zeichnet. Ein Client ohne MCP Apps, wie Claude Code oder Cursor, zeigt nichts an,
   und das Modell liest dieselben Zeilen, die es auch von `query_table` erhalten würde.
-- **Experimentell: Im Projekt gespeicherte Apps.** `save_app` speichert eine App, die das
-  Modell mit `show_app` erstellt hat, sodass sie erneut geöffnet werden kann: Es kompiliert den Code wie
-  `show_app` und speichert ihn mit `title`, `tables` und
-  `visibility`, was `personal` (ihr Eigentümer, der Standardwert), `roles` (jeder,
-  der eine ihrer `roles` besitzt) oder `team` (jeder, der sich anmeldet) sein kann. Das Speichern für
-  mehr als sich selbst erfordert die Admin-Rolle, da eine geteilte App Code ist, den eine KI
-  geschrieben hat und der für andere Personen ausgeführt wird. Nur ihr Eigentümer oder ein Admin kann eine solche App ersetzen
-  (`id`) oder löschen, und eine Person kann höchstens 200 speichern. `list_apps` listet
-  die Apps auf, die der Aufrufer öffnen darf, `open_app` öffnet eine wie `show_app`, und
-  `delete_app` entfernt eine. Eine App zu sehen bedeutet nicht, Zugriff auf deren Daten zu haben: Eine geöffnete
-  App liest und schreibt über die oben genannten Tools, als die Person, die sie öffnet, unter
-  deren RLS. Die Apps befinden sich in `cora.saved_apps`, das das Backend beim
-  ersten Zugriff eines Tools erstellt und keinem Endbenutzer gewährt.
-  Das Admin-Panel öffnet dieselben Apps: Fügen Sie `savedAppsView` aus
-  `@corabase/cms` zu Ihren `views` hinzu. Es führt eine App in einem Iframe aus, der
-  ohne `allow-same-origin` und ohne eigenes Netzwerk sandboxed ist, und leitet deren
-  Tool-Aufrufe an `POST /api/admin/apps/mcp` weiter – dieselben Tools für die Sitzung des Admin-Panels,
-  die unabhängig davon gemountet wird, ob
-  `CORABASE_MCP_ENABLED` gesetzt ist oder nicht. Die Namen und Formen der Tools können sich noch ändern.
+- **Experimentell: Im Projekt gespeicherte Apps.** `save_app` speichert eine App, die das Modell mit `show_app` erstellt hat, sodass sie erneut geöffnet werden kann: Es kompiliert den Code wie `show_app` und speichert ihn mit `title`, `tables` und `visibility`, was `personal` (ihr Eigentümer, der Standardwert), `roles` (jeder, der eine ihrer `roles` besitzt) oder `team` (jeder, der sich anmeldet) sein kann. Das Speichern für mehr als sich selbst erfordert die Admin-Rolle, da eine geteilte App Code ist, den eine KI geschrieben hat und der für andere Personen ausgeführt wird. Nur ihr Eigentümer oder ein Admin kann eine solche App ersetzen (`id`) oder löschen, und eine Person kann höchstens 200 speichern. `list_apps` listet die Apps auf, die der Aufrufer öffnen darf, `open_app` öffnet eine wie `show_app`, und `delete_app` entfernt eine. Eine App zu sehen bedeutet nicht, Zugriff auf deren Daten zu haben: Eine geöffnete App liest und schreibt über die oben genannten Tools, als die Person, die sie öffnet, unter deren RLS. Die Apps befinden sich in `cora.saved_apps`, das das Backend beim ersten Zugriff eines Tools erstellt und keinem Endbenutzer gewährt. Das Admin-Panel öffnet dieselben Apps: Fügen Sie `savedAppsView` aus `@corabase/cms` zu Ihren `views` hinzu. Es führt eine App in einem Iframe aus, der ohne `allow-same-origin` sandboxed ist, dessen Richtlinie jede Netzwerkanfrage ablehnt und der kein WebRTC hat, und schließt eine App, die eine andere Website zu öffnen versucht. Ein Chromium-basierter Browser löst die in diesem Versuch genannten Hosts, höchstens 200, noch auf, bevor er sie ablehnt. Die Ansicht leitet die Tool-Aufrufe der App an `POST /api/admin/apps/mcp` weiter – dieselben Tools für die Sitzung des Admin-Panels, die unabhängig davon gemountet wird, ob `CORABASE_MCP_ENABLED` gesetzt ist oder nicht. Die Namen und Formen der Tools können sich noch ändern.
 - **Vor 0.24 erteilte Berechtigungen behalten ihren Umfang.** `mcp:read` wird bei
   gespeicherten Berechtigungen und bereits ausgestellten Tokens als `data:read` und `mcp:write` als
   `data:write data:delete` interpretiert.
@@ -198,8 +167,8 @@ mit Hinweisen, wie man es einschaltet.
   [persönlicher Key](/docs/backend/api-keys/#personal-keys) als sein Eigentümer, ein Service-Key
   als `api-key:<id>`.
 - **Das Vokabular des SDKs, die Antworten von REST.** Die Tools akzeptieren dieselben Parameter wie das SDK –
-  `where` (`{"status": ["==", "paid"]}`), `orderBy` (`["created_at", "desc"]` oder
-  `"created_at:desc"`), `limit`, `offset`, `searchString` und `data` für
+  `where` (`{"status": ["==", "paid"]}`), `orderBy` (`["createdAt", "desc"]` oder
+  `"createdAt:desc"`), `limit`, `offset`, `searchString` und `data` für
   Schreibvorgänge – und lesen über den Pfad von `GET /api/data/<table>`, sodass eine Zeile so
   zurückgegeben wird, wie REST sie ausliefert (ISO-Daten, ein `belongsTo` als dessen Fremdschlüssel, z. B.
   `authorId`), und in einem Update unverändert zurückgesendet werden kann. `query_table`
@@ -239,9 +208,7 @@ Tokens stoppt einen verbundenen Client sofort mit einem 401. Eine Herabstufung v
 nächsten Tool-Aufruf. Jeder Refresh führt dieselben Prüfungen durch und lehnt eine solche Berechtigung
 dauerhaft ab. Eine Gastsitzung kann überhaupt keine Zustimmung erteilen.
 
-Eine Einschränkung: Das Trennen eines Clients (`DELETE /api/oauth/grants/:clientId`, mit der
-eigenen Sitzung der Person) widerruft dessen Refresh-Tokens sofort, aber ein bereits ausgestelltes Access-Token
-funktioniert weiterhin, bis es abläuft (innerhalb einer Stunde).
+Eine Einschränkung: Das Trennen eines Clients (`DELETE /api/oauth/grants/:clientId`, mit der eigenen Sitzung der Person) widerruft dessen Refresh-Tokens und jede laufende Anmeldung sofort, aber ein bereits ausgestelltes Access-Token funktioniert weiterhin, bis es abläuft (innerhalb einer Stunde). Wird derselbe Client erneut mit weniger Zugriff zugelassen, endet der weitergehende Zugriff, den er hatte.
 
 ## Ihre eigenen Tools
 
@@ -271,7 +238,7 @@ createCorabaseBackend({
             description: "Orders not yet shipped, oldest first. Optionally for one customer.",
             inputSchema: {
                 type: "object",
-                properties: { customer_id: { type: "string" } },
+                properties: { customerId: { type: "string" } },
                 additionalProperties: false
             },
             requiredScope: "data:read",
@@ -280,9 +247,9 @@ createCorabaseBackend({
                 // The caller's own driver: every query runs as them, under their RLS.
                 const db = await mcpCallerDriver(ctx);
                 const filter: FilterValues<string> = { status: ["==", "open"] };
-                if (args.customer_id) filter.customer_id = ["==", args.customer_id];
-                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "created_at", order: "asc", limit: 100 });
-                if (rows.length === 0 && args.customer_id) throw new McpToolError("That customer has no open orders.");
+                if (args.customerId) filter.customerId = ["==", args.customerId];
+                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "createdAt", order: "asc", limit: 100 });
+                if (rows.length === 0 && args.customerId) throw new McpToolError("That customer has no open orders.");
                 return { orders: rows };
             }
         }]

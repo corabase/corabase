@@ -487,8 +487,9 @@ code: await currentCode(h.totpSecret) }, await session("h1-verify"))
 
         it("allows the first enrolment on an account with no factor", async () => {
             const h = createHarness({ uid: "h1-first" });
+            (verifyPassword as jest.Mock).mockResolvedValue(true);
 
-            const res = await h.app.request("/auth/mfa/enroll", post({}, await session("h1-first")));
+            const res = await h.app.request("/auth/mfa/enroll", post({ password: "correct-horse" }, await session("h1-first")));
 
             expect(res.status).toBe(201);
             expect(h.state.createdFactors).toBe(1);

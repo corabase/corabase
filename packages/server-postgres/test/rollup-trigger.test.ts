@@ -151,6 +151,39 @@ describe("rollups are kept by the database", () => {
         await db.exec("INSERT INTO public.orders (id, customer_id) VALUES (12, 1)");
     });
 
+    // 0.43 locked the parent FOR UPDATE and kept the same totals. Recomputing
+    // them would lock the child table on the first boot after the upgrade.
+    it("replaces the function 0.43 installed without recomputing what it kept", async () => {
+        const client = queryable(db);
+        await ensureTables(client, shop());
+        const { rows } = await db.query<{ name: string; definition: string; comment: string }>(
+            "SELECT p.proname AS name, pg_get_functiondef(p.oid) AS definition, obj_description(p.oid, 'pg_proc') AS comment FROM pg_proc p " +
+            "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'cora' AND starts_with(p.proname, 'rollup_') ORDER BY 1"
+        );
+        // The hashes 0.43.1 wrote for these three.
+        const hashes: Record<string, string> = {
+            rollup_customers_order_count: "95e01ff4e7d8d7c2",
+            rollup_customers_lifetime_value: "1dfef56b23b01de9",
+            rollup_customers_last_order_at: "946ee20f4c39ff04"
+        };
+        for (const row of rows) {
+            await db.exec(row.definition.replaceAll("FOR NO KEY UPDATE", "FOR UPDATE"));
+            const comment = row.comment.replace(/"hash":"[0-9a-f]+"/, `"hash":"${hashes[row.name]}"`);
+            await db.exec(`COMMENT ON FUNCTION cora.${row.name}() IS '${comment.replaceAll("'", "''")}'`);
+        }
+
+        const upgrade = await ensureTables(client, shop());
+        expect(upgrade.failures).toEqual([]);
+        expect(new Set(upgrade.actions.map(a => a.kind))).toEqual(new Set(["create-function"]));
+        const after = await db.query<{ definition: string }>(
+            "SELECT pg_get_functiondef(p.oid) AS definition FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace " +
+            "WHERE n.nspname = 'cora' AND starts_with(p.proname, 'rollup_')"
+        );
+        expect(after.rows).toHaveLength(3);
+        for (const row of after.rows) expect(row.definition).toContain("FOR NO KEY UPDATE");
+        expect(planTableSchemaEnsure(shop(), await readExistingSchema(client, ["public"])).actions).toEqual([]);
+    });
+
     it("writes the parent for a caller who may only insert the child", async () => {
         await ensureTables(queryable(db), shop());
         await db.exec("INSERT INTO public.customers (id) VALUES (1)");
@@ -189,6 +222,35 @@ describe("rollups are kept by the database", () => {
         expect(rows).toEqual([{ member_count: 1 }]);
     });
 
+    it("finds the parent by a sourceKey, whether it is given by SQL name or by key", async () => {
+        const team = defineTable("team", {
+            columns: {
+                id: col.integer().primaryKey(),
+                // Each stored under the other's key.
+                code: col.text("label").notNull().unique(),
+                label: col.text("code"),
+                motto: col.text("motto_text").unique(),
+                byCode: col.integer("by_code").notNull().rollup("coded", { count: true }),
+                byMotto: col.integer("by_motto").notNull().rollup("mottoed", { count: true })
+            },
+            relations: {
+                coded: rel.hasMany(() => person, { foreignKey: "team_code", sourceKey: "label" }),
+                mottoed: rel.hasMany(() => person, { foreignKey: "team_motto", sourceKey: "motto" })
+            },
+            rls: "admin-only"
+        });
+        const person = defineTable("person", {
+            columns: { id: col.integer().primaryKey(), teamCode: col.text(), teamMotto: col.text() },
+            rls: "admin-only"
+        });
+        expect((await ensureTables(queryable(db), compileSchema([team, person]))).failures).toEqual([]);
+        await db.exec(`
+            INSERT INTO team (id, label, code, motto_text) VALUES (1, 'c1', 'c2', 'm1'), (2, 'c2', 'c1', 'm2');
+            INSERT INTO person VALUES (1, 'c1', 'm1'), (2, 'c1', 'm2'), (3, 'c2', 'm2');`);
+        expect((await db.query("SELECT id, by_code, by_motto FROM team ORDER BY id")).rows)
+            .toEqual([{ id: 1, by_code: 2, by_motto: 1 }, { id: 2, by_code: 1, by_motto: 2 }]);
+    });
+
     it("writes the same statements into triggers.sql, which a replay applies cleanly", async () => {
         const ddl = generatePostgresTriggersDdl(shop());
         expect(ddl).toContain("CREATE OR REPLACE FUNCTION cora.rollup_customers_order_count() RETURNS trigger");
@@ -198,6 +260,30 @@ describe("rollups are kept by the database", () => {
         await db.exec(ddl);
         const again = planTableSchemaEnsure(shop(), await readExistingSchema(queryable(db), ["public"]));
         expect(again.actions).toEqual([]);
+    });
+
+    it("introspects the `where` by the keys the child gets, not the ones it was declared with", async () => {
+        const team = defineTable("team", {
+            columns: {
+                id: col.integer().primaryKey(),
+                adults: col.integer().notNull().rollup("people", { count: true, where: policy.and(
+                    policy.compare(policy.field("firstName"), "neq", policy.literal("ghost")), policy.raw("{years} >= 18")
+                ) })
+            },
+            relations: { people: rel.hasMany(() => person) },
+            rls: "admin-only"
+        });
+        const person = defineTable("person", {
+            columns: { id: col.integer().primaryKey(), firstName: col.text("first_nm"), years: col.integer("age_y") },
+            relations: { team: rel.belongsTo(() => team) },
+            rls: "admin-only"
+        });
+        await ensureTables(queryable(db), compileSchema([team, person]));
+        const metadata = await readSchemaMetadata(queryable(db), "public", { forGeneration: true });
+        const read = describeTables(metadata, { purpose: "generate" }).tables;
+        expect(read.find(table => table.table === "team")?.columns.find(column => column.key === "adults")?.rollup?.where).toEqual(policy.and(
+            policy.compare(policy.field("firstNm"), "neq", policy.literal("ghost")), policy.raw("{ageY} >= 18")
+        ));
     });
 
     it("introspects as the rollup, prints `.rollup()`, and leaves its triggers out of the left-behind report", async () => {

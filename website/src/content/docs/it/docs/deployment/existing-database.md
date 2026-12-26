@@ -1,5 +1,5 @@
 ---
-sourceHash: 2346803487d40c4a
+sourceHash: fb029dec63827066
 title: Esecuzione su un database esistente o condiviso
 sidebar_label: Database esistente o condiviso
 description: Esegui Corabase su un database PostgreSQL di cui non è proprietario — un cluster condiviso con altre app, un secondo progetto Corabase, Supabase o un database bloccato da un DBA — con le impostazioni RLS, cora doctor --database e cora db request-role migrate.
@@ -125,6 +125,10 @@ del driver, che accetta le medesime impostazioni. `policyTarget`, `adminPolicies
 CLI non può leggere il codice del driver, pertanto impostali nella dichiarazione o
 nell'ambiente. Un avvio che li trova unicamente nel codice del driver rifiuterà di
 partire.
+
+Con `grants: "schema"`, il ruolo delle richieste raggiunge anche le tabelle che non hai dichiarato, partizioni comprese, e Corabase non scrive su di esse alcuna sicurezza a livello di riga. Nessuna rotta dell'API le serve, ma l'SQL eseguito come chiamante (`getSql`) le legge. Attiva tu la sicurezza a livello di riga su di esse, o usa `grants: "managed"`.
+
+Se due backend condividono un database e dichiarano la stessa tabella con regole diverse, decide l'ultimo ad avviarsi. Per mantenere una policy scritta da Corabase che non è più nelle tue regole, toglile il contrassegno con `COMMENT ON POLICY <policy> ON <table> IS NULL`: da quel momento è tua, e Corabase non la tocca.
 
 All'avvio, la riga che riporta il modo in cui le richieste sono isolate elenca ogni
 impostazione non impostata sul valore predefinito. Un'impostazione che delega un compito

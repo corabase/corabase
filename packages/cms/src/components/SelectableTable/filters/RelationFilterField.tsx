@@ -2,8 +2,10 @@ import React, { useId, useMemo, useState } from "react";
 import { VirtualTableWhereFilterOp } from "@corabase/ui";
 import { Relation, RowRelation } from "@corabase/cms-types";
 import { Checkbox, Label, Select, SelectItem } from "@corabase/ui";
+import { useTranslation } from "@corabase/app";
 import { RelationSelector } from "../../RelationSelector";
 import { isNullFilterOperator, nullFilterOperatorFor, valueOperatorFor } from "./null_filter";
+import { filterOperatorLabel } from "./operator_labels";
 
 /** Whether an authored relation yields many rows. Derived from its kind. */
 function relationCardinality(relation: { kind?: string; cardinality?: string } | undefined): "one" | "many" | undefined {
@@ -30,20 +32,8 @@ interface RelationFilterFieldProps {
     operators?: readonly VirtualTableWhereFilterOp[];
 }
 
-const operationLabels = {
-    "==": "==",
-    "!=": "!=",
-    ">": ">",
-    "<": "<",
-    ">=": ">=",
-    "<=": "<=",
-    in: "In",
-    "not-in": "Not in",
-    "array-contains": "Contains",
-    "array-contains-any": "Contains Any",
-    "is-null": "Is empty",
-    "is-not-null": "Is not empty"
-};
+/** A link that is not there is empty, not null. */
+const LABEL_KEYS = { "is-null": "filter_op_is_empty", "is-not-null": "filter_op_is_not_empty" };
 
 const multipleSelectOperations = ["array-contains-any", "in", "not-in"];
 
@@ -69,9 +59,9 @@ const multipleSelectOperations = ["array-contains-any", "in", "not-in"];
  * compiles to a comparison on a scalar foreign key, and `@>` against one is a
  * type error rather than an empty result.
  */
-const RELATION_OPERATIONS: (keyof typeof operationLabels)[] =
+const RELATION_OPERATIONS: VirtualTableWhereFilterOp[] =
     ["==", "!=", ">", "<", ">=", "<=", "in", "not-in", "is-null", "is-not-null"];
-const LIST_ONLY_OPERATIONS: (keyof typeof operationLabels)[] =
+const LIST_ONLY_OPERATIONS: VirtualTableWhereFilterOp[] =
     ["array-contains", "array-contains-any"];
 
 /**
@@ -86,7 +76,7 @@ const LIST_ONLY_OPERATIONS: (keyof typeof operationLabels)[] =
 export function renderableRelationOperators(
     relation: { kind?: string; cardinality?: string } | undefined,
     operators?: readonly VirtualTableWhereFilterOp[]
-): (keyof typeof operationLabels)[] {
+): VirtualTableWhereFilterOp[] {
     const possible = relationCardinality(relation) === "many"
         ? [...RELATION_OPERATIONS, ...LIST_ONLY_OPERATIONS]
         : RELATION_OPERATIONS;
@@ -98,12 +88,13 @@ export function RelationFilterField({
     value,
     setValue,
     relation,
-    name: _name,
+    name,
     hidden: _hidden,
     setHidden: _setHidden,
     operators
 }: RelationFilterFieldProps) {
 
+    const { t } = useTranslation();
     const manyRelation = relationCardinality(relation) === "many";
 
     // The filters dialog renders every filterable property at once, and the
@@ -177,15 +168,16 @@ export function RelationFilterField({
             <div className="">
                 <Select
                     value={operation}
+                    aria-label={`${name}: ${t("filter_operator")}`}
                     fullWidth={true}
                     onValueChange={(newOp) => {
                         updateFilter(newOp as VirtualTableWhereFilterOp, internalValue);
                     }}
-                    renderValue={(op) => operationLabels[op as keyof typeof operationLabels]}
+                    renderValue={(op) => filterOperatorLabel(String(op), t, LABEL_KEYS)}
                 >
                     {possibleOperations.map((op) => (
                         <SelectItem key={op} value={op}>
-                            {operationLabels[op]}
+                            {filterOperatorLabel(op, t, LABEL_KEYS)}
                         </SelectItem>
                     ))}
                 </Select>
@@ -230,7 +222,7 @@ export function RelationFilterField({
                             else updateFilter(valueOperatorFor(operation, possibleOperations) ?? operation, undefined);
                         }}
                     />
-                    {manyRelation ? "Filter for empty relations" : "Filter for null values"}
+                    {t(manyRelation ? "filter_for_empty_relations" : "filter_for_null_values")}
                 </Label>
             </div>
         </div>

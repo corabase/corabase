@@ -21,6 +21,7 @@ import { SideDialogs, useSideDialogContext, type SideDialogController } from "..
 import { useBuildSideDialogsController } from "../../src/hooks/useBuildSideDialogsController";
 import { SideDialogsControllerContext } from "../../src/contexts/SideDialogsControllerContext";
 import type { SideDialogsController } from "../../src/hooks/useSideDialogsController";
+import { InEnglish } from "../helpers/english";
 
 // jsdom has no fetch primitives; the data router builds a Request per navigation.
 if (typeof globalThis.Request === "undefined") {
@@ -72,7 +73,7 @@ function setup() {
         }],
         { initialEntries: ["/c/orders"] }
     );
-    render(<RouterProvider router={router}/>);
+    render(<RouterProvider router={router}/>, { wrapper: InEnglish });
     return () => screen.getByTestId("here").textContent;
 }
 

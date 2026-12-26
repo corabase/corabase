@@ -14,7 +14,7 @@ import { MemoryRouter } from "react-router";
  * `sortBy` starts as the collection's declared `sort`. So an empty collection
  * with a default sort (the example app's customers has a two-key one) said "No
  * results with the applied filter/sort", with no filter on screen to clear, and
- * hid "Create your first entry". A sort cannot empty a set; only a search or a
+ * hid "Create your first record". A sort cannot empty a set; only a search or a
  * filter the user can clear means "no results". A viewer who cannot create
  * now reads that the collection has no entries, not that a filter hid them.
  */

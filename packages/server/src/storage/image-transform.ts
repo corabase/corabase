@@ -8,6 +8,7 @@
 
 import os from "node:os";
 import { logger } from "../utils/logger";
+import { threadPoolWidth } from "../utils/thread-pool";
 
 /**
  * The second argument is the decoder's own limits — see `MAX_INPUT_PIXELS` and
@@ -302,12 +303,27 @@ export class TransformQueue {
  * The queue every transform goes through.
  *
  * Small on purpose: transforms are CPU-bound, so more concurrency than cores
- * buys nothing but resident bitmaps.
+ * buys nothing but resident bitmaps. And one thread of the pool they run on is
+ * left to the rest of the server: with all four encoding, a sign-in, a file
+ * read and a new database connection waited until one had finished, which for
+ * an AVIF of a phone's photo is seconds.
  */
-export const transformQueue = new TransformQueue(
-    Math.max(1, Math.min(4, os.availableParallelism?.() ?? os.cpus().length)),
-    64
-);
+const CORES = os.availableParallelism?.() ?? os.cpus().length;
+const MAX_TRANSFORMS = transformsAtOnce(CORES, threadPoolWidth());
+const MAX_WAITING = 64;
+export const transformQueue = new TransformQueue(MAX_TRANSFORMS, MAX_WAITING);
+
+/**
+ * The stored images read for a transform, held to a few more than are being
+ * transformed: an image that waits is not in memory yet, and one slow to
+ * arrive from its store does not keep a transform from running.
+ */
+export const transformSourceQueue = new TransformQueue(Math.max(1, Math.min(4, CORES)) * 2, MAX_WAITING);
+
+/** @internal How many images are transformed at once. Exported for its test. */
+export function transformsAtOnce(cores: number, threads: number): number {
+    return Math.max(1, Math.min(4, cores, threads - 1));
+}
 
 /**
  * Apply image transformations and return the result buffer + content type.
@@ -345,7 +361,7 @@ async function runTransform(
     // `failOn: "truncated"` in the same breath: sharp's default tolerates
     // damaged input and keeps decoding, which for a file chosen by somebody
     // else is a longer decode with a less predictable result.
-    let pipeline = sharp(buffer, {
+    const open = () => sharp(buffer, {
         limitInputPixels: MAX_INPUT_PIXELS,
         failOn: "truncated"
     });
@@ -363,13 +379,28 @@ async function runTransform(
     //
     // sharp has already parsed the header by the time `metadata()` answers, so
     // this costs nothing extra and asks the only source that cannot be lied to.
-    const detected = (await pipeline.metadata()).format;
+    //
+    // A header that does not parse — bytes that are no image, none at all, or
+    // more pixels than the cap — is the file's fault, not this server's.
+    let pipeline;
+    let detected: string | undefined;
+    try {
+        pipeline = open();
+        detected = (await pipeline.metadata()).format;
+    } catch (err) {
+        throw undecodable(err);
+    }
     if (!detected || !DECODABLE_FORMATS.has(detected)) {
         throw new UntransformableImageError(
             `This file is ${detected ? `a ${detected}` : "not an"} image that can be transformed. ` +
             `Transformable formats: ${[...DECODABLE_FORMATS].sort().join(", ")}.`
         );
     }
+
+    // Turned upright as its EXIF orientation says, before the resize so the
+    // requested box is the picture's as shown. Encoding drops the EXIF note, so
+    // a phone's portrait photo would otherwise come out on its side.
+    pipeline = pipeline.rotate();
 
     if (options.width || options.height) {
         pipeline = pipeline.resize({
@@ -398,8 +429,32 @@ async function runTransform(
             break;
     }
 
-    const data = await pipeline.toBuffer();
+    let data: Buffer;
+    try {
+        data = await pipeline.toBuffer();
+    } catch (err) {
+        // A picture wider than the format can hold, or a file cut short: the
+        // file's fault. sharp gives its errors no code, so whether the file is
+        // to blame is asked of the file — does it decode on its own? One that
+        // does failed for a reason of this server's.
+        if (err instanceof Error && TOO_LARGE_FOR_FORMAT.test(err.message)) throw undecodable(err);
+        try {
+            await open().stats();
+        } catch (decodeError) {
+            throw undecodable(decodeError);
+        }
+        throw err;
+    }
     return { data, contentType: transformContentType(options) };
+}
+
+/** What sharp says when the output format cannot hold an image of this size. */
+const TOO_LARGE_FOR_FORMAT = /^Processed image is too large for the \S+ format/;
+
+/** The refusal for a file sharp could not read or convert, with what it said. */
+function undecodable(err: unknown): UntransformableImageError {
+    const reason = (err instanceof Error ? err.message : String(err)).split("\n")[0];
+    return new UntransformableImageError(`This file could not be transformed as an image: ${reason}`);
 }
 
 // ---------------------------------------------------------------------------

@@ -8,8 +8,10 @@
  * than leave the command hanging on a question nobody can finish.
  */
 import { EventEmitter } from "events";
+import fs from "fs";
+import path from "path";
 import readline from "readline";
-import { promptConfirm } from "../src/cli-prompt";
+import { promptAnswer, promptConfirm, promptTypedYes } from "../src/cli-prompt";
 
 jest.mock("readline");
 
@@ -81,6 +83,40 @@ describe("promptConfirm", () => {
 
         await expect(promptConfirm("apply? ")).resolves.toBe(false);
         expect(rl.close).toHaveBeenCalled();
+    });
+
+    // The questions before something that cannot be undone say "Type 'yes'",
+    // and a "y" was enough.
+    it("takes the whole word where the question asks to type it", async () => {
+        setTTY(true);
+        const answer = (typed: string) => rl.question.mockImplementationOnce((_q: string, cb: (answer: string) => void) => cb(typed));
+
+        answer("y");
+        await expect(promptTypedYes("Type 'yes': ")).resolves.toBe(false);
+        answer(" Yes ");
+        await expect(promptTypedYes("Type 'yes': ")).resolves.toBe(true);
+    });
+
+    it("asks to type the word only through that prompt", () => {
+        const src = path.resolve(__dirname, "../src");
+        const offenders = fs.readdirSync(src, { recursive: true, encoding: "utf-8" })
+            .filter(file => file.endsWith(".ts"))
+            .filter(file => /promptConfirm\([^;]*Type 'yes'|ask: promptConfirm/.test(fs.readFileSync(path.join(src, file), "utf-8")));
+        expect(offenders).toEqual([]);
+    });
+
+    // For a question whose "no" goes on (`schema introspect` samples no rows and
+    // writes its files), no and Ctrl-C are different answers.
+    it("tells a caller that asks whether it was Ctrl-C or a no", async () => {
+        setTTY(true);
+        jest.spyOn(process.stdout, "write").mockImplementation(() => true);
+        rl.question.mockImplementationOnce(() => {
+            rl.emit("SIGINT");
+        });
+        await expect(promptAnswer("sample? ")).resolves.toBe("interrupted");
+
+        rl.question.mockImplementationOnce((_q: string, cb: (answer: string) => void) => cb(""));
+        await expect(promptAnswer("sample? ")).resolves.toBe("no");
     });
 
     it("answers no when the input closes (Ctrl-D)", async () => {

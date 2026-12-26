@@ -1,5 +1,5 @@
 ---
-sourceHash: 5127612e4327ac4b
+sourceHash: ddb266a95f1a4e89
 title: Typinferenz
 sidebar_label: Typinferenz
 description: "InferRow, InferInsert und InferUpdate lesen die Spalten und Modifikatoren einer Tabelle aus, um die Zeilen, die sie ausliefert, und die Schreibvorgänge, die sie akzeptiert, zu typisieren – in Hooks, im Server-Code und in einem Frontend, das den Typ der Tabelle importiert."
@@ -36,7 +36,7 @@ export type PostPatch = InferUpdate<typeof posts>;
 //   createdAt?: string | Date }
 ```
 
-Dies sind Wire-Typen: was REST zurückgibt, was das SDK liefert und was Hooks empfangen. Ein Zeitstempel ist ein ISO-String, ein `bigint` ist eine `number` und ein Fremdschlüssel ist der Schlüssel.
+Dies sind Wire-Typen: was REST zurückgibt, was das SDK liefert und was Hooks empfangen. Ein Zeitstempel ist ein ISO-String, ein `bigint` ist eine `number` (jenseits von 2⁵³ − 1 sendet der Server einen String seiner Ziffern, was der Typ nicht sagt) und ein Fremdschlüssel ist der Schlüssel.
 
 ## Die Regeln
 

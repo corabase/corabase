@@ -222,7 +222,8 @@ describe("rules", () => {
         });
         expect(result.schema).toEqual([{
             op: "replaceRule", table: "posts", index: 1,
-            rule: { operations: ["select", "insert", "update"], roles: ["editor", "reviewer"] }
+            rule: { operations: ["select", "insert", "update"], roles: ["editor", "reviewer"] },
+            expected: { operations: ["select", "insert", "update"], roles: ["editor"] }
         }]);
     });
 

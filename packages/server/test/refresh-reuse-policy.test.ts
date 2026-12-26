@@ -23,7 +23,7 @@ jest.mock("../src/utils/logger", () => ({
 
 beforeAll(() => configureJwt({ secret: "refresh-reuse-policy-secret-at-least-32", accessExpiresIn: "1h" }));
 
-async function replayAfterWindow(policy: AuthModuleConfig["refreshTokenReuse"]) {
+async function replayAfterWindow(policy: AuthModuleConfig["refreshTokenReuse"], thiefRotations = 1) {
     const store = new MemoryAuthStore();
     const app = new Hono<HonoEnv>();
     app.onError(errorHandler);
@@ -31,8 +31,6 @@ async function replayAfterWindow(policy: AuthModuleConfig["refreshTokenReuse"]) 
         authRepo: store.repo(),
         allowRegistration: true,
         authHooks: { hashPassword: async (p: string) => `hashed:${p}`, verifyPassword: async (p: string, s: string) => s === `hashed:${p}` },
-        // No window: any replay of a rotated token is "after" it.
-        refreshTokenReuseIntervalSeconds: 0,
         refreshTokenReuse: policy
     }));
     const post = async (path: string, body: unknown) => {
@@ -41,12 +39,22 @@ async function replayAfterWindow(policy: AuthModuleConfig["refreshTokenReuse"]) 
     };
     const signedIn = await post("/auth/register", { email: "owner@corp.com", password: "Passw0rd-Owner" });
     const stolen = signedIn.json.tokens!.refreshToken;
+    /** A minute passes: whatever was superseded is past its ten-second window. */
+    const wait = () => {
+        for (const row of store.refreshTokens) if (row.rotatedAt) row.rotatedAt = new Date(row.rotatedAt.getTime() - 60_000);
+    };
     // The thief refreshes first; the owner's copy is now superseded.
     const thief = await post("/auth/refresh", { refreshToken: stolen });
-    await new Promise(resolve => setTimeout(resolve, 5));
+    let held = thief.json.tokens!.refreshToken;
+    for (let rotation = 1; rotation < thiefRotations; rotation++) {
+        wait();
+        held = (await post("/auth/refresh", { refreshToken: held })).json.tokens!.refreshToken;
+    }
+    wait();
+    const rows = store.refreshTokens.length;
     const owner = await post("/auth/refresh", { refreshToken: stolen });
-    const thiefNext = await post("/auth/refresh", { refreshToken: thief.json.tokens!.refreshToken });
-    return { owner, thiefNext };
+    const thiefNext = await post("/auth/refresh", { refreshToken: held });
+    return { owner, thiefNext, rows };
 }
 
 describe("auth.refreshTokenReuse", () => {
@@ -60,6 +68,19 @@ describe("auth.refreshTokenReuse", () => {
         const { owner, thiefNext } = await replayAfterWindow("revoke-session");
         expect(owner.json.error?.code).toBe("SESSION_REVOKED");
         expect(thiefNext.status).toBe(401);
+    });
+
+    it("ends it however many times the thief has refreshed since", async () => {
+        const { owner, thiefNext } = await replayAfterWindow("revoke-session", 4);
+        expect(owner.json.error?.code).toBe("SESSION_REVOKED");
+        expect(thiefNext.status).toBe(401);
+    });
+
+    it("keeps no superseded token past its window under the default", async () => {
+        const { rows, thiefNext } = await replayAfterWindow("reject", 4);
+        // The live token and the parent the last rotation superseded.
+        expect(rows).toBe(2);
+        expect(thiefNext.status).toBe(200);
     });
 
     it("refuses an unknown policy at boot, by name", () => {

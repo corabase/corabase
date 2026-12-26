@@ -1,11 +1,12 @@
 import React, { useCallback } from "react";
 
-import { useSnackbarController, useStorageSource } from "@corabase/app";
+import { useSnackbarController, useStorageSource, useTranslation } from "@corabase/app";
 import { StorageFieldItem } from "@corabase/app";
 import { ErrorView } from "@corabase/app";
 import type { StorageSource } from "@corabase/types";
 import { cls, paperMixin, Skeleton } from "@corabase/ui";
 import { useFormUploadTracker } from "../form_uploads";
+import { failureText } from "../../util/failure_text";
 
 export interface StorageUploadItemProps {
     storagePath: string;
@@ -32,6 +33,7 @@ export function StorageUploadProgress({
     simple,
     storageSource: storageSourceProp
 }: StorageUploadItemProps) {
+    const { t } = useTranslation();
 
     const defaultStorageSource = useStorageSource();
     const storageSource = storageSourceProp ?? defaultStorageSource;
@@ -43,6 +45,12 @@ export function StorageUploadProgress({
     const [loading, setLoading] = React.useState<boolean>(false);
     const mounted = React.useRef(false);
     const uploading = React.useRef(false);
+    // Read when an upload fails. As a dependency of `upload` it would start a
+    // failed upload again each time the person changes the language.
+    const latestT = React.useRef(t);
+    React.useEffect(() => {
+        latestT.current = t;
+    }, [t]);
 
     const upload = useCallback((file: File, fileName?: string) => {
 
@@ -67,11 +75,12 @@ export function StorageUploadProgress({
             .catch((e) => {
                 console.warn("Upload error", e);
                 if (mounted.current) {
-                    setError(e);
+                    const message = failureText(e, latestT.current);
+                    setError(new Error(message, { cause: e }));
                     setLoading(false);
                     snackbarController.open({
                         type: "error",
-                        message: "Error uploading file: " + e.message
+                        message: `${latestT.current("error_uploading_file")}: ${message}`
                     });
                 }
             })
@@ -111,8 +120,11 @@ export function StorageUploadProgress({
 
             {loading &&
                 <Skeleton className="w-full h-full"/>}
+            {loading && <span role="status" className="sr-only">
+                {t("uploading_file_named", { name: entry.fileName ?? entry.file?.name ?? "" })}
+            </span>}
 
-            {error && <ErrorView title={"Error uploading file"}
+            {error && <ErrorView title={t("error_uploading_file")}
                 error={error}/>}
 
         </div>

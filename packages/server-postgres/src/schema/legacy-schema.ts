@@ -2,6 +2,7 @@ import {
     CORABASE_SCHEMA,
     LEGACY_CORABASE_SCHEMA
 } from "@corabase/types";
+import { CORABASE_INTERNAL_TABLES, CORA_SCHEMA_WITHHELD_TABLES } from "@corabase/common";
 import { logger } from "@corabase/server";
 import type { RawSqlRunner } from "../security/rls-enforcement";
 
@@ -20,6 +21,10 @@ import type { RawSqlRunner } from "../security/rls-enforcement";
  *   compatibility schema. Something created it after the move (an old
  *   migration file, an older runtime on a fresh database). Never merged
  *   automatically: the boot refuses and names both.
+ *
+ * A `rebase` with nothing of Corabase's in it ({@link IS_CORABASES}) is another
+ * application's. It is left as it is, and the database is read as if it were
+ * not there; it goes without a compatibility schema, whose name is taken.
  *
  * ## The rename
  *
@@ -140,21 +145,57 @@ export interface CoraSchemaFacts {
     state: CoraSchemaState;
     /** Whether `rebase` exists and is the compatibility schema. */
     compat: boolean;
+    /** Whether `rebase` exists and is another application's. */
+    foreign: boolean;
 }
 
-/** One catalogue read: which of the two schemas exist, and what `corabase` is. */
+/** The tables Corabase made by a name anybody gives one. */
+const ANYBODYS_NAMES: readonly string[] = ["branches", "cron_jobs", "jobs", "push_subscriptions", "roles", "user_roles", "users", "webhooks"];
+
+/**
+ * Whether the `rebase` schema holds something Corabase made: one of its own
+ * tables, or a function of its own by what it reads or is called. A table with
+ * one of {@link ANYBODYS_NAMES} is no sign, but for `users` and `branches` with
+ * columns only Corabase's have: a restore of the users alone leaves no other,
+ * and taken for another application's they would seem to have vanished.
+ */
+const IS_CORABASES = `(EXISTS (
+        SELECT 1 FROM pg_class c
+        CROSS JOIN LATERAL (SELECT array_agg(a.attname::text) AS names FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0) columns
+        WHERE c.relnamespace = to_regnamespace('${LEGACY_CORABASE_SCHEMA}') AND c.relkind IN ('r', 'p')
+          AND (c.relname IN (${[...CORABASE_INTERNAL_TABLES, ...CORA_SCHEMA_WITHHELD_TABLES].filter(name => !ANYBODYS_NAMES.includes(name)).map(name => `'${name}'`).join(", ")})
+            OR (c.relname = 'branches' AND columns.names @> '{db_name}')
+            OR (c.relname = 'users' AND columns.names @> '{password_hash,is_anonymous}'))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_proc p WHERE p.pronamespace = to_regnamespace('${LEGACY_CORABASE_SCHEMA}')
+          AND (p.prosrc LIKE '%current_setting(''app.%' OR p.proname LIKE 'rebase\\_cdc\\_%')
+    ))`;
+
+/**
+ * What to say of a `rebase` that is not taken for Corabase's, for whoever
+ * knows better: nothing in the database settles it.
+ */
+export const FOREIGN_SCHEMA_NOTICE =
+    `This database has a "${LEGACY_CORABASE_SCHEMA}" schema with none of the tables or functions Corabase made there before 0.40, ` +
+    "so it is taken for another application's: Corabase leaves it as it is and reads nothing from it. " +
+    `If it is Corabase's, with your users in it, make it "${CORABASE_SCHEMA}" with SQL and run this again:\n` +
+    `    ALTER SCHEMA ${CORABASE_SCHEMA} RENAME TO ${CORABASE_SCHEMA}_unused;  -- only if there is one, new and without users\n` +
+    `    ALTER SCHEMA ${LEGACY_CORABASE_SCHEMA} RENAME TO ${CORABASE_SCHEMA};`;
+
+/** One catalogue read: which of the two schemas exist, and what `rebase` is. */
 export async function readCoraSchemaState(run: RawSqlRunner): Promise<CoraSchemaFacts> {
     const [row] = await run(`
         SELECT to_regnamespace('${CORABASE_SCHEMA}') IS NOT NULL AS cora,
                to_regnamespace('${LEGACY_CORABASE_SCHEMA}') IS NOT NULL AS legacy,
-               COALESCE(obj_description(to_regnamespace('${LEGACY_CORABASE_SCHEMA}'), 'pg_namespace'), '') AS note
+               COALESCE(obj_description(to_regnamespace('${LEGACY_CORABASE_SCHEMA}'), 'pg_namespace'), '') AS note,
+               ${IS_CORABASES} AS ours
     `);
     const cora = row?.cora === true;
     const legacy = row?.legacy === true;
     const compat = legacy && String(row?.note ?? "").startsWith(COMPAT_SCHEMA_MARKER);
-    if (!cora && !legacy) return { state: "fresh", compat: false };
-    if (!cora) return { state: compat ? "fresh" : "legacy", compat };
-    return { state: legacy && !compat ? "conflict" : "current", compat };
+    const foreign = legacy && !compat && row?.ours === false;
+    if (!legacy || compat || foreign) return { state: cora ? "current" : "fresh", compat, foreign };
+    return { state: cora ? "conflict" : "legacy", compat, foreign };
 }
 
 /** Thrown when the database holds both schemas and neither is the compatibility one. */
@@ -320,11 +361,11 @@ export async function moveLegacySchema(session: RawSqlRunner, options: { authSch
 export async function syncCompatSchema(session: RawSqlRunner): Promise<void> {
     const facts = await readCoraSchemaState(session);
     if (facts.state === "conflict") throw new CoraSchemaConflictError();
-    if (facts.state === "legacy" || facts.state === "fresh") return;
+    if (facts.state === "legacy" || facts.state === "fresh" || facts.foreign) return;
     const skipped: string[] = [];
     await underLock(session, () => inTransaction(session, async () => {
         const again = await readCoraSchemaState(session);
-        if (again.state !== "current") return;
+        if (again.state !== "current" || again.foreign) return;
         if (!again.compat) await createCompatSchema(session);
         // A role without USAGE on the compatibility schema cannot name
         // anything in it: one that an admin or superuser made and never
@@ -923,6 +964,7 @@ export async function revertCoraSchema(session: RawSqlRunner): Promise<RevertRes
     const facts = await readCoraSchemaState(session);
     if (facts.state === "legacy") return { reverted: false, reason: `already on "${LEGACY_CORABASE_SCHEMA}"` };
     if (facts.state === "fresh") return { reverted: false, reason: "no Corabase schema here" };
+    if (facts.foreign) return { reverted: false, reason: `the "${LEGACY_CORABASE_SCHEMA}" schema here is another application's, so ${CORABASE_SCHEMA} cannot take its name` };
     if (facts.state === "conflict") throw new CoraSchemaConflictError();
     return underLock(session, () => inTransaction(session, async (): Promise<RevertResult> => {
         // Read again under the lock: another process may have reverted (or

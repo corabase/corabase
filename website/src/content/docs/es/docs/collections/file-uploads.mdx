@@ -1,5 +1,5 @@
 ---
-sourceHash: 1b81667703774b15
+sourceHash: e7c1e419f965650f
 title: Campos de subida de archivos
 sidebar_label: Subidas de archivos
 description: "Cómo el CMS dibuja una columna col.storage() como un campo de subida: las reglas que el servidor aplica sobre la columna, las funciones exclusivas del navegador que añade customizeTable, campos para uno y múltiples archivos, y qué sucede con los archivos almacenados."
@@ -99,17 +99,10 @@ vacía el campo.
 
 ## Qué comprueba el servidor
 
-`accept` y `maxBytes` son aplicados por el servidor en función de **dónde cae el
-archivo**. El `path` de una columna es adonde van sus archivos, por lo que también
-es donde se aplican sus límites: toda subida cuya clave sea un archivo directamente
-bajo esa ruta los cumple, ya sea desde el CMS, `client.storage.putObject`, una subida
-reanudable, el explorador de almacenamiento de Studio o `curl`, nombre o no a la
-columna, en el propio bucket de la columna. Los marcadores de posición coinciden con
-lo que el CMS rellenaría: `{id}`, `{rand}`, `{file}` y similares representan un
-segmento de ruta, `{path}` cualquier cantidad. La ruta de una columna con `public: true`
-se encuentra bajo `public/`.
+`accept` y `maxBytes` son aplicados por el servidor en función de **dónde cae el archivo**. El `path` de una columna es adonde van sus archivos, por lo que también es donde se aplican sus límites: toda subida cuya clave sea un archivo directamente bajo esa ruta los cumple, ya sea desde el CMS, `client.storage.putObject`, una subida reanudable, el explorador de almacenamiento de Studio o `curl`, nombre o no a la columna, en el propio bucket de la columna. Los marcadores de posición coinciden con lo que el CMS rellenaría: `{id}`, `{rand}`, `{file}` y similares representan un segmento de ruta, `{path}` cualquier cantidad, y `{propertyKey}` la clave de la propia columna. La ruta de una columna con `public: true` se encuentra bajo `public/`.
 
-- Varias columnas que comparten una ruta: se acepta un archivo que cualquiera de ellas acepte.
+- Varias columnas que comparten una ruta: se acepta un archivo que cualquiera de ellas acepte. Una columna sin límites acepta cualquier archivo en su ruta, salvo que la ruta de otra columna nombre esa carpeta con más exactitud.
+- Cuando una clave encaja en dos rutas, decide la que escribe una parte mayor de ella.
 - Una subida que también nombra su columna, como hacen las subidas del CMS, se somete
   también a esa columna. Nombrar una columna más permisiva no desbloquea la ruta de una más estricta.
 - El servidor no puede leer una función `storage.path` en `customizeTable`,

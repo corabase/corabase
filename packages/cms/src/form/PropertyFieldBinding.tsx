@@ -88,6 +88,7 @@ function PropertyFieldBindingInternal<M extends Record<string, unknown> = Record
      size,
      onPropertyChange
  }: PropertyFieldBindingProps<M>): ReactElement<PropertyFieldBindingProps<M>> {
+    const { t } = useTranslation();
 
     const authController = useAuthController();
     const customizationController = useCustomizationController();
@@ -159,7 +160,7 @@ function PropertyFieldBindingInternal<M extends Record<string, unknown> = Record
         console.warn("Property:", property);
         return (
             <div className={"w-full"}>
-                {`Currently the field ${resolvedProperty.type} is not supported`}
+                {t("field_not_supported", { type: resolvedProperty.type })}
             </div>
         );
     }

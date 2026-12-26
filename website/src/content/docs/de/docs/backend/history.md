@@ -1,5 +1,5 @@
 ---
-sourceHash: 2347005ef0057d66
+sourceHash: 32a1be549f7d535e
 title: Entity-Historie
 sidebar_label: Entity-Historie
 description: Verfolgen Sie jede Änderung an Ihren Entitäten mit einem vollständigen Audit-Trail – wer was wann geändert hat, sowie die vollständige Vorher-/Nachher-Entität.
@@ -93,7 +93,7 @@ Einträge, die vor Version 0.25 aufgezeichnet wurden, behalten die gesamte vorhe
 | `1` (Einträge vor 0.25) | Die gesamte Zeile vor der Änderung |
 | `2` | Nur die `changed_fields`, jeweils so, wie die gesamte Zeile sie hatte |
 
-Die Historienansicht des Admin-Panels und ein Revert lesen beide gleichermaßen: Die Ansicht zeigt den vorherigen Wert jedes geänderten Felds, und ein Revert schreibt die `values` des ausgewählten Eintrags zurück, die in beiden Formaten vollständig sind. Um die Zeile so wiederherzustellen, wie sie vor einer Änderung mit `format: 2` war, nehmen Sie `values` und setzen Sie jedes in `previous_values` enthaltene Feld zurück.
+Die Historienansicht des Admin-Panels und ein Revert lesen beide gleichermaßen: Die Ansicht zeigt den vorherigen Wert jedes geänderten Felds, und ein Revert geht zu den `values` des ausgewählten Eintrags zurück, die in beiden Formaten vollständig sind. Um die Zeile so wiederherzustellen, wie sie vor einer Änderung mit `format: 2` war, nehmen Sie `values` und setzen Sie jedes in `previous_values` enthaltene Feld zurück.
 
 ### Diff-Tracking & strukturelle Deep Equality
 
@@ -140,15 +140,21 @@ Gibt eine Liste von Historieeinträgen für eine bestimmte Entität zurück, sor
 
 Historieeinträge werden genauso ausgeliefert wie die Zeile selbst: zuerst Feldzugriff, dann `afterRead` (global, Tabelle, Spalte), innerhalb der schreibgeschützten Transaktion des Aufrufers. Eine Spalte, die durch einen Hook oder ein `.transform({ afterRead })` maskiert wird, ist in `values` und `previous_values` maskiert; eine Spalte, die die Rollen des Aufrufers nicht lesen dürfen, wird vorenthalten und aus `changed_fields` weggelassen; Schlüssel von Spalten, die die Tabelle nicht mehr besitzt, werden vorenthalten. Wer die Zeile jetzt lesen darf, kann auch deren Historie einsehen, und `updated_by` bleibt erhalten. Ein Hook, der bei einem alten Snapshot einen Fehler wirft, schlägt für die gesamte Anfrage fehl, anstatt sie unmaskiert auszuliefern, und die Historie einer endgültig gelöschten (hard-deleted) Zeile antwortet mit 404 ("No row with id '…' in table '…'").
 
+Zu sehen ist die Historie der Zeile, die jetzt gespeichert ist. Wird eine Zeile endgültig gelöscht und eine andere unter demselben Schlüssel angelegt, sehen ihre Leser die Einträge seither, und ein Zurücksetzen auf einen älteren antwortet mit 404. Ein Soft Delete und eine Wiederherstellung beginnen keine neue Historie; das endgültige Löschen der Zeile schon. Eine Löschung, die Corabase nicht aufgezeichnet hat (SQL, eine Kaskade), zeigt sich erst beim nächsten aufgezeichneten `create`: Eine per SQL gelöschte und neu angelegte Zeile zeigt weiterhin die früheren Einträge.
+
+Der Service-Key erhält jeden Eintrag, der unter dem Schlüssel aufbewahrt wird. Ebenso ein Administrator, den die Regeln der Tabelle jede Zeile lesen lassen, es sei denn, auf der Tabelle läuft ein `beforeQuery`-Hook oder ihre Policies in der Datenbank weichen von den deklarierten ab.
+
 Der Postgres-Treiber unterstützt dies; ein benutzerdefinierter Treiber liefert die Historie durch Implementierung von `DataDriver.serveStoredRows(path, rows)` aus, und ohne dies antworten die Historien-Routen mit 501. Vor 0.31 wurden Einträge so ausgeliefert, wie sie gespeichert waren.
 
 ```
 POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
-Schreibt die `values` des Eintrags über den normalen Speicherpfad zurück in die Zeile, sodass das Revert selbst als `update` aufgezeichnet wird. Die Antwort enthält die gespeicherte Zeile unter `data` und die ID des Eintrags unter `meta.reverted_from`. Ein Revert schreibt niemals eine Spalte, die der Aufrufer nicht lesen kann: diese behalten ihren aktuellen Wert.
+Schreibt die `values` des Eintrags über den normalen Speicherpfad zurück in die Zeile, sodass das Revert selbst als `update` aufgezeichnet wird. Es schreibt nur die Felder, die sich von der jetzigen Zeile unterscheiden. Die Antwort enthält die gespeicherte Zeile unter `data` und die ID des Eintrags unter `meta.reverted_from`. Ein Revert schreibt niemals eine Spalte, die der Aufrufer nicht lesen kann: diese behalten ihren aktuellen Wert.
 
-Einträge, die von älteren Versionen geschrieben wurden, können Schlüssel enthalten, für die die Zeile keine Spalte besitzt: ein von `afterRead` berechnetes Feld (vor Version 0.24 zeichnete ein Speichervorgang die Zeile so auf, wie `afterRead` sie anzeigte) oder eine Relation, die in der Darstellungsform des Admin-Panels gespeichert wurde. Ein Revert schreibt die Spalten der Zeile und lässt diese Schlüssel aus – wobei eine besitzende Relation als ihr Fremdschlüssel zurückgeht – und nennt die ausgelassenen Felder in `meta.dropped_fields`. Ein Wert, den ein altes `afterRead` maskiert hat (`********`), besitzt eine Spalte, sodass er so zurückgeschrieben wird, wie er aufgezeichnet wurde. Dasselbe gilt für einen Eintrag aus Version 0.42 oder älter, dessen Verfasser eine Spalte maskiert erhält (`.access({ mask })`): Er enthält die Maske. Prüfen Sie den Wert, bevor Sie auf einen solchen Eintrag zurücksetzen.
+Ein Eintrag enthält ein `numeric` so, wie die API es ausliefert: als Zahl, exakt bis etwa 15 signifikante Stellen. Ein Revert eines längeren Werts speichert den gerundeten Wert. Um ihn exakt wiederherzustellen, schreiben Sie seine Ziffern als String in die Zeile.
+
+Einträge, die von älteren Versionen geschrieben wurden, können Schlüssel enthalten, für die die Zeile keine Spalte besitzt: ein von `afterRead` berechnetes Feld (vor Version 0.24 zeichnete ein Speichervorgang die Zeile so auf, wie `afterRead` sie anzeigte) oder eine Relation, die in der Darstellungsform des Admin-Panels gespeichert wurde. Ein Revert schreibt die Spalten der Zeile und lässt diese Schlüssel aus – wobei eine besitzende Relation als ihr Fremdschlüssel zurückgeht – und nennt die ausgelassenen Felder in `meta.dropped_fields`. Eine schreibgeschützte Spalte behält ihren aktuellen Wert und wird dort genannt, wenn der Eintrag einen anderen enthält. Generierte, Rollup- und gestempelte Spalten behalten ihren ebenfalls. Ein Wert, den ein altes `afterRead` maskiert hat (`********`), besitzt eine Spalte, sodass er so zurückgeschrieben wird, wie er aufgezeichnet wurde. Dasselbe gilt für einen Eintrag aus Version 0.42 oder älter, dessen Verfasser eine Spalte maskiert erhält (`.access({ mask })`): Er enthält die Maske. Prüfen Sie den Wert, bevor Sie auf einen solchen Eintrag zurücksetzen.
 
 ## Retention-Konfiguration
 

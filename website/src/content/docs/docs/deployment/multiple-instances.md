@@ -28,7 +28,7 @@ some clients never see, or a page that shows different logs on every refresh.
 | --- | --- | --- |
 | Signing secrets | Generated per process in development | `JWT_SECRET` and `CORABASE_SERVICE_KEY`, set explicitly and **identical** everywhere |
 | Rate-limit counters | In memory | `CORABASE_RATE_LIMIT_STORE=sql` |
-| Client address behind a proxy | `TRUSTED_PROXY_HOPS=0` | The number of proxies in front, the same everywhere |
+| Client address behind a proxy | `TRUSTED_PROXY_HOPS=0`, or `rateLimit.trustedProxyHops` in a server you write | The number of proxies in front, the same everywhere |
 | Table subscriptions | Shared through the database when CDC is on | `REALTIME_CDC=auto` (the default) |
 | Broadcast channels and presence | In memory | `REALTIME_CHANNEL_BUS=postgres` |
 | Uploaded files, `STORAGE_TYPE=local` | The instance's own disk | S3 or GCS, or one shared volume on the parent of `STORAGE_PATH` |
@@ -37,7 +37,7 @@ some clients never see, or a page that shows different logs on every refresh.
 | Studio's Logs view | A ring of the last 10,000 lines | Nothing — ship stdout to a log aggregator |
 | Cron timers | Every process that runs the scheduler | Claimed in the database: one run per slot. `CORABASE_CRON_SCHEDULER` picks where timers live |
 | Scheduled RLS audit | Every process that owns it | `CORABASE_RLS_AUDIT=false` on all but one |
-| A static app's `index.html` | Read once per process | Restart every instance when the build changes |
+| A static app's files | The instance's own disk | A new image or bundle on every instance, or one shared volume |
 | `/metrics` | Each process counts its own | Scrape every instance |
 
 The sections below say what each one does when it is left per process.
@@ -144,10 +144,10 @@ that owns it scans on its own timer. That is redundant rather than unsafe; set
 ## Static apps
 
 A process that serves the frontend or the CMS (`CORABASE_SERVE_STATIC`, on by
-default) reads each app's `index.html` once and keeps it. Replacing the build
-on a shared volume does not reach a running process: it keeps serving the old
-document, which names chunks that may no longer exist. Ship a new build by
-restarting or rolling every instance — which a new image or bundle does anyway.
+default) reads the build from its own disk, and a new image or bundle brings a new
+build. A build replaced on a shared volume is served without a restart. While two
+builds are live at once, a page from one instance can ask another for a chunk it does
+not have, so keep that time short.
 With a CDN in front and `CORABASE_SERVE_STATIC=false`, this does not apply.
 
 ## Metrics
@@ -163,3 +163,9 @@ Every instance runs the additive schema pass at boot
 same time: it is written to tolerate a peer creating the same table a moment
 earlier. In a split deployment, exactly one role provisions and every other sets
 `none` — see [Split processes](/docs/deployment/split-processes/).
+
+When a new version changes a table's `rls`, instances of the old version go on serving the
+table during the rollout, under the policies that are in the database by then. An old instance that restarts meanwhile does
+not. With provisioning on, it puts its own older policies back, until an instance of the new
+version starts. With `CORABASE_PROVISION=false` it may refuse the table with
+`503 TABLE_WITHHELD`, because the policies it expects are gone.

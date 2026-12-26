@@ -1,7 +1,7 @@
 import type { HomePageSection, NavigationEntry, NavigationGroupMapping, PluginGenericProps } from "@corabase/cms-types";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type Fuse from "fuse.js";
-import { CircularProgressCenter, Container, loadChunk, SearchBar } from "@corabase/ui";
+import { CircularProgressCenter, Container, loadChunk, SearchBar, useUiLabels } from "@corabase/ui";
 import { AnalyticsEvent } from "@corabase/cms-types";
 import { FavouritesView } from "./FavouritesView";
 import { ErrorBoundary } from "@corabase/ui";
@@ -65,6 +65,7 @@ export function ContentHomePage({
     const ResolvedCollectionCard = useSlotComponent("home.collection-card", NavigationCardBinding);
     const breadcrumbs = useBreadcrumbsController();
     const { t } = useTranslation();
+    const { dragInstructions } = useUiLabels();
 
     useEffect(() => {
         breadcrumbs.set({ breadcrumbs: [] });
@@ -412,6 +413,7 @@ export function ContentHomePage({
 
                 {/* ─────── DND context ─────── */}
                 <DndContext
+                    accessibility={{ screenReaderInstructions: { draggable: dragInstructions } }}
                     sensors={sensors}
                     collisionDetection={collisionDetection}
                     measuring={{

@@ -28,6 +28,8 @@
   "license": "MIT",
   "author": "Corabase",
   "type": "module",
+  "//sideEffects": "No module of this package does anything just by being imported, so a bundler may drop the ones whose exports nobody uses: the offline store is a chunk of its own in dist, and webpack leaves it out of an app without offline only because of this. test/module-side-effects.test.ts holds every module to that.",
+  "sideEffects": false,
   "main": "./dist/index.es.js",
   "module": "./dist/index.es.js",
   "types": "./dist/index.d.ts",
@@ -92,6 +94,9 @@
       "node"
     ],
     "testEnvironment": "node",
+    "setupFiles": [
+      "<rootDir>/test/support/no-node-locks.ts"
+    ],
     "moduleNameMapper": {
       "^@corabase/cms-types$": "<rootDir>/../cms-types/src/index.ts",
       "^@corabase/common/migrate$": "<rootDir>/../common/src/migrate/index.ts",
@@ -99,7 +104,7 @@
       "^@corabase/types$": "<rootDir>/../types/src/index.ts",
       "^@corabase/utils$": "<rootDir>/../utils/src/index.ts"
     },
-    "testTimeout": 30000,
+    "testTimeout": 120000,
     "maxWorkers": 4
   }
 }

@@ -24,13 +24,15 @@ import type { DataDriver, AuthAdapter, AuthenticatedUser } from "@corabase/types
 import { ANONYMOUS_USER_ID, hasAdminRole } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
-import { scopeDataDriver, SERVICE_IDENTITY } from "./rls-scope";
+import { markServiceKeyCaller, requestUserOf, scopeDataDriver } from "./rls-scope";
+import { admittedAdapterUser, isAdapterServiceKey } from "./reserved-identity";
 import { validateApiKey } from "./api-keys/api-key-middleware";
 import { applyImpersonation } from "./impersonation";
 import { applySimulation } from "./simulation";
 import { extractBearerToken } from "./bearer-token";
 import { logger } from "../utils/logger";
 import { ApiError } from "../api/errors";
+import { receiveBody } from "../api/receive-body";
 import { refuse } from "./middleware";
 
 export interface AdapterAuthMiddlewareOptions {
@@ -66,8 +68,11 @@ export function adapterRefusal(error: unknown): ApiError {
     return error instanceof ApiError && error.statusCode >= 400 ? error : ApiError.unauthenticated("Unauthorized");
 }
 
-/** What {@link verifyWithAdapter} decided: who the caller is (`null`: nobody), or why they are refused. */
-export type AdapterVerdict = { user: AuthenticatedUser | null } | { refused: ApiError };
+/**
+ * What {@link verifyWithAdapter} decided: who the caller is (`null`: nobody)
+ * and whether they presented the service key, or why they are refused.
+ */
+export type AdapterVerdict = { user: AuthenticatedUser | null; serviceKey: boolean } | { refused: ApiError };
 
 /**
  * Ask the backend's auth adapter who sent a request — the one place every door
@@ -77,15 +82,16 @@ export type AdapterVerdict = { user: AuthenticatedUser | null } | { refused: Api
  * refusal ({@link adapterRefusal}), never a 500.
  */
 export async function verifyWithAdapter(adapter: AuthAdapter, c: Context<HonoEnv>): Promise<AdapterVerdict> {
+    const token = extractBearerToken(c.req.header("authorization"));
     let user: AuthenticatedUser | null;
     try {
-        user = await adapter.verifyRequest(c.req.raw);
+        user = admittedAdapterUser(adapter, await adapter.verifyRequest(c.req.raw), token);
     } catch (error) {
         // adapter.verifyRequest() threw — reject the request (fail closed).
         return { refused: adapterRefusal(error) };
     }
     if (user) warnIfAdminFlagWithoutAdminRole(user);
-    return { user };
+    return { user, serviceKey: isAdapterServiceKey(adapter, user, token) };
 }
 
 /** Whether {@link warnIfAdminFlagWithoutAdminRole} has spoken in this process. */
@@ -118,7 +124,6 @@ function warnIfAdminFlagWithoutAdminRole(user: AuthenticatedUser): void {
     );
 }
 
-/** The request's `user` for an account the adapter recognised. */
 /**
  * The scopes the adapter named for this caller, where `getScopes` and
  * `hasScope` read a credential's: `AuthenticatedUser.scopes` is what the
@@ -129,15 +134,6 @@ function warnIfAdminFlagWithoutAdminRole(user: AuthenticatedUser): void {
  */
 function setAdapterScopes(c: Context<HonoEnv>, user: AuthenticatedUser): void {
     if (user.scopes) c.set("scopes", [...user.scopes]);
-}
-
-function requestUserOf(user: AuthenticatedUser): NonNullable<HonoEnv["Variables"]["user"]> {
-    return {
-        uid: user.uid,
-        email: user.email,
-        roles: user.roles,
-        isAnonymous: user.isAnonymous === true
-    };
 }
 
 /**
@@ -160,10 +156,12 @@ export function createAdapterCallerResolution(adapter: AuthAdapter): {
 } {
     const resolve = (required: boolean): MiddlewareHandler<HonoEnv> => async (c, next) => {
         if (c.get("user")) return next();
+        await receiveBody(c);
         const verdict = await verifyWithAdapter(adapter, c);
         if ("refused" in verdict) return refuse(c, verdict.refused);
         if (verdict.user) {
             c.set("user", requestUserOf(verdict.user));
+            if (verdict.serviceKey) markServiceKeyCaller(c);
             setAdapterScopes(c, verdict.user);
             return next();
         }
@@ -211,6 +209,7 @@ driver });
         if (authenticatedUser) {
             // Authenticated — set user context and scope driver
             c.set("user", requestUserOf(authenticatedUser));
+            if (verdict.serviceKey) markServiceKeyCaller(c);
             setAdapterScopes(c, authenticatedUser);
             try {
                 c.set("driver", await scopeDataDriver(driver, {
@@ -263,11 +262,9 @@ roles: ["anon"] }));
 
         // After the caller's own scoping, so a refusal is decided on who they
         // are, and a grant replaces their identity rather than adding to it.
-        // The built-in adapter verifies the service key as `SERVICE_IDENTITY`,
-        // which is how that credential is recognised here.
         const credential = !authenticatedUser
             ? "none"
-            : authenticatedUser.uid === SERVICE_IDENTITY.uid ? "service-key" : "session";
+            : verdict.serviceKey ? "service-key" : "session";
         const resolveUser = adapter.resolveUser ? adapter.resolveUser.bind(adapter) : undefined;
         // Simulated access first: it refuses a request that also impersonates.
         const refusedSimulation = await applySimulation(c, { credential, driver, resolveUser, apiKeyStore });

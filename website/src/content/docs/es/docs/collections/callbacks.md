@@ -1,5 +1,5 @@
 ---
-sourceHash: 17072ccc3889ed35
+sourceHash: 9e713e16dd274a26
 title: Hooks de tabla
 sidebar_label: Hooks de tabla
 description: "Ejecute código del lado del servidor en cada paso del ciclo de vida de una tabla con hooks: restrinja lecturas, enmascare campos, valide y complete escrituras, reaccione a guardados y eliminaciones, y transforme columnas individuales."
@@ -41,7 +41,7 @@ Las props están tipadas a partir de las columnas de la tabla: `values.title` ar
 `.serverDefault()` en `slug` indica lo que hace el hook, ya que su código no se puede leer: una creación puede omitir la columna, el tipo de inserción del SDK la hace opcional y el formulario del panel permite crear un registro sin ella.
 
 :::note[¿Viene de colecciones?]
-Los hooks de tabla son los `callbacks` del servidor de una colección, con el mismo ciclo de vida. Cada hook recibe el descriptor de la tabla como `table`, y `afterRead` y los hooks de eliminación reciben la fila como `values`. La guía de actualización para esta versión detalla los cambios de nombre.
+Los hooks de tabla son los `callbacks` del servidor de una colección, con el mismo ciclo de vida. Cada hook recibe el descriptor de la tabla como `table`, y `afterRead` y los hooks de eliminación reciben la fila como `values`. [Actualización de 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) detalla los cambios de nombre.
 :::
 
 ## Los hooks
@@ -96,9 +96,10 @@ export const tickets = defineTable("tickets", {
 ```
 
 - **Solo puede restringir.** `filter` toma los mismos filtros de campo que una consulta; `logical` toma un grupo `or`/`and` para un alcance como "mío, o compartido conmigo", aún combinado con AND como un todo.
-- **Se ejecuta en cada ruta de lectura**: el listado, una obtención individual (get), el recuento, la agregación, la búsqueda, la lectura vectorial, un listado de ruta anidada, la recarga en tiempo real detrás de un `.listen()`, y las filas cargadas para una relación o un `?include=`, donde se aplica el hook de la tabla de **destino**.
+- **Se ejecuta en cada ruta de lectura**: el listado, una obtención individual (get), el recuento, la agregación, la búsqueda, la lectura vectorial, un listado de ruta anidada, la recarga en tiempo real detrás de un `.listen()`, y las filas cargadas para una relación o un `?include=`, donde se aplica el hook de la tabla de **destino**. En una ruta anidada (`/tickets/2/labels`) también se ejecuta el hook de la fila superior: si oculta el ticket 2, la ruta responde como si el ticket no existiera, en lecturas y escrituras.
 - **Un filtro que no se puede compilar rechaza la solicitud.** Nombrar una columna que la tabla no tiene devuelve un 400, nunca una condición descartada.
-- **Una escritura en una fila que excluye devuelve un 404.** Una actualización o una eliminación dirigida a una fila fuera del alcance se rechaza antes de la escritura. Rechazar una escritura por su contenido corresponde a `beforeSave`.
+- **Una escritura en una fila que excluye devuelve un 404.** Una actualización o una eliminación dirigida a una fila fuera del alcance se rechaza antes de la escritura.
+- **Una escritura que dejaría una fila fuera del alcance se rechaza** con 403 `WRITE_DENIED`, salvo en dos casos: un enlace que se edita desde el otro lado (`PATCH /projects/2 { tasks: [1] }`), y una creación con `Prefer: return=minimal` en una tabla cuyo `rls` permite a quien llama añadir filas pero no leerlas. Usa `rls` para un límite que deba cumplirse también ahí.
 
 La comprobación de unicidad detrás de `.unique()` no se restringe: de estar restringida, respondería "único" para un valor que una fila oculta ya posee.
 

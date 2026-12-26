@@ -260,6 +260,28 @@ export function frameworkSchemaOf(allSchemas: readonly string[]): "cora" | "reba
     return undefined;
 }
 
+/**
+ * Whose `auth.uid()` this database has, from the function's body.
+ *
+ * Supabase and Corabase before 1.0 both put one in a schema called `auth`, and
+ * they answer differently for a signed-out caller, so neither the name nor the
+ * platform settles it. Only a body that cannot return a sentinel counts as
+ * Supabase's: it returns a uuid, and reads the claim through `nullif`.
+ */
+async function readAuthHelpers(db: Reader): Promise<DbSnapshot["authHelpers"]> {
+    const [uid] = await db.query<{ body: string | null; returns: string }>(
+        "auth helpers",
+        `SELECT p.prosrc AS body, p.prorettype::regtype::text AS returns
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'auth' AND p.proname = 'uid' AND p.pronargs = 0`
+    );
+    const body = uid?.body ?? "";
+    if (/'app\.(?:uid|user_id)'/i.test(body)) return "corabase";
+    if (uid?.returns === "uuid" && /request\.jwt/i.test(body) && /nullif/i.test(body)) return "supabase";
+    return undefined;
+}
+
 export async function introspect(opts: ConnectOptions): Promise<DbSnapshot> {
     return (await introspectWithDiagnostics(opts)).snapshot;
 }
@@ -429,6 +451,7 @@ async function connect(connectionString: string): Promise<{ client: Client; tlsV
     let lastError: unknown;
     for (const attempt of attempts) {
         const client = new PgClient({ ...base, ssl: attempt.ssl });
+        client.on("error", () => undefined);
         try {
             await client.connect();
             return { client, tlsVerificationDisabled: attempt.downgraded };
@@ -602,6 +625,8 @@ async function readSnapshot(
     assertRolesExist(roles, [...(opts.roles ?? []), ...(opts.requestRoles ?? [])], diagnostics);
     const requestRoles = resolveRequestRoles(opts.requestRoles, await readRecordedRequestRoles(db, allSchemas));
 
+    const authHelpers = allSchemas.includes("auth") ? await readAuthHelpers(db) : undefined;
+
     const relations = await readRelations(db, schemas);
     const policies = await readPolicies(db, schemas);
     const grants = await readGrants(db, schemas);
@@ -647,6 +672,7 @@ async function readSnapshot(
         requestRoles,
         platform: detectPlatform(allSchemas, roles),
         ...(frameworkSchemaOf(allSchemas) ? { frameworkSchema: frameworkSchemaOf(allSchemas) } : {}),
+        ...(authHelpers ? { authHelpers } : {}),
         relations: [...relations, ...referenced],
         policies,
         roles,
@@ -718,9 +744,13 @@ async function readRoles(db: Reader): Promise<DbRole[]> {
         "SELECT rolname, rolcanlogin, rolsuper, rolbypassrls FROM pg_roles ORDER BY rolname"
     );
 
-    const edges = await db.query<{ role: string; member: string }>(
+    // Whether a membership is inherited is the grant's own option from PG16, and
+    // the member's INHERIT attribute before. Read through `to_jsonb` because the
+    // column cannot be named on a server that has none.
+    const edges = await db.query<{ role: string; member: string; inherited: boolean | null }>(
         "role memberships",
-        `SELECT r.rolname AS role, m.rolname AS member
+        `SELECT r.rolname AS role, m.rolname AS member,
+                COALESCE((to_jsonb(am) ->> 'inherit_option')::boolean, m.rolinherit) AS inherited
          FROM pg_auth_members am
          JOIN pg_roles r ON r.oid = am.roleid
          JOIN pg_roles m ON m.oid = am.member`
@@ -729,6 +759,21 @@ async function readRoles(db: Reader): Promise<DbRole[]> {
     // Direct memberships, then a fixpoint. A grant to a role that `anon` inherits
     // is a grant to `anon`; a checker that compares grantee names literally
     // reports "clean" on exactly the databases whose owners took the most care.
+    const names = rows.map((r) => r.rolname);
+    const memberOf = membershipClosure(names, edges);
+    const inherits = membershipClosure(names, edges.filter((edge) => edge.inherited !== false));
+
+    return rows.map((r) => ({
+        name: r.rolname,
+        canLogin: Boolean(r.rolcanlogin),
+        superuser: Boolean(r.rolsuper),
+        bypassRls: Boolean(r.rolbypassrls),
+        memberOf: [...(memberOf.get(r.rolname) ?? [])].sort(),
+        inherits: [...(inherits.get(r.rolname) ?? [])].sort()
+    }));
+}
+
+function membershipClosure(names: string[], edges: { role: string; member: string }[]): Map<string, Set<string>> {
     const direct = new Map<string, Set<string>>();
     for (const edge of edges) {
         if (!direct.has(edge.member)) direct.set(edge.member, new Set());
@@ -736,7 +781,7 @@ async function readRoles(db: Reader): Promise<DbRole[]> {
     }
 
     const closure = new Map<string, Set<string>>();
-    for (const role of rows) closure.set(role.rolname, new Set(direct.get(role.rolname) ?? []));
+    for (const name of names) closure.set(name, new Set(direct.get(name) ?? []));
 
     let changed = true;
     while (changed) {
@@ -752,13 +797,7 @@ async function readRoles(db: Reader): Promise<DbRole[]> {
         }
     }
 
-    return rows.map((r) => ({
-        name: r.rolname,
-        canLogin: Boolean(r.rolcanlogin),
-        superuser: Boolean(r.rolsuper),
-        bypassRls: Boolean(r.rolbypassrls),
-        memberOf: [...(closure.get(r.rolname) ?? [])].sort()
-    }));
+    return closure;
 }
 
 async function readRelations(db: Reader, schemas: string[]): Promise<DbRelation[]> {
@@ -1329,9 +1368,10 @@ function isPrivileged(
  *
  * Cheap and total: it reads the schema and role lists that were already
  * fetched, so a database missing any of these catalogs falls through to
- * `unknown` rather than erroring. The answer only ever changes the *wording* and
- * severity of `policy-anonymous-tautology`, so guessing wrong degrades a message
- * rather than inventing or hiding a finding.
+ * `unknown` rather than erroring. One answer for the whole database, so nothing
+ * that depends on *which* helper a policy calls may be decided from it: a
+ * Supabase project Corabase also serves is `supabase` here and has
+ * `frameworkSchema` beside it.
  */
 export function detectPlatform(allSchemas: string[], roles: DbRole[]): DbSnapshot["platform"] {
     const schema = new Set(allSchemas);

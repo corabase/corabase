@@ -85,6 +85,7 @@ export function DefaultDrawer({
     className?: string;
     style?: React.CSSProperties;
 }) {
+    const { t } = useTranslation();
 
     const {
         drawerHovered,
@@ -116,7 +117,7 @@ export function DefaultDrawer({
     };
 
     return (
-        <div role="navigation" aria-label="Main navigation"
+        <div role="navigation" aria-label={t("main_navigation")}
             data-expanded={expanded}
             className={cls("group/drawer flex flex-col h-full relative grow w-full", className)} style={style}>
 
@@ -129,10 +130,13 @@ export function DefaultDrawer({
                 drawerHovered={drawerHovered}
             />
 
+            {/* The side paddings from here to the row are in px, like the rail's
+                72: in rem they grew with the browser's text size, and at 200 %
+                left the row 8px for its icon. */}
             <div
                 ref={scrollRef}
                 onScroll={handleScroll}
-                className={"flex-grow min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar px-2"}
+                className={"flex-grow min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar px-[8px]"}
                 style={{
                     maskImage: scrolled
                         ? "linear-gradient(to bottom, transparent 0, black 20px, black calc(100% - 20px), transparent 100%)"
@@ -303,7 +307,7 @@ export function DrawerLogo({
     const { t } = useTranslation();
 
     return (
-        <div className="flex flex-row items-center shrink-0 pt-4 pb-0 px-2">
+        <div className="flex flex-row items-center shrink-0 pt-4 pb-0 px-[8px]">
             {/* Logo — always visible */}
             {/* Named explicitly because neither branch below carries text: the
                 stock `CorabaseLogo` is a bare <svg> with no <title>, and a custom
@@ -391,7 +395,7 @@ export function DrawerToggle({
     const { t } = useTranslation();
 
     return (
-        <div className="shrink-0 mt-auto px-4 pt-0.5 pb-2">
+        <div className="shrink-0 mt-auto px-[16px] pt-0.5 pb-2">
             <Tooltip
                 title={isExpanded ? t("collapse") : t("expand")}
                 // The row spells out "Collapse"/"Expand" itself whenever it is wide
@@ -536,8 +540,8 @@ export function DrawerFooterActions({
     let avatarComponent: React.ReactElement | null;
     if (user) {
         const initial = user?.displayName
-            ? user.displayName[0].toUpperCase()
-            : (user?.email ? user.email[0].toUpperCase() : "A");
+            ? Array.from(user.displayName)[0].toUpperCase()
+            : (user?.email ? Array.from(user.email)[0].toUpperCase() : "A");
         avatarComponent = <Avatar src={user.photoURL ?? undefined} className="w-8 h-8 text-xs">
             {initial}
         </Avatar>;
@@ -580,21 +584,21 @@ export function DrawerFooterActions({
                 <div className="flex items-center px-[16px] py-1">
                     <Menu
                         trigger={
-                            <div
+                            <button
+                                type="button"
                                 className={cls(
                                     // Same 44px grid, and fixed across both states for
                                     // the same reason — see DrawerNavigationItem.
                                     "shrink-0 flex items-center justify-center w-[44px] cursor-pointer",
                                     "rounded-md py-1",
                                     "hover:bg-surface-hover",
-                                    "transition-colors duration-150"
+                                    "transition-colors duration-150",
+                                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                                 )}
-                                role="button"
-                                tabIndex={0}
-                                aria-label={t("user_menu", { defaultValue: "User menu" })}
+                                aria-label={t("user_menu")}
                             >
                                 {avatarComponent}
-                            </div>
+                            </button>
                         }
                         side="top"
                         align="start"

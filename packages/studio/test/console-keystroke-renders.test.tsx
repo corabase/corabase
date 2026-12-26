@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
+import { useEnTranslation } from "./en-translation";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { col, defineTable } from "@corabase/types";
 import { compileTables } from "@corabase/common";
@@ -102,7 +103,6 @@ const databaseAdmin = {
     fetchCurrentDatabase: async () => "app"
 };
 const corabaseContext = { databaseAdmin, authController: { user: { uid: "admin-1", email: "admin@example.test", displayName: null, roles: ["admin"] } } };
-const translation = { t: (key: string) => key, i18n: { language: "en" } };
 const registry = { getCollection: () => undefined };
 const served = readyTables(compileTables([
     defineTable("posts", { columns: { id: col.serial().primaryKey(), title: col.text() }, rls: "admin-only" })
@@ -117,7 +117,7 @@ const appClient = { admin: { listUsersPaginated: async () => ({ users: [], total
 
 jest.mock("@corabase/app", () => ({
     useStudioCapabilities: () => ({ codebase: true }),
-    useTranslation: () => translation,
+    useTranslation: () => useEnTranslation(),
     useCorabaseContext: () => corabaseContext,
     useCorabaseClient: () => appClient,
     useApiConfig: () => apiConfig,
@@ -173,7 +173,7 @@ describe("typing in the SQL console", () => {
         render(<SQLEditor/>);
         const editor = await screen.findByLabelText("SQL");
         fireEvent.change(editor, { target: { value: "SELECT * FROM wide" } });
-        fireEvent.click(screen.getByRole("button", { name: "studio_sql_run" }));
+        fireEvent.click(screen.getByRole("button", { name: "Run" }));
         await screen.findByText("r29c9");
 
         const grid = gridRenders;

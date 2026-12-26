@@ -1,5 +1,5 @@
 ---
-sourceHash: 9df14417c08f2f57
+sourceHash: b56352fde064421a
 title: Importação e Exportação de Dados
 sidebar_label: Importação e Exportação de Dados
 description: Importe dados de arquivos CSV, JSON e Excel para suas coleções e exporte dados de coleções para CSV ou JSON com campos computados opcionais.
@@ -53,15 +53,19 @@ Uma célula é convertida apenas quando o tipo da propriedade pode conter exatam
 
 Uma data sem horário corresponde àquele dia em UTC. Para datas escritas como `05/01/2024`, a coluna decide a ordem: um primeiro número maior que 12 define a coluna como dia primeiro; um segundo número maior que 12 define-a como mês primeiro. Quando uma coluna não torna isso evidente, a localidade (locale) do navegador decide, e quando ela contém ambas as ordens, uma data que poderia ser lida em qualquer uma das ordens não é convertida.
 
-Uma célula vazia equivale a nenhum valor: ela não define nada, e o valor padrão escolhido para essa propriedade é aplicado.
+Uma célula vazia equivale a nenhum valor: ela não define nada. Em uma linha nova, o valor padrão escolhido para essa propriedade é aplicado; uma linha que já existe mantém o que tem.
 
-Um arquivo exportado de uma coleção é importado novamente com os mesmos valores, seja CSV ou JSON. Um map com campos declarados é lido como uma coluna por campo (`address.street`), conforme a exportação o grava; qualquer outro valor, incluindo um geopoint ou um map chave-valor, é uma coluna. Um número de época entre -100.000.000.000 e 100.000.000.000 é lido como segundos, portanto uma data entre 31 de outubro de 1966 e 3 de março de 1973 exportada como timestamp não é restaurada: exporte essas datas como texto. Um campo de hora do dia lê um número menor que um dia (86.400.000) como os milissegundos desde a meia-noite gravados pela exportação.
+Um arquivo exportado de uma coleção é importado novamente com os mesmos valores, seja CSV ou JSON. Um map com campos declarados é lido como uma coluna por campo (`address.street`), conforme a exportação o grava; qualquer outro valor, incluindo um geopoint ou um map chave-valor, é uma coluna. Um número de época entre -10.000.000.000 e 10.000.000.000 é lido como segundos, a menos que a coluna contenha pelo menos dois números diferentes fora desse intervalo, que são milissegundos: nesse caso, toda a coluna é. Assim, uma data entre 7 de setembro de 1969 e 26 de abril de 1970 exportada como timestamp é restaurada quando outras datas da coluna revelam a unidade. Exporte como texto uma coluna que só tenha datas assim. Um campo de hora do dia lê um número menor que um dia (86.400.000) como os milissegundos desde a meia-noite gravados pela exportação.
 
 ### Valores que não podem ser importados
+
+Um arquivo CSV com uma linha que não pode ser lida por inteiro é recusado, e a mensagem indica a linha: uma com aspas que nunca se fecham, ou com mais células que o cabeçalho.
 
 A pré-visualização lista cada célula que não é convertida, por coluna, informando a quantidade e as primeiras ocorrências por linha e motivo. Essas células são deixadas vazias nas linhas importadas; nada é transformado em `0`, `false` ou em um valor vazio sem ser listado. Volte para mapear a coluna para outra propriedade ou corrija o arquivo e faça o upload novamente.
 
 As regras da própria coleção — campos obrigatórios, opções de enum, valores únicos — são verificadas pelo servidor à medida que as linhas são gravadas, em lotes de até 500 linhas (menos quando as linhas são amplas, para que a requisição permaneça abaixo de cerca de 1 MB). Um lote é salvo por inteiro ou não é salvo. Se uma linha for recusada, a importação é interrompida e indica qual foi; os lotes anteriores já estão salvos, e o **Retry** retoma a partir da primeira linha do lote da linha recusada.
+
+Quando a conexão cai e nenhuma resposta chega para um lote, as linhas dele podem ter sido gravadas. A caixa de diálogo as nomeia. Procure-as antes de clicar em **Retry**: caso contrário, linhas sem id podem ficar duplicadas.
 
 Uma linha cujo id já esteja na coleção atualiza esse registro: as colunas contidas no arquivo são gravadas, e as demais mantêm seus valores armazenados; assim, um arquivo de `id,price` atualiza os preços de produtos existentes sem repetir seus campos obrigatórios. Uma nova linha ainda precisa de todos os campos obrigatórios. Um lote que mistura atualizações e novas linhas é gravado em duas requisições, de modo que uma nova linha recusada pode manter as atualizações daquele lote salvas; o **Retry** as grava novamente com os mesmos valores.
 

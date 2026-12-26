@@ -38,6 +38,16 @@ const startIconPaddingMixin = {
     "2xl": "pl-10 pr-11 gap-3"
 } as const satisfies Record<ButtonSize, string>;
 
+/**
+ * What `disabled` means on an element other than a `<button>`, which has no
+ * such attribute: a link would still be followed, by a click or by Enter.
+ */
+const disabledElementProps = {
+    "aria-disabled": true,
+    tabIndex: -1,
+    onClick: (event: React.MouseEvent<HTMLElement>) => event.preventDefault()
+};
+
 const ButtonInner = React.memo(React.forwardRef<
     HTMLButtonElement,
     ButtonProps<React.ElementType>
@@ -119,9 +129,9 @@ const ButtonInner = React.memo(React.forwardRef<
         return (
             <Component
                 ref={ref}
-                onClick={props.onClick}
                 className={cls(baseClasses, buttonClasses, sizeClasses, iconColorClass, className)}
-                {...props}>
+                {...props}
+                {...(!disabled ? undefined : Component === "button" ? { disabled } : disabledElementProps)}>
                 {startIcon}
                 {children}
             </Component>

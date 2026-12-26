@@ -1,8 +1,8 @@
 
 import type { PluginFormActionProps, AdminCollection } from "@corabase/cms-types";
 import { hasRowId } from "../util/identity";
-import React, { useCallback, useMemo, useState } from "react";
-import { EntityStatus } from "@corabase/types";
+import React, { useCallback, useMemo, useRef, useState } from "react";
+import { RowStatus } from "@corabase/types";
 import { AnalyticsEvent, AdminRow, RowValues } from "@corabase/cms-types";
 import type { AdminRowFormProps, OnSavedParams } from "../types/components/EntityFormProps";
 import type { RowFormActionsProps } from "../types/components/EntityFormActionsProps";
@@ -40,6 +40,10 @@ import {
     getUnappliedLocalChanges,
     overlayEdit
 } from "./form_utils";
+import { readRenamedProps, type GivenSlotProps } from "@corabase/cms-types";
+
+/** The names its props had before. */
+const ROW_FORM = { parentEntityIds: "parentRowIds", EntityFormActionsComponent: "RowFormActionsComponent" } as const;
 
 /**
  * Props for the admin-connected RowFormBinding wrapper.
@@ -81,21 +85,22 @@ export type RowFormBindingProps<M extends Record<string, unknown>> = Omit<AdminR
  *
  * @group Components
  */
-export function RowFormBinding<M extends Record<string, unknown>>({
-    path,
-    id: entityIdProp,
-    collection,
-    row,
-    initialStatus,
-    onSaved,
-    onValuesModified,
-    onRowChange,
-    onStatusChange,
-    openRowMode = "full_screen",
-    navigateBack: navigateBackProp,
-    initialDirtyValues,
-    ...restProps
-}: RowFormBindingProps<M>) {
+export function RowFormBinding<M extends Record<string, unknown>>(given: RowFormBindingProps<M>) {
+    const {
+        path,
+        id: entityIdProp,
+        collection,
+        row,
+        initialStatus,
+        onSaved,
+        onValuesModified,
+        onRowChange,
+        onStatusChange,
+        openRowMode = "full_screen",
+        navigateBack: navigateBackProp,
+        initialDirtyValues,
+        ...restProps
+    } = readRenamedProps<RowFormBindingProps<M>>("RowFormBinding", given, ROW_FORM);
 
     const { t } = useTranslation();
     const sidePanelController = useSidePanel();
@@ -107,17 +112,20 @@ export function RowFormBinding<M extends Record<string, unknown>>({
     const context = useAdminContext();
     const analyticsController = useAnalyticsController();
 
-    const [status, setStatus] = useState<EntityStatus>(initialStatus);
+    const [status, setStatus] = useState<RowStatus>(initialStatus);
     // The record the row stands for: the admin's own, where the row came from
     // it — its version kept, so a save is refused over a newer one.
     const entity = useMemo(() => row
         ? adminRowOfRow(row, entityIdProp ?? idOfRow(row, collection) ?? "", path, collection) as AdminRow<M>
         : undefined, [row, entityIdProp, path, collection]);
-    // The record a create made, until the `row` prop names it: from the
-    // create on, the form edits that record, and a caller that does not hand
-    // it back would otherwise leave an "existing" form with nothing behind it.
-    const [savedEntity, setSavedEntity] = useState<AdminRow<M> | undefined>(undefined);
-    const currentEntity = entity ?? (status === "existing" ? savedEntity : undefined);
+    // The record this form saved, until the `row` prop names it, or a later
+    // one than the one it named by then (`over`): a caller that does not hand a
+    // created one back would leave an "existing" form with nothing behind it,
+    // and a second save made against the version before the first is refused.
+    const [saved, setSaved] = useState<{ record: AdminRow<M>, over: AdminRow<M> | undefined } | undefined>(undefined);
+    const currentEntity = saved && status === "existing" && (!entity || entity === saved.over) ? saved.record : entity;
+    const entityRef = useRef(entity);
+    entityRef.current = entity;
     // A new record given an id is created under it — a settings record kept
     // at a known key, a profile keyed by its user. Where the collection
     // declares its key property, the id is that property's value, set and
@@ -260,7 +268,12 @@ export function RowFormBinding<M extends Record<string, unknown>>({
                 data: dataClient,
                 context,
                 afterSave: (updatedEntity: AdminRow<M>) => {
-                    setSavedEntity(updatedEntity);
+                    // The listener can be faster than the answer, and with a
+                    // later version than this one: that is the one to go on from.
+                    const over = entityRef.current;
+                    const later = over !== undefined && over !== entity
+                        && over.etag !== undefined && updatedEntity.etag !== undefined && over.etag !== updatedEntity.etag;
+                    setSaved({ record: later ? over : updatedEntity, over });
                     clearDirtyCache();
                     onValuesModified?.(false, updatedEntity.values);
                     onRowChange?.({ row: rowOfAdminRow(updatedEntity, collection), id: String(updatedEntity.id) });
@@ -281,10 +294,15 @@ export function RowFormBinding<M extends Record<string, unknown>>({
                     // another copy of the types package.
                     const changedElsewhere = typeof e === "object" && e !== null
                         && "code" in e && e.code === "PRECONDITION_FAILED";
+                    // One that got no answer carries the server's address and
+                    // the browser's words, which are for the console.
+                    const unreached = typeof e === "object" && e !== null
+                        && "code" in e && e.code === "NETWORK_ERROR";
                     snackbarController.open({
                         type: "error",
                         title: t("error_saving_entity"),
-                        message: changedElsewhere ? t("error_record_changed_elsewhere") : e?.message
+                        message: changedElsewhere ? t("error_record_changed_elsewhere")
+                            : unreached ? t("error_server_unreachable") : e?.message
                     });
                     console.error("Error saving entity", path, entityId, e);
                 }
@@ -308,7 +326,7 @@ export function RowFormBinding<M extends Record<string, unknown>>({
             console.error(e);
             throw e;
         }
-    }, [path, entityId, currentEntity, collection, status, dataClient, context, clearDirtyCache, onValuesModified, onRowChange, onStatusChange, snackbarController, analyticsController, t]);
+    }, [path, entityId, entity, currentEntity, collection, status, dataClient, context, clearDirtyCache, onValuesModified, onRowChange, onStatusChange, snackbarController, analyticsController, t]);
 
     // --- Unique field validation via data layer ---
     const uniqueFieldValidator = useCallback(async ({
@@ -331,13 +349,13 @@ export function RowFormBinding<M extends Record<string, unknown>>({
 
     // --- Plugin slots ---
     const parentCollectionSlugs = collectionRegistryController.getParentCollectionSlugs(path);
-    const parentEntityIds = collectionRegistryController.getParentEntityIds(path);
+    const parentRowIds = collectionRegistryController.getParentEntityIds(path);
 
     // Build a minimal formContext for plugin slot props — the full one is built inside AdminRowForm
-    const formActionProps: PluginFormActionProps = useMemo(() => ({
+    const formActionProps: GivenSlotProps<"form.before"> = useMemo(() => ({
         id: entityId,
         parentCollectionSlugs,
-        parentEntityIds,
+        parentRowIds,
         path,
         status,
         collection: collection as AdminCollection,
@@ -349,7 +367,7 @@ export function RowFormBinding<M extends Record<string, unknown>>({
         formContext: undefined,
         openRowMode,
         disabled: false
-    }), [entityId, parentCollectionSlugs, parentEntityIds, path, status, collection, context, openRowMode]);
+    }), [entityId, parentCollectionSlugs, parentRowIds, path, status, collection, context, openRowMode]);
 
     // `form.actions` is rendered by the entity view's identity bar, which has
     // the real formContext and does not cost a footer. Rendering it here too
@@ -402,7 +420,7 @@ export function RowFormBinding<M extends Record<string, unknown>>({
  */
 function newRecordIdValues(
     collection: AdminCollection,
-    status: EntityStatus,
+    status: RowStatus,
     entityId: string | number | undefined
 ): Record<string, unknown> {
     if (status !== "new" || entityId === undefined) return {};

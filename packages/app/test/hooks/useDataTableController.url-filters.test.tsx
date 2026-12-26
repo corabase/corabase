@@ -107,6 +107,13 @@ path: "content/de-DE/podcasts" })] });
 path: "medico/v2.0.0/joints/j1/movements" })] });
     });
 
+    it("applies a filter on a field named as something every object has", () => {
+        // `"constructor" in {}` is true, so the field read as already filtered
+        // and the list opened without its filter.
+        expect(filtersFrom("?constructor_op=%3D%3D&constructor_value=Ferrari"))
+            .toEqual({ constructor: ["==", "Ferrari"] });
+    });
+
     it("ignores a value with no operator beside it", () => {
         // Half a pair is a truncated or hand-edited link. Guessing `==` would
         // invent a filter the caller never asked for.

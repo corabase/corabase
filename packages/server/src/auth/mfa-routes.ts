@@ -5,6 +5,7 @@ import { HonoEnv } from "../api/types";
 import { extractBearerToken } from "./middleware";
 import { logger } from "../utils/logger";
 import { requestClientAddress, type AuthLimiters } from "./rate-limiter";
+import type { AccountProof } from "./reauthentication";
 import {
     generateTotpSecret,
     verifyTotpCounter,
@@ -17,7 +18,7 @@ import type { AccessTokenPayload, JwtService } from "./jwt";
 import type { AuthModuleConfig, CreateSessionAndTokens } from "./routes";
 import type { AuthRepository } from "./interfaces";
 import { redactRefreshToken } from "./cookie-utils";
-import { judgeAccessToken } from "./token-revocation";
+import { assertNotEndedMeanwhile, judgeAccessToken } from "./token-revocation";
 import { resolveAuthHooks } from "./auth-hooks";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
 
@@ -50,6 +51,7 @@ interface MfaRoutesConfig {
      * `requireAuth` only verifies the signature.
      */
     requireLiveSession: MiddlewareHandler<HonoEnv>;
+    proof: AccountProof;
     ops: ReturnType<typeof resolveAuthHooks>;
     parseBody: <T>(schema: z.ZodSchema<T>, body: unknown) => T;
     buildAuthResponse: (
@@ -82,6 +84,8 @@ interface StepUpPrincipal {
     pending: boolean;
     /** When the presented credential was issued, for the revocation check. */
     iat?: number;
+    /** The sign-in it belongs to, so that ending that one sign-in reaches it. A pending token has none yet. */
+    sid?: string;
 }
 
 /**
@@ -137,7 +141,8 @@ async function resolveStepUpPrincipal(c: Context<HonoEnv>, jwt: JwtService): Pro
         return { uid: existing.uid,
 aal: existing.aal === "aal2" ? "aal2" : "aal1",
 pending: false,
-iat: existing.iat };
+iat: existing.iat,
+sid: existing.sid };
     }
 
     const token = extractBearerToken(c.req.header("authorization"));
@@ -148,7 +153,8 @@ iat: existing.iat };
         return { uid: session.uid,
 aal: session.aal === "aal2" ? "aal2" : "aal1",
 pending: false,
-iat: session.iat };
+iat: session.iat,
+sid: session.sid };
     }
 
     const pending = await jwt.verifyMfaPendingToken(token);
@@ -163,7 +169,7 @@ iat: pending.iat };
 }
 
 export function mountMfaRoutes(opts: MfaRoutesConfig): void {
-    const { router, config, jwt, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, requireLiveSession } = opts;
+    const { router, config, jwt, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, requireLiveSession, proof } = opts;
     const authRepo = config.authRepo;
     const emailConfig = config.emailConfig;
 
@@ -221,8 +227,8 @@ export function mountMfaRoutes(opts: MfaRoutesConfig): void {
      * the victim's real factor — arriving at `aal2` without ever holding the
      * second factor the account was protected by.
      *
-     * The first enrolment on an account with no verified factor is deliberately
-     * allowed at `aal1`: there is no second factor to demand yet.
+     * The first enrolment is allowed at `aal1`, since there is no second factor
+     * to demand yet, and asks who is asking another way (`/mfa/enroll`).
      */
     async function requireStepUpForFactorChange(userCtx: AccessTokenPayload): Promise<void> {
         if (userCtx.aal === "aal2") return;
@@ -254,14 +260,20 @@ export function mountMfaRoutes(opts: MfaRoutesConfig): void {
     /**
      * POST /auth/mfa/enroll
      * Start MFA enrollment: generate TOTP secret and recovery codes
+     *
+     * The first factor asks for the current password (`password`), or a recent
+     * sign-in on an account without one. Whoever enrols it can sign in with it
+     * and keep the owner out, and answering it opens a session that counts as
+     * a sign-in. Another one asks for the first, as every factor change does.
      */
-    router.post("/mfa/enroll", limiters.strict, requireLiveSession, async (c) => {
+    router.post("/mfa/enroll", limiters.strict, requireLiveSession, proof.require({
+        action: "turn on two-factor authentication",
+        secondFactorIsEnough: true
+    }), async (c) => {
         const userCtx = c.get("user") as AccessTokenPayload | undefined;
         if (!userCtx) {
             throw ApiError.unauthorized("Not authenticated");
         }
-
-        await requireStepUpForFactorChange(userCtx);
 
         const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
         const friendlyName = typeof body.friendlyName === "string" ? body.friendlyName : undefined;
@@ -379,6 +391,7 @@ export function mountMfaRoutes(opts: MfaRoutesConfig): void {
 
         // Mark factor as verified
         await authRepo.verifyMfaFactor(factorId);
+        await assertNotEndedMeanwhile(authRepo, userCtx, () => authRepo.deleteMfaFactor(factorId, userCtx.uid));
 
         return c.json({
             success: true,
@@ -501,7 +514,16 @@ export function mountMfaRoutes(opts: MfaRoutesConfig): void {
             principal.uid,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { skipMfaGate: true, aal: "aal2", method: "mfa" }
+            {
+                skipMfaGate: true,
+                aal: "aal2",
+                method: "mfa",
+                // What stood for the first factor is held to the mark again:
+                // it may have been voided while the code was judged.
+                stillAccepted: async () => {
+                    await resolveLiveStepUpPrincipal(c);
+                }
+            }
         );
 
         if (ops.onAuthenticated) {

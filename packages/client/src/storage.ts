@@ -1,4 +1,4 @@
-import { ClientStorageSource, ClientUploadFileProps, UploadFileResult, DownloadConfig, StorageListResult, DownloadMetadata, PUBLIC_STORAGE_PREFIX, CorabaseApiError, CorabaseClientError, isPublicStoragePath, storageObjectPath } from "@corabase/types";
+import { ClientStorageSource, ClientUploadFileProps, UploadFileResult, DownloadConfig, StorageListResult, DownloadMetadata, UploadColumnContext, PUBLIC_STORAGE_PREFIX, CorabaseApiError, CorabaseClientError, isPublicStoragePath, storageObjectPath } from "@corabase/types";
 import {
     DOWNLOAD_URL_CONCURRENCY,
     RESUMABLE_UPLOAD_THRESHOLD,
@@ -7,9 +7,10 @@ import {
     createDownloadUrlCache,
     type DownloadMetadataBatchEntry,
     type ResolvedDownload,
-    type ResumableUploadSend
+    type ResumableUploadSend,
+    warnDeprecated
 } from "@corabase/common";
-import { defaultCodeForStatus, Transport, type ResponseMeta } from "./transport";
+import { defaultCodeForStatus, readAnswer, Transport, type ResponseMeta } from "./transport";
 
 /**
  * Create a StorageSource that talks to the Corabase backend REST API.
@@ -53,6 +54,15 @@ export function encodeStorageKey(key: string): string {
         );
     }
     return segments.map(encodeURIComponent).join("/");
+}
+
+/** The column an upload names, by either pair of names; the new pair wins. */
+function uploadDestination(context: ClientUploadFileProps["context"]): UploadColumnContext | undefined {
+    if (!context) return undefined;
+    if (context.table && context.column) return { table: context.table, column: context.column };
+    if (!("collection" in context) || !context.collection || !context.property) return undefined;
+    warnDeprecated("storage.putObject.context", "`context: { collection, property }` of `putObject` is deprecated; use `context: { table, column }`.");
+    return { table: context.collection, column: context.property };
 }
 
 /**
@@ -191,9 +201,11 @@ export function createStorage(transport: Transport, storageId?: string): ClientS
         // the browser alone. Two plain fields rather than a header: the request
         // is already multipart, and a header would have to survive every proxy
         // between here and the route.
-        if (context?.collection && context?.property) {
-            formData.append("collection", context.collection);
-            formData.append("property", context.property);
+        // The fields keep the names every server reads.
+        const destination = uploadDestination(context);
+        if (destination) {
+            formData.append("collection", destination.table);
+            formData.append("property", destination.column);
         }
 
         // Public objects live under the public prefix so they can be served
@@ -356,7 +368,7 @@ export function createStorage(transport: Transport, storageId?: string): ClientS
             });
         }
 
-        const blob = await response.blob();
+        const blob = await readAnswer(response.blob());
         const fileName = (bucket ? `${bucket}/${key}` : key).split("/").pop() || "file";
         return new File([blob], fileName, { type: blob.type });
     }

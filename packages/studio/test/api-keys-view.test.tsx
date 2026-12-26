@@ -24,7 +24,7 @@ const listKeys = jest.fn<() => Promise<{ keys: ApiKeyMasked[] }>>();
 const createKey = jest.fn<(body: unknown) => Promise<unknown>>();
 const revokeKey = jest.fn<() => Promise<{ success: boolean }>>();
 const listPersonalKeys = jest.fn<() => Promise<{ keys: ApiKeyMasked[] }>>();
-const createPersonalKey = jest.fn<(body: unknown) => Promise<unknown>>();
+const createPersonalKey = jest.fn<(body: unknown, options?: { password?: string }) => Promise<unknown>>();
 const listScopes = jest.fn<() => Promise<unknown>>();
 const listRoles = jest.fn<() => Promise<unknown>>();
 
@@ -81,8 +81,22 @@ jest.mock("@corabase/ui", () => {
         const choose = ReactActual.useContext(TabsContext);
         return ReactActual.createElement("button", { type: "button", role: "tab", onClick: () => choose(value) }, children);
     };
+    // Escape asks the dialog first and closes it unless it said no, as Radix does.
+    const Dialog = ({ open, children, onOpenChange, onEscapeKeyDown }: {
+        open?: boolean, children: React.ReactNode, onOpenChange?: (open: boolean) => void, onEscapeKeyDown?: (event: KeyboardEvent) => void
+    }) => open
+        ? ReactActual.createElement("div", {
+            role: "dialog",
+            onKeyDown: (event: React.KeyboardEvent) => {
+                if (event.key !== "Escape") return;
+                onEscapeKeyDown?.(event.nativeEvent);
+                if (!event.nativeEvent.defaultPrevented) onOpenChange?.(false);
+            }
+        }, children)
+        : null;
+    const overrides: Record<string, unknown> = { Tabs, Tab, Dialog };
     return new Proxy(stub, {
-        get: (target, key) => key === "Tabs" ? Tabs : key === "Tab" ? Tab : target[key as string]
+        get: (target, key: string) => overrides[key] ?? target[key]
     });
 });
 
@@ -127,7 +141,9 @@ describe("a key's detail", () => {
         listKeys.mockResolvedValue({ keys: [serviceKey({ roles: ["admin"] })] });
         render(<ApiKeysView/>);
 
-        fireEvent.click(await screen.findByText("Nightly export"));
+        const row = await screen.findByRole("button", { name: /Nightly export/ });
+        fireEvent.click(row);
+        expect(row.getAttribute("aria-current")).toBe("true");
 
         expect(await screen.findByText(en.studio_api_keys_admin_bypasses_rls!)).toBeTruthy();
     });
@@ -226,6 +242,30 @@ describe("creating a service key", () => {
         expect(await screen.findByText(en.studio_api_keys_error_scope_exceeds_creator!)).toBeTruthy();
         expect(screen.getByText(/you do not hold logs:read/)).toBeTruthy();
     });
+
+    it("scrolls a refusal into view: the form is longer than the dialog", async () => {
+        const shown: string[] = [];
+        Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.textContent ?? ""); };
+        createKey.mockRejectedValue(apiError("INTERNAL_ERROR", "Internal Server Error", 500));
+        await openDialog();
+        fireEvent.change(screen.getByPlaceholderText(en.studio_api_keys_field_name_placeholder!), { target: { value: "CI" } });
+        expect(shown).toEqual([]);
+        fireEvent.click(screen.getByText(en.studio_api_keys_create!));
+
+        await waitFor(() => expect(shown.join()).toContain("Internal Server Error"));
+    });
+
+    it("does not lose the new key to Escape: it is shown this once", async () => {
+        createKey.mockResolvedValue({ key: { ...serviceKey({}), key: "rk_live_once" } });
+        await openDialog();
+        fireEvent.change(screen.getByPlaceholderText(en.studio_api_keys_field_name_placeholder!), { target: { value: "CI" } });
+        fireEvent.click(screen.getByText(en.studio_api_keys_create!));
+
+        fireEvent.keyDown(await screen.findByText("rk_live_once"), { key: "Escape" });
+        expect(screen.getByText("rk_live_once")).toBeTruthy();
+        fireEvent.click(screen.getByText(en.studio_api_keys_done!));
+        expect(screen.queryByText("rk_live_once")).toBeNull();
+    });
 });
 
 describe("my keys", () => {
@@ -256,6 +296,53 @@ describe("my keys", () => {
         expect(createPersonalKey.mock.calls[0][0]).toEqual({ name: "My laptop", scopes: ["data:read"], expires_at: null });
         expect(createKey).not.toHaveBeenCalled();
         expect(await screen.findByText("rk_live_mine")).toBeTruthy();
+    });
+});
+
+describe("creating a personal key from a session that is not fresh", () => {
+    // The stubbed field keeps its label as an attribute.
+    const passwordField = () => document.querySelector<HTMLInputElement>(`input[type="password"][label="${en.current_password}"]`);
+    const refusal = (code: string, details?: { needs: string }) => Object.assign(new Error("Server words"), { code, details });
+
+    async function submitOne() {
+        render(<ApiKeysView/>);
+        fireEvent.click(await screen.findByText(en.studio_api_keys_tab_personal!));
+        fireEvent.click(await screen.findByText(en.studio_api_keys_new!));
+        await screen.findByText(en.studio_api_keys_scopes_offered_note!);
+        fireEvent.change(screen.getByPlaceholderText(en.studio_api_keys_field_name_placeholder!), { target: { value: "My laptop" } });
+        fireEvent.click(screen.getByText(en.studio_api_keys_create!));
+    }
+
+    it("asks for the current password when the server does, and creates the key with it", async () => {
+        createPersonalKey
+            .mockRejectedValueOnce(refusal("REAUTHENTICATION_REQUIRED", { needs: "password" }))
+            .mockRejectedValueOnce(refusal("INVALID_CREDENTIALS"))
+            .mockResolvedValueOnce({ key: { ...serviceKey({ kind: "personal", owner_uid: "u1" }), key: "rk_live_mine" } });
+        await submitOne();
+        expect(createPersonalKey.mock.calls[0][1]).toBeUndefined();
+
+        expect(await screen.findByText(en.studio_api_keys_needs_password!)).toBeTruthy();
+        fireEvent.change(passwordField()!, { target: { value: "nope" } });
+        fireEvent.click(screen.getByText(en.studio_api_keys_create!));
+        expect(await screen.findByText(en.auth_verify_email_wrong_password)).toBeTruthy();
+        expect(passwordField()!.value).toBe("");
+
+        fireEvent.change(passwordField()!, { target: { value: "right" } });
+        fireEvent.click(screen.getByText(en.studio_api_keys_create!));
+        expect(await screen.findByText("rk_live_mine")).toBeTruthy();
+        expect(createPersonalKey.mock.calls.slice(1).map(([body, options]) => [body, options])).toEqual(["nope", "right"].map(password => [
+            { name: "My laptop", scopes: ["data:read"], expires_at: null }, { password }
+        ]));
+    });
+
+    it.each([
+        ["an account without a password", refusal("REAUTHENTICATION_REQUIRED", { needs: "recent_sign_in" }), "studio_api_keys_needs_sign_in"],
+        ["a session without the second factor", refusal("AAL2_REQUIRED"), "studio_api_keys_needs_second_factor"]
+    ] as const)("tells %s to sign in again, with no field to fill", async (_who, error, key) => {
+        createPersonalKey.mockRejectedValueOnce(error);
+        await submitOne();
+        expect(await screen.findByText(en[key]!)).toBeTruthy();
+        expect(passwordField()).toBeNull();
     });
 });
 

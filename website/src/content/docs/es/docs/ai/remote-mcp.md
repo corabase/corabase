@@ -1,5 +1,5 @@
 ---
-sourceHash: f133c70fe687a076
+sourceHash: d707c0e47d2abc99
 title: El endpoint remoto de MCP
 sidebar_label: Endpoint remoto de MCP
 description: Sirve MCP desde un backend desplegado en /mcp, para que las personas que usan tu app puedan conectar Claude o Cursor como ellas mismas — OAuth con pantalla de consentimiento, diecisiete herramientas bajo tres alcances, cada llamada bajo su propia seguridad a nivel de fila.
@@ -97,20 +97,7 @@ junto con instrucciones para activarlo.
 
 ## Qué obtiene una conexión
 
-- **OAuth, con una pantalla de consentimiento.** Un cliente encuentra el servidor de autorización
-  a través de `/.well-known/oauth-protected-resource`, se registra a sí mismo (el registro
-  dinámico está activado por defecto; `CORABASE_MCP_OPEN_REGISTRATION=false` lo limita
-  a los clientes que registres), y envía a la persona a una pantalla de consentimiento que inicia
-  su sesión mediante tu `/auth/login` existente. A una cuenta con un segundo factor
-  se le solicita luego su código de autenticador o un código de recuperación, a través de las
-  rutas existentes de `/auth/mfa/challenge`. Cuando el propio frontend de tu aplicación
-  mantiene una sesión en el mismo navegador, la pantalla ofrece esa cuenta, y
-  Permitir otorga el consentimiento como ella sin contraseña; así es como se conecta alguien que solo inicia sesión
-  con Google, GitHub o un enlace de correo electrónico. De lo contrario, inicia sesión con una
-  contraseña, y quien no tenga una debe configurarla primero con `/auth/forgot-password`
-  ("Olvidé mi contraseña" en tu aplicación); la pantalla se lo indica. También especifica el host al que se envía el código de autorización
-  y advierte que dicho host no está verificado: cualquiera puede registrar un cliente bajo
-  cualquier nombre, por lo que el host es la parte que la persona puede comprobar.
+- **OAuth, con una pantalla de consentimiento.** Un cliente encuentra el servidor de autorización a través de `/.well-known/oauth-protected-resource`, se registra a sí mismo (el registro dinámico está activado por defecto; `CORABASE_MCP_OPEN_REGISTRATION=false` lo limita a los clientes que registres), y envía a la persona a una pantalla de consentimiento que inicia su sesión mediante tu `/auth/login` existente. A una cuenta con un segundo factor se le solicita luego su código de autenticador o un código de recuperación, a través de las rutas existentes de `/auth/mfa/challenge`, también cuando la sesión de la app en este navegador se inició sin uno. Cuando el propio frontend de tu aplicación mantiene una sesión en el mismo navegador, la pantalla ofrece esa cuenta, y Permitir otorga el consentimiento como ella sin contraseña; así es como se conecta alguien que solo inicia sesión con Google, GitHub o un enlace de correo electrónico. De lo contrario, inicia sesión con una contraseña, y quien no tenga una debe configurarla primero con `/auth/forgot-password` ("Olvidé mi contraseña" en tu aplicación); la pantalla se lo indica. También dice que basta con iniciar sesión en tu app en este navegador y recargar. También especifica el host al que se envía el código de autorización y advierte que dicho host no está verificado: cualquiera puede registrar un cliente bajo cualquier nombre, por lo que el host es la parte que la persona puede comprobar.
 - **Diecisiete herramientas, tres alcances.** Los mismos [scopes](/docs/backend/roles-and-scopes/)
   que utiliza cada credencial. `data:read` ofrece `list_tables`, `describe_table`,
   `query_table`, `count_rows`, `aggregate_rows`, `get_row`, las tres vistas,
@@ -176,25 +163,7 @@ junto con instrucciones para activarlo.
   hacen en una pantalla de `show_table`. Al modelo se le informa qué cambiaron. Lee las filas que responde cada herramienta, no los descriptores con los que
   dibuja la vista. Un cliente sin MCP Apps, como Claude Code o Cursor, no muestra nada,
   y el modelo lee las mismas filas que obtendría de `query_table`.
-- **Experimental: apps guardadas en el proyecto.** `save_app` conserva una app que
-  el modelo construyó con `show_app` para que pueda abrirse de nuevo: compila el código tal como
-  lo hace `show_app` y lo almacena junto con su `title`, `tables` y
-  `visibility`, que puede ser `personal` (su propietario, por defecto), `roles` (cualquiera
-  que tenga uno de sus `roles`) o `team` (todos los que inicien sesión). Guardar para
-  otros además de uno mismo requiere el rol de admin, ya que una app compartida es código que una IA
-  escribió, ejecutándose para otras personas. Solo su propietario o un admin puede reemplazar
-  (`id`) o eliminar una, y una persona puede guardar como máximo 200. `list_apps` lista
-  las apps que el llamador puede abrir, `open_app` abre una como lo haría `show_app`, y
-  `delete_app` elimina una. Ver una app no significa acceder a sus datos: una app
-  abierta lee y escribe a través de las herramientas mencionadas arriba, como quienquiera que la abra, bajo
-  su RLS. Las apps residen en `cora.saved_apps`, que el backend crea
-  la primera vez que una herramienta lo usa y no concede acceso a ningún usuario final.
-  El panel de administración abre las mismas apps: añade `savedAppsView` de
-  `@corabase/cms` a tus `views`. Ejecuta una app en un iframe aislado (sandboxed)
-  sin `allow-same-origin` y sin red propia, y retransmite sus
-  llamadas a herramientas a `POST /api/admin/apps/mcp`, las mismas herramientas para la sesión
-  del panel de administración, que se monta con las rutas de administración independientemente de si
-  `CORABASE_MCP_ENABLED` está configurado. Los nombres y estructuras de las herramientas aún pueden cambiar.
+- **Experimental: apps guardadas en el proyecto.** `save_app` conserva una app que el modelo construyó con `show_app` para que pueda abrirse de nuevo: compila el código tal como lo hace `show_app` y lo almacena junto con su `title`, `tables` y `visibility`, que puede ser `personal` (su propietario, por defecto), `roles` (cualquiera que tenga uno de sus `roles`) o `team` (todos los que inicien sesión). Guardar para otros además de uno mismo requiere el rol de admin, ya que una app compartida es código que una IA escribió, ejecutándose para otras personas. Solo su propietario o un admin puede reemplazar (`id`) o eliminar una, y una persona puede guardar como máximo 200. `list_apps` lista las apps que el llamador puede abrir, `open_app` abre una como lo haría `show_app`, y `delete_app` elimina una. Ver una app no significa acceder a sus datos: una app abierta lee y escribe a través de las herramientas mencionadas arriba, como quienquiera que la abra, bajo su RLS. Las apps residen en `cora.saved_apps`, que el backend crea la primera vez que una herramienta lo usa y no concede acceso a ningún usuario final. El panel de administración abre las mismas apps: añade `savedAppsView` de `@corabase/cms` a tus `views`. Ejecuta una app en un iframe aislado (sandboxed) sin `allow-same-origin`, cuya política rechaza toda petición de red y que no tiene WebRTC, y cierra una app que intenta abrir otro sitio. Un navegador basado en Chromium todavía resuelve los hosts nombrados en ese intento, 200 como máximo, antes de rechazarlos. La vista retransmite las llamadas a herramientas de la app a `POST /api/admin/apps/mcp`, las mismas herramientas para la sesión del panel de administración, que se monta con las rutas de administración independientemente de si `CORABASE_MCP_ENABLED` está configurado. Los nombres y estructuras de las herramientas aún pueden cambiar.
 - **Las concesiones realizadas antes de la versión 0.24 conservan su alcance.** `mcp:read` se interpreta como
   `data:read`, y `mcp:write` como `data:write data:delete`, en las concesiones almacenadas y
   en los tokens ya emitidos.
@@ -204,8 +173,8 @@ junto con instrucciones para activarlo.
   [clave personal](/docs/backend/api-keys/#personal-keys) como su propietario, una clave de servicio
   como `api-key:<id>`.
 - **El vocabulario del SDK, las respuestas de REST.** Las herramientas aceptan lo que acepta el SDK —
-  `where` (`{"status": ["==", "paid"]}`), `orderBy` (`["created_at", "desc"]` o
-  `"created_at:desc"`), `limit`, `offset`, `searchString`, y `data` para una
+  `where` (`{"status": ["==", "paid"]}`), `orderBy` (`["createdAt", "desc"]` o
+  `"createdAt:desc"`), `limit`, `offset`, `searchString`, y `data` para una
   escritura — y leen a través de la ruta `GET /api/data/<table>`, por lo que una fila se devuelve
   como la entrega REST (fechas ISO, un `belongsTo` como su clave foránea, p. ej.
   `authorId`) y puede enviarse de vuelta en una actualización sin cambios. `query_table`
@@ -242,9 +211,7 @@ junto con instrucciones para activarlo.
 Cada solicitud a `/mcp` vuelve a leer la cuenta de la persona. Una cuenta eliminada o deshabilitada,
 o un "cerrar sesión en todas partes" o cambio de contraseña después de que se emitió el token, detiene de inmediato a un cliente conectado con un error 401. Una degradación de permisos se aplica en su siguiente llamada a una herramienta. Cada actualización de token realiza las mismas comprobaciones y rechaza definitivamente dicha concesión. Una sesión de invitado no puede otorgar consentimiento bajo ninguna circunstancia.
 
-Una limitación. Desconectar un cliente (`DELETE /api/oauth/grants/:clientId`, con la
-propia sesión de la persona) revoca sus tokens de actualización de inmediato, pero un token de acceso
-ya emitido sigue funcionando hasta que caduque, dentro de un plazo máximo de una hora.
+Una limitación. Desconectar un cliente (`DELETE /api/oauth/grants/:clientId`, con la propia sesión de la persona) revoca de inmediato sus tokens de actualización y cualquier inicio de sesión en curso, pero un token de acceso ya emitido sigue funcionando hasta que caduque, dentro de un plazo máximo de una hora. Aprobar de nuevo el mismo cliente con menos acceso pone fin al acceso más amplio que tenía.
 
 ## Tus propias herramientas
 
@@ -274,7 +241,7 @@ createCorabaseBackend({
             description: "Orders not yet shipped, oldest first. Optionally for one customer.",
             inputSchema: {
                 type: "object",
-                properties: { customer_id: { type: "string" } },
+                properties: { customerId: { type: "string" } },
                 additionalProperties: false
             },
             requiredScope: "data:read",
@@ -283,9 +250,9 @@ createCorabaseBackend({
                 // The caller's own driver: every query runs as them, under their RLS.
                 const db = await mcpCallerDriver(ctx);
                 const filter: FilterValues<string> = { status: ["==", "open"] };
-                if (args.customer_id) filter.customer_id = ["==", args.customer_id];
-                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "created_at", order: "asc", limit: 100 });
-                if (rows.length === 0 && args.customer_id) throw new McpToolError("That customer has no open orders.");
+                if (args.customerId) filter.customerId = ["==", args.customerId];
+                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "createdAt", order: "asc", limit: 100 });
+                if (rows.length === 0 && args.customerId) throw new McpToolError("That customer has no open orders.");
                 return { orders: rows };
             }
         }]

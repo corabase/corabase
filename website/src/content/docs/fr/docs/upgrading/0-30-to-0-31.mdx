@@ -1,5 +1,5 @@
 ---
-sourceHash: a0e558e8d553cfb8
+sourceHash: c81ac07329351668
 slug: fr/docs/upgrading/0-30-to-0-31
 title: Mise à niveau de 0.30 à 0.31
 sidebar_label: 0.30 → 0.31
@@ -486,7 +486,7 @@ Chaque nom déplacé par la version 0.31 vers un autre package, ou supprimé, es
 | un timestamp | `{ "__type": "date", "value": … }` | une chaîne RFC 3339 |
 | un `belongsTo` | `{ "__type": "relation", "id", "path" }` sous le nom de la relation | la clé étrangère sous sa propre clé (`authorId`) |
 | une ligne liée | chaque relation chargée par `fetchOne` | uniquement les relations listées par `include`, sous forme de la ligne cible |
-| un vecteur, un `bytea` | `{ "__type": "Vector" }`, une data URL | selon le format servi par REST |
+| un vecteur, un `bytea` | `{ "__type": "Vector" }`, une data URL | selon le format servi par REST (un `bytea` en texte base64 à partir de la 1.0) |
 
 `FetchOneProps` prend en charge `include` (`ListenOneTarget` est supprimé : utilisez `FetchOneProps`). `rebase.data`, `context.data` et le SDK renvoyaient déjà ce format et restent inchangés.
 
@@ -538,7 +538,7 @@ Chaque nom déplacé par la version 0.31 vers un autre package, ou supprimé, es
 | un vecteur | une liste de nombres | un `Vector`, ou `{ "value": [...] }` : `400`, « 'embedding' expects a vector as a list of numbers » |
 | une date, une heure | chaîne ISO (`Date` dans le même processus) | — |
 | un géopoint | `{ latitude, longitude }` | — |
-| un `bytea` | une URL `data:application/octet-stream;base64,` (`Buffer` / `Uint8Array` dans le même processus) | — |
+| un `bytea` | une URL `data:application/octet-stream;base64,` (`Buffer` / `Uint8Array` dans le même processus); à partir de la 1.0, aussi du texte base64 | — |
 | un filtre sur une relation | la clé | un objet n'est plus déballé automatiquement : il est comparé tel quel |
 
 La version 0.30 acceptait une relation to-one écrite sous forme d'objet et extrayait silencieusement son champ `id` ; cette syntaxe n'a jamais été documentée et relevait du modèle de vue du panneau d'administration. Désormais, le panneau d'administration convertit son modèle de vue au format réseau dans le navigateur avant chaque écriture et filtrage.

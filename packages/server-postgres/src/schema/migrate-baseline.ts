@@ -123,3 +123,18 @@ export async function latestRecordedMigration(databaseUrl: string): Promise<stri
         return versions.reduce((latest, version) => (compareMigrationVersions(version, latest) > 0 ? version : latest));
     });
 }
+
+/**
+ * The migrations of `files` older than the first one this database records.
+ * Atlas never runs one, and says nothing of it: it takes whatever came before
+ * its history for done. After a baseline that is what was asked for, so none
+ * is listed then (`type` 1 is Atlas's mark for a baseline).
+ */
+export async function migrationsBeforeHistory(databaseUrl: string, files: readonly string[]): Promise<string[]> {
+    const { rows } = await withAppClient(databaseUrl, client => client.query<{ version: string; baseline: boolean }>(
+        "SELECT version, type & 1 = 1 AS baseline FROM cora.atlas_schema_revisions WHERE version NOT LIKE '.%'"
+    ));
+    if (rows.length === 0) return [];
+    const first = rows.reduce((oldest, row) => (compareMigrationVersions(row.version, oldest.version) < 0 ? row : oldest));
+    return first.baseline ? [] : files.filter(file => compareMigrationVersions(migrationVersionOf(file), first.version) < 0);
+}

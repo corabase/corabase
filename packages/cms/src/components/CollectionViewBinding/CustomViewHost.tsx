@@ -8,7 +8,8 @@ import type {
     ViewMode,
     AdminRow
 } from "@corabase/cms-types";
-import { adminRowOfRow, idOfRow, selectionControllerOf, tableControllerOf } from "@corabase/app";
+import { idOfRow, selectionControllerOf, tableControllerOf } from "@corabase/app";
+import { renderBuilder } from "../../util/render_builder";
 
 const NO_IDS: string[] = [];
 
@@ -19,13 +20,13 @@ export interface CustomViewHostProps<M extends Record<string, unknown>> {
     tableController: AdminTableController<M>;
     path: string;
     parentCollectionSlugs?: string[];
-    parentEntityIds?: string[];
-    onEntityClick?: (entity: AdminRow<M>) => void;
+    parentRowIds?: string[];
+    onRowClick?: (row: Record<string, unknown>, id: string) => void;
     onNewClick?: () => void;
     canCreate?: boolean;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
-    highlightedEntities?: AdminRow<M>[];
+    highlightedRows?: AdminRow<M>[];
     deletedEntities?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
     size?: CollectionSize;
@@ -43,13 +44,13 @@ export function CustomViewHost<M extends Record<string, unknown>>({
     tableController,
     path,
     parentCollectionSlugs,
-    parentEntityIds,
-    onEntityClick,
+    parentRowIds,
+    onRowClick,
     onNewClick,
     canCreate,
     selectionController,
     selectionEnabled,
-    highlightedEntities,
+    highlightedRows,
     deletedEntities,
     emptyComponent,
     size,
@@ -60,40 +61,37 @@ export function CustomViewHost<M extends Record<string, unknown>>({
         ? selectionControllerOf(selectionController, collection, path)
         : undefined;
     const highlightedIds = useMemo(
-        () => highlightedEntities?.length ? highlightedEntities.map((entity) => String(entity.id)) : NO_IDS,
-        [highlightedEntities]);
+        () => highlightedRows?.length ? highlightedRows.map((entity) => String(entity.id)) : NO_IDS,
+        [highlightedRows]);
     const deletedIds = useMemo(
         () => deletedEntities?.length ? deletedEntities.map((entity) => String(entity.id)) : NO_IDS,
         [deletedEntities]);
 
     // Through a ref, so the view is not redrawn when the handler is.
-    const latest = useRef({ onEntityClick, collection, path });
-    latest.current = { onEntityClick, collection, path };
-    const hasClick = onEntityClick !== undefined;
-    const onRowClick = useCallback((row: Record<string, unknown>) => {
-        const { onEntityClick, collection, path } = latest.current;
+    const latest = useRef({ onRowClick, collection });
+    latest.current = { onRowClick, collection };
+    const hasClick = onRowClick !== undefined;
+    const callRowClick = useCallback((row: Record<string, unknown>) => {
+        const { onRowClick, collection } = latest.current;
         const id = idOfRow(row, collection);
-        if (id === undefined) return;
-        onEntityClick?.(adminRowOfRow(row, id, path, collection) as AdminRow<M>);
+        if (id !== undefined) onRowClick?.(row, id);
     }, []);
 
-    return (
-        <Builder
-            collection={collection}
-            tableController={rowTableController}
-            path={path}
-            parentCollectionSlugs={parentCollectionSlugs}
-            parentEntityIds={parentEntityIds}
-            onRowClick={hasClick ? onRowClick : undefined}
-            onNewClick={onNewClick}
-            canCreate={canCreate}
-            selectionController={rowSelectionController}
-            selectionEnabled={selectionEnabled}
-            highlightedIds={highlightedIds}
-            deletedIds={deletedIds}
-            emptyComponent={emptyComponent}
-            size={size}
-            viewMode={viewMode}
-        />
-    );
+    return renderBuilder(Builder, {
+        collection,
+        tableController: rowTableController,
+        path,
+        parentCollectionSlugs,
+        parentRowIds,
+        onRowClick: hasClick ? callRowClick : undefined,
+        onNewClick,
+        canCreate,
+        selectionController: rowSelectionController,
+        selectionEnabled,
+        highlightedIds,
+        deletedIds,
+        emptyComponent,
+        size,
+        viewMode
+    });
 }

@@ -42,12 +42,6 @@ const NC = "\x1b[0m";
  */
 const ALLOWED = new Map([
     [
-        "@corabase/cli::typescript",
-        "Resolved with createRequire() against the *user's* project root, to read "
-        + "their tsconfig with their TypeScript. Wrapped in try/catch with a "
-        + "documented JSON fallback, so an absent TypeScript is a supported state."
-    ],
-    [
         "@corabase/server::@corabase/mcp-apps",
         "A private workspace package, never published. packages/server/vite.config.ts "
         + "inlines every @corabase/* import, so the view's HTML ships as a chunk of "

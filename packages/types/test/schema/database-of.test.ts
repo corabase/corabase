@@ -161,7 +161,9 @@ export function moduleShape(): void {
 
     // Relations by name and cardinality; the included row is an open record.
     assertType<Equal<Db["authors"]["Row"]["posts"], Record<string, unknown>[] | undefined>>();
-    assertType<Equal<Db["authors"]["Row"]["profile"], Record<string, unknown> | undefined>>();
+    // A to-one is null where there is no row to serve; a to-many is empty.
+    assertType<Equal<Db["authors"]["Row"]["profile"], Record<string, unknown> | null | undefined>>();
+    assertType<Equal<Db["myPosts"]["Row"]["author"], Record<string, unknown> | null | undefined>>();
     assertType<Equal<keyof Db["authors"]["Relations"], "posts" | "profile">>();
 
     // A derived link: its key nullable and optional; written by either name.

@@ -30,6 +30,7 @@ const staff: LegacyCollectionConfig = {
         name: { name: "Name", type: "string" },
         salary: { name: "Salary", description: "Salary", type: "number", access: { read: ["hr"], write: ["hr"] } },
         // Set by the server, read by anyone.
+        notes: { name: "Notes", type: "string", access: { read: ["admin"], write: ["hr", "admin"] } },
         rating: { name: "Rating", type: "number", access: { write: [] } },
         // Written through the API by an admin, never served back.
         importToken: { name: "Import Token", type: "string", access: { read: [] } },
@@ -53,6 +54,10 @@ describe("the read schema", () => {
     it("explains the rule in the description a reader of /docs sees", () => {
         expect(readSchema.salary.description).toContain("readable by `hr` (and `admin`)");
         expect(readSchema.salary.description).toContain("absent, not null");
+    });
+
+    it("names `admin` once when the rule names it too", () => {
+        expect(readSchema.notes.description).toContain("readable by `admin`; writable by `hr`, `admin`.");
     });
 
     it("keeps the column's own description in front of that sentence", () => {

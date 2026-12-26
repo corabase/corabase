@@ -1,6 +1,6 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { ApiError, logger } from "@corabase/server";
-import type { EntityHistoryEntry } from "@corabase/types";
+import type { RowHistoryEntry, TableDescriptor } from "@corabase/types";
 
 export type {
     RecordHistoryParams,
@@ -9,6 +9,7 @@ export type {
 } from "@corabase/types";
 import type { RecordHistoryParams, FetchHistoryOptions, HistoryRetentionConfig } from "@corabase/types";
 import { firstSqlRow, sqlRows } from "@corabase/common";
+import { holdsOnlyDeclaredPolicies } from "../security/served-table-protection";
 import { currentWriteScope } from "../services/write-transaction-scope";
 import { RECORD_HISTORY_FUNCTION, historyStampSql, type HistoryDb, type HistoryTableState } from "./ensure-history-table";
 
@@ -17,12 +18,29 @@ import { RECORD_HISTORY_FUNCTION, historyStampSql, type HistoryDb, type HistoryT
  * from the driver as a string. Kept as an alias because the name is used
  * throughout this package and in `PostgresBackendDriver`.
  */
-export type HistoryEntry = EntityHistoryEntry;
+export type HistoryEntry = RowHistoryEntry;
 
 const DEFAULT_RETENTION: HistoryRetentionConfig = {
     maxEntries: 200,
     ttlDays: 90
 };
+
+/** The row stored now, as far as telling its history from an earlier row's needs it. */
+interface RowLife {
+    /** The key of the table's soft-delete column, when it has one. */
+    softDeleteField?: string;
+    /** The row is in the trash now. */
+    inTrash: boolean;
+}
+
+const logPruneFailure = (error: unknown) => logger.error("History prune failed", { error });
+
+/**
+ * When an entry was written, as the API spells an instant: Postgres's own text
+ * is an Invalid Date in Safari. All six digits, which is what tells apart the
+ * entries of one write; `Date` would keep three.
+ */
+const SERVED_INSTANT = sql.raw("to_char(entity_history.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS updated_at");
 
 /** Entries one statement of {@link HistoryService.pruneExpired} deletes at most. */
 export const PRUNE_BATCH_SIZE = 5_000;
@@ -42,7 +60,7 @@ export class HistoryService {
     private readonly inTransaction: boolean;
 
     /**
-     * What new entries are stored as — see `EntityHistoryEntry.format`. `2`,
+     * What new entries are stored as — see `RowHistoryEntry.format`. `2`,
      * the previous values of the changed fields only, needs the table's
      * `format` column, so it is what `ensureHistoryTableExists` found; a
      * service built without saying stores whole rows, as it always did.
@@ -96,6 +114,16 @@ export class HistoryService {
             "once with `history` enabled and `provision: true` (`cora dev` does).",
             "HISTORY_UNAVAILABLE"
         );
+    }
+
+    /**
+     * Whether an entry recorded now is part of the write under way, and is
+     * undone with it.
+     *
+     * @internal
+     */
+    get commitsWithWrite(): boolean {
+        return this.inTransaction && currentWriteScope()?.tx !== undefined;
     }
 
     /**
@@ -212,17 +240,35 @@ export class HistoryService {
         // never races the commit or runs on a single-connection DB (e.g. PGlite)
         // while `SET LOCAL ROLE cora_user` is still active.
         if (!this.pruneOnRecord) return;
-        const runPrune = () => {
-            this.pruneEntity(tableName, id).catch(err =>
-                logger.error("History prune failed", { error: err })
-            );
-        };
         const scope = currentWriteScope();
         if (scope) {
-            scope.afterCommit(runPrune);
+            scope.afterCommit(() => this.pruneSoon(tableName, String(id)));
         } else {
-            runPrune();
+            this.pruneEntity(tableName, id).catch(logPruneFailure);
         }
+    }
+
+    /** The rows whose history waits to be pruned, by table. Empty but for the moment after a commit. */
+    private readonly pruneDue = new Map<string, Set<string>>();
+
+    /**
+     * Prune a row's history together with that of the other rows of its write:
+     * one statement for each table. The hooks of a commit run one after the
+     * other in one go, so what they collect is complete by the next microtask.
+     */
+    private pruneSoon(tableName: string, id: string): void {
+        const ids = this.pruneDue.get(tableName);
+        if (ids) {
+            ids.add(id);
+            return;
+        }
+        this.pruneDue.set(tableName, new Set([id]));
+        queueMicrotask(() => {
+            const due = [...this.pruneDue.get(tableName) ?? []];
+            this.pruneDue.delete(tableName);
+            (due.length === 1 ? this.pruneEntity(tableName, due[0]) : this.pruneEntities(tableName, due))
+                .catch(logPruneFailure);
+        });
     }
 
     /**
@@ -232,14 +278,18 @@ export class HistoryService {
      * read and `offset` pages neither repeat nor skip an entry. Entries written
      * by `cora.record_history` carry the moment they were written, so one
      * write's entries do not tie; the tiebreak covers those that do.
+     *
+     * With `life`, only the entries of the row stored now — see
+     * {@link lifeEntryIds}.
      */
     async fetchHistory(
         tableName: string,
         id: string,
-        options: FetchHistoryOptions = {}
+        options: FetchHistoryOptions & { life?: RowLife } = {}
     ): Promise<{ data: HistoryEntry[]; total: number }> {
         const limit = options.limit ?? 20;
         const offset = options.offset ?? 0;
+        const ofLife = options.life ? sql`AND id IN (${lifeEntryIds(tableName, String(id), options.life)})` : sql``;
 
         const [countResult, dataResult] = await Promise.all([
             this.db.execute(sql`
@@ -247,14 +297,16 @@ export class HistoryService {
                 FROM cora.entity_history
                 WHERE table_name = ${tableName}
                   AND entity_id = ${String(id)}
+                  ${ofLife}
             `),
             this.db.execute(sql`
                 SELECT id, table_name, entity_id, action, changed_fields,
-                       "values", previous_values, updated_by, updated_at, ${this.formatColumn()}
+                       "values", previous_values, updated_by, ${SERVED_INSTANT}, ${this.formatColumn()}
                 FROM cora.entity_history
                 WHERE table_name = ${tableName}
                   AND entity_id = ${String(id)}
-                ORDER BY updated_at DESC, id DESC
+                  ${ofLife}
+                ORDER BY entity_history.updated_at DESC, id DESC
                 LIMIT ${limit}
                 OFFSET ${offset}
             `)
@@ -272,17 +324,32 @@ export class HistoryService {
     }
 
     /**
-     * Fetch a single history entry by ID.
+     * Fetch a single history entry by ID. With `life`, `null` for an entry of
+     * an earlier row under the same key — see {@link lifeEntryIds}.
      */
-    async fetchHistoryEntry(historyId: string): Promise<HistoryEntry | null> {
+    async fetchHistoryEntry(historyId: string, life?: RowLife): Promise<HistoryEntry | null> {
         const result = await this.db.execute(sql`
             SELECT id, table_name, entity_id, action, changed_fields,
-                   "values", previous_values, updated_by, updated_at, ${this.formatColumn()}
+                   "values", previous_values, updated_by, ${SERVED_INSTANT}, ${this.formatColumn()}
             FROM cora.entity_history
             WHERE id = ${historyId}
         `);
 
-        return firstSqlRow<HistoryEntry>(result) ?? null;
+        const entry = firstSqlRow<HistoryEntry>(result) ?? null;
+        if (!entry || !life) return entry;
+        const inLife = await this.db.execute(sql`
+            SELECT 1 WHERE ${historyId} IN (${lifeEntryIds(entry.table_name, entry.entity_id, life)})
+        `);
+        return firstSqlRow(inLife) ? entry : null;
+    }
+
+    /**
+     * Whether the database holds the table to its declared rules and nothing
+     * else, so that they say which rows an administrator reads. `tables` is
+     * every table served.
+     */
+    async holdsOnlyDeclaredPolicies(table: TableDescriptor, tables: readonly TableDescriptor[]): Promise<boolean> {
+        return holdsOnlyDeclaredPolicies(async text => sqlRows<Record<string, unknown>>(await this.db.execute(sql.raw(text))), table, tables);
     }
 
     /**
@@ -349,6 +416,35 @@ export class HistoryService {
     }
 
     /**
+     * {@link pruneEntity} for several rows of one table, in one statement.
+     *
+     * `SKIP LOCKED`, which one row's prune does not need: two bulk writes over
+     * the same rows prune them in no common order and could deadlock. What
+     * another prune has locked, it is deleting.
+     */
+    private async pruneEntities(tableName: string, ids: string[]): Promise<void> {
+        await this.db.execute(sql`
+            DELETE FROM cora.entity_history
+            WHERE id IN (
+                SELECT id FROM cora.entity_history
+                WHERE id IN (
+                    SELECT entry.id
+                    FROM unnest(${sql.param(ids)}::text[]) AS written(entity_id)
+                    CROSS JOIN LATERAL (
+                        SELECT id, updated_at, row_number() OVER (ORDER BY updated_at DESC, id DESC) AS place
+                        FROM cora.entity_history
+                        WHERE table_name = ${tableName}
+                          AND entity_id = written.entity_id
+                    ) AS entry
+                    WHERE entry.place > ${this.retention.maxEntries}
+                       OR entry.updated_at < NOW() - MAKE_INTERVAL(days => ${this.retention.ttlDays})
+                )
+                FOR UPDATE SKIP LOCKED
+            )
+        `);
+    }
+
+    /**
      * Delete every entry older than `ttlDays`, whichever row it belongs to.
      *
      * The inline prune above only ever visits a row that was just written,
@@ -363,7 +459,13 @@ export class HistoryService {
      * connection for minutes. `SKIP LOCKED`, so two instances sweeping at once
      * (or a sweep meeting an inline prune) split the work instead of waiting
      * on each other. Each batch reads `idx_history_updated_at`, built in the
-     * background at boot (`ensureHistoryIndexes`).
+     * background at boot (`ensureHistoryIndexes`), and deletes its rows where
+     * it found them: by `id`, Postgres read the whole table once per batch. The
+     * lock holds each row in its place until then.
+     *
+     * The oldest go first: an entry never outlives the later one that says its
+     * row was deleted, so what is left of an earlier row is never taken for
+     * the history of the row stored now ({@link lifeEntryIds}).
      *
      * `signal` ends it after the batch in flight: a shutdown waits for the
      * sweep, and a first sweep over a large backlog is hundreds of batches.
@@ -375,12 +477,13 @@ export class HistoryService {
             if (options?.signal?.aborted) return total;
             const result = await this.db.execute(sql`
                 DELETE FROM cora.entity_history
-                WHERE id IN (
-                    SELECT id FROM cora.entity_history
+                WHERE ctid = ANY (ARRAY(
+                    SELECT ctid FROM cora.entity_history
                     WHERE updated_at < NOW() - MAKE_INTERVAL(days => ${this.retention.ttlDays})
+                    ORDER BY updated_at
                     LIMIT ${PRUNE_BATCH_SIZE}
                     FOR UPDATE SKIP LOCKED
-                )
+                ))
             `);
             const deleted = result.rowCount ?? 0;
             total += deleted;
@@ -389,6 +492,62 @@ export class HistoryService {
     }
 }
 
+/**
+ * The ids of the entries that belong to the row stored now under this key, as
+ * a subquery — not those of an earlier row that had the same key.
+ *
+ * Entries are kept by table and key, and outlive the row: once a row is
+ * deleted for good its key is free, and whoever creates the next row under it
+ * may read that one, not the values of the one before. So a row's history
+ * begins, going back from the newest entry, at whichever comes first:
+ *
+ * - a `create`, that entry included. Also when no delete precedes it: a row
+ *   deleted by SQL, by a cascade or while history was off leaves no entry, and
+ *   the next create is then the only mark of it. (Two upserts racing once
+ *   recorded a create each; the row's history then begins at the later one.)
+ * - a `delete` that removed the row, that entry left out. A row created next
+ *   by SQL has no `create` of its own.
+ *
+ * A soft delete is recorded as `delete` too, and ends nothing. No entry says
+ * which one it was; what came next does: the row was in the trash when it was
+ * restored, purged, or read just now (`life.inTrash`). A row found live after
+ * a `delete` counts as another row.
+ *
+ * With neither mark (a row created by SQL, or before history was on), every
+ * entry is the row's.
+ *
+ * In the order they were written: `updated_at` is strictly increasing per row
+ * (`historyStampSql`). Entries of older versions can share an instant; then a
+ * create counts as first and a delete as last, which can only leave entries out.
+ */
+function lifeEntryIds(tableName: string, id: string, life: RowLife): SQL {
+    const field = life.softDeleteField;
+    // Whether the row was in the trash right before the change an entry
+    // records. A delete holds the row it found; an update, what its changed
+    // fields held before, and the whole row before it in format 1.
+    const wasInTrash = field === undefined ? sql`false` : sql`
+        CASE action
+            WHEN 'delete' THEN "values" ->> ${field}::text
+            WHEN 'update' THEN CASE WHEN jsonb_exists(previous_values, ${field}::text) THEN previous_values ELSE "values" END ->> ${field}::text
+        END IS NOT NULL`;
+    const written = sql`updated_at, CASE action WHEN 'create' THEN 0 WHEN 'update' THEN 1 ELSE 2 END, id`;
+    return sql`
+        SELECT id FROM (
+            SELECT id, action, begins, COUNT(*) FILTER (WHERE begins) OVER (ORDER BY place DESC) AS beginnings
+            FROM (
+                SELECT id, action, place,
+                       action = 'create' OR (action = 'delete' AND NOT LEAD(was_in_trash, 1, ${life.inTrash}::boolean) OVER (ORDER BY place)) AS begins
+                FROM (
+                    SELECT id, action, ${wasInTrash} AS was_in_trash, ROW_NUMBER() OVER (ORDER BY ${written}) AS place
+                    FROM cora.entity_history
+                    WHERE table_name = ${tableName}
+                      AND entity_id = ${id}
+                ) AS written
+            ) AS marked
+        ) AS counted
+        WHERE beginnings = 0 OR (beginnings = 1 AND begins AND action = 'create')
+    `;
+}
 
 /**
  * What `previous` held in `fields`. A field it did not have is left out, so it

@@ -7,6 +7,7 @@ import { closedDatabaseName, warnIfDatabaseClosed } from "./closed-database";
 import { describeDataException } from "./data-exception";
 import { noteDbConnectionError } from "../metrics/db-connection-errors";
 import { requestReadsNewWireShapes } from "./wire-shapes";
+import { uncodedConnectionFailure } from "../utils/connection-failures";
 
 /**
  * The code a stale caller's schema stamp is explained with, in `cause.code`:
@@ -87,7 +88,8 @@ export function schemaDriftRemedy(): { short: string; lines: string[] } {
     }
 
     return {
-        short: "Run `cora db push` to sync your schema, or `cora db migrate` to apply pending migrations.",
+        short: "Run `cora db push` to sync your schema, or `cora db migrate` to apply pending migrations. " +
+            "If the database is up to date, restart this server: it still reads the tables it started with.",
         lines: [
             "  Quick fixes (local dev, against DATABASE_URL):",
             "    cora db push        sync schema to database (dev)",
@@ -125,13 +127,110 @@ const SQLSTATE_RE = /^[0-9A-Z]{5}$/;
  * only" })`, so a write attempted anywhere under it — including from a
  * `context.data` call inside an `afterRead` callback — is refused by Postgres
  * rather than by us. The callback name is in the message because that is the
- * file the reader has to open, and nothing else on a read path can raise this.
+ * file the reader has to open.
  */
-const READ_ONLY_TRANSACTION_MESSAGE =
+const READ_ONLY_CALLBACK_MESSAGE =
     "An `afterRead` callback tried to write. Request-scoped reads run in a READ ONLY " +
     "transaction, so neither the callback nor anything it calls (context.data included) " +
     "may write. Move the write outside the read: enqueue a background job, or use " +
     "`corabase.dataAsAdmin` from a job or a custom function.";
+
+/** The other way to 25006: a database that takes no write from anyone. */
+const READ_ONLY_DATABASE_MESSAGE =
+    "The database this server is connected to accepts no writes: it is a replica, or `default_transaction_read_only` " +
+    "is on for the database or the role. Point `DATABASE_URL` at the primary.";
+
+/** Where the driver notes which kind of transaction a `25006` was raised in. */
+const TRANSACTION_ACCESS = Symbol.for("corabase.db.transactionAccess");
+
+/**
+ * Was this `25006` application code writing inside a read, rather than a
+ * database that takes no writes?
+ *
+ * Postgres words the two alike, so the driver notes on the error which kind of
+ * transaction raised it. Without a note — a statement sent on its own, or a
+ * driver older than the note — the request's method decides: one that reads is
+ * where a callback is to blame.
+ */
+function wroteInsideARead(dbError: PgLikeError, method: string): boolean {
+    const access: unknown = Reflect.get(dbError, TRANSACTION_ACCESS);
+    return access === undefined ? ["GET", "HEAD"].includes(method) : access === "read only";
+}
+
+/** Both causes, the likelier first. */
+const READ_ONLY_TRANSACTION_MESSAGE = `${READ_ONLY_CALLBACK_MESSAGE} If none does: ${READ_ONLY_DATABASE_MESSAGE}`;
+
+interface DatabaseState {
+    code: string;
+    /** What the caller is told. */
+    message: string;
+    /** What the operator is told, beside the database's own words. */
+    advice: string;
+    /** Seconds a client is asked to wait before it sends the request again. */
+    retryAfter: number;
+}
+
+/**
+ * SQLSTATEs of a database that is up and cannot take this request now, where
+ * the same request works once it is itself again: a 503 each, with a code of
+ * its own. The socket says the same (`databaseStateRefusal` in the driver).
+ */
+const DATABASE_STATES: ReadonlyMap<string, DatabaseState> = new Map([
+    ["25006", {
+        code: "DATABASE_READ_ONLY",
+        message: "The database accepts no writes right now, so this one was not stored. Reads still work; retry the write shortly.",
+        advice: READ_ONLY_DATABASE_MESSAGE,
+        retryAfter: 5
+    }],
+    ["53100", {
+        code: "DATABASE_DISK_FULL",
+        message: "The database has no disk space left, so this request was not served. It works again once space is freed.",
+        advice: "Free space on the database's disk, or grow it: every write fails until then.",
+        retryAfter: 30
+    }],
+    ["55P03", {
+        code: "DATABASE_LOCK_TIMEOUT",
+        message: "The database could not lock what this request needs in time: something else is holding it. Retry shortly.",
+        advice: "A long transaction or a schema change holds the lock; `pg_locks` names it.",
+        retryAfter: 2
+    }],
+    ["57014", {
+        code: "DATABASE_STATEMENT_TIMEOUT",
+        message: "The database stopped this request's statement before it finished, because it ran for too long or was cancelled. " +
+            "Nothing was stored. Retry shortly; if it keeps happening, ask for less at a time.",
+        advice: "`statement_timeout` ended it, or somebody cancelled it. If one query does this every time, it needs an index or a smaller page.",
+        retryAfter: 5
+    }],
+    ["40P01", {
+        code: "DATABASE_DEADLOCK",
+        message: "The database undid this request's transaction, because it and another were each waiting for the other. Send it again.",
+        advice: "Two transactions locked the same rows in opposite order; the database's own log names both statements.",
+        retryAfter: 1
+    }],
+    ["40001", {
+        code: "DATABASE_SERIALIZATION_FAILURE",
+        message: "The database undid this request's transaction, because another changed the same data at the same time. Send it again.",
+        advice: "Expected now and then under `repeatable read` and `serializable`: the transaction has to be run again.",
+        retryAfter: 1
+    }]
+]);
+
+/**
+ * Whether the statement failed for a state that passes and that the error
+ * handler answers by name: read-only, no disk, a lock or a time limit, or no
+ * connection to be had.
+ */
+export function isPassingDatabaseState(error: unknown): boolean {
+    const dbError = extractDbError(error);
+    return dbError ? DATABASE_STATES.has(dbError.code ?? "") || connectionLimitOf(dbError) !== undefined : poolFailureOf(error) !== undefined;
+}
+
+let diskFullAt = Number.NEGATIVE_INFINITY;
+
+/** Whether the database refused a request for want of disk space in the last `ms`. */
+export function sawDatabaseDiskFull(ms: number): boolean {
+    return Date.now() - diskFullAt <= ms;
+}
 
 /**
  * Walk the cause chain for the underlying database error, identified by a
@@ -174,19 +273,9 @@ export function isDataException(error: unknown): boolean {
  * a client nothing to back off on; as a 503 with `Retry-After` the SDK's
  * existing retry path takes them (`offline-connectivity.ts`).
  */
-const POOL_FAILURES: ReadonlyArray<{ message: string; code: "DB_POOL_EXHAUSTED" | "DB_CONNECT_TIMEOUT" }> = [
-    { message: "timeout exceeded when trying to connect", code: "DB_POOL_EXHAUSTED" },
-    { message: "Connection terminated due to connection timeout", code: "DB_CONNECT_TIMEOUT" }
-];
-
 function poolFailureOf(error: unknown, depth = 0): "DB_POOL_EXHAUSTED" | "DB_CONNECT_TIMEOUT" | undefined {
     if (!error || typeof error !== "object" || depth > 8) return undefined;
-    const message = Reflect.get(error, "message");
-    if (typeof message === "string") {
-        const match = POOL_FAILURES.find(failure => message === failure.message);
-        if (match) return match.code;
-    }
-    return poolFailureOf(Reflect.get(error, "cause"), depth + 1);
+    return uncodedConnectionFailure(Reflect.get(error, "message"))?.code ?? poolFailureOf(Reflect.get(error, "cause"), depth + 1);
 }
 
 /** Seconds a client is asked to wait after a pool failure — one pool timeout's worth is too long to make a person wait. */
@@ -216,15 +305,6 @@ const CONNECTION_LIMIT_RETRY_AFTER_SECONDS = 2;
  * starting.
  */
 const UNREACHABLE_SQLSTATES = new Set(["57P01", "57P02", "57P03"]);
-
-/**
- * What node-postgres says when the socket under a client closed, in the words
- * it sets no code on.
- */
-const CONNECTION_LOST_MESSAGES = new Set([
-    "Connection terminated unexpectedly",
-    "Client has encountered a connection error and is not queryable"
-]);
 
 /** The socket failures Node raises when a host cannot be reached or drops the connection. */
 const SOCKET_FAILURE_CODES = new Set([
@@ -294,8 +374,7 @@ function databaseReport(error: object, depth = 0): boolean | undefined {
     if (typeof code === "string" && SQLSTATE_RE.test(code) && !SOCKET_FAILURE_CODES.has(code)) {
         return code.startsWith("08") || UNREACHABLE_SQLSTATES.has(code);
     }
-    const message = Reflect.get(error, "message");
-    if (typeof message === "string" && CONNECTION_LOST_MESSAGES.has(message)) return true;
+    if (uncodedConnectionFailure(Reflect.get(error, "message"))?.lost) return true;
     const cause = Reflect.get(error, "cause");
     return depth < 8 && typeof cause === "object" && cause !== null ? databaseReport(cause, depth + 1) : undefined;
 }
@@ -317,7 +396,7 @@ function describeConnectionFailure(error: unknown, depth = 0): string {
         if (address !== undefined) return `${code} at ${String(address)}${port !== undefined ? `:${String(port)}` : ""}`;
         if (typeof hostname === "string") return `${code} for ${hostname}`;
     }
-    if (typeof message === "string" && (CONNECTION_LOST_MESSAGES.has(message) ||
+    if (typeof message === "string" && (uncodedConnectionFailure(message)?.lost ||
         (typeof code === "string" && (code.startsWith("08") || UNREACHABLE_SQLSTATES.has(code))))) {
         return typeof code === "string" ? `${message} (${code})` : message;
     }
@@ -353,6 +432,49 @@ export const DATABASE_UNAVAILABLE_MESSAGE =
     "The database could not be reached, so this request was not served. " +
     "Retry shortly; if it keeps happening, the server's database is down or unreachable from it.";
 
+/** What a caller is told when the connection was lost with a write under way that may have been stored. */
+const WRITE_OUTCOME_UNKNOWN_MESSAGE =
+    "The connection to the database was lost while this write was being committed, so it is not known whether " +
+    "it was stored. If `details` has an `idempotencyKey`, send it again with that key: it is done once. " +
+    "Otherwise check before sending it again.";
+
+/** A statement that stores nothing by itself: a read, or one that opens a transaction. */
+const STORES_NOTHING = /^\s*(?:select|values|table|show|set|begin|start|savepoint|release)\b|^\s*with\b(?![\s\S]*\b(?:insert|update|delete|merge)\b)/i;
+
+/**
+ * SQLSTATEs that say the statement did not run: the database refused the
+ * connection (`08001`, `08004`, `57P03`), or ended the session during it (`57P01`).
+ */
+const SESSION_NOT_WRITING = new Set(["08001", "08004", "57P01", "57P03"]);
+
+/**
+ * Was the connection lost while a statement that commits by itself was running?
+ *
+ * Asked once {@link isDatabaseUnreachable} has said yes. A transaction of the
+ * driver's reports its own outcome; what reaches here undeclared is a
+ * statement sent on its own, as a sign-up's are, and a statement on its own
+ * commits when it ends: with its answer lost, it may have. Not when it never
+ * left (the connection could not be opened, or was already gone), and not when
+ * the database said it ended the session under it. A `ROLLBACK` that failed is
+ * a transaction whose `COMMIT` may have gone out.
+ */
+function mayHaveCommitted(error: unknown, method: string): boolean {
+    if (["GET", "HEAD", "OPTIONS"].includes(method) || typeof error !== "object" || error === null) return false;
+    const query: unknown = Reflect.get(error, "query");
+    if (typeof query !== "string") return mayHaveCommitted(Reflect.get(error, "cause"), method);
+    if (STORES_NOTHING.test(query)) return false;
+    if (/^\s*rollback\s*;?\s*$/i.test(query)) return true;
+    for (let cause: unknown = error, depth = 0; typeof cause === "object" && cause !== null && depth < 8; depth++) {
+        if (Reflect.get(cause, "syscall") === "connect" || Reflect.get(cause, "syscall") === "getaddrinfo") return false;
+        if (Array.isArray(Reflect.get(cause, "errors"))) return false;
+        const code: unknown = Reflect.get(cause, "code");
+        if (typeof code === "string" && SESSION_NOT_WRITING.has(code)) return false;
+        if (Reflect.get(cause, "message") === "Client has encountered a connection error and is not queryable") return false;
+        cause = Reflect.get(cause, "cause");
+    }
+    return closedDatabaseName(error) === null;
+}
+
 /** Seconds a client is asked to wait before retrying a request the database could not be reached for. */
 const DATABASE_RETRY_AFTER_SECONDS = 5;
 
@@ -364,7 +486,8 @@ function warnDatabaseUnreachable(detail: string): void {
     if (now - lastUnreachableWarningAt < POOL_WARNING_INTERVAL_MS) return;
     lastUnreachableWarningAt = now;
     logger.error(
-        `❌ The database is unreachable (${detail}), so requests that need it are answered 503 DATABASE_UNAVAILABLE. ` +
+        `❌ The database is unreachable (${detail}), so requests that need it are answered 503 DATABASE_UNAVAILABLE, ` +
+        "or 504 WRITE_OUTCOME_UNKNOWN for a write it was lost under. " +
         "Check that it is running and that this server can reach it; requests recover on their own once it is back. " +
         "Not repeated for a minute."
     );
@@ -563,6 +686,15 @@ export interface CorabaseApiError extends Error {
 }
 
 /**
+ * A status an error can be answered with. A provider's SDK puts its own number
+ * on what it throws — 200 for an answer it could not parse — and that would
+ * report the failure as a success; one HTTP does not have cannot be sent.
+ */
+function errorStatus(status: unknown): number | undefined {
+    return typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599 ? status : undefined;
+}
+
+/**
  * The answer an error chose for itself, read the same way at every door.
  *
  * @see declaredErrorAnswer
@@ -667,6 +799,27 @@ function requestWillBeLogged(c: Context<HonoEnv>): boolean {
     return typeof c.get === "function" && c.get("requestLogged") === true;
 }
 
+/** A request body that could not be read: the caller's fault, or nobody's. Never the server's 500. */
+function unreadableBodyAnswer(error: CorabaseApiError, c: Context<HonoEnv>): DeclaredErrorAnswer | undefined {
+    // `c.req.formData()` and `parseBody()` throw a bare `TypeError` for a body
+    // that is not the form its content type says.
+    if (error.name === "TypeError" && /^(?:Failed to parse body as FormData|Content-Type was not one of)/.test(error.message)) {
+        return {
+            status: 400,
+            code: "BAD_REQUEST",
+            message: "The request body is not a complete form. Send it as `multipart/form-data`, with its boundary named in the Content-Type header.",
+            expected: false
+        };
+    }
+    // The sender left before the body had arrived: a closed tab, a phone out of
+    // range. Nobody reads this answer; the request log and the 5xx count do,
+    // and every upload a visitor gave up on was an unhandled error to them.
+    if (error.code === "ECONNRESET" && error.message === "aborted" && c.req.raw?.signal?.aborted) {
+        return { status: 499, code: "CLIENT_CLOSED_REQUEST", message: "The client went away before its request had arrived.", expected: true };
+    }
+    return undefined;
+}
+
 /**
  * Hono error-handling middleware (`app.onError`).
  * Converts any error into the canonical `{ error: { message, code } }` shape.
@@ -694,13 +847,21 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     // An error that chose its own answer — `ApiError`, or the browser-safe
     // `CorabaseApiError` a collection callback throws. The same predicate the
     // WebSocket servers use; see `declaredErrorAnswer`.
-    const answer = declaredErrorAnswer(error);
+    const answer = declaredErrorAnswer(error) ?? unreadableBodyAnswer(error, c);
     if (answer) {
         // Operational errors — log at warn, unless the error declares itself a
         // routine outcome (see ApiError.expected), which would otherwise put a
         // warning in the log for every anonymous page view.
         handOffToRequestLog(c, answer.code, answer.message, answer.expected);
-        if (answer.code === "DATABASE_UNAVAILABLE") c.header("Retry-After", String(DATABASE_RETRY_AFTER_SECONDS));
+        if (answer.code === "DATABASE_UNAVAILABLE" || answer.code === "WRITE_OUTCOME_UNKNOWN") {
+            c.header("Retry-After", String(DATABASE_RETRY_AFTER_SECONDS));
+            // Raised by the driver over the failure itself, which is what the
+            // operator needs: counted and said as the undeclared one is below.
+            if (isDatabaseUnreachable(error.cause)) {
+                noteDbConnectionError("unreachable");
+                warnDatabaseUnreachable(describeConnectionFailure(error.cause));
+            }
+        }
         if (!requestWillBeLogged(c)) {
             const line = `[API] ${c.req.method} ${c.req.path} → ${answer.status} ${answer.code}: ${answer.message}` +
                 (reqId ? ` [${reqId}]` : "");
@@ -757,7 +918,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
         } satisfies ErrorResponse, httpStatus as ContentfulStatusCode);
     }
 
-    let statusCode = error.statusCode || codeToStatus(error.code) || 500;
+    let statusCode = errorStatus(error.statusCode) ?? (codeToStatus(error.code) || 500);
     let code = error.code || "INTERNAL_ERROR";
 
     // Handle DB connection and specific system errors for better logging
@@ -784,11 +945,16 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     // Ahead of every SQLSTATE arm below: `57P01` is a SQLSTATE too, and it
     // says the connection is gone, not that the statement was wrong.
     const unreachable = !poolFailure && isDatabaseUnreachable(error);
+    const outcomeUnknown = unreachable && mayHaveCommitted(error, c.req.method);
     // A socket failure that is not the database's is another service's: a
     // `fetch()`, an S3 call. It answered `500` with the errno as the code
     // (`ECONNREFUSED`), or `INTERNAL_ERROR` — a server fault, for a service it
     // calls being down.
     const upstream = !poolFailure && !unreachable && !dbError && hasUpstreamSocketFailure(error);
+
+    const state = dbError?.code === undefined || (dbError.code === "25006" && wroteInsideARead(dbError, c.req.method))
+        ? undefined
+        : DATABASE_STATES.get(dbError.code);
 
     const connectionLimit = connectionLimitOf(dbError);
     if (connectionLimit) noteDbConnectionError(connectionLimit);
@@ -810,13 +976,15 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
         warnPoolFailure(poolFailure);
         c.header("Retry-After", String(POOL_RETRY_AFTER_SECONDS));
     } else if (unreachable) {
-        code = "DATABASE_UNAVAILABLE";
-        statusCode = 503;
+        code = outcomeUnknown ? "WRITE_OUTCOME_UNKNOWN" : "DATABASE_UNAVAILABLE";
+        statusCode = outcomeUnknown ? 504 : 503;
         const closedDatabase = closedDatabaseName(error);
         const reason = describeConnectionFailure(error);
         logMessage = closedDatabase !== null
             ? `Database "${closedDatabase}" is closed to new connections.`
-            : `The database could not be reached: ${reason}.`;
+            : outcomeUnknown
+                ? `The connection to the database was lost during a write, which may have been stored: ${reason}.`
+                : `The database could not be reached: ${reason}.`;
         if (!warnIfDatabaseClosed(error)) warnDatabaseUnreachable(reason);
         c.header("Retry-After", String(DATABASE_RETRY_AFTER_SECONDS));
     } else if (upstream) {
@@ -837,7 +1005,11 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
         code = DATABASE_SCHEMA_STALE;
         const issue = dbError.code === "42703" ? "column" : "table";
         const identifier = dbError.table || dbError.column || extractMissingIdentifier(dbError.message) || "unknown";
-        logMessage = `Schema drift: ${issue} "${identifier}" does not exist in the database. ${schemaDriftRemedy().short}`;
+        // Not the app's schema: no push creates the tables a boot does.
+        const remedy = issue === "table" && identifier.startsWith("cora.")
+            ? "It is one of Corabase's own tables: a server that starts with provisioning on (no CORABASE_PROVISION=false) creates it."
+            : schemaDriftRemedy().short;
+        logMessage = `Schema drift: ${issue} "${identifier}" does not exist in the database. ${remedy}`;
     } else if (dbError) {
         const parts = [`[PG ${dbError.code}] ${dbError.message}`];
         if (dbError.detail) parts.push(`Detail: ${dbError.detail}`);
@@ -856,13 +1028,16 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
                   "or a stale FORCE ROW LEVEL SECURITY flag binding the owner connection."
             );
         }
-        // 25006 read_only_sql_transaction. A request-scoped read opens its
-        // transaction `READ ONLY`, so the only way to reach this is user code on
-        // a read path attempting a write — which means an `afterRead` callback,
-        // or something it called. Left in the generic branch it was a 500
-        // "Internal Server Error", indistinguishable from the database being
-        // down; it is the caller's own code, and it is not a server failure.
-        if (dbError.code === "25006") {
+        if (state) {
+            code = state.code;
+            statusCode = 503;
+            parts.push(state.advice);
+            if (dbError.code === "53100") diskFullAt = Date.now();
+            c.header("Retry-After", String(state.retryAfter));
+        } else if (dbError.code === "25006") {
+            // A request-scoped read opens its transaction `READ ONLY`, so user
+            // code on a read path attempting a write reaches this: an
+            // `afterRead` callback, or something it called.
             code = "READ_ONLY_TRANSACTION";
             statusCode = 409;
             parts.push(READ_ONLY_TRANSACTION_MESSAGE);
@@ -987,7 +1162,9 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     } else if (poolFailure) {
         clientMessage = "The database is busy: no connection was free in time. Retry shortly.";
     } else if (unreachable) {
-        clientMessage = DATABASE_UNAVAILABLE_MESSAGE;
+        clientMessage = outcomeUnknown ? WRITE_OUTCOME_UNKNOWN_MESSAGE : DATABASE_UNAVAILABLE_MESSAGE;
+    } else if (state) {
+        clientMessage = state.message;
     } else if (upstream) {
         clientMessage = UPSTREAM_UNAVAILABLE_MESSAGE;
     } else if (code === "DB_PERMISSION_DENIED") {

@@ -1,5 +1,5 @@
 ---
-sourceHash: b628d9ed1ccdb689
+sourceHash: 385359af68cfd0cc
 title: Índices
 sidebar_label: Índices
 description: Declare índices comuns do Postgres em uma tabela — btree, GIN e BRIN, parciais, compostos, de cobertura e únicos — e por que um índice escrito manualmente costumava desaparecer.
@@ -99,6 +99,24 @@ indexes: [{ columns: [{ column: "createdAt", direction: "desc", nulls: "last" }]
 Escrever o padrão do Postgres explicitamente não custa nada: o nome derivado calcula o hash
 da ordem *efetiva*, portanto adicionar `direction: "asc"` a uma coluna que já era
 ascendente não é uma redefinição e não reconstrói nada.
+
+Toda ordenação que o Corabase envia termina na chave primária, em ordem decrescente, para que as
+páginas não repitam nem pulem linhas que compartilham um valor. Quando muitas linhas compartilham um (um
+status, uma categoria, um dia), um índice apenas nessa coluna obriga o Postgres a ler e ordenar todas as
+linhas do primeiro valor para uma única página. Inclua também a chave no índice:
+
+```ts
+indexes: [
+    // Decrescente: lidas de trás para frente, as duas colunas seguem o sentido certo.
+    { columns: ["status", "id"], reason: "sort by status, descending" },
+    // Crescente: a chave continua decrescente.
+    { columns: ["status", { column: "id", direction: "desc" }], reason: "sort by status, ascending" },
+]
+```
+
+Em 300.000 linhas com quatro valores, a primeira página de 25 leu 75.001 linhas (46 ms) com um índice na
+coluna, e 25 linhas (menos de 0,1 ms) com a chave no índice. Uma coluna cujos valores quase não se repetem,
+como uma data de criação, não precisa disso.
 
 O limite é de cinco chaves. O Postgres permite trinta e duas; além de quatro, as colunas finais
 são peso morto em cada escrita, e a declaração geralmente é alguém esperando que uma
@@ -210,9 +228,11 @@ não pela definição: com um nome legível, alterar uma declaração manteria o
 
 Duas consequências que valem a pena mencionar:
 
-- **Alterar uma declaração é um DROP e um CREATE**, emitidos diretamente — sem
-  `CONCURRENTLY`, e com uma janela sem índice no meio. Tudo bem em um banco de dados
-  de desenvolvimento; em uma tabela ativa grande, aplique isso em um momento de sua escolha.
+- **Alterar uma declaração constrói um índice e remove outro.** O `cora db push` constrói
+  primeiro o novo, com `CONCURRENTLY`, e depois remove o antigo. Um índice `unique` é
+  construído dentro da transação do push, e uma migração do `cora db generate` contém as
+  duas instruções sem `CONCURRENTLY`, de modo que as escritas na tabela esperam a
+  construção: em uma tabela ativa grande, aplique-as em um momento de sua escolha.
 - O nome é [um nome derivado congelado](/docs/architecture/schema-as-code). Ele está
   em `contracts/derived-names.txt` e não pode mudar entre versões.
 
@@ -380,6 +400,10 @@ os constroem de maneira diferente:
   push adiciona recebe seu índice do Atlas juntamente com a coluna, antes que qualquer
   dado esteja nela. O `--dry-run` não constrói nada: ele lista os nomes dos índices que um push real
   construiria primeiro, e o plano que ele imprime os lista, já que eles ainda não existem.
+  <span class="since-badge" data-since="0.44">Desde 0.44</span> Um índice que você [declara](#a-estrutura) em uma tabela que já tem linhas é construído
+  antecipadamente da mesma forma, a menos que seja `unique`: esse é construído pelo Atlas, para
+  que valores repetidos desfaçam o push inteiro. Um índice que uma construção com falha deixou
+  `INVALID` é removido e construído de novo, e o `--dry-run` informa o nome dele.
 
 ## O que é recusado, e quando
 

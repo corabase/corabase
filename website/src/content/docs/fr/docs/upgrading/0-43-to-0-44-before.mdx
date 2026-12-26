@@ -1,0 +1,127 @@
+---
+sourceHash: 1920922e5e2fa128
+slug: fr/docs/upgrading/0-43-to-0-44-before
+title: Avant de passer à la 0.44
+sidebar_label: Avant la 0.44
+description: Ce qu'il faut vérifier avant de faire passer une application de la 0.43 à la 0.44 — la seule commande à exécuter, ce qui arrête un serveur, ce qui déconnecte les utilisateurs, ce qui fait échouer un déploiement et ce qui démarre tout seul.
+---
+
+# Avant de passer à la 0.44
+
+Cette page se lit en trois minutes. Les détails de chaque point sont dans
+[Passer de la 0.43 → 0.44](/docs/upgrading/0-43-to-0-44/).
+
+## La seule commande
+
+```bash
+pnpm dlx @corabase/cli upgrade
+```
+
+Exécutez-la dans votre projet, sur une branche. Elle fait ceci pour vous :
+
+- elle fait passer chaque paquet `@corabase` à la nouvelle version et l'installe
+- elle renomme dans votre code ce qui a un nouveau nom
+- elle met à jour les skills d'agent que vous avez installés
+
+Elle ne touche pas à votre base de données et ne déploie rien. Quand elle se termine par
+`✓`, votre code est prêt. Quand elle se termine par `⚠`, elle liste chaque endroit qui vous
+est laissé, par fichier et par ligne, avec ce qu'il faut écrire.
+
+Elle ne peut pas faire à votre place les points ci-dessous. Parcourez-les avant de déployer.
+
+## Ce qui arrête un serveur
+
+- **Vous utilisez `CORABASE_PROVISION=false`.** Le nouveau serveur peut refuser de démarrer
+  tant que vous n'avez pas exécuté `cora db push` avec la nouvelle CLI, avec le rôle qui
+  possède les tables du schéma `cora`. Faites-le avant de déployer
+  ([section 198](/docs/upgrading/0-43-to-0-44/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push)).
+  Avec le provisionnement activé, ce qui est le cas par défaut, il n'y a rien à faire.
+- **Vous utilisez un captcha.** Vérifiez que `CAPTCHA_SECRET` est défini, et que
+  `CAPTCHA_ROUTES` ne contient que `register`, `login`, `forgotPassword`, `magicLink` et
+  `emailOtp`. Toute autre valeur empêche le démarrage.
+
+## Ce qui déconnecte les utilisateurs
+
+- **Un proxy ou un CDN devant votre API transmet les cookies par leur nom.** Ajoutez
+  `__Host-corabase_refresh` et `__Host-corabase_refresh_trial` à sa liste avant la mise à
+  niveau. Sans eux, tout le monde est déconnecté à chaque rechargement.
+- **Vous changez les réglages du cookie.** Retirer `cookieAuth.domain` ou `secure: false`, ou
+  changer `cookieAuth.path`, déconnecte les navigateurs une fois.
+- **`SHOW timezone` dans votre base de données ne répond pas `UTC`.** Déconnectez tout le
+  monde une fois après la mise à niveau, volontairement : les heures de début des sessions
+  ouvertes sont fausses
+  ([comment faire](/docs/upgrading/0-43-to-0-44-smaller/#a-database-whose-time-zone-is-not-utc)).
+- **Un compte a l'id `service`, `default`, `anonymous` ou `anon`.** Il ne peut plus se connecter
+  ([comment le trouver et le déplacer](/docs/upgrading/0-43-to-0-44-smaller/#a-user-id-that-is-reserved)).
+
+Si aucun de ces cas n'est le vôtre, les utilisateurs restent connectés.
+
+## Ce qui fait échouer un déploiement
+
+- **`cora db push` ou `cora db migrate` s'exécute avec un rôle qui ne possède pas les tables
+  du schéma `cora`.** La commande peut tout appliquer et se terminer quand même avec le code
+  de sortie 1. Ses dernières lignes sont du SQL. Exécutez-le une fois en tant que
+  propriétaire, et les déploiements suivants passent.
+- **Un compte de reporting ou un outil de BI lit les tables propres à Corabase dans `cora` sans droit
+  à lui.** Il le perd au premier push, migrate ou démarrage. Accordez le droit au rôle par son nom
+  ([comment faire](/docs/upgrading/0-43-to-0-44-smaller/#a-role-that-reads-corabases-own-tables)).
+- **La CI exécute `cora doctor --policies` ou `rls-check --fail-on`.** Les deux trouvent plus
+  de choses qu'avant. Exécutez-les d'abord sur votre branche.
+- **Votre propre adaptateur d'authentification répond avec l'uid `service` à un secret à lui.**
+  Chaque appel de ce type reçoit un 401 après la mise à niveau. Passez le secret comme `serviceKey`
+  ([comment faire](/docs/upgrading/0-43-to-0-44-smaller/#the-service-key-of-your-own-auth-adapter)).
+- **Un script appelle `cora api` ou `cora functions invoke` avec `--field` ou `--raw-field`.** Les
+  deux noms ont échangé leur sens, et `cora upgrade` liste ceux qu'il trouve dans les scripts,
+  les fichiers de CI et `package.json`. Échangez-les là
+  ([exemple](/docs/upgrading/0-43-to-0-44/#208---field-is-typed-and---raw-field-is-a-string)).
+- **La CI ou un script exécute `cora db push --yes`.** Cela n'approuve plus un changement qui détruit des
+  données, et se termine avec le code de sortie 1. Passez `--allow-destructive` là où la suppression est
+  voulue ([exemple](/docs/upgrading/0-43-to-0-44/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
+- **Votre code écrit un `rel.via` à travers une table qui contient plus que les liens.** L'écriture renvoie
+  400, et la vérification des types échoue une fois le SDK généré de nouveau
+  ([quoi écrire](/docs/upgrading/0-43-to-0-44/#210-a-via-relation-is-written-only-through-a-table-that-holds-links)).
+- **Votre code lit un `belongsTo` ou `hasOne` inclus sans `?.`.** La vérification des types y échoue
+  une fois le SDK généré de nouveau : la ligne peut être `null`
+  ([pourquoi](/docs/upgrading/0-43-to-0-44/#212-an-included-relation-to-one-row-may-be-null-in-the-types)).
+- **Vous avez un `defineView` qui n'est pas matérialisé, sur PostgreSQL 14 ou plus ancien.**
+  Il lui faut PostgreSQL 15. Corabase lui-même est testé sur la version 18.
+- **Vos tests construisent un objet `corabase` à la main.** Le type exige désormais chaque
+  membre qu'a un serveur.
+
+## Ce qui démarre tout seul
+
+- **Les webhooks sur « All tables » envoient.** Jusqu'ici, ils ne l'ont jamais fait. Ouvrez
+  Webhooks dans Studio et désactivez ceux que vous aviez abandonnés, avant de déployer.
+
+## Ce que les utilisateurs remarquent dans votre application
+
+- **Vos propres écrans de compte ont besoin du mot de passe actuel** pour changer une adresse
+  e-mail, activer l'authentification à deux facteurs, lier un fournisseur ou créer une clé
+  d'API. Tant que vous n'ajoutez pas le champ, les utilisateurs y voient une erreur. La connexion est
+  inchangée, tout comme les écrans du panneau lui-même.
+- **Une colonne que seule la base de données a n'est plus servie,** et un `bytea` arrive en texte base64.
+  Déclarez la colonne
+  ([comment](/docs/upgrading/0-43-to-0-44-smaller/#a-table-serves-only-the-columns-it-declares)), et lisez
+  les octets avec `Buffer.from(value, "base64")`.
+- **Un lien many-to-many est un changement de la ligne qui le possède.** Si un hook sur la
+  table liée réagit aux liens, déplacez-le vers le propriétaire.
+
+## L'ordre à suivre
+
+1. Exécutez la commande et terminez chaque endroit qu'elle liste. La plupart sont des appels qui demandent
+   maintenant le mot de passe actuel, et du code qui lit `user` après `linkAnonymous()`, qui peut être `null`.
+2. Générez de nouveau le SDK avec `cora generate-sdk`, si vous l'utilisez, et vérifiez les types du backend et
+   du frontend.
+3. Vérifiez les points ci-dessus.
+4. Essayez sur une copie de votre base de données, ou sur une preview.
+5. Changez le proxy et les webhooks. Exécutez `cora db push` si le provisionnement est
+   désactivé. Si la commande devait supprimer quelque chose, lisez le plan avant d'accepter ou de passer
+   `--allow-destructive`.
+6. Déployez d'abord les serveurs, et regardez `/health`. Si vous exécutez
+   vous-même l'image `corabase/server`, changez aussi son tag : dans un projet issu de `cora init`,
+   c'est `CORABASE_VERSION` dans le `.env` du serveur, auquel la commande ne touche pas. Déployez ensuite les applications qui
+   utilisent le SDK.
+   Faites en sorte que les deux versions ne tournent ensemble que peu de temps, et mettez à niveau
+   à la suite les applications d'hôtes voisins.
+7. Si votre application fonctionne hors ligne, demandez aux utilisateurs de recharger les onglets qui
+   étaient ouverts.

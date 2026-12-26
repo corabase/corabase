@@ -88,6 +88,12 @@ the adapter returns decide what the caller is described and whether an admin
 surface admits them (`403` when they lack its scope). An adapter that throws is
 the caller's refusal, never a `500`. See [Schema](/docs/backend/endpoints/#schema).
 
+`service` is reserved: a request acts as it only by presenting the key passed as
+`serviceKey`, as `Authorization: Bearer <key>`. Corabase recognises that key before it calls
+your adapter and gives the request the `admin` role. Any other caller your adapter names
+`service` is refused. An adapter may answer `anonymous`, `anon` or `default`, but no stored
+account can have those ids.
+
 Before 0.31 the schema endpoint, the document and the admin surfaces checked
 only the framework's JWT, so a backend with its own adapter answered them `500`
 and its admin panel did not load.

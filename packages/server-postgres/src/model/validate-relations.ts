@@ -3,6 +3,7 @@ import { PgTable } from "drizzle-orm/pg-core";
 import type { RelationDescriptor } from "@corabase/types";
 import { generateForeignKeyName, legacyForeignKeyName } from "@corabase/utils";
 
+import { storedTableOf } from "../schema/undeclared-columns";
 import type { PostgresTableRegistry } from "./PostgresTableRegistry";
 import type { RuntimeTable } from "./runtime-table";
 
@@ -53,7 +54,7 @@ export interface RelationDefect {
  */
 function columnNames(table: PgTable): Set<string> {
     const names = new Set<string>();
-    for (const [key, col] of Object.entries(getTableColumns(table))) {
+    for (const [key, col] of Object.entries(getTableColumns(storedTableOf(table)))) {
         names.add(key);
         const dbName = (col as { name?: string })?.name;
         if (dbName) names.add(dbName);

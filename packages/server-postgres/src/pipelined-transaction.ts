@@ -47,6 +47,13 @@ import { prepareValue } from "pg/lib/utils.js";
 import { NodePgDatabase, NodePgSession, NodePgTransaction } from "drizzle-orm/node-postgres";
 import { PgDialect, type PgTransactionConfig } from "drizzle-orm/pg-core";
 import type { ExtractTablesWithRelations, RelationalSchemaConfig, TablesRelationalConfig } from "drizzle-orm";
+import { declaredErrorAnswer } from "@corabase/server";
+import { DROP_TEMPORARY, isPooledPool, VALUE_FORMATS_LOCAL } from "./connection";
+import type { DrizzleClient } from "./interfaces";
+import { connectionFor, type ServedClient } from "./leave-with-client";
+import { connectionLossOf, outcomeUnknownBeside, SQLSTATE, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
+import { isWaiting } from "./transaction-clients";
+import { extractPgError } from "./utils/pg-error-utils";
 
 /** A statement and its values, as the extended protocol sends it. */
 export interface PipelineStatement {
@@ -62,6 +69,7 @@ interface ClientQueryConfig {
     rowMode?: string;
     rows?: number;
     types?: { getTypeParser: typeof pg.types.getTypeParser };
+    query_timeout?: number;
 }
 
 type RowParser = (value: string) => unknown;
@@ -84,6 +92,8 @@ export class PipelinedQuery implements Submittable {
     readonly statementCount: number;
     /** Set by `client.query`, which wraps it for its read timeout. */
     callback?: ResultCallback;
+    /** The limit the result's statement has of its own, read by `client.query`. */
+    readonly query_timeout: number | undefined;
 
     /** The statements, in the order they are sent, with their serialized values. */
     readonly statements: { text: string; values: (string | Buffer | null)[] }[];
@@ -93,6 +103,10 @@ export class PipelinedQuery implements Submittable {
     private ahead: number;
     /** Whether the result's statement has completed: what follows it is not the result. */
     private answered = false;
+    /** Whether the result's statement completed, whatever became of what was sent behind it. */
+    get resultCompleted(): boolean {
+        return this.answered;
+    }
     private fields: FieldDef[] = [];
     private parsers: RowParser[] = [];
     private readonly rows: unknown[] = [];
@@ -113,6 +127,7 @@ export class PipelinedQuery implements Submittable {
         this.ahead = lead.length;
         this.rowMode = last.rowMode;
         this.types = last.types ?? pg.types;
+        this.query_timeout = last.query_timeout;
         this.callback = callback;
     }
 
@@ -214,18 +229,25 @@ export class PipelinedQuery implements Submittable {
     }
 }
 
-/** Send `lead`, `last` and `trail` in one round trip; the result is `last`'s. */
+/**
+ * Send `lead`, `last` and `trail` in one round trip; the result is `last`'s.
+ * `onFailure` is told of a batch that failed before its promise rejects.
+ */
 export function runPipelined(
     client: PoolClient,
     lead: readonly PipelineStatement[],
     last: ClientQueryConfig,
-    trail: readonly PipelineStatement[] = []
+    trail: readonly PipelineStatement[] = [],
+    onFailure?: (error: Error, batch: PipelinedQuery) => void
 ): Promise<QueryResult> {
     return new Promise((resolve, reject) => {
-        client.query(new PipelinedQuery(lead, last, (error, result) => {
-            if (error) reject(error);
-            else if (result) resolve(result);
-        }, trail));
+        const batch: PipelinedQuery = new PipelinedQuery(lead, last, (error, result) => {
+            if (error) {
+                onFailure?.(error, batch);
+                reject(error);
+            } else if (result) resolve(result);
+        }, trail);
+        client.query(batch);
     });
 }
 
@@ -274,6 +296,12 @@ export function runsStatementByStatement(config: PgTransactionConfig | undefined
  */
 const DEFERRABLE = /^\s*(?:savepoint|release(?:\s+savepoint)?)\s+[A-Za-z_][A-Za-z0-9_]*\s*;?\s*$/i;
 
+const SAVEPOINT = /^\s*(savepoint|release)\s+(?:savepoint\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*;?\s*$/i;
+/**
+ * How a statement fails for want of another: the transaction was aborted, or
+ * the savepoint to go back to was refused with it.
+ */
+const FOLLOWS_A_FAILURE = new Set(["25P02", "3B001"]);
 const ROLLBACK_TO = /^\s*rollback\s+to\s+(?:savepoint\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*;?\s*$/i;
 
 function settledWithoutSending(text: string): Promise<QueryResult> {
@@ -282,6 +310,48 @@ function settledWithoutSending(text: string): Promise<QueryResult> {
 }
 
 const COMMIT: PipelineStatement = { text: "commit" };
+/** Goes out right ahead of the `COMMIT`, in its batch. See {@link dropTemporaryAtCommit}. */
+const NOTHING_TEMPORARY: PipelineStatement = { text: DROP_TEMPORARY };
+
+const OUTCOME_SAVEPOINT: PipelineStatement = { text: "savepoint cora_outcome" };
+const BACK_TO_OUTCOME_SAVEPOINT: PipelineStatement = { text: "rollback to savepoint cora_outcome" };
+/** The role the transaction runs as, kept aside, and the connection's own in its place. */
+const AS_OWNER: readonly PipelineStatement[] = [
+    { text: "select set_config('cora.role_before', current_setting('role'), true)" },
+    { text: "reset role" }
+];
+const ROLE_BEFORE: PipelineStatement = { text: "select set_config('role', current_setting('cora.role_before'), true)" };
+
+/** Whether the database refused what a statement stores: a value it cannot represent (class 22) or hold (class 54). */
+function refusesTheValue(error: unknown): boolean {
+    for (let cause: unknown = error, depth = 0; typeof cause === "object" && cause !== null && depth < 8; depth++) {
+        const code: unknown = Reflect.get(cause, "code");
+        if (typeof code === "string" && SQLSTATE.test(code)) return /^(?:22|54)/.test(code);
+        cause = Reflect.get(cause, "cause");
+    }
+    return false;
+}
+
+/**
+ * What {@link TransactionOpening.commitRecording} does before its `COMMIT`,
+ * statement by statement, for a transaction that is not pipelined.
+ */
+export async function recordOutcome(
+    run: (text: string, values?: readonly unknown[]) => Promise<unknown>,
+    attempts: readonly PipelineStatement[]
+): Promise<void> {
+    for (const [index, statement] of attempts.entries()) {
+        await run((index === 0 ? OUTCOME_SAVEPOINT : BACK_TO_OUTCOME_SAVEPOINT).text);
+        for (const { text } of AS_OWNER) await run(text);
+        try {
+            await run(statement.text, statement.values);
+            await run(ROLE_BEFORE.text);
+            return;
+        } catch (error) {
+            if (!refusesTheValue(error) || index === attempts.length - 1) throw error;
+        }
+    }
+}
 
 /**
  * The client side of one transaction: sends its opening with the first query,
@@ -302,6 +372,44 @@ class TransactionOpening {
     private begun = false;
     /** Whether the next statement sent carries the `COMMIT` behind it. See {@link commitWithNext}. */
     private commitsWithNext = false;
+    /** What goes out ahead of the `COMMIT`. */
+    private lastly: PipelineStatement[] = [];
+    /** The savepoints set and not released. */
+    private savepoints: string[] = [];
+    /** Those that ended with the transaction, at a `COMMIT` sent behind a statement, and that their callers are still to end. */
+    private endedSavepoints: string[] = [];
+    /** Whether the connection was lost under the transaction. */
+    private lost = false;
+    /** Set when it was lost with the `COMMIT` sent and unanswered: the transaction may have committed. */
+    private unknown = false;
+    /** What aborted the transaction, until it goes back to a savepoint. */
+    private abortedBy: { error: unknown } | undefined;
+    /** The failures that only follow from an earlier one, with that one. */
+    private readonly followed = new WeakMap<object, { error: unknown }>();
+
+    private failed(error: unknown): void {
+        const refused = extractPgError(error);
+        if (this.abortedBy && refused?.code && FOLLOWS_A_FAILURE.has(refused.code)) this.followed.set(refused, this.abortedBy);
+        this.abortedBy ??= { error };
+    }
+
+    /** What to tell of a failure: the one that aborted the transaction, where this one only follows from it. */
+    told(error: unknown): unknown {
+        const refused = extractPgError(error);
+        // An answer the application chose stays.
+        const first = refused && !declaredErrorAnswer(error) ? this.followed.get(refused) : undefined;
+        return first ? first.error : error;
+    }
+
+    /** Whether the `COMMIT` was sent and its answer lost, so nobody can say what became of the transaction. */
+    get outcomeUnknown(): boolean {
+        return this.unknown;
+    }
+
+    /** Whether the connection was lost before the `COMMIT` was sent, which undid the transaction. */
+    get undoneByLoss(): boolean {
+        return this.lost && !this.unknown;
+    }
 
     constructor(
         private readonly client: PoolClient,
@@ -316,6 +424,17 @@ class TransactionOpening {
             ? { text: config, values }
             : values !== undefined ? { ...config, values } : config;
         const pipelinable = !cannotPipeline(statement);
+        const rollbackTo = ROLLBACK_TO.exec(statement.text);
+
+        const [, verb, name] = SAVEPOINT.exec(statement.text) ?? [];
+        const savepoint = name ?? rollbackTo?.[1];
+        if (verb?.toLowerCase() === "savepoint") {
+            this.savepoints.push(name);
+        } else if (savepoint && this.endedSavepoints.includes(savepoint) && !this.savepoints.includes(savepoint)) {
+            return this.endSavepoint(statement.text, rollbackTo !== null);
+        } else if (verb && this.savepoints.includes(name)) {
+            this.savepoints.length = this.savepoints.lastIndexOf(name);
+        }
 
         if (this.state !== "open") {
             if (this.statementByStatement && pipelinable && !NEEDS_TRANSACTION_BLOCK.test(statement.text)) {
@@ -328,7 +447,6 @@ class TransactionOpening {
 
         // Back to a savepoint that has not gone out yet: nothing ran after it,
         // so there is nothing to undo, and neither needs sending.
-        const rollbackTo = ROLLBACK_TO.exec(statement.text);
         if (rollbackTo) {
             const at = this.pending.findLastIndex(pending => pending.text.trim().toLowerCase() === `savepoint ${rollbackTo[1].toLowerCase()}`);
             if (at >= 0) {
@@ -340,7 +458,37 @@ class TransactionOpening {
             this.pending.push({ text: statement.text });
             return settledWithoutSending(statement.text);
         }
-        return this.send(statement, pipelinable);
+        return this.send(statement, pipelinable).then((result) => {
+            if (rollbackTo) this.abortedBy = undefined;
+            return result;
+        }, (error: unknown) => {
+            if (connectionLossOf(error)) this.lost = true;
+            this.failed(error);
+            throw error;
+        });
+    }
+
+    /**
+     * Release, or go back to, a savepoint of a transaction that has ended.
+     * There is nothing to release, and all there is to undo is what was sent
+     * since, which has a transaction of its own.
+     */
+    private async endSavepoint(text: string, undo: boolean): Promise<QueryResult> {
+        if (undo) {
+            await this.rollback();
+            this.state = "fresh";
+            this.begun = false;
+        }
+        return settledWithoutSending(text);
+    }
+
+    /** The `COMMIT` sent behind a statement was answered: what is sent from here on is a transaction of its own, opened as this one was. */
+    private ended(): void {
+        this.state = "fresh";
+        this.begun = false;
+        this.lastly = [];
+        this.endedSavepoints = this.savepoints;
+        this.savepoints = [];
     }
 
     /**
@@ -354,6 +502,11 @@ class TransactionOpening {
         return true;
     }
 
+    /** Send {@link NOTHING_TEMPORARY} ahead of the `COMMIT`, whichever statement it goes behind. */
+    dropTemporary(): void {
+        this.lastly = [NOTHING_TEMPORARY];
+    }
+
     /** `statement`, with everything pending in front of it. */
     private send(statement: ClientQueryConfig, pipelinable = true): Promise<QueryResult> {
         const lead = this.pending;
@@ -361,11 +514,17 @@ class TransactionOpening {
         if (lead.length > 0) this.begun = true;
         if (this.commitsWithNext && pipelinable) {
             this.commitsWithNext = false;
-            return runPipelined(this.client, lead, statement, [COMMIT]).then(result => {
-                // Committed: what is sent from here on is a transaction of
-                // its own, opened as this one was.
-                this.state = "fresh";
-                this.begun = false;
+            return runPipelined(this.client, lead, statement, [...this.lastly, COMMIT], (error, batch) => {
+                // Ended by the database during the statement, the transaction
+                // is undone; the database's answer to the statement means it
+                // had gone on to the `COMMIT`.
+                const loss = connectionLossOf(error);
+                this.unknown = loss === "silent" || (loss === "ended" && batch.resultCompleted);
+                // The `COMMIT` was refused (a deferred constraint), which ends
+                // the transaction as well.
+                if (!loss && batch.resultCompleted) this.ended();
+            }).then(result => {
+                this.ended();
                 return result;
             });
         }
@@ -378,8 +537,51 @@ class TransactionOpening {
     async commit(): Promise<void> {
         this.commitsWithNext = false;
         // Nothing reached the server: there is nothing to commit.
-        if (this.state === "open" && this.begun) await this.send({ text: "commit" });
+        if (this.state === "open" && this.begun) {
+            this.pending.push(...this.lastly);
+            try {
+                await this.send({ text: "commit" });
+            } catch (error) {
+                const loss = connectionLossOf(error);
+                this.lost = loss !== undefined;
+                this.unknown ||= loss === "silent" || loss === "ended";
+                throw error;
+            }
+        }
         this.pending = [];
+    }
+
+    /**
+     * Commit, with the outcome recorded in the same batch: the first of
+     * `attempts` whose value the database takes. Each runs as the
+     * connection's owner; the role is put back before the `COMMIT`, which is
+     * where a deferred trigger of the application's runs.
+     */
+    async commitRecording(attempts: readonly PipelineStatement[]): Promise<void> {
+        this.commitsWithNext = false;
+        if (this.state !== "open") {
+            this.state = "open";
+            this.pending = [{ text: this.begin }, ...this.opening];
+        }
+        for (const [index, statement] of attempts.entries()) {
+            const lead = [...this.pending, index === 0 ? OUTCOME_SAVEPOINT : BACK_TO_OUTCOME_SAVEPOINT, ...AS_OWNER];
+            this.pending = [];
+            this.begun = true;
+            let refused = false;
+            try {
+                await runPipelined(this.client, lead, toQueryConfig(statement), [ROLE_BEFORE, ...this.lastly, COMMIT], (error, batch) => {
+                    const loss = connectionLossOf(error);
+                    this.lost = loss !== undefined;
+                    this.unknown = loss === "silent" || (loss === "ended" && batch.resultCompleted);
+                    refused = !loss && !batch.resultCompleted && refusesTheValue(error);
+                });
+                this.state = "fresh";
+                this.begun = false;
+                return;
+            } catch (error) {
+                if (!refused || index === attempts.length - 1) throw error;
+            }
+        }
     }
 
     async rollback(): Promise<void> {
@@ -426,6 +628,20 @@ export function commitWithNextStatement(): boolean {
 }
 
 /**
+ * Have the current transaction drop its session's temporary tables as it
+ * commits, for one that runs an application's SQL: a table made by it or by a
+ * function it calls outlives the transaction, on a connection the next request
+ * gets. In the batch of the `COMMIT`, so no round trip is added.
+ *
+ * `false`, with nothing changed, outside a pipelined transaction.
+ */
+export function dropTemporaryAtCommit(): boolean {
+    const transaction = currentTransaction.getStore();
+    transaction?.dropTemporary();
+    return transaction !== undefined;
+}
+
+/**
  * The drizzle handle and pg pool to run a pipelined transaction on, or
  * `undefined` for a handle that is not a drizzle database over a pg pool of
  * this process's pg (PGlite, a transaction, a caller's own copy of either
@@ -447,15 +663,26 @@ export function pipelineTarget(db: unknown): { db: NodePgDatabase<Record<string,
  * comment). `work` gets a drizzle transaction like the one
  * `db.transaction()` hands out: savepoints nest inside it, and it commits
  * when `work` resolves and rolls back when it throws.
+ *
+ * A write whose connection is lost fails with what is known of it: `503
+ * DATABASE_UNAVAILABLE` when it was undone, `504 WRITE_OUTCOME_UNKNOWN` when
+ * its `COMMIT` had been sent. See `lost-connection.ts`.
+ *
+ * `record`, when given, is asked for the statements that record what `work`
+ * resolved to; they commit with it. See `DataDriver.recordingOutcome`.
+ *
+ * `served`, when given, is the client this is for: see `leave-with-client.ts`.
  */
 export async function runPipelinedTransaction<T, TSchema extends Record<string, unknown>>(
     db: NodePgDatabase<TSchema>,
     pool: Pool,
     opening: readonly PipelineStatement[],
     config: PgTransactionConfig | undefined,
-    work: (tx: NodePgTransaction<TSchema, ExtractTablesWithRelations<TSchema>>) => Promise<T>
+    work: (tx: NodePgTransaction<TSchema, ExtractTablesWithRelations<TSchema>>) => Promise<T>,
+    record?: (result: T) => readonly PipelineStatement[],
+    served?: ServedClient
 ): Promise<T> {
-    const client = await pool.connect();
+    const client = await connectionFor(pool, served, config?.accessMode !== "read only");
     const transaction = new TransactionOpening(client, beginStatement(config), opening, runsStatementByStatement(config));
     // The client drizzle's session talks to: this transaction's `query`, and
     // the pooled client for everything else.
@@ -469,17 +696,50 @@ export async function runPipelinedTransaction<T, TSchema extends Record<string, 
     const schema = schemaConfigOf(db as NodePgDatabase<Record<string, unknown>>) as RelationalSchemaConfig<ExtractTablesWithRelations<TSchema>> | undefined;
     const session = new NodePgSession(sessionClient, dialect, schema);
     const tx = new NodePgTransaction<TSchema, ExtractTablesWithRelations<TSchema>>(dialect, session, schema);
+    // A client that could not even roll back is closed, not handed to the next request.
+    let broken = false;
     try {
         let result: T;
         try {
             result = await currentTransaction.run(transaction, () => work(tx));
+            const outcome = record?.(result) ?? [];
+            if (outcome.length > 0) await transaction.commitRecording(outcome);
         } catch (error) {
-            await transaction.rollback();
+            // What failed is what the caller is told, not that the connection
+            // it took down could not be asked to roll back.
+            if (transaction.outcomeUnknown) broken = true;
+            else await transaction.rollback().catch(() => { broken = true; });
             throw error;
         }
         await transaction.commit();
         return result;
+    } catch (error) {
+        // A read stores nothing: how it failed is all there is to say.
+        const writes = config?.accessMode !== "read only";
+        if (transaction.outcomeUnknown) {
+            broken = true;
+            if (writes) throw writeOutcomeUnknown(error);
+        }
+        const beside = outcomeUnknownBeside(error);
+        if (beside) throw beside;
+        if (writes && transaction.undoneByLoss && connectionLossOf(error)) throw writeNotServed(error);
+        throw transaction.told(error);
     } finally {
-        client.release();
+        client.release(broken || isWaiting(client));
     }
+}
+
+/**
+ * `db.transaction(work)`, on a pg pool through {@link runPipelinedTransaction},
+ * so a lost connection is reported for what it did to the write: drizzle's own
+ * transaction reports the `ROLLBACK` it could not send, whether or not the
+ * `COMMIT` had gone out before it. Any other handle — PGlite, a transaction
+ * already open, where this is a savepoint — runs drizzle's. Behind a pooler it
+ * opens with the settings its values are read with, which its session lacks.
+ */
+export function inTransaction<T>(db: DrizzleClient, work: (tx: DrizzleClient) => Promise<T>): Promise<T> {
+    const target = pipelineTarget(db);
+    return target
+        ? runPipelinedTransaction(target.db, target.pool, isPooledPool(target.pool) ? [{ text: VALUE_FORMATS_LOCAL }] : [], undefined, work)
+        : db.transaction(tx => work(tx));
 }

@@ -1,5 +1,5 @@
 ---
-sourceHash: 9542a18ddc4f6cac
+sourceHash: 8264ce739e8d8ab4
 slug: es/docs/troubleshooting
 title: Solución de problemas
 description: Los fallos que impiden que un backend de Corabase se inicie o preste servicio — una base de datos inaccesible, credenciales incorrectas, una extensión faltante, un rechazo de RLS, desfase de esquema (schema drift), un puerto ocupado, una función que no carga — y el aspecto de cada uno de ellos.
@@ -77,6 +77,22 @@ database({ extensions: ["vector"] })
 ```
 
 La base de datos también necesita una imagen que incluya la biblioteca. La del scaffold, `pgvector/pgvector:pg18`, la incluye; una `postgres:18` genérica no. Si la instalación en sí es rechazada (`extension "vector" is not available`, o un error de permisos), la configuración ya es correcta y lo que falta es la biblioteca en el servidor o un rol autorizado para ejecutar `CREATE EXTENSION vector;`.
+
+`cora db generate` reproduce tus migraciones en una base de datos temporal, y necesita un rol que pueda crear allí la extensión. `CORABASE_ATLAS_DEV_URL` puede indicar una base de datos vacía en un servidor donde alguno pueda.
+
+## `unsafe use of new value … of enum type` (55P04)
+
+La migración añade una etiqueta a un enum y la usa, por ejemplo como nuevo valor por defecto. PostgreSQL lo rechaza
+en una sola transacción, y Corabase 0.43 y anteriores escribían ambas cosas en un archivo. No se aplicó nada de él.
+Si ninguna base de datos ha ejecutado el archivo, bórralo y haz que se escriba de nuevo:
+
+```bash
+cd backend
+pnpm exec atlas migrate hash --dir file://drizzle/migrations
+pnpm exec cora db generate add_label
+```
+
+Obtienes dos archivos, las etiquetas primero. Copia lo que hubieras añadido a mano al archivo antiguo.
 
 ## La base de datos rechazó la sentencia
 

@@ -125,6 +125,26 @@ describe("describeCauseChain", () => {
         expect(line).toBe("caused by: connect ECONNREFUSED 127.0.0.1:5432 (ECONNREFUSED)");
     });
 
+    // A database an administrator made or restored, and still owns: the server
+    // could not start, and nothing said what to run.
+    it("says what to do when the role may create no schema in the database", () => {
+        const denied = Object.assign(new Error("permission denied for database shop"), { code: "42501" });
+        expect(describeCauseChain(new Error("outer", { cause: denied }))[0])
+            .toContain('ALTER DATABASE "shop" OWNER TO');
+        const table = Object.assign(new Error("permission denied for table notes"), { code: "42501" });
+        expect(describeCauseChain(new Error("outer", { cause: table })))
+            .toEqual(["caused by: permission denied for table notes (42501)"]);
+    });
+
+    it("does not call a role that may not connect one that may not create a schema", () => {
+        // The same SQLSTATE and nearly the same words: Postgres quotes the name here.
+        const refused = Object.assign(new Error("permission denied for database \"shop\""), { code: "42501" });
+        const [line] = describeCauseChain(new Error("PostgreSQL refused the connection", { cause: refused }));
+
+        expect(line).toContain("GRANT CONNECT ON DATABASE \"shop\" TO <that role>;");
+        expect(line).not.toContain("OWNER TO");
+    });
+
     it("terminates on a cycle", () => {
         const loop = new Error("outer");
         (loop as { cause?: unknown }).cause = loop;

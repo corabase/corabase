@@ -25,6 +25,8 @@ const SRC = join(__dirname, "..", "src");
 
 /** File → the channel it notifies, and why its payload is safe to publish. */
 const NOTIFY_SITES: Record<string, string> = {
+    "schema/announce-schema-change.ts":
+        "cora_schema_changed — { tag, ts }: the command that changed the tables and when, never what changed",
     "services/cdc/trigger-cdc.ts":
         "cora_cdc — { schema, table, op, row }, or a statement's batch { schema, table, op, cols, keys }: keys and nothing " +
         "else (cdc-payload-identity.test.ts, cdc-statement-trigger.test.ts)",

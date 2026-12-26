@@ -371,6 +371,7 @@ export type {
     QueueEnqueueOptions,
     QueueHandle,
     QueueHandler,
+    QueueJobContext,
     QueueOptions,
     QueueRuntime,
     RawPolicyExpression,
@@ -408,6 +409,8 @@ export type {
     RolesOnlySecurityRule,
     RolesOverlapPolicyExpression,
     RoleSummary,
+    RowHistoryEntry,
+    RowStatus,
     SchemaAdmin,
     SchemaChange,
     SchemaChangeFile,
@@ -584,6 +587,7 @@ export type {
     BatchRef,
     BatchResult,
     BatchWriteOperation,
+    OutcomeStatement,
     BatchWriteProps,
     ByIdReadOptions,
     CallerSqlOptions,
@@ -621,6 +625,7 @@ export type {
     FindAllParams,
     FindParams,
     FindResult,
+    UncountedFindResult,
     FunctionInvokeOptions,
     FunctionsAPI,
     HistoryConfig,
@@ -640,6 +645,8 @@ export type {
     LogicalCondition,
     LogicalConditionFor,
     NumericKeyOf,
+    OtherTablesScan,
+    OtherTablesScanned,
     PageWalkOptions,
     PaginationMeta,
     PickedUser,
@@ -685,9 +692,11 @@ export type {
     UpdateWhereProps,
     UploadFileProps,
     UploadFileResult,
+    UploadColumnContext,
     UploadPropertyContext,
     UpsertOptions,
     VectorSearchParams,
+    VectorSearch,
     WhereConditionFor,
     WhereElementOf,
     WhereFor,
@@ -716,6 +725,11 @@ export type {
 /** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export {
     MAX_IMPORTED_USER_ID_LENGTH
+} from "./users";
+/** Shared by the server and its Postgres driver, so their types need it; not part of the public API. */
+export {
+    isReservedUserId,
+    reservedUserIdProblem
 } from "./users";
 export {
     col,
@@ -881,6 +895,7 @@ export type {
     TableDeleteProps,
     TableDescriptor,
     TableHookFlags,
+    TableHookContext,
     TableHookProps,
     TableHooks,
     TableHookTier,
@@ -906,6 +921,8 @@ export type {
     ValidationFor,
     ValidationInput,
     VectorConfig,
+    VectorDistanceName,
+    VectorIndexDefinition,
     VectorIndexOptions,
     VectorMetric,
     ViaDef,

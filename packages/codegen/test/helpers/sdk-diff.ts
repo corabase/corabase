@@ -316,6 +316,29 @@ export const SDK_ALLOWED_DIFFERENCES: AllowedDifference[] = [
             "marked), but the collection generator typed it as an ordinary nullable, updatable column.",
         explains: (d, c) => d.key === "id" && c.column?.primaryKey === true && c.column.default === undefined
             && (d.kind === "removed" ? d.block === "Update" : d.kind === "changed" && sameButNullability(d.golden, d.generated))
+    },
+    {
+        id: "included-to-one-null",
+        reason: "An included relation to one row was typed as always there. The server answers `null` where nothing is linked, and " +
+            "where the row is hidden from the caller or soft-deleted, a required link's too, so `Row` says `| null`.",
+        explains: (d, c) => d.kind === "changed" && d.block === "Row"
+            && c.table?.relations.some(relation => relation.name === d.key && relation.cardinality === "one") === true
+            && strip(d.golden).replace(/;$/, " | null;") === strip(d.generated)
+    },
+    {
+        id: "row-with-comment",
+        reason: "The comment on `RowWith` said an included relation is always there. The types after `Database` are the same.",
+        explains: d => {
+            const code = (text: string | undefined): string => (text ?? "").replace(/\/\*\*[\s\S]*?\*\//g, "");
+            return d.block === "trailer" && code(d.golden) === code(d.generated);
+        }
+    },
+    {
+        id: "via-read-only",
+        reason: "A `via` through a table with content of its own was offered as a write. Writing it would delete that table's rows, so " +
+            "the server refuses it (`RELATION_NOT_WRITABLE`), and `Insert` and `Update` leave it out.",
+        explains: (d, c) => d.kind === "removed" && (d.block === "Insert" || d.block === "Update")
+            && c.table?.relations.some(relation => relation.kind === "via" && relation.name === d.key && !relation.writable) === true
     }
 ];
 

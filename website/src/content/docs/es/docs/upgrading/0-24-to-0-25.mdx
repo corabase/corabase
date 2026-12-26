@@ -1,5 +1,5 @@
 ---
-sourceHash: 3866e26dbb3cbaf8
+sourceHash: bf8a260ee66b3f15
 slug: es/docs/upgrading/0-24-to-0-25
 title: Actualización de 0.24 a 0.25
 sidebar_label: 0.24 → 0.25
@@ -345,7 +345,8 @@ responde `400 VALIDATION_CONSTRAINT`, con una entrada en `details.violations`
 a creaciones y actualizaciones en todas las vías de acceso (REST, bulk, batch, upsert, el socket en
 tiempo real, MCP), e incluso cuando la propiedad tiene un `defaultValue`, ya que un valor predeterminado
 completa una clave ausente, no una vacía. El panel de administración ya escribe `null`
-para un campo limpiado, por lo que no se ve afectado.
+para un campo limpiado, por lo que no se ve afectado. A partir de la 1.0, `""` se acepta en una
+columna cuyo propio valor predeterminado es `""`: ahí es un valor.
 
 **Quiénes se ven afectados:** código que escribe `""` en un campo de texto obligatorio, por
 ejemplo un formulario o una importación que envía todas las columnas estén o no completas.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 320e902410f3e236
+sourceHash: 07d1b3b939596e86
 title: Copias de seguridad y restauración
 sidebar_label: Copias de seguridad
 description: "Realice, programe, liste y restaure copias de seguridad de la base de datos con pg_dump — qué contiene una copia de seguridad, el archivo de roles que la acompaña y lo único que no cubre: sus archivos subidos."
@@ -42,6 +42,9 @@ en el mismo orden: `--database-url`, `DATABASE_URL` en la shell, la
 [rama](/docs/backend/branching/) a la que está cambiado el checkout, `DATABASE_URL`
 en `.env`, Postgres en Docker (`--docker`, o el último `cora dev --docker`),
 y luego la base de datos de desarrollo administrada, la cual `restore` rechaza.
+
+Un `--database-url` o `--target-db` vacío, que es lo que deja una variable de shell sin
+definir, se rechaza antes de ejecutar nada.
 
 Un
 `--out` relativo, el valor predeterminado `./backups` y una ruta de dump proporcionada a `cora db restore`
@@ -86,8 +89,10 @@ primer `GRANT` a ese rol fallará y la restauración se detendrá.
 
 Mantenga los dos archivos juntos. La CLI los sube y los restaura como un par, una
 copia de seguridad programada los purga juntos, y `cora db restore` busca el `.globals.sql` en el mismo
-directorio o prefijo que el `.dump`. Los roles se recrean **sin contraseñas**;
-configúrelas de nuevo tras una restauración en un nuevo clúster. `PG_DUMPALL_PATH` apunta a un
+directorio o prefijo que el `.dump`. Los roles se recrean **sin contraseñas**.
+Tras una restauración en un nuevo clúster, configure de nuevo la de la aplicación antes de iniciarla,
+como administrador: `ALTER ROLE cora_app PASSWORD '…'`, con el rol y la
+contraseña de su `DATABASE_URL`. `PG_DUMPALL_PATH` apunta a un
 binario `pg_dumpall` específico.
 
 ### Qué contiene
@@ -261,7 +266,7 @@ que podrían faltar roles.
 | Opción | Descripción |
 | --- | --- |
 | `--target-db <name>` | Restaurar en esta base de datos en lugar de la especificada en `DATABASE_URL`. |
-| `--create-db` | Crear primero la base de datos de destino si no existe. |
+| `--create-db` | Crear primero la base de datos de destino si no existe. Queda en propiedad del rol que poseía la base de datos respaldada, sea quien sea quien ejecute la restauración. Si la conexión no puede cederla, la restauración imprime el `ALTER DATABASE … OWNER TO …` que debe ejecutar un administrador: hasta entonces el rol de la aplicación no puede crear sus esquemas y el servidor no arranca. |
 | `--clean` | Reemplazar lo que contiene la copia de seguridad en una única transacción con la restauración: sus esquemas por completo y sus tablas en otros esquemas. Informa primero qué elementos se eliminarán además de la copia. |
 | `--no-owner` | Ignorar la propiedad registrada en el dump. |
 | `--continue-on-error` | Registrar y continuar tras los errores. **Puede dejar RLS sin aplicar**; úselo solo si sabe el motivo. |

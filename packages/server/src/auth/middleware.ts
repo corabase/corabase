@@ -4,11 +4,12 @@ import { ANONYMOUS_USER_ID, DataDriver, isPublicStorageKey } from "@corabase/typ
 import { jwtOf, processJwtService, AccessTokenPayload, type DownloadTokenPayload, type JwtService } from "./jwt";
 import type { HonoEnv } from "../api/types";
 import { ApiError, isDatabaseUnreachable } from "../api/errors";
+import { receiveBody } from "../api/receive-body";
 import { refuse } from "../api/refuse";
 import { installCallerVerifier, type CallerVerifier } from "../functions/caller-verifier";
 import { requireAuth, requireAdmin } from "../functions/guards";
 import { warnIfDatabaseClosed } from "../api/closed-database";
-import { scopeDataDriver } from "./rls-scope";
+import { markServiceKeyCaller, scopeDataDriver, SERVICE_IDENTITY } from "./rls-scope";
 import { safeCompare } from "./crypto-utils";
 import { isApiKeyToken, validateApiKey } from "./api-keys/api-key-middleware";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
@@ -212,6 +213,7 @@ export function createRequireAuth(options?: {
         if (key !== undefined && safeCompare(token, key)) {
             c.set("user", { uid: "service",
 roles: ["admin"] } as AccessTokenPayload);
+            markServiceKeyCaller(c);
             return next();
         }
 
@@ -223,6 +225,8 @@ roles: ["admin"] } as AccessTokenPayload);
         }
 
         if (resolveRoles || revocationRepo) {
+            // What is read about the account below holds for the whole request.
+            await receiveBody(c);
             try {
                 // The same judgement the data plane makes: revoked, or an
                 // account that no longer exists. An admin route is the last
@@ -351,6 +355,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions): Middleware
                     // again — so the `userId` the type advertised had already
                     // stopped working here while still being documented.
                     const id = "uid" in authResult ? authResult.uid : undefined;
+                    // Nothing trusts the other names that are no account's.
+                    if (id === SERVICE_IDENTITY.uid) {
+                        return refuse(c, ApiError.unauthorized(`The user id "${id}" is reserved, so no session can act as it.`));
+                    }
                     if (id) {
                         const roles = authResult.roles || [];
                         credential = "session";
@@ -397,6 +405,7 @@ roles: ["anon"] }));
                     };
                     credential = "service-key";
                     c.set("user", serviceUser);
+                    markServiceKeyCaller(c);
                     try {
                         c.set("driver", await scopeDataDriver(driver, {
                             uid: "service",
@@ -581,7 +590,10 @@ export const publicObjectAuth: MiddlewareHandler<HonoEnv> = async (c, next) => {
 
 /**
  * Helper to match paths for scoped file tokens.
- * Matches exact paths or prefixes (exact folder prefixes or ending with /).
+ * A grant ending in `/` covers everything under it; any other names one object,
+ * and nothing under that name. On an object store `docs/private` and
+ * `docs/private/secret.txt` are two objects, and the authorize hook was asked
+ * about the first alone.
  *
  * The traversal check is defence in depth, not the load-bearing defence.
  *
@@ -602,10 +614,7 @@ export const publicObjectAuth: MiddlewareHandler<HonoEnv> = async (c, next) => {
 export function isPathMatch(requested: string, allowed: string): boolean {
     if (requested.split("/").some((seg) => seg === "..")) return false;
     if (requested === allowed) return true;
-    if (allowed.endsWith("/")) {
-        return requested.startsWith(allowed);
-    }
-    return requested.startsWith(allowed + "/");
+    return allowed.endsWith("/") && requested.startsWith(allowed);
 }
 
 /**

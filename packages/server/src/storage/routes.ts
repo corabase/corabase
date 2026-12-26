@@ -10,7 +10,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
-import type { Stats } from "node:fs";
 import {
     StorageController,
     type StorageAuthorize,
@@ -20,8 +19,9 @@ import {
     type StoredObjectInfo,
     type StoredObjectStream
 } from "./types";
-import { bytesView, fileWebStream, readStreamFully } from "./streams";
-import { LocalStorageController } from "./LocalStorageController";
+import { bytesView, openFileWebStream, readStreamFully } from "./streams";
+import { isAbsent, LocalStorageController, unstorableKeyOr } from "./LocalStorageController";
+import { contentTypeOf, openLocalObject } from "./local-object";
 import { UnknownStorageSourceError, type StorageRegistry } from "./storage-registry";
 import { DEFAULT_STORAGE_SOURCE_KEY, isAnonymousUid, isPublicStorageKey, scopeGrants, type DownloadConfig, type DownloadMetadata, type StorageSourceDefinition, type AuthAdapter } from "@corabase/types";
 import {
@@ -31,7 +31,7 @@ import {
     type ResolveUploadConstraints,
     type ResolveUploadPathConstraints
 } from "./column-limits";
-import { objectValidators, isNotModified, applyCacheHeaders, buildEntityTag } from "./cache-headers";
+import { objectValidators, isNotModified, applicableRange, applyCacheHeaders, buildEntityTag } from "./cache-headers";
 import { parseRange, contentRange, unsatisfiableContentRange } from "./range";
 import { bearerTokenAuth as jwtRequireAuth, optionalAuth as jwtOptionalAuth, queryTokenAuth, fileTokenAuth, publicObjectAuth, refuse } from "../auth/middleware";
 import { adapterRefusal } from "../auth/adapter-middleware";
@@ -40,7 +40,7 @@ import { ApiError, declaredErrorAnswer, errorHandler } from "../api/errors";
 import { requestReadsNewWireShapes } from "../api/wire-shapes";
 import { logger } from "../utils/logger";
 import { HonoEnv } from "../api/types";
-import { parseTransformOptions, transformImage, transformContentType, isTransformableImage, imageTransformsAvailable, TransformCache, InvalidTransformOptionsError, TransformOverloadedError, UntransformableImageError, type ImageTransformOptions } from "./image-transform";
+import { parseTransformOptions, transformImage, transformSourceQueue, transformContentType, isTransformableImage, imageTransformsAvailable, TransformCache, InvalidTransformOptionsError, TransformOverloadedError, UntransformableImageError, type ImageTransformOptions } from "./image-transform";
 import { TusHandler } from "./tus-handler";
 import { storageRequestWildcard } from "./requested-object";
 import { isDownloadTokenGrant, isPublicObjectGrant, PUBLIC_OBJECT_PRINCIPAL } from "./request-principals";
@@ -48,6 +48,7 @@ import { storageBucketVariable } from "./source-variables";
 import { canonicalStorageId, InvalidListOptionsError } from "./keys";
 import {
     canonicalKeyOrBadRequest,
+    uploadKeyOrBadRequest,
     requestedObjectOrBadRequest,
     objectOfPathOrBadRequest,
     canonicalBucketOrBadRequest,
@@ -56,11 +57,20 @@ import {
     noDefaultStorageSourceError
 } from "./request-keys";
 import { compileStorageTriggers, triggerUser, type StorageTrigger, type StorageTriggerDispatcher } from "./triggers";
+import { currentStoreSignal, storeCallsEndWithRequest, withStoreSignal } from "./store-calls";
 import {
     createDurableRenditionCache,
     type DurableRenditionCache,
     type RenditionCacheConfig
 } from "./rendition-cache";
+
+async function isFolder(path: string): Promise<boolean> {
+    try {
+        return (await fsp.stat(path)).isDirectory();
+    } catch {
+        return false;
+    }
+}
 
 /**
  * The in-memory half of transform caching, per router (LRU, 500 entries, 1
@@ -80,7 +90,15 @@ import {
  */
 interface TransformMemory {
     cache: TransformCache;
-    inFlight: Map<string, Promise<{ data: Buffer; contentType: string }>>;
+    inFlight: Map<string, RunningTransform>;
+}
+
+/** A transform being computed, and how many requests are still waiting for it. */
+interface RunningTransform {
+    result: Promise<{ data: Buffer; contentType: string }>;
+    waiting: number;
+    /** Aborted when the last of them leaves, which ends its store calls. */
+    abandoned: AbortController;
 }
 
 const createTransformMemory = (): TransformMemory => ({
@@ -109,9 +127,10 @@ async function transformOnce(
     if (cached) return cached;
 
     const running = memory.inFlight.get(cacheKey);
-    if (running) return running;
+    if (running) return waitForTransform(memory, cacheKey, running);
 
-    const pending = (async () => {
+    const abandoned = new AbortController();
+    const pending = withStoreSignal(abandoned.signal, async () => {
         try {
             // The durable read joins the same in-flight promise the compute
             // does, so a burst of requests for one cold variant makes one
@@ -124,13 +143,16 @@ async function transformOnce(
                 }
             }
 
-            const result = await transformImage(await loadSource(), options);
+            const result = await transformSourceQueue.run(async () => transformImage(await loadSource(), options));
             memory.cache.set(cacheKey, result.data, result.contentType);
             if (durable) {
                 // Awaited: a floating promise here would outlive the request
                 // and, in a serverless runtime, be frozen mid-write. The cost
                 // is one PUT on a miss, which is the trade the cache is.
-                await durable.cache.put(durable.controller, cacheKey, durable.bucket, result);
+                // Not tied to the readers: the rendition is made, and keeping it
+                // is what spares the next one from making it again.
+                const { cache, controller, bucket } = durable;
+                await withStoreSignal(undefined, () => cache.put(controller, cacheKey, bucket, result));
             }
             return result;
         } catch (err) {
@@ -151,12 +173,44 @@ async function transformOnce(
             }
             throw err;
         }
-    })();
-    memory.inFlight.set(cacheKey, pending);
+    });
+    const started: RunningTransform = { result: pending, waiting: 0, abandoned };
+    memory.inFlight.set(cacheKey, started);
+    const forget = () => {
+        if (memory.inFlight.get(cacheKey) === started) memory.inFlight.delete(cacheKey);
+    };
+    pending.then(forget, forget);
+    return waitForTransform(memory, cacheKey, started);
+}
+
+/**
+ * Wait for a transform as one of its requests. A client that goes away stops
+ * waiting, and only the last one to leave stops the work: the others asked too.
+ */
+async function waitForTransform(
+    memory: TransformMemory,
+    cacheKey: string,
+    transform: RunningTransform
+): Promise<{ data: Buffer; contentType: string }> {
+    const request = currentStoreSignal();
+    transform.waiting++;
+    let left = false;
+    const leave = () => {
+        if (left) return;
+        left = true;
+        transform.waiting--;
+        if (transform.waiting > 0 || !request?.aborted) return;
+        // Out of the map first, so nobody joins a transform being abandoned.
+        if (memory.inFlight.get(cacheKey) === transform) memory.inFlight.delete(cacheKey);
+        transform.abandoned.abort(request.reason);
+    };
+    if (request?.aborted) leave();
+    else request?.addEventListener("abort", leave, { once: true });
     try {
-        return await pending;
+        return await transform.result;
     } finally {
-        memory.inFlight.delete(cacheKey);
+        request?.removeEventListener("abort", leave);
+        leave();
     }
 }
 
@@ -563,6 +617,7 @@ export async function storageRateLimitCost(c: { req: { method: string; path: str
 export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> {
     const router = new Hono<HonoEnv>();
     router.onError(errorHandler);
+    router.use("*", storeCallsEndWithRequest);
     const { controller, registry, sources: declaredSources, requireAuth = true, publicRead = false, authAdapter, authorize, authorizeData } = config;
     const downloadTokenTtl = downloadTokenTtlOrThrow(config.downloadTokenTtlSeconds);
 
@@ -574,8 +629,11 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
     // Compiled here rather than at each call site: a malformed pattern fails
     // the boot, and a trigger that matches nothing because of a typo is the
     // failure this feature could most easily have had.
-    const fireTrigger: StorageTriggerDispatcher | undefined = config.triggers?.length
-        ? compileStorageTriggers(config.triggers)
+    const runTriggers = config.triggers?.length ? compileStorageTriggers(config.triggers) : undefined;
+    // Outside the request's scope: the object is stored or gone by now, and a
+    // client that leaves must not cancel what its upload set going.
+    const fireTrigger: StorageTriggerDispatcher | undefined = runTriggers
+        ? (event) => withStoreSignal(undefined, () => runTriggers(event))
         : undefined;
 
     /**
@@ -789,7 +847,7 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
             sourceKeys()
         );
 
-        const finalKey = canonicalKeyOrBadRequest(key || uploadedFile.name || "unnamed");
+        const finalKey = uploadKeyOrBadRequest(key || uploadedFile.name || "unnamed");
 
         // The source's own limit. The body limit in front of this route is the
         // largest any source accepts, so a source that accepts less is held to
@@ -932,107 +990,107 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
 
             const absolutePath = localController.getAbsolutePath(resolvedPath, bucket ?? "default");
 
-            // `stat` rather than `access`: it answers the same existence
-            // question and also carries the size and mtime the validators are
-            // built from, so this is one syscall doing two jobs rather than two
-            // doing one each.
-            let localStat: Stats;
+            // Opened before it is described, and read through that handle: an
+            // upload that replaces the file puts another one at the path, and
+            // the bytes sent have to be those of the size and type announced.
+            let version: Awaited<ReturnType<typeof openLocalObject>>;
             try {
-                localStat = await fsp.stat(absolutePath);
-            } catch {
+                version = await openLocalObject(absolutePath);
+            } catch (error: unknown) {
+                if (!isAbsent(error)) throw error;
                 throw ApiError.notFound("File not found");
             }
-            // A folder is not an object. S3 and GCS answer 404 for one, and so
-            // does this: reading on regardless answered 500 with the
-            // filesystem's own error code (`EISDIR`) in the body.
-            if (!localStat.isFile()) {
-                throw ApiError.notFound("File not found");
-            }
-
-            // Get content type from metadata or infer from extension
-            let contentType = "application/octet-stream";
-            const metadataPath = `${absolutePath}.metadata.json`;
+            const { file, stat: localStat } = version;
+            /** Whether the response body reads the file, and closes it. */
+            let handedOver = false;
             try {
-                const metadataRaw = await fsp.readFile(metadataPath, "utf-8");
-                const metadata = JSON.parse(metadataRaw);
-                contentType = metadata.contentType || contentType;
-            } catch {
-                // Ignore metadata errors (file may not exist)
-            }
+                // A folder is not an object. S3 and GCS answer 404 for one, and so
+                // does this: reading on regardless answered 500 with the
+                // filesystem's own error code (`EISDIR`) in the body.
+                if (!localStat.isFile()) {
+                    throw ApiError.notFound("File not found");
+                }
 
-            // Apply image transforms if requested and the file is a transformable image.
-            // Without `sharp` a rendition request is served the original: the
-            // caller asked for a smaller copy of an image it may read anyway.
-            if (transformOpts && isTransformableImage(contentType) && await imageTransformsAvailable()) {
-                const sourceVersion = buildEntityTag(localStat.size, localStat.mtimeMs);
-                const cacheKey = transformMemory.cache.buildKey(`${transformKeyPrefix}@${sourceVersion}`, transformOpts);
-                const transformed = await transformOnce(
-                    transformMemory,
-                    cacheKey,
-                    transformOpts,
-                    async () => Buffer.from(await fsp.readFile(absolutePath)),
-                    durableRenditions
-                        ? { cache: durableRenditions, controller: resolved, bucket }
-                        : undefined
-                );
-                const validators = objectValidators(transformed.data.byteLength, localStat.mtimeMs);
-                applyCacheHeaders(c, validators, cachePolicy(TRANSFORM_MAX_AGE));
+                const contentType = contentTypeOf(version);
+
+                // Apply image transforms if requested and the file is a transformable image.
+                // Without `sharp` a rendition request is served the original: the
+                // caller asked for a smaller copy of an image it may read anyway.
+                if (transformOpts && isTransformableImage(contentType) && await imageTransformsAvailable()) {
+                    const sourceVersion = buildEntityTag(localStat.size, localStat.mtimeMs);
+                    const cacheKey = transformMemory.cache.buildKey(`${transformKeyPrefix}@${sourceVersion}`, transformOpts);
+                    const transformed = await transformOnce(
+                        transformMemory,
+                        cacheKey,
+                        transformOpts,
+                        async () => Buffer.from(await fsp.readFile(absolutePath)),
+                        durableRenditions
+                            ? { cache: durableRenditions, controller: resolved, bucket }
+                            : undefined
+                    );
+                    const validators = objectValidators(transformed.data.byteLength, localStat.mtimeMs);
+                    applyCacheHeaders(c, validators, cachePolicy(TRANSFORM_MAX_AGE));
+                    if (isNotModified(c, validators)) return c.body(null, 304);
+                    c.header("Content-Type", transformed.contentType);
+                    return c.body(bytesView(transformed.data));
+                }
+
+                const validators = objectValidators(localStat.size, localStat.mtimeMs);
+                applyCacheHeaders(c, validators, cachePolicy(OBJECT_MAX_AGE));
+
+                const served = resolveServedContentType(contentType);
+                c.header("Content-Type", served.contentType);
+                if (served.attachment) c.header("Content-Disposition", "attachment");
+                if (served.contentSecurityPolicy) c.header("Content-Security-Policy", served.contentSecurityPolicy);
+
+                // Advertised before the conditional check so a 304 carries it too:
+                // a client revalidating a cached media file still needs to know it
+                // may seek once it has one.
+                c.header("Accept-Ranges", "bytes");
+
+                // Checked after the headers are set and before the file is read:
+                // the whole point is not to read or send the body.
                 if (isNotModified(c, validators)) return c.body(null, 304);
-                c.header("Content-Type", transformed.contentType);
-                return c.body(bytesView(transformed.data));
+
+                // Conditional first, then range — the order RFC 9110 requires.
+                const localRange = parseRange(applicableRange(c, validators), localStat.size);
+                if (localRange.kind === "unsatisfiable") {
+                    c.header("Content-Range", unsatisfiableContentRange(localStat.size));
+                    return c.body(null, 416);
+                }
+
+                // A HEAD is answered from the `stat`: Hono runs this handler for it
+                // and discards the body, so a body opened here would be read (or
+                // left holding a file descriptor) for nothing.
+                const isHead = c.req.method === "HEAD";
+
+                if (localRange.kind === "range") {
+                    const { start, end, length } = localRange.range;
+                    c.header("Content-Range", contentRange(localRange.range, localStat.size));
+                    c.header("Content-Length", String(length));
+                    // Only the requested slice leaves the disk, a chunk at a time.
+                    // Reading the whole file to answer a range would give up the
+                    // reason ranges exist.
+                    if (isHead) return c.body(null, 206);
+                    handedOver = true;
+                    return c.body(openFileWebStream(file, { start, end }), 206);
+                }
+
+                // Declared on the full response too, not only on a 206. A player
+                // sends HEAD before it seeks, and without a length it cannot work
+                // out what to ask for — which makes `Accept-Ranges` above an offer
+                // it has no way to take up.
+                c.header("Content-Length", String(localStat.size));
+
+                // Streamed from disk as the response is written. Read whole, the
+                // file sat in memory twice (the read, then a copy of it) for as
+                // long as the slowest client took to drain it.
+                if (isHead) return c.body(null, 200);
+                handedOver = true;
+                return c.body(openFileWebStream(file, { start: 0, end: localStat.size - 1 }));
+            } finally {
+                if (!handedOver) await file.close();
             }
-
-            const validators = objectValidators(localStat.size, localStat.mtimeMs);
-            applyCacheHeaders(c, validators, cachePolicy(OBJECT_MAX_AGE));
-
-            const served = resolveServedContentType(contentType);
-            c.header("Content-Type", served.contentType);
-            if (served.attachment) c.header("Content-Disposition", "attachment");
-            if (served.contentSecurityPolicy) c.header("Content-Security-Policy", served.contentSecurityPolicy);
-
-            // Advertised before the conditional check so a 304 carries it too:
-            // a client revalidating a cached media file still needs to know it
-            // may seek once it has one.
-            c.header("Accept-Ranges", "bytes");
-
-            // Checked after the headers are set and before the file is read:
-            // the whole point is not to read or send the body.
-            if (isNotModified(c, validators)) return c.body(null, 304);
-
-            // Conditional first, then range — the order RFC 9110 requires.
-            const localRange = parseRange(c.req.header("range"), localStat.size);
-            if (localRange.kind === "unsatisfiable") {
-                c.header("Content-Range", unsatisfiableContentRange(localStat.size));
-                return c.body(null, 416);
-            }
-
-            // A HEAD is answered from the `stat`: Hono runs this handler for it
-            // and discards the body, so a body opened here would be read (or
-            // left holding a file descriptor) for nothing.
-            const isHead = c.req.method === "HEAD";
-
-            if (localRange.kind === "range") {
-                const { start, end, length } = localRange.range;
-                c.header("Content-Range", contentRange(localRange.range, localStat.size));
-                c.header("Content-Length", String(length));
-                // Only the requested slice leaves the disk, a chunk at a time.
-                // Reading the whole file to answer a range would give up the
-                // reason ranges exist.
-                if (isHead) return c.body(null, 206);
-                return c.body(fileWebStream(absolutePath, { start, end }), 206);
-            }
-
-            // Declared on the full response too, not only on a 206. A player
-            // sends HEAD before it seeks, and without a length it cannot work
-            // out what to ask for — which makes `Accept-Ranges` above an offer
-            // it has no way to take up.
-            c.header("Content-Length", String(localStat.size));
-
-            // Streamed from disk as the response is written. Read whole, the
-            // file sat in memory twice (the read, then a copy of it) for as
-            // long as the slowest client took to drain it.
-            if (isHead) return c.body(null, 200);
-            return c.body(fileWebStream(absolutePath));
         }
 
         // For remote storage (S3, GCS, etc.), proxy the file through the backend.
@@ -1111,7 +1169,7 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
                 return c.body(null, 304);
             }
 
-            const remoteRange = parseRange(c.req.header("range"), info.size);
+            const remoteRange = parseRange(applicableRange(c, validators), info.size);
             if (remoteRange.kind === "unsatisfiable") {
                 await opened?.stream.cancel();
                 c.header("Content-Range", unsatisfiableContentRange(info.size));
@@ -1201,7 +1259,7 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
         c.header("Accept-Ranges", "bytes");
         if (isNotModified(c, remoteValidators)) return c.body(null, 304);
 
-        const remoteRange = parseRange(c.req.header("range"), fileObject.size);
+        const remoteRange = parseRange(applicableRange(c, remoteValidators), fileObject.size);
         if (remoteRange.kind === "unsatisfiable") {
             c.header("Content-Range", unsatisfiableContentRange(fileObject.size));
             return c.body(null, 416);
@@ -1431,6 +1489,12 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
 
         await resolved.deleteObject(resolvedPath, bucket);
 
+        // A local folder that still holds files is left as it is, so there is
+        // no delete to report.
+        if (fireTrigger && resolved instanceof LocalStorageController && await isFolder(resolved.getAbsolutePath(resolvedPath, bucket))) {
+            return c.json({ message: "File deleted" });
+        }
+
         await fireTrigger?.({
             event: "delete",
             key: resolvedPath,
@@ -1548,7 +1612,11 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
             // For local storage, create the directory
             const localController = resolved as LocalStorageController;
             const absolutePath = localController.getAbsolutePath(resolvedPath, bucket);
-            fs.mkdirSync(absolutePath, { recursive: true });
+            try {
+                fs.mkdirSync(absolutePath, { recursive: true });
+            } catch (error: unknown) {
+                throw unstorableKeyOr(error, resolvedPath);
+            }
         } else {
             // For S3/GCS-compatible storage, create a zero-byte marker object with trailing slash
             const key = resolvedPath.endsWith("/") ? resolvedPath : resolvedPath + "/";

@@ -14,7 +14,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { Hono } from "hono";
-import { col, defineTable, json } from "@corabase/types";
+import { col, defineTable, json, type AnyTableDef } from "@corabase/types";
 import { compileTables } from "@corabase/common";
 import { HonoEnv } from "../src/api/types";
 import { errorHandler } from "../src/api/errors";
@@ -39,7 +39,11 @@ const postsDef = defineTable("posts", {
         logo: col.storage({ path: "logos", public: true, accept: ["image/*"] }),
         clip: col.storage({ path: "clips", source: "media", accept: ["video/*"] }),
         nested: col.jsonb(json.object({ scan: json.storage({ path: "{path}/scans", accept: [".pdf"] }) })),
-        loose: col.storage({ path: "loose" })
+        loose: col.storage({ path: "loose" }),
+        photo: col.storage({ path: "mixed", accept: ["image/*"], maxBytes: 1024 }),
+        anything: col.storage({ path: "mixed" }),
+        // Limitless too, and its path could be read as naming any folder.
+        document: col.storage({ path: "{path}" })
     },
     rls: "admin-only"
 });
@@ -84,6 +88,86 @@ describe("createUploadPathResolver", () => {
 
     it("has no rule for a column with no limits", () => {
         expect(sources("(default)", "loose/a.exe")).toEqual([]);
+    });
+
+    it("has no rule for a path a column with no limits shares", () => {
+        expect(sources("(default)", "mixed/a.exe")).toEqual([]);
+        // On its own source only.
+        expect(sources("media", "mixed/a.exe")).toEqual([]);
+    });
+});
+
+describe("a column's claim on a key is weighed by how well its path names it", () => {
+    const image = { accept: ["image/*"] };
+    const claimed = (columns: Parameters<typeof defineTable>[1]["columns"], ...others: AnyTableDef[]) => {
+        const users = defineTable("users", { columns: { id: col.serial().primaryKey(), ...columns }, rls: "admin-only" });
+        const rules = createUploadPathResolver(compileTables([users, ...others]));
+        return (key: string) => rules("(default)", key).map(c => c.source).sort();
+    };
+
+    it("puts the column's own key in {propertyKey}", () => {
+        const at = claimed({
+            avatar: col.storage({ path: "users/{id}/{propertyKey}", ...image }),
+            badge: col.storage({ path: "users/{id}/{propertyKey}", accept: ["image/*", ".pdf"] }),
+            anything: col.storage({ path: "users/{id}/{propertyKey}" })
+        });
+        expect(at("users/1/avatar/a.exe")).toEqual(["users.avatar"]);
+        expect(at("users/1/badge/a.exe")).toEqual(["users.badge"]);
+        expect(at("users/1/anything/a.exe")).toEqual([]);
+    });
+
+    it("reads {propertyKey} of an item, a field and a block as the panel writes it", () => {
+        const at = claimed({
+            gallery: col.storage({ path: "u/{propertyKey}", ...image }).multiple(),
+            seo: col.jsonb(json.object({
+                image: json.storage({ path: "u/{propertyKey}", ...image }),
+                file: json.storage({ path: "u/{propertyKey}" })
+            })),
+            blocks: col.jsonb(json.array(json.oneOf({ picture: json.storage({ path: "u/{propertyKey}", ...image }), text: json.string() })))
+        });
+        expect(at("u/gallery/a.exe")).toEqual(["users.gallery"]);
+        expect(at("u/gallery.0/a.exe")).toEqual(["users.gallery"]);
+        expect(at("u/seo.image/a.exe")).toEqual(["users.seo.image"]);
+        expect(at("u/seo.file/a.exe")).toEqual([]);
+        expect(at("u/blocks.2.value/a.exe")).toHaveLength(1);
+        expect(at("u/blocks[2].value/a.exe")).toHaveLength(1);
+    });
+
+    it.each(["users/{id}/{rand}", "users/{id}/{entityId}", "users/{id}/{file.name}", "users/{id}/{file.ext}", "users/{file.type}", "{id}/{rand}/{rand}"])(
+        "does not let a column with no limits at %s lift those of a folder named outright", (path) => {
+            const at = claimed({ avatar: col.storage({ path: "users/{id}/avatar", ...image }), anything: col.storage({ path }) });
+            expect(at("users/1/avatar/a.exe")).toEqual(["users.avatar"]);
+            expect(at("users/1/other/a.exe")).toEqual([]);
+        });
+
+    it("does not let one placeholder's looser limits stand in for a folder named outright", () => {
+        const at = claimed({
+            avatar: col.storage({ path: "users/{id}/avatar", ...image }),
+            document: col.storage({ path: "users/{id}/{rand}", accept: [".exe"] })
+        });
+        expect(at("users/1/avatar/a.exe")).toEqual(["users.avatar"]);
+        expect(at("users/1/x7f3a/a.exe")).toEqual(["users.document"]);
+    });
+
+    it("keeps a table's {path} limits from another table's looser ones", () => {
+        const at = claimed(
+            { avatar: col.storage({ path: "{path}/images", ...image }) },
+            defineTable("files", { columns: { id: col.serial().primaryKey(), any: col.storage({ path: "{path}/images", accept: [".exe"] }) }, rls: "admin-only" })
+        );
+        expect(at("users/images/a.exe")).toEqual(["users.avatar"]);
+        expect(at("files/images/a.exe")).toEqual(["files.any"]);
+        // A relation may go by any name, so a path no table's own slug ends keeps both.
+        expect(at("teams/1/members/images/a.exe")).toEqual(["files.any", "users.avatar"]);
+    });
+
+    it("keeps the limits when neither path names the key better", () => {
+        const at = claimed({ avatar: col.storage({ path: "{id}/avatar", ...image }), anything: col.storage({ path: "shared/{id}" }) });
+        expect(at("shared/avatar/a.exe")).toEqual(["users.avatar"]);
+    });
+
+    it("lifts them where two columns' paths come to the same", () => {
+        const at = claimed({ avatar: col.storage({ path: "users/{id}", ...image }), anything: col.storage({ path: "users/{entityId}" }) });
+        expect(at("users/1/a.exe")).toEqual([]);
     });
 });
 
@@ -140,6 +224,14 @@ describe("every upload door holds a file to the rule of the path it lands in", (
         expect((await upload("shared/a.pdf", new Blob(["%PDF"], { type: "application/pdf" }))).status).toBe(201);
         expect((await upload("shared/a.png", png())).status).toBe(201);
         expect((await upload("shared/a.exe", exe())).status).toBe(400);
+    });
+
+    it("accepts any file where a column with no limits puts its own", async () => {
+        const pdf = () => new Blob(["%PDF".repeat(1024)], { type: "application/pdf" });
+        expect((await upload("mixed/a.pdf", pdf(), { collection: "posts", property: "anything" })).status).toBe(201);
+        expect((await upload("mixed/b.pdf", pdf())).status).toBe(201);
+        // An upload that says it is for the column with limits is held to them.
+        expect((await upload("mixed/c.pdf", pdf(), { collection: "posts", property: "photo" })).status).toBe(413);
     });
 
     it("is not widened by naming a looser property", async () => {

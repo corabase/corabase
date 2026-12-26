@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef7d3cb95489b4e
+sourceHash: 2c5e92682ef61993
 title: Relationen
 sidebar_label: Relationen
 description: "Tabellen verknüpfen mit rel.belongsTo, hasOne, hasMany, manyToMany und via: gebundene oder abgeleitete Fremdschlüssel, Junction-Tabellen mit _pivot-Spalten, Löschregeln, Benennungsregeln und Multi-Hop-Joins."
@@ -29,7 +29,7 @@ export const posts = defineTable("posts", {
 Das Ziel ist ein Thunk, `() => users`, sodass zwei Tabellen unabhängig von der Ladereihenfolge ihrer Module aufeinander verweisen können. Keine von beiden benötigt eine Typannotation: Was der Thunk zurückgibt, wird bei der Kompilierung des Schemas geprüft, und eine Relation, deren Ziel keine Tabelle oder View des Schemas ist, wird dort abgelehnt.
 
 :::note[Umstieg von Collections?]
-Relationen sind keine Properties mehr. Die Fremdschlüsselspalte eines `belongsTo` wird aus der Relation abgeleitet oder an eine von Ihnen deklarierte Spalte gebunden. Die Upgrade-Anleitung für dieses Release zeigt das Mapping.
+Relationen sind keine Properties mehr. Die Fremdschlüsselspalte eines `belongsTo` wird aus der Relation abgeleitet oder an eine von Ihnen deklarierte Spalte gebunden. [Upgrade von 0.30 auf 0.31](/docs/upgrading/0-30-to-0-31/) zeigt das Mapping.
 :::
 
 ## Die fünf Arten
@@ -124,7 +124,7 @@ export const authors = defineTable("authors", {
 `hasMany` akzeptiert ein `orderBy`: die Reihenfolge, in der verknüpfte Zeilen zurückgegeben werden, wenn der Aufrufer keine angibt. Dies ist ein oder mehrere Sortierschlüssel, jeweils `[column, "asc" | "desc", nulls?]`, die Spalten des Ziels benennen:
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 Die deklarierte Reihenfolge gilt für ein Include, das Lesen einer Relation eines einzelnen übergeordneten Datensatzes und eine verschachtelte Auflistung (`/api/data/authors/1/posts`), wann immer der Aufrufer keine Reihenfolge angibt. Ein `orderBy` des Aufrufers ersetzt diese, anstatt sie zu erweitern. Der aufsteigende Schlüssel des Ziels schließt die Sortierung immer ab, sodass Paginierungsseiten stabil sind. Ein `limit` beim Include pro übergeordnetem Datensatz behält die ersten Zeilen dieser Reihenfolge bei, und eine verschachtelte Auflistung paginiert darüber, entweder mit einem Offset oder einem Cursor.
@@ -155,6 +155,10 @@ Die `sourceKey`-Spalte muss eindeutig sein: Eine Verknüpfung, die mehrere Quell
 ## manyToMany — über eine Junction-Tabelle
 
 `manyToMany` verknüpft Zeilen über eine Junction-Tabelle, die Corabase erstellt, mit eigener Row-Level Security. Das Entfernen einer Verknüpfung löscht die Junction-Zeile, niemals das Ziel.
+
+Eine Verknüpfung gehört zu der Zeile, deren Relation sie hält. Eine anzulegen, ihr `_pivot` zu bearbeiten oder sie zu entfernen, über `projects/1/members` oder als Teil eines `PATCH` des Projekts, ist eine Aktualisierung des Projekts: Sie erfordert das Recht, es zu aktualisieren, und führt die Save-Hooks, Update-Stempel, den Webhook und das Realtime-Ereignis des Projekts aus. Ein `beforeSave`, das wirft, lehnt die Verknüpfung ab. Die Hooks des Ziels laufen nur, wenn das Ziel selbst angelegt oder geschrieben wird; das Entfernen einer Verknüpfung führt also nie seine Delete-Hooks aus.
+
+Eine Verknüpfung zu einer Zeile, die Sie nicht sehen können, wird gespeichert; eine ID, die es nicht gibt, wird abgelehnt.
 
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
@@ -222,6 +226,8 @@ Ein Schreibvorgang setzt die Verknüpfungen als Liste, und ein Element kann das 
 
 Pivot-Spalten akzeptieren jeden Spaltenmodifikator außer `.primaryKey()`: Der Schlüssel der Junction-Tabelle besteht aus ihren beiden Verknüpfungsspalten.
 
+Eine Verknüpfung ist eine Zeile der Junction-Tabelle. Nehmen Sie sie aus der Liste, wird diese Zeile mit allem gelöscht, was sie enthält, und wenn Sie die Junction-Tabelle als eigene Tabelle deklarieren, laufen deren Hooks nicht. Deklarieren Sie für eine Tabelle mit Inhalt, etwa die Positionen einer Bestellung, ein `hasMany` auf sie und schreiben Sie ihre Zeilen.
+
 ### `_count`: wie viele verknüpfte Zeilen
 
 Ein Include einer To-Many-Relation (`hasMany`, `manyToMany`, ein To-Many-`via`) kann neben einer limitierten Seite von Zeilen auch die Gesamtzahl anfordern, die unter `_count` der Zeile bereitgestellt wird. Sie wird in demselben Statement unter denselben Filtern und derselben Row-Level Security gezählt. Siehe [Zählen, was ein Limit auslässt](/docs/sdk/relations#counting-what-a-limit-leaves-out).
@@ -249,14 +255,14 @@ export const members = defineTable("members", {
 });
 ```
 
-Jeder Schritt verknüpft `table`, wobei `from` eine Spalte der vorherigen Tabelle benennt (für den ersten Schritt diese Tabelle) und `to` eine Spalte von `table`. Eine Liste von Spalten auf beiden Seiten verknüpft über einen zusammengesetzten Schlüssel: `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Eine Liste von Bedingungen in `on` verknüpft eine Zeile, die mindestens eine davon erfüllt, und ist schreibgeschützt (read-only).
+Jeder Schritt verknüpft `table`, wobei `from` eine Spalte der vorherigen Tabelle benennt (für den ersten Schritt diese Tabelle) und `to` eine Spalte von `table`. Eine Liste von Spalten auf beiden Seiten verknüpft über einen zusammengesetzten Schlüssel: `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Eine Liste von Bedingungen in `on` verknüpft eine Zeile, die mindestens eine davon erfüllt.
 
 `cardinality` ist `"many"`, sofern Sie nicht `"one"` angeben. Über zwei Arten von Ketten kann geschrieben werden, und zwar genau so, wie über die Art geschrieben wird, die sie vertreten:
 
-- eine **To-One**-Kette aus **einem Schritt**: Die Zielzeile enthält den Schlüssel, wie bei `hasOne`;
-- eine **To-Many**-Kette aus **zwei Schritten über eine Tabelle** zwischen den Endpunkten: Diese Tabelle enthält die Verknüpfungen, wie bei `manyToMany` (ohne `_pivot`).
+- eine **To-One**-Kette aus **einem Schritt** zu einer Spalte des Ziels, die nicht dessen Primärschlüssel ist: Die Zielzeile enthält den Schlüssel, wie bei `hasOne`;
+- eine **To-Many**-Kette aus **zwei Schritten über eine Tabelle, die nur Verknüpfungen enthält**, wie bei `manyToMany` (ohne `_pivot`). Diese Tabelle muss deklariert sein, den Schlüssel zu beiden Enden enthalten und daneben nur Spalten, die die Datenbank füllt, etwa eine ID oder einen Zeitstempel mit Standardwert. Eine Konstante als Standardwert zählt nicht: Eine `quantity` mit dem Standardwert `1` kann enthalten, was jemand eingegeben hat, und die Kette ist dann schreibgeschützt.
 
-Jede andere Kette ist schreibgeschützt. Ein Erstell- oder Aktualisierungsvorgang, der sie benennt, wird mit `400 RELATION_NOT_WRITABLE` abgelehnt, ebenso wie ein verschachtelter Schreibvorgang über ein beliebiges `via`.
+Jede andere Kette ist schreibgeschützt: Das Schreiben von Verknüpfungen löscht und erstellt Zeilen der mittleren Tabelle, und deren Inhalt ginge damit verloren. Das gilt auch für eine Kette, die über einen zusammengesetzten Schlüssel oder eine Liste von Bedingungen verknüpft. Schreiben Sie stattdessen die Zeilen der mittleren Tabelle direkt. Ein Erstell- oder Aktualisierungsvorgang, der sie benennt, wird mit `400 RELATION_NOT_WRITABLE` abgelehnt, ebenso wie ein verschachtelter Schreibvorgang über ein beliebiges `via`.
 
 Eine Kette kann eine Tabelle durchlaufen, die der Lesevorgang bereits enthält — ein `via` von einer Tabelle zu sich selbst oder Kindeskinder, die zweimal über dieselbe Tabelle erreicht werden: Jeder Schritt wird unter seinem eigenen Alias gejoint. Ein Relationsfilter oder eine Sortierung nach einer verknüpften Anzahl akzeptiert kein `via` und weist explizit darauf hin.
 
@@ -271,6 +277,8 @@ Eine Kette kann eine Tabelle durchlaufen, die der Lesevorgang bereits enthält �
 | `"set default"` | Die Fremdschlüsselspalte auf ihren Standardwert setzen |
 
 Wenn `onDelete` nicht festgelegt ist, leert ein nullable `belongsTo` den Zeiger (`set null`), ein `NOT NULL`-Pointer lehnt das Löschen ab (`restrict`), und eine `manyToMany`-Verknüpfung wird mit jeder der beiden Zeilen gelöscht (`cascade`). `NOT NULL` besagt, dass eine Zeile ohne ihren übergeordneten Datensatz nicht existieren kann; es besagt nicht, dass das Löschen des übergeordneten Datensatzes auch die Zeile löschen soll. Geben Sie `"cascade"` an, wenn Sie genau das beabsichtigen: Es ist der einzige Wert, der Zeilen entfernt, die Sie nicht explizit benannt haben.
+
+Postgres führt diese Regeln selbst aus, und Corabase sieht die betroffenen Zeilen nicht. Für sie laufen keine Hooks, es wird kein Verlauf aufgezeichnet und kein Webhook gesendet. Löschen Sie die Zeilen zuerst über die API, wenn das wichtig ist.
 
 ## Namen
 

@@ -73,10 +73,10 @@ function renderRecord(entityId: string | undefined, locale = "en", copy = false)
                     <EditViewBinding
                         path="posts"
                         collection={collection}
-                        entityId={entityId}
+                        rowId={entityId}
                         copy={copy}
                         parentCollectionSlugs={[]}
-                        parentEntityIds={[]}
+                        parentRowIds={[]}
                     />
                 </UrlContext.Provider>
             </MemoryRouter>
@@ -105,7 +105,7 @@ describe("a record that is not there", () => {
     it("says so, and offers the way back to its collection", () => {
         renderRecord("ghost-id");
 
-        expect(screen.getByText("Entity not found")).toBeTruthy();
+        expect(screen.getByText("Record not found")).toBeTruthy();
         const back = screen.getByRole("link", { name: "Back to Posts" });
         expect(back.getAttribute("href")).toBe("/c/posts");
     });
@@ -116,7 +116,7 @@ describe("a record that is not there", () => {
         // Only English is bundled; Spanish renders once its table is fetched.
         expect(await screen.findByRole("link", { name: "Volver a Posts" })).toBeTruthy();
         // The bare English label was the whole screen in every locale.
-        expect(screen.queryByText("Entity not found")).toBeNull();
+        expect(screen.queryByText("Record not found")).toBeNull();
     });
 
     it("is not what a record with no id yet looks like", () => {
@@ -131,7 +131,7 @@ describe("a record that is not there", () => {
         // record was missing.
         expect(() => renderRecord(undefined, "en", true)).toThrow(/must be used inside <Corabase>/);
 
-        expect(screen.queryByText("Entity not found")).toBeNull();
+        expect(screen.queryByText("Record not found")).toBeNull();
         expect(logged.join(" ")).not.toContain("not found in collection");
     });
 });

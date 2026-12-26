@@ -13,10 +13,10 @@ import * as fs from "fs";
 import * as path from "path";
 import { spawnSync } from "child_process";
 
+import { claimDirectory } from "../../../tooling/scripts/e2e-cleanup.mjs";
 import {
     execa,
-    killTree,
-    listenersOn,
+    stopServer,
     getCleanEnv,
     packLocalPackages,
     rewritePackagesToTarballs,
@@ -116,9 +116,8 @@ async function waitForApi(url: string, timeoutMs = 90_000): Promise<boolean> {
 async function run() {
     let devProcess: ExecaProcess | undefined;
 
-    if (fs.existsSync(projectPath)) {
-        fs.rmSync(projectPath, { recursive: true, force: true });
-    }
+    // Away with what a killed run left, and with this one's when it ends.
+    claimDirectory(projectPath);
 
     console.log("Starting temporary Postgres container...");
     const container = await startPgContainer();
@@ -210,7 +209,7 @@ async function run() {
             cwd: projectPath,
             env: cleanEnv,
             stdio: "inherit",
-            detached: true // so killTree can reap the backend it spawns
+            detached: true
         });
 
         const base = `http://localhost:${backendPort}`;
@@ -322,12 +321,8 @@ process.exit(0);
 
         // ── 8. CORABASE_ENABLE_SWAGGER=true publishes the document and the UI ─
         console.log("\n📖 Step 8: Booting again with CORABASE_ENABLE_SWAGGER=true...");
-        killTree(devProcess, "SIGTERM");
+        await stopServer(devProcess);
         devProcess = undefined;
-        const freedBy = Date.now() + 30_000;
-        while (listenersOn(backendPort).size > 0 && Date.now() < freedBy) {
-            await new Promise((r) => setTimeout(r, 500));
-        }
         await assertPortFree(backendPort);
         devProcess = execa(path.join(projectPath, "node_modules", ".bin", "cora"), ["dev", "--port", String(backendPort)], {
             cwd: projectPath,
@@ -348,7 +343,8 @@ process.exit(0);
 
         console.log(failures === 0 ? "\n✅ BaaS e2e passed" : `\n❌ ${failures} check(s) failed`);
     } finally {
-        killTree(devProcess, "SIGTERM");
+        // Before its database goes: the server's own shutdown still talks to it.
+        await stopServer(devProcess);
         await stopPgContainer(container.containerName);
     }
 }

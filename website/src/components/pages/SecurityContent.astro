@@ -2,7 +2,9 @@
 import { CLOUD_FLAGS, offerKey } from "../../data/cloud-offer";
 const { lang, t } = Astro.props;
 
-import { languages, defaultLang, useTranslations } from '../../i18n/ui';
+import { useTranslatedPath } from '../../i18n/ui';
+
+const translatePath = useTranslatedPath(lang);
 
 import HeroConnectionWidget from '../demos/HeroConnectionWidget';
 import { RLSEditorDemo } from '../demos/RLSEditorDemo.tsx';
@@ -74,7 +76,7 @@ import ChapterRule from "../ChapterRule.astro";
                     <p class="mt-5 text-center text-xs leading-6 text-tone-500">{t("securitypage.08")}</p>
 
                     <div class="mt-6 text-center">
-                        <a href="/rls-check/"
+                        <a href={translatePath("/rls-check")}
                            class="inline-flex items-center gap-x-2 text-sm font-medium text-primary-light hover:underline">
                             {t("rlscheck.cta")}
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
@@ -94,7 +96,7 @@ import ChapterRule from "../ChapterRule.astro";
             <div class="mx-auto max-w-6xl px-6 lg:px-8">
                 <div class="space-y-8">
                     <div class="max-w-3xl">
-                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-orange-500/10 text-orange-400 ring-1 ring-inset ring-orange-500/20 font-medium">
+                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-orange-500/10 text-orange-800 dark:text-orange-400 ring-1 ring-inset ring-orange-500/20 font-medium">
                             <svg class="lucide lucide-shield-check" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></svg>
                             {t("securitypage.lbl.db")}
                         </div>
@@ -108,7 +110,7 @@ import ChapterRule from "../ChapterRule.astro";
                             <div class="flex items-center gap-1.5">
                                 <span class="text-2xs font-mono text-tone-500 ml-3">{t("securitypage.11")}</span>
                             </div>
-                            <span class="text-3xs font-mono text-emerald-400 flex items-center gap-1">
+                            <span class="text-3xs font-mono text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                                 {t("securitypage.12")}
                             </span>
@@ -173,7 +175,7 @@ import ChapterRule from "../ChapterRule.astro";
             <div class="mx-auto max-w-6xl px-6 lg:px-8">
                 <div class="grid lg:grid-cols-2 gap-12 items-center">
                     <div>
-                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-violet-500/10 text-violet-400 ring-1 ring-inset ring-violet-500/20 font-medium">
+                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-violet-500/10 text-violet-700 dark:text-violet-400 ring-1 ring-inset ring-violet-500/20 font-medium">
                             <svg class="lucide lucide-users" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><path d="M16 3.128a4 4 0 0 1 0 7.744" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><circle cx="9" cy="7" r="4" /></svg>
                             {t("securitypage.lbl.roles")}
                         </div>
@@ -221,7 +223,7 @@ import ChapterRule from "../ChapterRule.astro";
             <div class="mx-auto max-w-6xl px-6 lg:px-8">
                 <div class="grid lg:grid-cols-2 gap-12 items-center">
                     <div>
-                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-blue-500/10 text-blue-400 ring-1 ring-inset ring-blue-500/20 font-medium">
+                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-400 ring-1 ring-inset ring-blue-500/20 font-medium">
                             <svg class="lucide lucide-database" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5V19A9 3 0 0 0 21 19V5" /><path d="M3 12A9 3 0 0 0 21 12" /></svg>
                             Data sovereignty · self-hosted
                         </div>
@@ -262,7 +264,7 @@ import ChapterRule from "../ChapterRule.astro";
  <section class="relative z-0 py-chapter">
             <div class="mx-auto max-w-6xl px-6 lg:px-8">
                 <div class="mx-auto max-w-3xl text-center mb-16">
-                    <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-emerald-500/10 text-emerald-400 ring-1 ring-inset ring-emerald-500/20 font-medium mx-auto">
+                    <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/20 font-medium mx-auto">
                         <svg class="lucide lucide-server" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2" /><rect width="20" height="8" x="2" y="14" rx="2" ry="2" /><line x1="6" x2="6.01" y1="6" y2="6" /><line x1="6" x2="6.01" y1="18" y2="18" /></svg>
                         Self-Hosted
                     </div>
@@ -305,7 +307,7 @@ import ChapterRule from "../ChapterRule.astro";
                 </div>
                 <div class="grid grid-cols-1 gap-8 lg:grid-cols-2">
                     <div class="relative overflow-hidden rounded-2xl bg-tone-900/50 p-8 ring-1 ring-inset ring-tone-800">
-                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-emerald-500/10 text-emerald-400 ring-1 ring-inset ring-emerald-500/20 font-medium">
+                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/20 font-medium">
                             <svg class="lucide lucide-server" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2" /><rect width="20" height="8" x="2" y="14" rx="2" ry="2" /><line x1="6" x2="6.01" y1="6" y2="6" /><line x1="6" x2="6.01" y1="18" y2="18" /></svg>
                             {t("securitypage.lbl.oss")}
                         </div>
@@ -314,7 +316,7 @@ import ChapterRule from "../ChapterRule.astro";
                         <p class="text-tone-500 text-sm">{t("securitypage.50")}</p>
                     </div>
                     <div class="relative overflow-hidden rounded-2xl bg-tone-900/50 p-8 ring-1 ring-inset ring-tone-800">
-                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-blue-500/10 text-blue-400 ring-1 ring-inset ring-blue-500/20 font-medium">
+                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-400 ring-1 ring-inset ring-blue-500/20 font-medium">
                             <svg class="lucide lucide-cloud" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9" /></svg>
                             {CLOUD_FLAGS.selfServe ? "Corabase Cloud" : "Corabase Cloud · Private beta"}
                         </div>
@@ -330,7 +332,7 @@ import ChapterRule from "../ChapterRule.astro";
         <section class="py-chapter">
             <div class="mx-auto max-w-6xl px-6 lg:px-8">
                 <div class="mx-auto max-w-3xl text-center mb-16">
-                    <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-blue-500/10 text-blue-400 ring-1 ring-inset ring-blue-500/20 font-medium mx-auto">
+                    <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-400 ring-1 ring-inset ring-blue-500/20 font-medium mx-auto">
                         <svg class="lucide lucide-cloud" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9" /></svg>
                         {CLOUD_FLAGS.selfServe ? "Corabase Cloud" : "Corabase Cloud · Private beta"}
                     </div>
@@ -396,7 +398,7 @@ import ChapterRule from "../ChapterRule.astro";
                 </div>
                 <div class="max-w-5xl mx-auto grid md:grid-cols-2 gap-6">
                     <div class="p-8 rounded-2xl border bg-tone-900/50 border-tone-800">
-                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-emerald-500/10 text-emerald-400 ring-1 ring-inset ring-emerald-500/20 font-medium">{t("securitypage.86")}</div>
+                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/20 font-medium">{t("securitypage.86")}</div>
                         <h3 class="text-xl text-tone-max mb-4">{t("securitypage.71")}</h3>
                         <ul class="space-y-3 text-tone-400 text-sm">
                             <li set:html={t("securitypage.72")}></li>
@@ -405,7 +407,7 @@ import ChapterRule from "../ChapterRule.astro";
                         </ul>
                     </div>
                     <div class="p-8 rounded-2xl border bg-tone-900/50 border-tone-800">
-                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-blue-500/10 text-blue-400 ring-1 ring-inset ring-blue-500/20 font-medium">{t(offerKey("securitypage.87"))}</div>
+                        <div class="inline-flex items-center gap-2 py-1.5 px-3 mb-4 text-xs rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-400 ring-1 ring-inset ring-blue-500/20 font-medium">{t(offerKey("securitypage.87"))}</div>
                         <h3 class="text-xl text-tone-max mb-4">{t("securitypage.75")}</h3>
                         <ul class="space-y-3 text-tone-400 text-sm">
                             <li set:html={t("securitypage.76")}></li>

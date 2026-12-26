@@ -1,5 +1,5 @@
 ---
-sourceHash: a636c0e2f47b6493
+sourceHash: daf00c395bc09a50
 title: E-Mail-Verifizierung
 sidebar_label: E-Mail-Verifizierung
 description: "Wie ein Konto seine E-Mail-Adresse nachweist: der bei der Registrierung versendete Link, was das Folgen behält und entfernt, und Registrierung mit vorheriger Bestätigung über requireEmailVerification."
@@ -29,18 +29,19 @@ vor der Verifizierung nach dem Passwort.
 
 ## Zuerst bestätigen, dann registrieren
 
-`auth.requireEmailVerification: true` (oder `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) ändert zwei
-Dinge:
+`auth.requireEmailVerification: true` (oder `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) ändert drei Dinge:
 
 - `POST /api/auth/register` meldet niemanden an. Es antwortet mit
   `200 { confirmationRequired: true }`, unabhängig davon, ob die Adresse bereits ein Konto hat,
   und in derselben Zeit, sodass niemandem verraten wird, welche Adressen registriert sind. Ein
-  bestehendes Konto, das nie bestätigt hat, erhält seinen Link erneut per Mail; sein Passwort
-  wird nicht geändert.
+  bestehendes Konto, das nie bestätigt hat, erhält seinen Link erneut per Mail, höchstens
+  einmal pro Minute; sein Passwort wird nicht geändert. Zu viele Anfragen für eine Adresse
+  werden mit `429` beantwortet.
 - `POST /api/auth/login` antwortet mit `403 EMAIL_NOT_CONFIRMED` für ein nicht verifiziertes
   Konto, und das auch nur, wenn das Passwort stimmt, sodass die Antwort niemandem außer dem
   Inhaber des Passworts verrät, dass die Adresse nicht bestätigt ist. Es versendet den Link
   erneut, höchstens einmal pro Minute.
+- `POST /api/auth/anonymous/link`, womit ein Gast zum Konto wird, antwortet wie `register` und mailt den Link. Der Gast behält seine Sitzung und seine Zeilen und wird zum Konto, sobald dem Link gefolgt wird. Eine erneute Anfrage ersetzt den Link.
 
 Die registrierende Person folgt dem Link und gibt ihr Passwort ein
 (`POST /api/auth/verify-email { token, password }`), was die Adresse verifiziert und sie
@@ -55,20 +56,20 @@ Provider hat die Adresse nicht verifiziert), meldet sich der Benutzer mit seiner
 bestehenden Methode an und ruft den expliziten Verknüpfungsendpunkt auf:
 
 ```http
+POST /api/auth/link/google/start
+Authorization: Bearer <access token>
+
+{ "password": "..." }
+
 POST /api/auth/link/google
 Authorization: Bearer <access token>
 
-{ "idToken": "..." }
+{ "idToken": "...", "linkProof": "..." }
 ```
 
-Das Verknüpfen im authentifizierten Zustand erfordert absichtlich **keine** verifizierte E-Mail
-und verlangt auch nicht, dass die E-Mail-Adressen übereinstimmen — die Google-Adresse eines
-Benutzers unterscheidet sich oft von der App-Adresse. Diese Asymmetrie ist gewollt: Bei der
-Anmeldung ist die E-Mail des Providers der einzige Nachweis, der die eingehende Identität an ein
-Konto bindet. Hier jedoch hat der Aufrufer die Inhaberschaft bereits durch eine gültige Sitzung
-nachgewiesen. Es wird `409 IDENTITY_ALREADY_LINKED` zurückgegeben, wenn die Provider-Identität
-einem anderen Benutzer gehört; der Aufruf ist idempotent, wenn sie bereits mit dem Aufrufer
-verknüpft ist.
+Der erste Aufruf antwortet mit dem `linkProof`, den der zweite entgegennimmt. Ein Konto ohne Passwort überspringt ihn und muss sich innerhalb der letzten 10 Minuten angemeldet haben.
+
+Das Verknüpfen im authentifizierten Zustand erfordert absichtlich **keine** verifizierte E-Mail und verlangt auch nicht, dass die E-Mail-Adressen übereinstimmen — die Google-Adresse eines Benutzers unterscheidet sich oft von der App-Adresse. Diese Asymmetrie ist gewollt: Bei der Anmeldung ist die E-Mail des Providers der einzige Nachweis, der die eingehende Identität an ein Konto bindet. Hier jedoch hat der Aufrufer die Inhaberschaft bereits durch eine Sitzung und das Passwort nachgewiesen. Es wird `409 IDENTITY_ALREADY_LINKED` zurückgegeben, wenn die Provider-Identität einem anderen Benutzer gehört; der Aufruf ist idempotent, wenn sie bereits mit dem Aufrufer verknüpft ist.
 
 #### Die umgekehrte Richtung
 

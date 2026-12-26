@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 
 import { generateOpenApiSpec } from "../src/api/openapi-generator";
+import { openApiDocument } from "./helpers/server-b-g1-openapi";
 import { tablesFromCollections } from "./helpers/tables";
 
 /**
@@ -33,7 +34,7 @@ const tags: LegacyCollectionConfig = {
 };
 
 type Json = Record<string, any>;
-const spec = generateOpenApiSpec(tablesFromCollections([notes, tags]).descriptors) as Json;
+const spec: Json = openApiDocument(generateOpenApiSpec(tablesFromCollections([notes, tags]).descriptors));
 
 const params = (op: Json): Json[] => op.parameters ?? [];
 const param = (op: Json, name: string): Json | undefined => params(op).find(p => p.name === name);

@@ -24,9 +24,9 @@ import type { AuthHooks } from "../src/auth/auth-hooks";
 import { configureJwt, generateAccessToken, verifyAccessToken } from "../src/auth/jwt";
 import { createAuthLimiters } from "../src/auth/rate-limiter";
 import { buildBuiltinAuthCapabilities } from "../src/auth/capabilities";
-import type { DeviceLoginPoll, DeviceLoginRecord, DeviceLoginStatus, DeviceLoginStore, NewDeviceLogin } from "../src/auth/device-login-store";
 import { cleanClientName, normalizeUserCode, DEVICE_LOGIN_TTL_SECONDS } from "../src/auth/device-login-routes";
 import { MemoryAuthStore } from "./helpers/memory-auth-store";
+import { memoryDeviceStore } from "./helpers/memory-device-store";
 
 jest.mock("../src/utils/logger", () => ({
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), child: jest.fn().mockReturnThis() }
@@ -45,81 +45,6 @@ beforeAll(() => {
     configureJwt({ secret: SECRET, accessExpiresIn: "1h" });
 });
 
-interface Row extends NewDeviceLogin {
-    status: DeviceLoginStatus;
-    uid: string | null;
-    aal: "aal1" | "aal2" | null;
-    decidedAt: Date | null;
-    createdAt: Date;
-    lastPolledAt: Date | null;
-}
-
-/** The store's contract in memory, on a clock the test moves. */
-function memoryStore() {
-    let now = Date.now();
-    const rows = new Map<string, Row>();
-    const hash = (code: string) => createHash("sha256").update(code).digest("hex");
-    const byUserCode = (userCode: string) => [...rows.values()].find(row => row.userCode === userCode);
-    const expired = (row: Row) => row.expiresAt.getTime() <= now;
-
-    const store: DeviceLoginStore = {
-        ensureTables: async () => undefined,
-        async create(deviceCode, login) {
-            if (byUserCode(login.userCode)) return false;
-            rows.set(hash(deviceCode), { ...login, status: "pending", uid: null, aal: null, decidedAt: null, createdAt: new Date(now), lastPolledAt: null });
-            return true;
-        },
-        async findByUserCode(userCode): Promise<DeviceLoginRecord | null> {
-            const row = byUserCode(userCode);
-            if (!row) return null;
-            return {
-                userCode: row.userCode,
-                clientName: row.clientName,
-                requestIp: row.requestIp,
-                requestUserAgent: row.requestUserAgent,
-                status: row.status,
-                createdAt: row.createdAt,
-                expiresAt: row.expiresAt,
-                expired: expired(row)
-            };
-        },
-        async decide(userCode, decision) {
-            const row = byUserCode(userCode);
-            if (!row || row.status !== "pending" || expired(row)) return false;
-            row.status = decision.approve ? "approved" : "denied";
-            row.uid = decision.uid;
-            row.aal = decision.approve ? decision.aal : null;
-            // The application's clock, as the SQL store records it: what it
-            // is compared with, the revocation watermark, is written by it.
-            row.decidedAt = new Date(Date.now());
-            return true;
-        },
-        async poll(deviceCode): Promise<DeviceLoginPoll | null> {
-            const row = rows.get(hash(deviceCode));
-            if (!row) return null;
-            const previous = row.lastPolledAt;
-            row.lastPolledAt = new Date(now);
-            return {
-                status: row.status,
-                expired: expired(row),
-                intervalSeconds: row.intervalSeconds,
-                secondsSincePreviousPoll: previous ? (now - previous.getTime()) / 1000 : null
-            };
-        },
-        async slowDown(deviceCode, step) {
-            const row = rows.get(hash(deviceCode));
-            if (row) row.intervalSeconds += step;
-        },
-        async consume(deviceCode) {
-            const row = rows.get(hash(deviceCode));
-            if (!row || row.status !== "approved" || expired(row) || !row.uid || !row.decidedAt) return null;
-            row.status = "consumed";
-            return { uid: row.uid, aal: row.aal ?? "aal1", decidedAt: row.decidedAt };
-        }
-    };
-    return { store, advance: (seconds: number) => { now += seconds * 1000; } };
-}
-
 /**
  * Act with the clock a minute back, so an approval made here predates a
  * revocation that follows by more than a tie in the same millisecond.
@@ -136,7 +61,7 @@ async function aMinuteAgo<T>(act: () => Promise<T>): Promise<T> {
 async function setup(options: { cookieAuth?: boolean } = {}) {
     const auth = new MemoryAuthStore();
     const user = await auth.repo().createUser({ email: "dev@example.com", passwordHash: `hashed:${PASSWORD}`, emailVerified: true });
-    const { store, advance } = memoryStore();
+    const { store, advance } = memoryDeviceStore();
     const app = new Hono<HonoEnv>();
     app.onError(errorHandler);
     app.route("/auth", createAuthRoutes({
@@ -273,6 +198,8 @@ describe("device sign-in", () => {
     it("still hands out an approval made after the account signed out everywhere", async () => {
         const { start, poll, signIn, request, advance } = await setup();
         expect((await request("DELETE", "/sessions", undefined, await signIn())).status).toBe(200);
+        // An approval in the sign-out's own millisecond counts as before it.
+        await new Promise(resolve => setTimeout(resolve, 2));
         const { deviceCode, userCode } = await start();
         expect((await request("POST", "/device/approve", { userCode }, await signIn())).status).toBe(200);
 
@@ -383,7 +310,7 @@ describe("device sign-in", () => {
         expect((await refused.json() as { error: { code: string } }).error.code).toBe("AAL2_REQUIRED");
 
         const aal2 = await generateAccessToken(user.id, [], "aal2");
-        expect((await request("POST", "/device/approve", { userCode }, aal2)).status).toBe(200);
+        expect((await request("POST", "/device/approve", { userCode, password: PASSWORD }, aal2)).status).toBe(200);
 
         advance(5);
         const approved = await poll(deviceCode);

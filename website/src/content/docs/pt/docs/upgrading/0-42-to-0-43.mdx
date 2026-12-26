@@ -1,5 +1,5 @@
 ---
-sourceHash: d24d6bc05ad4418f
+sourceHash: 29c926982dc413a6
 slug: pt/docs/upgrading/0-42-to-0-43
 title: Atualizando da 0.42 para a 0.43
 sidebar_label: 0.42 → 0.43
@@ -9,8 +9,13 @@ description: As mudanças incompatíveis que a 0.43 traz para um aplicativo na 0
 # Atualizando da 0.42 → 0.43
 
 A 0.43 consolida a API pública antes da 1.0, então a maioria destas mudanças são
-renomeações. Execute `cora upgrade` primeiro: ele reescreve as que são mecânicas
-(seções 170, 192 e 193) e lista o que não conseguiu reescrever.
+renomeações. Execute `cora upgrade` primeiro. Ele reescreve as que são mecânicas
+(seções 154, 158, 170, 190, 192 e 193) e lista o resto por arquivo e linha, com o que escrever.
+
+Leia as últimas linhas dele. **Se ele listar algo, o projeto talvez ainda não compile**: termine
+esses pontos e depois verifique os tipos do backend e do frontend. O `cora upgrade` que vem na própria
+0.43.0 faz menos: deixa as seções 154, 158 e 190 para você e mesmo assim termina em "✓ Moved …". Se a
+sua saída não disser "Renamed what 0.43 removed", percorra essas seções à mão.
 
 ---
 
@@ -57,16 +62,19 @@ cabeçalhos `x-rebase-*`, nomes de ferramentas MCP `rebase_*` e referências
 `rebase-storage:` continuam sendo lidos durante toda a 1.x.
 
 **O que mudou:** todo export, prop, opção e membro marcado com `@deprecated`
-deixou de existir. `cora upgrade` move o escopo dos pacotes de `@rebasepro/*`
-para `@corabase/*`, mas não renomeia identificadores, então um projeto que
-manteve os nomes antigos depois desse passo ainda os tem.
+deixou de existir. Um projeto gerado antes da 0.39 tem esses nomes nos próprios arquivos:
+ao menos em `App.tsx`, `vite.config.ts` e `backend/functions/hello.ts`.
 
 **O sintoma que você veria:** um erro de compilação que nomeia o export ou a
 propriedade ausente, como `Module '"@corabase/server"' has no exported member
 'initializeRebaseBackend'`, ou `Property 'rebase' does not exist`. Em JavaScript
 puro, `undefined is not a function` onde o nome antigo é chamado.
 
-**O que fazer:** renomeie cada um. Todo nome `Rebase*` é a mesma coisa sob a
+**O que fazer:** execute `cora upgrade`. Ele renomeia cada import que tem um nome novo, com os seus
+usos, e `rebase` em `backend` e no contexto de uma função ou de um cron job. Ele olha de onde o nome
+foi importado, então um `RebaseAlgo` seu fica. Ele lista o que deixa.
+
+À mão, renomeie cada um. Todo nome `Rebase*` é a mesma coisa sob a
 grafia `Corabase*`; o CHANGELOG lista todos os 147. Os mais comuns, e as APIs
 que saíram com um substituto de formato diferente:
 
@@ -78,31 +86,43 @@ que saíram com um substituto de formato diferente:
 | `rebaseBackendGuard` (`@corabase/app/vitePlugin`) | `corabaseBackendGuard` |
 | `createRebaseClient`, `RebaseClient` | `createCorabaseClient`, `CorabaseClient` |
 | `initializeRebaseBackend`, `createRebaseBackend` | `initializeCorabaseBackend`, `createCorabaseBackend` |
-| `rebase` (the server singleton), `backend.rebase`, `ctx.rebase`, `CronJobContext.rebase` | `corabase` |
+| `rebase` (o singleton do servidor), `backend.rebase`, `ctx.rebase`, `CronJobContext.rebase` | `corabase` |
 | `RebasePlugin`, `RebaseContext` (`@corabase/cms-types`) | `CorabasePlugin`, `CorabaseContext` |
 | `REBASE_SCHEMA`, `REBASE_USER_ROLE` | `CORABASE_SCHEMA`, `CORABASE_USER_ROLE` |
 | `loadFunctionsFromDirectory`, `loadFunctionsWithDiagnostics` | `loadFunctions(dir, { onSkip })` |
-| `loadCronJobsFromDirectory`, `loadCronJobsWithDiagnostics` | `loadCrons` with `declareCrons` |
-| `bucket({ prefix })` | a bucket of its own per source (`S3_BUCKET__<KEY>`, `GCS_BUCKET__<KEY>`, `STORAGE_PATH__<KEY>`), or the folder in the property's `storagePath` |
-| `mountRoutes` on a driver or bootstrapper | a route factory the app mounts |
+| `loadCronJobsFromDirectory`, `loadCronJobsWithDiagnostics` | `loadCrons` com `declareCrons` |
+| `bucket({ prefix })` | um bucket próprio para cada fonte (`S3_BUCKET__<KEY>`, `GCS_BUCKET__<KEY>`, `STORAGE_PATH__<KEY>`), ou a pasta no `storagePath` da propriedade |
+| `mountRoutes` em um driver ou bootstrapper | uma route factory que o aplicativo monta |
 | `client.ws.setAuthTokenGetter()` | `client.setAuthTokenGetter()` |
-| `hooks.modifyCollectionAsync`, `lifecycle.onCollectionChange` on a plugin | `hooks.modifyCollection`; subscribe from `lifecycle.onMount` |
-| `useBuildEffectiveRoleController` | nothing: `<Corabase>` builds it; read it with `useEffectiveRoleController` |
-| `EntityFormPanel` and its `entityId`, `onSaved`'s `entity` | `RowForm` with `id`, `onSaved`'s `row` and `id` |
+| `hooks.modifyCollectionAsync`, `lifecycle.onCollectionChange` em um plugin | `hooks.modifyCollection`; inscreva-se a partir de `lifecycle.onMount` |
+| `useBuildEffectiveRoleController` | nada: o `<Corabase>` o constrói; leia-o com `useEffectiveRoleController` |
+| `EntityFormPanel` e o seu `entityId`, o `entity` de `onSaved` | `RowForm` com `id`, `row` e `id` de `onSaved` |
 | `<CollectionPanel path="…">`, `<CollectionPanel sort>` | `collection`, `orderBy` |
-| `entityId` on side panel props, `dynamicProps` builder props and `UploadedFileContext`; the side panel's `onUpdate` | `id`; `onSaved` |
-| `CollectionView` and its types (`@corabase/ui`), `useCollectionDataController`, `createStaticDataController`, `mapPropertyToConfig`, `mapPropertiesToConfigs` (`@corabase/cms`) | `CollectionPanel` from `@corabase/cms` |
-| `InsightsProvider`, `useInsightsEngine`, `InsightWidget`, `InsightsRow`, `InsightsScorecardView` and the rest of `@corabase/plugin-insights`' engine | `useInsightData`, drawn with `KpiTile`, `KpiGrid` or `KpiReadout` from `@corabase/ui` |
+| `entityId` nas props do painel lateral, nas props dos builders de `dynamicProps` e em `UploadedFileContext`; o `onUpdate` do painel lateral | `id`; `onSaved` |
+| `CollectionView` e os seus tipos (`@corabase/ui`), `useCollectionDataController`, `createStaticDataController`, `mapPropertyToConfig`, `mapPropertiesToConfigs` (`@corabase/cms`) | `CollectionPanel` de `@corabase/cms` |
+| `InsightsProvider`, `useInsightsEngine`, `InsightWidget`, `InsightsRow`, `InsightsScorecardView` e o restante do motor de `@corabase/plugin-insights` | `useInsightData`, desenhado com `KpiTile`, `KpiGrid` ou `KpiReadout` de `@corabase/ui` |
 | `rebaseEdits` (`@corabase/forms`) | `replayEdits` |
 | `excludesRebaseSchema` (`@corabase/server-postgres`) | `excludesCorabaseSchema` |
 | `rewriteRebaseRlsFunctions`, `usesRebaseRlsFunctions` (`@corabase/types`) | `rewriteLegacySchemaRlsFunctions`, `usesLegacySchemaRlsFunctions` |
 
 O que ainda lê os nomes antigos, e até quando, está em [Compatibilidade](/docs/compatibility/#names-from-before-the-rename);
-o [Changelog](/docs/changelog/) lista todos os nomes removidos. Para achar o que sobrou, procure a grafia antiga no projeto:
+o [Changelog](/docs/changelog/) lista todos os nomes removidos. Para ver o que sobrou, deixe o compilador dizer, no backend e no frontend:
 
 ```bash
-grep -rnE "\bRebase[A-Z]?[A-Za-z]*\b|\brebase\b|loadFunctionsFromDirectory|loadCronJobsFromDirectory|EntityFormPanel" --include="*.ts" --include="*.tsx" src backend frontend
+(cd backend && pnpm exec tsc --noEmit)
+(cd frontend && pnpm exec tsc --noEmit)
 ```
+
+Ele não lê JavaScript puro, nem uma pasta que nenhum `tsconfig.json` inclui, como `scripts/`. Para
+esses, procure no projeto inteiro, sem diferenciar maiúsculas de minúsculas:
+
+```bash
+git grep -nIiE "rebase|EntityFormPanel|loadFunctionsWithDiagnostics|loadCronJobs(FromDirectory|WithDiagnostics)|loadFunctionsFromDirectory" -- "*.ts" "*.tsx" "*.js" "*.jsx" "*.mjs" "*.cjs" "*.mts" "*.vue" "*.svelte"
+```
+
+A busca também encontra texto que pode ficar: comentários, variáveis `REBASE_*`, `rebase.json`. O que
+precisa mudar é um nome que você importa de `@corabase/*`, e `rebase` lido de algo que o Corabase lhe
+entrega.
 
 ---
 
@@ -149,7 +169,8 @@ missing?" e agora deixa passar o token de um administrador; ou um 500
 `AUTH_MIDDLEWARE_MISSING` onde um processo sem chave de assinatura respondia
 401.
 
-**O que fazer:** substitua `callerScopes(c)` por `getScopes(c) ?? []`:
+**O que fazer:** substitua `callerScopes(c)` por `getScopes(c) ?? []`. `cora upgrade` lista
+cada ponto e o deixa para você:
 
 ```typescript
 import { getScopes } from "@corabase/server/functions";
@@ -199,7 +220,7 @@ então nada que já roda quebra.
 **O sintoma que você veria:** `Module '"@corabase/server"' has no exported
 member '_setCorabaseMock'` (TS2305) na checagem de tipos dos seus testes.
 
-**O que fazer:** altere o import.
+**O que fazer:** execute `cora upgrade`, ou altere o import.
 
 ```ts
 import { _setCorabaseMock, _resetCorabaseMock } from "@corabase/server/testing";
@@ -289,7 +310,8 @@ parameter of type 'PostgresConnectionOptions'` (TS2345) na checagem de tipos do
 seu código ou, em JavaScript puro, `connectionString` undefined na primeira
 consulta.
 
-**O que fazer:** passe o objeto.
+**O que fazer:** execute `cora upgrade`, que escreve o objeto em volta dos argumentos que você tem. À
+mão:
 
 ```typescript
 import { createPostgresDatabaseConnection } from "@corabase/server-postgres";
@@ -380,7 +402,21 @@ uma das props de elemento ou `useComponentOverride`. Em JavaScript puro não há
 erro: a parte embutida é renderizada no lugar da sua.
 
 **O que fazer:** execute `cora upgrade`. Ele reescreve estes casos e lista, com
-a linha, o que não conseguiu. À mão:
+a linha, o que não conseguiu.
+
+Um slot verifica as props do seu componente, o que uma substituição não fazia. Se você mesmo escreveu
+o tipo de `OriginalComponent`, a compilação diz `Type '…' is not assignable to type 'ComponentType<…>'`
+(TS2322) onde você usa o componente. Use o tipo do próprio slot:
+
+```tsx no-verify
+import type { SlotComponentProps } from "@corabase/cms";
+
+export function ProjectsEmpty({ OriginalComponent, ...props }: SlotComponentProps<"collection.empty-state">) {
+    return <OriginalComponent {...props}/>;
+}
+```
+
+À mão:
 
 ```tsx no-verify
 // Before

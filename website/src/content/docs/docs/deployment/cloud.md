@@ -399,11 +399,10 @@ A managed database can be recovered to any minute inside its recovery window,
 from **Database → Backups** in the console or with the CLI:
 `cora cloud db pitr status | restore --target <ISO> | cutover | discard`.
 It takes two steps. First a recovered copy is staged beside the live database;
-your app keeps running on the live one, and the copy's storage is billed until
-you cut over or discard it.
+your app keeps running on the live one until you cut over or discard the copy.
 Then, once the copy is ready, cutting over repoints the app at it and restarts
 it. Anything written after the target time is not in the copy. The original
-database is kept as the way back, and keeps billing storage; switching back,
+database is kept as the way back; switching back,
 removing it, or a second restore goes through support. Only an owner or admin
 can stage, cut over or discard, and the console asks for the project's name
 before it cuts over.
@@ -448,7 +447,7 @@ says so when the address has no account.
 
 ## Cloud access and your app's users
 
-Two separate sets of people are involved, as in Firebase and Supabase:
+Two separate sets of people are involved:
 
 - **Cloud access** is who can work on the project in Corabase Cloud. An
   organization's owners and admins are `admin` on every project it owns, and

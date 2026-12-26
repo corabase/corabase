@@ -256,6 +256,7 @@ export function RlsSimulatorBarPanel({ className, compact, side, align = "end", 
                         <TextField
                             size="small"
                             value={roleUserId}
+                            aria-label={t("rls_simulate_user_id_optional")}
                             placeholder={t("rls_simulate_user_id_optional")}
                             onChange={(event) => setRoleUserId(event.target.value)}/>
                         <Button
@@ -280,6 +281,7 @@ export function RlsSimulatorBarPanel({ className, compact, side, align = "end", 
                         <TextField
                             size="small"
                             value={userSearch}
+                            aria-label={t("rls_simulate_search_users")}
                             placeholder={t("rls_simulate_search_users")}
                             onChange={(event) => setUserSearch(event.target.value)}/>
                         <div className="flex flex-col max-h-60 overflow-auto">

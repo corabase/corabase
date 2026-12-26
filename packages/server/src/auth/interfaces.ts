@@ -44,7 +44,8 @@ export interface CreateUserData {
     email: string;
     passwordHash?: string;
     displayName?: string;
-    photoUrl?: string;
+    /** `null` on an update removes the photo. */
+    photoUrl?: string | null;
     emailVerified?: boolean;
     isAnonymous?: boolean;
     /**
@@ -170,6 +171,12 @@ export interface RefreshTokenInfo {
      * stays usable to mint a sibling for a short window after this instant.
      */
     rotatedAt?: Date | null;
+    /**
+     * How long ago that was, in milliseconds, on the store's own clock.
+     * Without it the server subtracts `rotatedAt`, which another server may
+     * have written, from its own.
+     */
+    rotatedForMs?: number | null;
     /** Hard kill (logout, remote session revoke). Never usable again. */
     revoked?: boolean;
     /** When the sign-in happened; carried across rotations, unlike createdAt. */
@@ -205,10 +212,16 @@ export interface AccountAccessState {
      * Whether the session asked about has a refresh token that is not
      * revoked. `undefined` when no session was asked about, or the store
      * cannot tell (a refresh-token table without session grouping).
+     *
+     * `true` says too that the session began no earlier than
+     * `tokensValidAfter`. It settles the question: the token's own date, from
+     * the clock of the server that signed it, is then not compared.
      */
     sessionActive?: boolean;
     /** The account is switched off (`UserData.disabled`). */
     disabled?: boolean;
+    /** The account's address now. `undefined` when the store does not say. */
+    email?: string | null;
 }
 
 /**
@@ -218,6 +231,12 @@ export interface AccountAccessState {
 export interface RefreshTokenSession {
     id: string;
     startedAt: Date;
+    /**
+     * The session begins with this write, and `startedAt` is this server's now.
+     * A store with a clock of its own dates it by that one: the date is
+     * compared with a revocation mark another server may have asked for.
+     */
+    startsNow?: boolean;
     /**
      * How this session was established: `aal2` only where a second factor was
      * actually presented.
@@ -292,6 +311,11 @@ export interface ListUsersOptions {
     orderDir?: "asc" | "desc";
     /** Filter by role ID */
     roleId?: string;
+    /**
+     * The caller is not served the users' roles: `search` does not match them
+     * and the order does not come from them, or the list would tell them.
+     */
+    withoutRoles?: boolean;
 }
 
 /**
@@ -433,7 +457,8 @@ export interface UserRepository {
      *
      * A guest is `isAnonymous` with no way to sign back in: no password and no
      * linked identity. The flag alone is not enough, because a row can carry it
-     * and still belong to someone who signs in.
+     * and still belong to someone who signs in. A guest whose upgrade waits on
+     * its link ({@link setPendingEmailChange}) has a password and is one still.
      *
      * Optional, with {@link deleteGuest}: the admin guest routes answer 501 on
      * a repository without them.
@@ -453,8 +478,15 @@ export interface UserRepository {
     /**
      * Update user's password hash. `null` removes the password: the account
      * then signs in only by link, code or provider.
+     *
+     * With `replacing`, only while that is still the stored hash, decided by
+     * the statement that writes it; resolves `false` when it was not, and
+     * nothing was written. A password takes a while to judge and another to
+     * hash, and a reset that landed meanwhile must not be written over.
+     * Anything else means it was written. A repository that ignores
+     * `replacing` keeps that race.
      */
-    updatePassword(id: string, passwordHash: string | null): Promise<void>;
+    updatePassword(id: string, passwordHash: string | null, replacing?: string): Promise<boolean | void>;
 
     /**
      * Set email verification status
@@ -527,8 +559,14 @@ export interface UserRepository {
      * register until the link is followed, because a pending change that held
      * it would let any account lock a stranger out of signing up with their
      * own address.
+     *
+     * `passwordHash` comes with a guest's upgrade to an account: the password
+     * it will sign in with, stored in the same write, so that of two upgrades
+     * at once the last has both its address and its password. The guest keeps
+     * its synthetic address meanwhile, which signs in nowhere. Dropping the
+     * change drops that password too: a guest has none.
      */
-    setPendingEmailChange?(uid: string, change: { email: string; tokenHash: string } | null): Promise<void>;
+    setPendingEmailChange?(uid: string, change: { email: string; tokenHash: string; passwordHash?: string } | null): Promise<void>;
 
     /** The account's pending change, if it has one. */
     getPendingEmailChange?(uid: string): Promise<PendingEmailChange | null>;
@@ -539,8 +577,8 @@ export interface UserRepository {
     /**
      * Move the account onto its pending address, in one write that holds only
      * while `tokenHash` is still that change's token: the address becomes the
-     * account's, verified, and the pending change and any outstanding
-     * verification token are cleared. `null` when the token no longer names
+     * account's, verified, the pending change and any outstanding
+     * verification token are cleared, and a guest is a guest no longer. `null` when the token no longer names
      * the change (confirmed already, replaced, cancelled). An address another
      * account holds by then is a 409 `EMAIL_EXISTS`, as `updateUser` answers.
      */
@@ -601,8 +639,11 @@ export interface TokenRepository {
     /**
      * Void every session that began before `at`. Set alongside deleting the
      * user's tokens so a rotation racing the delete cannot survive it.
+     *
+     * `isNow` says that `at` is this server's now, which a store with a clock
+     * of its own replaces with that one ({@link RefreshTokenSession.startsNow}).
      */
-    setTokensValidAfter?(uid: string, at: Date): Promise<void>;
+    setTokensValidAfter?(uid: string, at: Date, isNow?: boolean): Promise<void>;
 
     /**
      * Everything an access token is judged against, in one read — or `null`
@@ -710,8 +751,9 @@ export interface TokenRepository {
     /**
      * Delete every magic link and email code issued to a user, used or not.
      *
-     * Called when the account's address changes: a link or a code still in the
-     * old inbox would otherwise sign in for the rest of its lifetime. Optional;
+     * Called when every session of the account is ended, and when its address
+     * changes: a link or a code still in the inbox would otherwise sign in for
+     * the rest of its lifetime. Optional;
      * a repository without it keeps those until they expire.
      */
     deleteAllMagicLinkTokensForUser?(uid: string): Promise<void>;
@@ -878,6 +920,24 @@ export interface MfaRepository {
 }
 
 /**
- * Combined auth repository interface for convenience
+ * Combined auth repository interface for convenience: what a database driver
+ * implements for the auth routes.
+ *
+ * @outsidePromise Part of the driver contract, and it grows with the routes. An
+ * auth hook is handed it as an {@link AuthHookRepository}, whose members are the
+ * ones a hook may rely on.
  */
 export interface AuthRepository extends UserRepository, TokenRepository, MfaRepository { }
+
+/**
+ * What an auth hook (`onAdminCreateUser`, `onAdminResetPassword`,
+ * `verifyCredentials`) may rely on of the repository it is handed: finding an
+ * account, creating or changing one, its roles, and ending its sessions.
+ *
+ * The object has every member of {@link AuthRepository}. The rest keep tokens
+ * and second factors for the auth routes, and any release may change them.
+ */
+export type AuthHookRepository = Pick<AuthRepository,
+    | "getUserById" | "getUserByEmail" | "getUserWithRoles" | "getUserRoleIds"
+    | "createUser" | "updateUser" | "updatePassword" | "setEmailVerified" | "setUserRoles"
+    | "createPasswordResetToken" | "deleteAllRefreshTokensForUser">;

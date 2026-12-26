@@ -38,6 +38,7 @@ jest.mock("pg", () => {
             return { rows: result.rows };
         }
         async end() { /* the test owns the database */ }
+        on() { return this; }
     }
     return { Pool };
 });
@@ -151,6 +152,15 @@ describe("doctor and boot agree about schema drift", () => {
         expect(nullability?.fix).toMatch(/cora db push/);
         expect(nullability?.fix).toMatch(/every row/);
         expect(extra?.fix).toMatch(/never drops a column/);
+    });
+
+    it("lists a column the table does not declare without the generated file too, and says it is not served", async () => {
+        const phase = await checkTablesVsDatabase(compileSet([authorsAfter]), URL);
+        const extra = phase.issues.filter(i => i.category === "extra_column");
+        expect(extra).toHaveLength(1);
+        expect(extra[0]).toMatchObject({ severity: "warning", table: "authors", column: "email" });
+        expect(extra[0].message).toMatch(/does not serve it/);
+        expect(extra[0].fix).toMatch(/declare it, with `\.private\(\)`.*cora db push/);
     });
 
     it("says nothing boot would not: a database that matches the file is in sync", async () => {

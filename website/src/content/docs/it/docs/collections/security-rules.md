@@ -1,5 +1,5 @@
 ---
-sourceHash: 8dbfc15be2db0b60
+sourceHash: 81f17efa64c47c99
 title: Row-level security
 sidebar_label: Row-level security
 description: "Ogni tabella dichiara la propria postura rls — admin-only, inherit o un elenco di regole — e Corabase la compila in policy di row-level security di Postgres. Formati delle regole, condizioni sintetiche, defaultRls e cosa fallisce in sicurezza."
@@ -30,7 +30,7 @@ export const posts = defineTable("posts", {
 `rls` non ha un valore predefinito. Ometterlo genera un errore di tipo, e una tabella che raggiunge il compilatore senza una postura utilizzabile viene rifiutata. Consulta [Cosa fallisce in sicurezza](#cosa-fallisce-in-sicurezza).
 
 :::note[Arrivi da collections?]
-`rls` sostituisce `securityRules` ed è obbligatorio. Una regola scritta per `securityRules` è una voce valida di `rls` così com'è. La guida all'aggiornamento per questa release tratta `defaultSecurityRules` e `disableDefaultPolicies`.
+`rls` sostituisce `securityRules` ed è obbligatorio. Una regola scritta per `securityRules` è una voce valida di `rls` così com'è. [Aggiornamento da 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) tratta `defaultSecurityRules` e `disableDefaultPolicies`.
 :::
 
 ## Le posture
@@ -73,11 +73,13 @@ Le policy applicate a una tabella vanno oltre le sue sole regole:
 - **La baseline per l'admin.** Ogni tabella ottiene le policy `<table>_default_admin_read` e `<table>_default_admin_write` per insert, update e delete. Sono di tipo permissive e consentono l'accesso al contesto del server e al ruolo `admin`, così che gli admin possano leggere e scrivere ogni riga. Le policy permissive vengono combinate con OR, quindi la baseline amplia qualsiasi cosa le tue regole consentano; non le restringe mai.
 - **La tabella utenti.** Una tabella dichiarata con [`defineAuthTable`](/docs/schema/auth-table/) riceve anche una policy che consente a un utente autenticato di leggere la propria riga e un filtro restrittivo (restrictive gate) che permette solo a un admin di scrivere le colonne relative ai privilegi (`roles`), indipendentemente da cosa stabiliscano le sue regole.
 - **Tenancy.** Una tabella con [`tenant`](/docs/collections/tenancy/) riceve una policy restrittiva che confina ogni operazione al tenant del chiamante.
-- **Tabelle di giunzione.** La giunzione di una relazione [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction) riceve policy proprie.
+- **Tabelle di giunzione.** La giunzione di una relazione [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction) riceve policy proprie. Seguono le regole di aggiornamento della tabella che dichiara la relazione, compresi `pgRoles` e `check`: chi può aggiornare la riga può cambiarne i collegamenti.
 
 Impostare `defaultPolicies: false` su una tabella rimuove la baseline permissiva per l'admin e mantiene i vincoli restrittivi, facendo sì che la tabella applichi esattamente le regole che hai scritto. Viene rifiutato insieme ad `"admin-only"`, che rappresenta la baseline e nient'altro: la combinazione lascerebbe una tabella inaccessibile a qualsiasi chiamante, admin inclusi.
 
 Il DDL generato contrassegna ogni policy inserita e `cora db push` ripristina quelle eventualmente rimosse manualmente.
+
+Una regola che rimuovi, rinomini o modifichi porta con sé la sua vecchia policy al prossimo push, migrate o avvio.
 
 ## Formati delle regole
 
@@ -128,8 +130,16 @@ export const notes = defineTable("notes", {
 });
 ```
 
-Questo genera `USING ((owner_id)::text = (SELECT cora.uid()))`.
+<span class="since-badge" data-since="0.44">Dalla 0.44</span> Su una colonna uuid o intera questo genera `USING (owner_id = (SELECT …))`, dove la sottoquery è l'id del chiamante come valore di quel tipo, e nessun valore se l'id non lo è. Su una colonna di testo, e su una colonna uuid o intera che il tuo database conserva con un altro tipo, è `(owner_id)::text = (SELECT cora.uid())`.
 `ownerField` indica il nome di una chiave di colonna, una colonna SQL o una relazione `belongsTo` (la relativa colonna di chiave esterna). Confronta la colonna con l'id del chiamante; non la compila. `.onCreateUser()` fa sì che il server scriva l'id del chiamante al momento della creazione, indipendentemente da cosa sia stato inviato nella richiesta, conferendo reale efficacia al confronto.
+
+Indicizza la colonna del proprietario. Postgres aggiunge la regola a ogni query sulla tabella, quindi senza un indice ogni pagina e ogni conteggio leggono tutte le righe per trovare quelle del chiamante:
+
+```ts
+indexes: [{ columns: ["ownerId"], reason: "the owner rule, on every query" }]
+```
+
+Una relazione `belongsTo` non richiede una riga propria: [la sua chiave viene indicizzata per te](/docs/backend/indexes#foreign-keys-are-indexed-for-you).
 
 ### Accesso pubblico
 
@@ -244,7 +254,7 @@ export const tasks = defineTable("tasks", {
     rls: [
         {
             operation: "select",
-            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id = cora.uid())",
+            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id::text = cora.uid())",
         },
         { operation: "update", mode: "restrictive", using: "{is_locked} = false", withCheck: "{is_locked} = false" },
     ],
@@ -257,11 +267,14 @@ database spostato alla 0.40 conserva `rebase` come schema di compatibilità fatt
 per l'SQL scritto fuori dalle tue tabelle. Vedi
 [Aggiornare dalla 0.39 alla 0.40](/docs/upgrading/0-39-to-0-40/).
 
+`cora.uid()` è testo. Una forma abbreviata o una condizione strutturata fa concordare i tipi;
+in SQL grezzo, scrivi tu la conversione per una colonna uuid o intera, come `m.user_id::text` qui sopra.
+
 L'SQL grezzo viene applicato esclusivamente da Postgres: il CMS non è in grado di valutarlo. È consigliabile preferire una condizione shorthand o strutturata ovunque consenta di ottenere lo stesso risultato.
 
 ## Valutazione una volta per istruzione
 
-Ogni elemento di una regola che non legge la riga — l'id del chiamante, un controllo sui ruoli, un claim, `serverContext()` — viene compilato all'interno di una sottoquery scalare. Una regola owner diventa `(user_id)::text = (SELECT cora.uid())`. Postgres calcola questa sottoquery una sola volta per istruzione anziché una volta per riga, pianificando l'esecuzione come se il controllo superasse la metà della tabella invece dell'1,5%, garantendo che le pagine profonde di tabelle di grandi dimensioni continuino a utilizzare i relativi indici. Chi può leggere o scrivere cosa rimane invariato, con un'eccezione descritta più sotto.
+Ogni elemento di una regola che non legge la riga — l'id del chiamante, un controllo sui ruoli, un claim, `serverContext()` — viene compilato all'interno di una sottoquery scalare. Una regola owner su una colonna di testo diventa `(user_id)::text = (SELECT cora.uid())`. Postgres calcola questa sottoquery una sola volta per istruzione anziché una volta per riga, pianificando l'esecuzione come se il controllo superasse la metà della tabella invece dell'1,5%, garantendo che le pagine profonde di tabelle di grandi dimensioni continuino a utilizzare i relativi indici. Chi può leggere o scrivere cosa rimane invariato, con un'eccezione descritta più sotto.
 
 L'SQL grezzo riceve lo stesso trattamento quando Corabase è in grado di analizzarne la struttura (come accade per `owner_id = cora.uid()`). Qualsiasi altra espressione viene inserita così come scritta; è quindi opportuno incapsulare autonomamente le chiamate: `(SELECT cora.uid())`.
 

@@ -1,8 +1,9 @@
-import { describe, it, expect } from "@jest/globals";
+import { afterEach, describe, it, expect, jest } from "@jest/globals";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { resolveAuthOptions } from "../src/boot/options";
+import { logger } from "../src/utils/logger";
 import type { CorabaseBootEnv } from "../src/boot/env";
 import type { CorabaseAuthConfig } from "../src/backend/options";
 import * as authModule from "../src/auth";
@@ -124,6 +125,32 @@ describe("every shipped OAuth provider has an environment route", () => {
             env({ APPLE_CLIENT_ID: "com.example.service", APPLE_TEAM_ID: "T", APPLE_KEY_ID: "K" })
         );
         expect(auth.apple).toBeUndefined();
+    });
+
+    describe("says at boot which variable a half-configured provider lacks", () => {
+        afterEach(() => { jest.restoreAllMocks(); });
+        const warningsFor = (overrides: Partial<CorabaseBootEnv>): string[] => {
+            const warnings: string[] = [];
+            jest.spyOn(logger, "warn").mockImplementation((message: string) => { warnings.push(message); });
+            resolveAuthOptions(env(overrides));
+            return warnings;
+        };
+
+        it.each(shippedProviders())("%s", (provider) => {
+            const complete = Object.entries(envFor(provider));
+            expect(warningsFor(Object.fromEntries(complete))).toEqual([]);
+
+            for (const [name] of complete) {
+                // Google's ID-token flow needs no secret: the id alone is complete.
+                if (name === "GOOGLE_CLIENT_SECRET") continue;
+                const warnings = warningsFor({ ...Object.fromEntries(complete), [name]: "" });
+                expect(warnings).toEqual([expect.stringMatching(new RegExp(`${provider} sign-in .* off.*${name}`))]);
+            }
+        });
+
+        it("nothing, for a provider that is not configured at all", () => {
+            expect(warningsFor({})).toEqual([]);
+        });
     });
 
     it("configures native-only Apple from APPLE_BUNDLE_IDS without a Services ID", () => {

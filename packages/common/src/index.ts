@@ -7,6 +7,8 @@ export {
     compilePolicyExpression,
     compileTableRulePolicies,
     COMPOSITE_ID_SEPARATOR,
+    joinCompositeId,
+    splitCompositeId,
     CORA_SCHEMA_WITHHELD_TABLES,
     CORABASE_INTERNAL_TABLES,
     CORABASE_USER_ROLE,
@@ -20,6 +22,7 @@ export {
     getEnumVarName,
     getTableVarName,
     grantExecuteToRequestRolesSql,
+    joinDataPath,
     junctionPolicyTable,
     LOAD_REQUEST_ROLES_PLPGSQL,
     normalizeEmail,
@@ -41,6 +44,7 @@ export {
     revokeInternalTableSql,
     securityRuleToConditions,
     sortCollectionsBySlug,
+    splitDataPath,
     sqlRows,
     tableDefaultPoliciesDisabled,
     tableEffectiveRules,
@@ -216,6 +220,8 @@ export {
     DEFAULT_MAX_PAGES,
     DEFAULT_PAGE_SIZE
 } from "./data/paginate";
+/** Shared by the framework's own packages, so their types need it; not part of the public API. */
+export { uncodedConnectionFailure } from "./util/connection-failures";
 export {
     CursorError,
     CursorMismatchError,
@@ -258,6 +264,7 @@ export {
 export {
     MAX_LOGICAL_NESTING_DEPTH
 } from "./data/filter-dialect";
+export { toVectorSearchParams } from "./data/vector-search";
 export {
     normalizeDriverOrderBy,
     normalizeOrderBy,

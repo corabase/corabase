@@ -67,7 +67,7 @@ import {
     type TableIndexKey,
     type TableIndexPredicate,
     type ValidationInput,
-    type VectorIndexOptions,
+    type VectorIndexDefinition,
     type VectorMetric,
     type ViewConfig
 } from "@corabase/types";
@@ -1788,9 +1788,9 @@ function unknownDistance(distance: unknown): string {
  * refused through `refuse`, never dropped: the planner refuses an unknown
  * `metric`, and silently losing it would change which index is built.
  */
-function liftVectorIndex(index: LegacyVectorIndexConfig | false, refuse: (distance: unknown) => never): VectorIndexOptions | false {
+function liftVectorIndex(index: LegacyVectorIndexConfig | false, refuse: (distance: unknown) => never): VectorIndexDefinition | false {
     if (index === false) return false;
-    const out: VectorIndexOptions = {};
+    const out: VectorIndexDefinition = {};
     if (index.method !== undefined) out.method = index.method;
     if (index.distance !== undefined) {
         const metricOf = (distance: unknown): VectorMetric => (isLegacyVectorDistance(distance) ? METRIC_OF[distance] : refuse(distance));

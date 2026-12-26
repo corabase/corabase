@@ -22,13 +22,14 @@ import { fakeFieldProps, fakeFormContext } from "../helpers/fakes";
 
 const property: NumberProperty = { type: "number", name: "Price" };
 
-function Harness({ onValue }: { onValue: (value: number | null) => void }) {
-    const [value, setValue] = useState<number | null>(null);
+function Harness({ onValue, initial = null }: { onValue: (value: string | number | null) => void; initial?: string | number | null }) {
+    const [value, setValue] = useState<string | number | null>(initial);
     const props = fakeFieldProps<NumberProperty | StringProperty>(property, {
         propertyKey: "price",
         value,
         setValue: (next: string | number | null) => {
-            if (typeof next === "string") throw new Error(`A number field wrote the text "${next}"`);
+            // Text only for an integer a number cannot hold.
+            if (typeof next === "string" && Number.isSafeInteger(Number(next))) throw new Error(`A number field wrote the text "${next}"`);
             onValue(next);
             setValue(next);
         },
@@ -41,14 +42,14 @@ function Harness({ onValue }: { onValue: (value: number | null) => void }) {
         hideLabel: true,
         disabled: false,
         setFieldValue: () => undefined,
-        context: fakeFormContext({})
+        context: fakeFormContext<Record<string, unknown>>({ price: initial })
     });
     return <TextFieldBinding {...props}/>;
 }
 
 describe("number field typing", () => {
     it("keeps a trailing decimal zero while the number is typed", () => {
-        const written: Array<number | null> = [];
+        const written: Array<string | number | null> = [];
         render(<CorabaseI18nProvider locale="en">
             <Harness onValue={(v) => written.push(v)}/>
         </CorabaseI18nProvider>);
@@ -67,7 +68,7 @@ describe("number field typing", () => {
     });
 
     it("writes 0 for a typed zero and null for an emptied box", () => {
-        const written: Array<number | null> = [];
+        const written: Array<string | number | null> = [];
         render(<CorabaseI18nProvider locale="en">
             <Harness onValue={(v) => written.push(v)}/>
         </CorabaseI18nProvider>);
@@ -77,5 +78,33 @@ describe("number field typing", () => {
         fireEvent.change(input, { target: { value: "" } });
         expect(written[written.length - 1]).toBeNull();
         expect(input.value).toBe("");
+    });
+
+    it("shows an integer past 2^53 and writes the one typed, digit for digit", () => {
+        const written: Array<string | number | null> = [];
+        render(<CorabaseI18nProvider locale="en">
+            <Harness initial="9007199254740993" onValue={(v) => written.push(v)}/>
+        </CorabaseI18nProvider>);
+        const input = screen.getByLabelText("Price") as HTMLInputElement;
+        expect(input.value).toBe("9007199254740993");
+
+        fireEvent.change(input, { target: { value: "9007199254740995" } });
+        expect(input.value).toBe("9007199254740995");
+        fireEvent.change(input, { target: { value: "12" } });
+        expect(written).toEqual(["9007199254740995", 12]);
+    });
+
+    // A numeric past 2^53 arrives rounded. The digits typed back are the text
+    // the person saw, not an edit: written as text they stored the rounding.
+    it("writes the stored number back when its own text is typed again", () => {
+        const stored = 1234567890123456800;
+        const written: Array<string | number | null> = [];
+        render(<CorabaseI18nProvider locale="en">
+            <Harness initial={stored} onValue={(v) => written.push(v)}/>
+        </CorabaseI18nProvider>);
+        const input = screen.getByLabelText("Price") as HTMLInputElement;
+        fireEvent.change(input, { target: { value: "12" } });
+        fireEvent.change(input, { target: { value: String(stored) } });
+        expect(written).toEqual([12, stored]);
     });
 });

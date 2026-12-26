@@ -35,7 +35,7 @@ import type { HonoEnv } from "../api/types";
 import { logger } from "../utils/logger";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
 import type { AuthRepository, OAuthProviderProfile, UserData, UserIdentityData } from "./interfaces";
-import { replaceUserPassword } from "./token-revocation";
+import { cancelEmailChange, replaceUserPassword } from "./token-revocation";
 
 /** What a proof of address needs from an API key store: find an account's personal keys and revoke them. */
 export type PersonalKeyRevoker = Pick<ApiKeyStore, "listApiKeys" | "revokeApiKey">;
@@ -114,10 +114,25 @@ export async function confirmAddressOwnership(
          * ends; the account is only marked verified. See `GET /auth/verify-email`.
          */
         everythingProven?: boolean;
+        /**
+         * The account is a guest whose upgrade was waiting for this link, and
+         * this is the hash of its token. `user.email` is then the address the
+         * guest is getting, and marking it verified is moving the guest onto
+         * it, in one write held to the token.
+         */
+        guestUpgradeToken?: string;
     }
 ): Promise<AddressProofOutcome> {
+    const { guestUpgradeToken } = options;
+    const markVerified = async () => {
+        if (guestUpgradeToken === undefined) {
+            await authRepo.setEmailVerified(user.id, true);
+        } else if (!(await authRepo.applyPendingEmailChange?.(user.id, guestUpgradeToken))) {
+            throw ApiError.badRequest("Invalid or expired verification token", "INVALID_TOKEN");
+        }
+    };
     if (options.everythingProven) {
-        await authRepo.setEmailVerified(user.id, true);
+        await markVerified();
         return { removedPassword: false, removedProviders: [], revokedApiKeys: 0, removedMfaFactors: 0, cancelledEmailChange: false };
     }
 
@@ -142,13 +157,22 @@ export async function confirmAddressOwnership(
         }
     }
 
+    // Read before the sessions end, which cancels it. A guest's upgrade waits
+    // in the same place, and is the one being confirmed.
+    const upgrading = guestUpgradeToken !== undefined;
+    const emailChangeWaiting = upgrading ? null : await authRepo.getPendingEmailChange?.(user.id) ?? null;
+    // A password that is kept was judged a moment ago: one that replaced it
+    // meanwhile stays, and the proof is refused.
+    const keeping = passwordHash !== null && passwordHash === user.passwordHash ? passwordHash : undefined;
     // Sessions first: nobody holding one can mint a key, a factor or an
     // address change while the rest is cleared.
-    await replaceUserPassword(authRepo, user.id, passwordHash);
+    if (!(await replaceUserPassword(authRepo, user.id, passwordHash, { keepEmailChange: upgrading, replacing: keeping }))) {
+        throw ApiError.unauthorized("That is not this account's password.", "INVALID_CREDENTIALS");
+    }
     const revokedApiKeys = await revokePersonalKeys(options.apiKeys, user.id);
     const removedMfaFactors = await removeMfa(authRepo, user.id);
-    const cancelledEmailChange = await cancelEmailChange(authRepo, user.id);
-    await authRepo.setEmailVerified(user.id, true);
+    const cancelledEmailChange = !upgrading && (await cancelEmailChange(authRepo, user.id) || emailChangeWaiting !== null);
+    await markVerified();
 
     const outcome: AddressProofOutcome = {
         // Removed means a password was there and is not any more; keeping the
@@ -197,15 +221,73 @@ async function removeMfa(
     return factors.length;
 }
 
-/** Cancel a change of address waiting on its confirm link. Returns whether there was one. */
-async function cancelEmailChange(
-    authRepo: Pick<AuthRepository, "getPendingEmailChange" | "setPendingEmailChange">,
-    uid: string
-): Promise<boolean> {
-    if (typeof authRepo.setPendingEmailChange !== "function") return false;
-    const pending = await authRepo.getPendingEmailChange?.(uid) ?? null;
-    await authRepo.setPendingEmailChange(uid, null);
-    return pending !== null;
+/**
+ * After an administrator moved an account to another address: void what was
+ * mailed to the old one, detach the provider sign-ins it vouched for, and
+ * forget that it was proven.
+ *
+ * The old address may never have been this person's (an invitation sent to a
+ * typo), or may not be any more. A reset link or an invitation still in that
+ * inbox would set the account's password, a magic link or an email code would
+ * sign in to it, and the verification link would mark the *new* address
+ * verified. A provider account made with that address goes on signing in here
+ * for whoever holds it, so it is detached, as a self-service change does. A
+ * change of address the user had asked for goes too: the administrator's
+ * answer is the one that stands. Sessions stay: they are the person's, not
+ * the address's.
+ *
+ * A repository that cannot detach an identity keeps it, with a warning. The
+ * self-service change refuses there and sends the person to an administrator,
+ * so this door has to answer.
+ *
+ * Nobody has proven the new address, so the account is unverified until
+ * someone does, unless the administrator vouched for it in the same request
+ * (`verified`). Each write is made only where there is something to undo, so
+ * a row the door has just answered with stays the stored one.
+ *
+ * A self-service change is not this: its link proves the new address. See
+ * `POST /auth/confirm-email-change`.
+ */
+export async function leavePreviousAddress(
+    authRepo: AuthRepository,
+    uid: string,
+    { previousEmail, verified }: { previousEmail: string; verified: boolean }
+): Promise<void> {
+    await detachVouchedIdentities(authRepo, uid, previousEmail);
+    await authRepo.deleteAllPasswordResetTokensForUser(uid);
+    await authRepo.deleteAllMagicLinkTokensForUser?.(uid);
+    await cancelEmailChange(authRepo, uid);
+    const user = await authRepo.getUserById(uid);
+    if (!user) return;
+    if (user.emailVerified && !verified) {
+        // Drops the verification link with it.
+        await authRepo.setEmailVerified(uid, false);
+    } else if (user.emailVerificationToken) {
+        await authRepo.setVerificationToken(uid, null);
+    }
+}
+
+/** Detach every identity whose provider vouched for `email`, where the repository can. */
+async function detachVouchedIdentities(authRepo: AuthRepository, uid: string, email: string): Promise<void> {
+    const vouched = (await authRepo.getUserIdentities(uid)).filter(identity => identityVouchesForAddress(identity, email));
+    if (vouched.length === 0) return;
+    const providers = vouched.map(identity => identity.provider);
+    if (typeof authRepo.unlinkUserIdentity !== "function") {
+        logger.warn("[Security Audit] An administrator changed an account's address, and this auth repository cannot detach the provider sign-ins the old address vouched for", {
+            eventType: "auth.email_change.identities_kept",
+            uid,
+            providers
+        });
+        return;
+    }
+    for (const identity of vouched) {
+        await authRepo.unlinkUserIdentity(uid, identity.provider, identity.providerId);
+    }
+    logger.info("[Security Audit] An administrator changed an account's address, which detached the provider sign-ins the old one vouched for", {
+        eventType: "auth.email_change.identities_detached",
+        uid,
+        providers
+    });
 }
 
 /** What a first proof of address took off the account. */

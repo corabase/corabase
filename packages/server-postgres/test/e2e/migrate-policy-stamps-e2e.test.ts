@@ -9,8 +9,9 @@
  * nothing, so the first boot after every migrate re-applied every policy once.
  *
  * Migrate now stamps each policy whose stored definition is what its rule
- * would create — asked of Postgres the way the dry run asks it — and nothing
- * else: a policy that differs keeps no stamp, and the boot re-applies it.
+ * would create — asked of Postgres the way the dry run asks it — and applies
+ * the ones that differ, so a boot that provisions nothing serves the declared
+ * rules too.
  *
  * Runs the real `db generate` and `db migrate`, then the boot's own policy step,
  * against a real Postgres. Requires Docker.
@@ -26,6 +27,7 @@ import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.
 import { loadTables } from "../../src/schema/load-tables.js";
 import { ensureTablePolicies } from "../../src/schema/ensure-policies.js";
 import { pinSearchPath } from "../../src/connection.js";
+import { adminPoliciesLiveForCli, adminRequestCompanionsSafeForCli } from "../../src/security/rls-enforcement.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, "../..");
@@ -108,7 +110,12 @@ describe("db migrate stamps the policies it applies", () => {
         await client.connect();
         try {
             const collections = await loadTables(schemaDir);
-            return await ensureTablePolicies(client, collections);
+            const run = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+            const adminRoleAvailable = await adminPoliciesLiveForCli(run);
+            return await ensureTablePolicies(client, collections, undefined, {
+                adminRoleAvailable,
+                adminRequestRoleAvailable: adminRoleAvailable && await adminRequestCompanionsSafeForCli(run)
+            });
         } finally {
             await client.end();
         }
@@ -127,23 +134,44 @@ describe("db migrate stamps the policies it applies", () => {
         expect(first.unchanged).toBe(3);
     }, 300_000);
 
-    it("a policy changed after the migrate keeps no stamp, and the boot re-applies it", async () => {
+    it("a policy changed after the migrate is put back by the next migrate", async () => {
         const admin = new pg.Client({ connectionString: container.connectionString });
         await admin.connect();
         try {
             // By hand, as a later migration or an operator might: same name, other rule.
             await admin.query(`ALTER POLICY "tags_default_admin_read" ON public.tags USING (false)`);
             await admin.query(`COMMENT ON POLICY "tags_default_admin_read" ON public.tags IS NULL`);
+            const migrated = await cli(["db", "migrate"]);
+            expect(migrated.exitCode, migrated.all).toBe(0);
+            const { rows } = await admin.query("SELECT qual FROM pg_policies WHERE policyname = 'tags_default_admin_read'");
+            expect(rows).not.toEqual([{ qual: "false" }]);
         } finally {
             await admin.end();
         }
-        const migrated = await cli(["db", "migrate"]);
-        expect(migrated.exitCode, migrated.all).toBe(0);
 
         const next = await boot();
         expect(next.failures).toEqual([]);
-        // Only `tags`: the one policy that differs is not stamped, so its table is re-applied.
-        expect(next.unchanged).toBe(2);
-        expect(next.policiesApplied).toBeGreaterThan(0);
+        expect(next.unchanged).toBe(3);
+    }, 300_000);
+
+    // A change to `rls` alone writes no migration, and the policy of the rule
+    // before it has another name: neither reached a database this way.
+    it("a rule edited without a migration is in force after the next migrate, and the old one is not", async () => {
+        const file = path.join(schemaDir, "tags.ts");
+        fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace('access: "public"', 'access: "authenticated"'));
+        const generated = await cli(["db", "generate", "signed-in-tags"]);
+        expect(generated.all).toContain("run `cora db migrate`");
+        const migrated = await cli(["db", "migrate"]);
+        expect(migrated.exitCode, migrated.all).toBe(0);
+
+        const admin = new pg.Client({ connectionString: container.connectionString });
+        await admin.connect();
+        try {
+            const { rows } = await admin.query("SELECT qual FROM pg_policies WHERE tablename = 'tags' AND policyname ~ '^tags_select_'");
+            expect(rows).toHaveLength(1);
+            expect(rows[0].qual).toContain("anonymous");
+        } finally {
+            await admin.end();
+        }
     }, 300_000);
 });

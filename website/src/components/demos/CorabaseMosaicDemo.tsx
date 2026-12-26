@@ -43,7 +43,7 @@ const MOCK_PRODUCTS: ProductItem[] = [
         name: "Minimal Logo Tee",
         price: "39",
         description: "100% organic cotton tee with glowing front design.",
-        imageUrl: "/img/product_logo_tee.webp"
+        imageUrl: "/img/shots/product_logo_tee.webp"
     },
     {
         id: "03",
@@ -51,7 +51,7 @@ const MOCK_PRODUCTS: ProductItem[] = [
         name: "Black Outline Tee",
         price: "45",
         description: "Classic crewneck featuring visual schematics outline.",
-        imageUrl: "/img/product_logo_tee.webp"
+        imageUrl: "/img/shots/product_logo_tee.webp"
     },
     {
         id: "04",
@@ -704,7 +704,7 @@ export default function CorabaseMosaicDemo() {
                                     className="rounded-xl border border-neutral-800/60 bg-neutral-950/40 p-1 hover:border-primary/20 transition-all duration-300">
                                     <div className="aspect-[4/3] rounded-lg overflow-hidden bg-neutral-900 relative">
                                         <img
-                                            src="/img/dam_asset_blue.webp" width="1024" height="1024"
+                                            src="/img/shots/dam_asset_blue.webp" width="480" height="480"
                                             alt="DAM Blue Fluid"
                                             className="w-full h-full object-cover"
                                         />
@@ -718,7 +718,7 @@ export default function CorabaseMosaicDemo() {
                                     className="rounded-xl border border-neutral-800/60 bg-neutral-950/40 p-1 hover:border-primary/20 transition-all duration-300">
                                     <div className="aspect-[4/3] rounded-lg overflow-hidden bg-neutral-900 relative">
                                         <img
-                                            src="/img/dam_asset_gold.webp" width="1024" height="1024"
+                                            src="/img/shots/dam_asset_gold.webp" width="480" height="480"
                                             alt="DAM Gold Fluid"
                                             className="w-full h-full object-cover"
                                         />
@@ -732,7 +732,7 @@ export default function CorabaseMosaicDemo() {
                                     className="rounded-xl border border-neutral-800/60 bg-neutral-950/40 p-1 hover:border-primary/20 transition-all duration-300">
                                     <div className="aspect-[4/3] rounded-lg overflow-hidden bg-neutral-900 relative">
                                         <img
-                                            src="/img/dam_asset_green.webp" width="1024" height="1024"
+                                            src="/img/shots/dam_asset_green.webp" width="480" height="480"
                                             alt="DAM Green Fluid"
                                             className="w-full h-full object-cover"
                                         />

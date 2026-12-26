@@ -73,13 +73,14 @@ modified: 0 });
         expect(listing.items.every((i) => !i.fullPath.startsWith("p/"))).toBe(true);
     });
 
-    it("percent-encodes metadata a header cannot carry", async () => {
+    it("reads back metadata a header cannot carry, sent percent-encoded", async () => {
         await controller.putObject({ file: text("a.txt", "x"),
 key: "m/a.txt",
 metadata: { owner: "zoë",
 tags: ["a", "b"] } });
+        expect(world.objects.get(`p/${PLATFORM_PROJECT}/_/m/a.txt`)?.meta.owner).toBe("UTF-8''zo%C3%AB");
         const meta = await controller.getMetadata("m/a.txt");
-        expect(meta?.customMetadata).toEqual({ owner: "zo%C3%AB",
+        expect(meta?.customMetadata).toEqual({ owner: "zoë",
 tags: "[\"a\",\"b\"]" });
     });
 });

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { FindParams } from "@corabase/types";
 import type { AdminCollection, TableAccessor, AdminRow, FindResponse, CorabaseData } from "@corabase/cms-types";
 import { resolvePrimaryKeys } from "@corabase/cms-types";
+import { numericKeyPart } from "@corabase/common";
 import { useData } from "./useData";
 import { isConnectionLostError } from "../../util/realtime";
 import type { FetchResult } from "./useFetch";
@@ -151,7 +152,8 @@ class RecordBatcher {
             return;
         }
 
-        const values = ids.map(id => this.key!.type === "number" && !isNaN(Number(id)) ? Number(id) : id);
+        // The digits of an integer past 2^53, which as a number is the neighbour's key.
+        const values = ids.map(id => this.key!.type === "number" ? numericKeyPart(id) ?? id : id);
         const params: FindParams = { where: { [this.key.fieldName]: ["in", values] }, limit: ids.length };
         const deliver = (response: FindResponse<any>) => {
             const byId = new Map(response.data.map(entity => [String(entity.id), entity]));

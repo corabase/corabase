@@ -15,12 +15,21 @@ import { useAdminContext } from "../../hooks/useAdminContext";
 import { useToolbarLabels } from "../CollectionTableBinding/internal/CollectionTableToolbar";
 import { CollectionAddButton } from "./CollectionAddButton";
 import { selectionControllerOf, tableControllerOf } from "@corabase/app";
+import { readRenamedProps, withOldNames, type OrOldNames } from "@corabase/cms-types";
+import { jsx } from "react/jsx-runtime";
+
+/** The names its props had before. */
+const PARENT_ROW_IDS = { parentEntityIds: "parentRowIds" } as const;
+const COLLECTION_ACTIONS = { ...PARENT_ROW_IDS, collectionEntitiesCount: "rowCount" } as const;
 
 export type CollectionViewActionsProps<M extends Record<string, unknown>> = {
     collection: AdminCollection<M>;
     path: string;
     relativePath: string;
-    parentCollectionSlugs: string[], parentEntityIds: string[];
+    parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
+    parentEntityIds?: string[];
     selectionEnabled: boolean;
     onNewClick: () => void;
     /**
@@ -36,29 +45,31 @@ export type CollectionViewActionsProps<M extends Record<string, unknown>> = {
     removeUnlinks?: boolean;
     selectionController: AdminSelectionController<M>;
     tableController: AdminTableController<M>;
+    rowCount?: number;
+    /** @deprecated Use `rowCount` instead. */
     collectionEntitiesCount?: number;
     compact?: boolean;
     children?: React.ReactNode;
     openNewDocument: (defaultValues?: Record<string, unknown>) => void;
 }
 
-export function CollectionViewActions<M extends Record<string, unknown>>({
-    collection,
-    relativePath,
-    parentCollectionSlugs, parentEntityIds,
-    onNewClick,
-    onAddExistingClick,
-    onMultipleDeleteClick,
-    removeUnlinks,
-    selectionEnabled,
-    path,
-    selectionController,
-    tableController,
-    collectionEntitiesCount,
-    compact,
-    children,
-    openNewDocument
-}: CollectionViewActionsProps<M>) {
+export function CollectionViewActions<M extends Record<string, unknown>>(given: OrOldNames<CollectionViewActionsProps<M>, typeof PARENT_ROW_IDS>) {
+    const {
+        collection,
+        relativePath,
+        parentCollectionSlugs, parentRowIds,
+        onNewClick,
+        onAddExistingClick,
+        onMultipleDeleteClick,
+        removeUnlinks,
+        path,
+        selectionController,
+        tableController,
+        rowCount,
+        compact,
+        children,
+        openNewDocument
+    } = readRenamedProps<CollectionViewActionsProps<M>>("CollectionViewActions", given, COLLECTION_ACTIONS);
     const context = useAdminContext();
 
     const { canCreate, canDelete } = usePermissions();
@@ -157,15 +168,15 @@ export function CollectionViewActions<M extends Record<string, unknown>>({
         path,
         relativePath,
         parentCollectionSlugs,
-        parentEntityIds,
+        parentRowIds,
         collection,
         selectionController,
         context,
         tableController,
-        collectionEntitiesCount,
+        rowCount,
         openNewDocument
     };
-    const actionProps: CollectionActionsProps<M> = {
+    const actionProps = {
         ...builtInActionProps,
         selectionController: selectionControllerOf(selectionController, collection, path),
         tableController: tableControllerOf(tableController, collection)
@@ -176,7 +187,7 @@ export function CollectionViewActions<M extends Record<string, unknown>>({
             return (
                 <ErrorBoundary key={`actions_${i}`}>
                     <Suspense fallback={null}>
-                        <Action {...actionProps}/>
+                        {jsx(Action, withOldNames("Actions", actionProps, COLLECTION_ACTIONS))}
                     </Suspense>
                 </ErrorBoundary>
             );
@@ -194,7 +205,7 @@ export function CollectionViewActions<M extends Record<string, unknown>>({
             {canCreate(collection, path) && (
                 <ErrorBoundary>
                     <Suspense fallback={null}>
-                        <ImportCollectionAction {...(actionProps as CollectionActionsProps)}/>
+                        <ImportCollectionAction {...actionProps}/>
                     </Suspense>
                 </ErrorBoundary>
             )}

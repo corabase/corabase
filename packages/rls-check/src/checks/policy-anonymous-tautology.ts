@@ -1,18 +1,19 @@
-import type { Check, DbPolicy, DbRelation, DbSnapshot, Finding, Severity } from "../types";
+import type { Check, DbPolicy, DbSnapshot, Finding, Severity } from "../types";
 import { SEVERITIES } from "../types";
 
 import {
-    callerIdCall,
+    callerIdCallFor,
     finding,
+    isCorabaseDatabase,
     isCorabaseManagedPolicy,
     listAnd,
     managedPolicyFix,
-    ownerColumnOf,
-    policyReachedBy,
-    qi,
-    qrel,
-    relationAt
+    policyReachedBy
 } from "./util";
+import { everyRowFor, isOpenToAll } from "./callers";
+import { readsData } from "./evaluate";
+import { flaggedClauses, scopeToOwnerFix, type Clause } from "./owner-scope";
+import { unconditionalReading } from "./policy-always-true";
 
 const ID = "policy-anonymous-tautology";
 
@@ -49,7 +50,6 @@ export const policyAnonymousTautology: Check = {
         "from signed-out callers but scopes no rows.",
 
     run(snapshot: DbSnapshot): Finding[] {
-        const uidCall = callerIdCall(snapshot);
         const findings: Finding[] = [];
 
         for (const policy of snapshot.policies) {
@@ -58,18 +58,30 @@ export const policyAnonymousTautology: Check = {
 
             const exposed = policyReachedBy(snapshot, policy);
             if (exposed.length === 0) continue;
+            const uidCall = callerIdCallFor(snapshot, policy);
 
-            const clauses: string[] = [];
-            const usingMatch = matchTautology(policy.using);
-            const checkMatch = matchTautology(policy.withCheck);
+            const clauses: Clause[] = [];
+            const usingMatch = matchTautology(policy.using, snapshot);
+            const checkMatch = matchTautology(policy.withCheck, snapshot);
+
+            const recognised = usingMatch || checkMatch
+                ? forCommand(platformReading(worstMatch(usingMatch, checkMatch)).severity, policy.command)
+                : null;
+            const evaluated = evaluatedFinding(snapshot, policy, usingMatch !== null, checkMatch !== null);
+            // One finding per policy: the worse of the two clauses decides.
+            if (evaluated && (!recognised || SEVERITIES.indexOf(evaluated.severity) >= SEVERITIES.indexOf(recognised))) {
+                findings.push(evaluated);
+                continue;
+            }
+
             if (usingMatch) clauses.push("USING");
             if (checkMatch) clauses.push("WITH CHECK");
             if (clauses.length === 0) continue;
 
             // The worse of the two clauses decides: a WITH CHECK on `auth.jwt()`
             // is not made safe by a USING on `auth.uid()`.
-            const matched = worstMatch(snapshot.platform, usingMatch, checkMatch);
-            const { severity: baseSeverity, meaning, impactSuffix } = platformReading(snapshot.platform, matched);
+            const matched = worstMatch(usingMatch, checkMatch);
+            const { severity: baseSeverity, meaning, impactSuffix } = platformReading(matched);
             const shape = matched.shape;
             const decoys = [
                 ...new Set([...(usingMatch?.decoyGuards ?? []), ...(checkMatch?.decoyGuards ?? [])])
@@ -96,8 +108,8 @@ export const policyAnonymousTautology: Check = {
                               `${listAnd(written)}. But ` +
                               (matched.call.sentinels.length > 0
                                   ? `the ${matched.call.noun} a signed-out caller actually arrives with is ` +
-                                    `${listAnd(matched.call.sentinels.map(describeSentinel))}, and neither is ` +
-                                    `${listAnd(decoys.map((d) => `'${d}'`))}`
+                                    `${listAnd(matched.call.sentinels.map(describeSentinel))}, not ` +
+                                    `${listAnd(decoys.map(describeSentinel))}`
                                   : `no literal stands for a signed-out caller in ${shape}`) +
                               ` — so the guard excludes nobody and the null test stands on its own. `
                             : `The ${listAnd(clauses)} expression of this ${policy.command} policy tests only ` +
@@ -123,12 +135,17 @@ export const policyAnonymousTautology: Check = {
                             "of an id — `access: \"authenticated\"` compiled to exactly this shape before 1.0, " +
                             "so a database pushed then still carries it"
                         )
-                        : scopeToOwnerFix(policy, relationAt(snapshot, policy.schema, policy.table), uidCall) +
+                        : scopeToOwnerFix(snapshot, policy, flaggedClauses(policy, (e) => admitsSignedOutCallers(e, snapshot, policy)), {
+                            intro: "Scope the policy to the row's owner rather than to the existence of an id",
+                            introWithoutColumn:
+                                "Scope the policy to the row's owner rather than to the existence of an id,\n" +
+                                "-- naming the column that holds it"
+                        }) +
                         `-- If the intent really is "any signed-in user", exclude every id your stack has\n` +
                         `-- ever used for "nobody" — one literal is not enough:\n` +
                         // `::text`: Supabase's `auth.uid()` is a uuid, and `uuid <> text` does
                         // not compare — the line failed when uncommented.
-                        `--     USING (${uidCall} IS NOT NULL AND ${uidCall}::text <> ALL (ARRAY['anonymous', 'anon']));`
+                        `--     ${clauses[0]} (${uidCall} IS NOT NULL AND ${uidCall}::text <> ALL (ARRAY['anonymous', 'anon']));`
                 })
             );
         }
@@ -162,20 +179,23 @@ interface Reading {
 
 /** Of the USING and WITH CHECK clauses that matched, the one whose reading is worse. */
 function worstMatch(
-    platform: DbSnapshot["platform"],
     using: TautologyMatch | null,
     check: TautologyMatch | null
 ): TautologyMatch {
     if (!using) return check!;
     if (!check) return using;
-    const rank = (m: TautologyMatch) => SEVERITIES.indexOf(platformReading(platform, m).severity);
+    const rank = (m: TautologyMatch) => SEVERITIES.indexOf(platformReading(m).severity);
     return rank(check) > rank(using) ? check : using;
 }
 
 /**
  * What the expression means on this platform, for the call it is built on.
  *
- * The platform alone does not decide it. On Supabase `auth.uid()` is NULL for a
+ * Decided per function, not per database: a Supabase project Corabase also serves
+ * holds `auth.uid()`, NULL for a signed-out caller, and `cora.uid()`, which is
+ * `'anonymous'` for one — see {@link conventionOf}.
+ *
+ * The platform alone does not decide it either. On Supabase `auth.uid()` is NULL for a
  * signed-out request, so a null test on it is a working "signed in" check — but
  * a signed-out request there still carries a JWT, the project's public anon
  * key, so `auth.role()` is `'anon'` and `auth.jwt()` is that key's claims. A
@@ -183,9 +203,9 @@ function worstMatch(
  * only, which graded `USING (auth.jwt() IS NOT NULL)` low and told the reader
  * that anonymous callers were correctly excluded.
  */
-function platformReading(platform: DbSnapshot["platform"], match: TautologyMatch): Reading {
+function platformReading(match: TautologyMatch): Reading {
     const { shape, call } = match;
-    switch (platform) {
+    switch (call.convention) {
         case "supabase":
             if (call.onSupabase === "null") {
                 return {
@@ -253,7 +273,7 @@ function unknownReading(shape: string): Reading {
  * `auth.*` for good. A security check that stops recognising a dangerous clause
  * because a schema was renamed is a check that silently turned itself off.
  */
-const CALLER_ID_CALLS: { re: RegExp; label: (m: RegExpExecArray) => string; call: (m: RegExpExecArray) => CallerCall }[] = [
+const CALLER_ID_CALLS: { re: RegExp; label: (m: RegExpExecArray) => string; call: (m: RegExpExecArray) => CallShape }[] = [
     { re: /(?:cora|rebase|auth)\.uid\s*\(\s*\)/g, label: (m) => m[0].replace(/\s+/g, ""), call: () => CALLER_ID },
     { re: /auth\.role\s*\(\s*\)/g, label: () => "auth.role()", call: () => CALLER_ROLE },
     { re: /(?:cora|rebase|auth)\.roles\s*\(\s*\)/g, label: (m) => m[0].replace(/\s+/g, ""), call: () => CALLER_ROLE_LIST },
@@ -265,11 +285,39 @@ const CALLER_ID_CALLS: { re: RegExp; label: (m: RegExpExecArray) => string; call
     }
 ];
 
+/** A caller call as it is read in one database. */
+export interface CallerCall extends CallShape {
+    /** Whose rule says what it returns to a signed-out request. */
+    convention: DbSnapshot["platform"];
+}
+
+/**
+ * Whose rule decides what a caller call returns to a signed-out request.
+ *
+ *   - `cora.*` and `rebase.*` are Corabase's functions wherever they are found.
+ *   - So are the `app.*` settings behind them, on a database Corabase serves.
+ *   - `auth.*` belongs to whoever created it, which its body says
+ *     ({@link DbSnapshot.authHelpers}): Corabase kept its helpers there before
+ *     1.0, and a Corabase database can hold Supabase's.
+ *   - Everything else follows the platform.
+ */
+function conventionOf(call: string, snapshot: DbSnapshot): DbSnapshot["platform"] {
+    if (setByCorabase(call, snapshot)) return "corabase";
+    return (/^auth\./.test(call) ? snapshot.authHelpers : undefined) ?? snapshot.platform;
+}
+
+/** Whether Corabase's request path is known to be what fills this call. */
+function setByCorabase(call: string, snapshot: DbSnapshot): boolean {
+    if (/^(?:cora|rebase)\./.test(call)) return true;
+    if (/^auth\./.test(call)) return snapshot.authHelpers === "corabase";
+    return isCorabaseDatabase(snapshot) && /'app\.(?:uid|user_id|user_roles|jwt)'/.test(call);
+}
+
 /**
  * What a caller call hands a signed-out request, which is what decides whether
  * `<call> IS NOT NULL` keeps that request out.
  */
-export interface CallerCall {
+interface CallShape {
     /**
      * On Supabase, a signed-out request carries the project's anon key — a real
      * JWT with `role: "anon"` and no user in it. So:
@@ -287,6 +335,8 @@ export interface CallerCall {
     noun: string;
     /** Values a signed-out caller arrives with, so a guard excluding one is real. */
     sentinels: string[];
+    /** The same, on Corabase, where the request path sets exactly one. */
+    onCorabase: string[];
 }
 
 /**
@@ -302,7 +352,18 @@ export interface CallerCall {
  */
 const CLEARING_SENTINELS = ["anonymous", ""];
 
-const CALLER_ID: CallerCall = { onSupabase: "null", noun: "id", sentinels: CLEARING_SENTINELS };
+/**
+ * What a signed-out request carries on Corabase. Not the empty string: the
+ * request path coerces a blank id, and `cora.uid()` reads one as NULL.
+ */
+const CORABASE_SIGNED_OUT_ID = ["anonymous"];
+
+const CALLER_ID: CallShape = {
+    onSupabase: "null",
+    noun: "id",
+    sentinels: CLEARING_SENTINELS,
+    onCorabase: CORABASE_SIGNED_OUT_ID
+};
 
 /**
  * `auth.role()`, and the claim it reads. `'anon'` is a decoy for an *id* — no
@@ -310,30 +371,38 @@ const CALLER_ID: CallerCall = { onSupabase: "null", noun: "id", sentinels: CLEAR
  * arrives as on Supabase (`web_anon` on a stock PostgREST), so excluding it is
  * the real guard here.
  */
-const CALLER_ROLE: CallerCall = {
+const CALLER_ROLE: CallShape = {
     onSupabase: "present",
     signedOutValue: "'anon'",
     noun: "role",
-    sentinels: ["anon", "web_anon"]
+    sentinels: ["anon", "web_anon"],
+    onCorabase: ["anon", "web_anon"]
 };
 
-/** Corabase's `roles()`, which coalesces an unset list to the empty string. */
-const CALLER_ROLE_LIST: CallerCall = {
+/** Corabase's `roles()`: `anon` for a signed-out request, the empty string where nothing set it. */
+const CALLER_ROLE_LIST: CallShape = {
     onSupabase: "present",
     signedOutValue: "the empty string",
     noun: "role list",
-    sentinels: CLEARING_SENTINELS
+    sentinels: CLEARING_SENTINELS,
+    onCorabase: ["anon"]
 };
 
-const CALLER_CLAIMS: CallerCall = {
+const CALLER_CLAIMS: CallShape = {
     onSupabase: "present",
     signedOutValue: "the anon key's claims",
     noun: "claim set",
-    sentinels: []
+    sentinels: [],
+    onCorabase: []
 };
 
 /** A setting nothing on Supabase defines: whatever sets it decides. */
-const CALLER_SETTING: CallerCall = { onSupabase: "unknown", noun: "id", sentinels: CLEARING_SENTINELS };
+const CALLER_SETTING: CallShape = {
+    onSupabase: "unknown",
+    noun: "id",
+    sentinels: CLEARING_SENTINELS,
+    onCorabase: CORABASE_SIGNED_OUT_ID
+};
 
 /** The claims Supabase's anon key carries. Every other claim is unset for it. */
 const ANON_KEY_CLAIMS = ["role", "iss", "ref", "iat", "exp"];
@@ -343,21 +412,26 @@ const ANON_KEY_CLAIMS = ["role", "iss", "ref", "iat", "exp"];
  * `request.jwt.claims`, and older releases also as one `request.jwt.claim.<name>`
  * per claim — so the claim name decides whether the anon key fills it.
  */
-function settingCall(name: string): CallerCall {
+function settingCall(name: string): CallShape {
+    if (name === "app.user_roles") return CALLER_ROLE_LIST;
     if (name === "request.jwt.claims") return CALLER_CLAIMS;
     const claim = /^request\.jwt\.claim\.(.+)$/.exec(name)?.[1];
     if (claim === undefined) return CALLER_SETTING;
-    if (claim === "sub") return CALLER_ID;
+    // Not NULL as `auth.uid()` is: that function drops the empty string, and the
+    // bare setting reads as one on every connection where it was ever set, a
+    // signed-in request before this one included.
+    if (claim === "sub") return { ...CALLER_ID, onSupabase: "unknown" };
     if (claim === "role") return CALLER_ROLE;
     if (ANON_KEY_CLAIMS.includes(claim)) {
         return {
             onSupabase: "present",
             signedOutValue: `the anon key's \`${claim}\` claim`,
             noun: "claim",
-            sentinels: []
+            sentinels: [],
+            onCorabase: []
         };
     }
-    return { onSupabase: "null", noun: "claim", sentinels: CLEARING_SENTINELS };
+    return { onSupabase: "unknown", noun: "claim", sentinels: CLEARING_SENTINELS, onCorabase: CLEARING_SENTINELS };
 }
 
 export interface TautologyMatch {
@@ -416,7 +490,7 @@ export interface TautologyMatch {
  * A guard naming the wrong literal is now the *loudest* case, not the silent one,
  * because it is the one that survives code review.
  */
-export function callerIdOnlyClause(clause: string | null | undefined): TautologyMatch | null {
+export function callerIdOnlyClause(clause: string | null | undefined, snapshot: DbSnapshot): TautologyMatch | null {
     if (!clause) return null;
 
     const flat = clause
@@ -429,7 +503,12 @@ export function callerIdOnlyClause(clause: string | null | undefined): Tautology
     for (const { re, label, call: callFor } of CALLER_ID_CALLS) {
         const first = new RegExp(re.source).exec(flat);
         if (!first) continue;
-        const call = callFor(first);
+        const read = callFor(first);
+        const call: CallerCall = {
+            ...read,
+            convention: conventionOf(first[0], snapshot),
+            sentinels: setByCorabase(first[0], snapshot) ? read.onCorabase : read.sentinels
+        };
 
         const substituted = flat.replace(new RegExp(re.source, "g"), " callerid ");
         // `OR` changes what the policy admits; this shape no longer describes it.
@@ -558,8 +637,8 @@ const GUEST_EXCLUSION =
  * finding with a different severity and a different fix, and
  * `policy-authenticated-tautology` reports it from the same parse.
  */
-function matchTautology(clause: string | null | undefined): TautologyMatch | null {
-    const matched = callerIdOnlyClause(clause);
+function matchTautology(clause: string | null | undefined, snapshot: DbSnapshot): TautologyMatch | null {
+    const matched = callerIdOnlyClause(clause, snapshot);
     return matched && !matched.guardsSentinel ? matched : null;
 }
 
@@ -684,18 +763,86 @@ function literalList(inner: string): string[] | null {
 }
 
 /**
- * `ALTER POLICY … USING (<owner> = <uid>)`, by a column the table has. It named
- * `user_id` on every table, which a table without one refused when pasted; with
- * no owner-looking column the statement stays a comment with a blank to fill.
+ * Does this clause let a signed-out caller through to every row — what
+ * `policy-anonymous-tautology` reports? A constant is `policy-always-true`'s.
  */
-function scopeToOwnerFix(policy: DbPolicy, rel: DbRelation | undefined, uidCall: string): string {
-    const owner = ownerColumnOf(rel);
-    const clause = policy.command === "INSERT" ? "WITH CHECK" : "USING";
-    const statement =
-        `ALTER POLICY ${qi(policy.name)} ON ${qrel(policy.schema, policy.table)}\n` +
-        `    ${clause} (${owner ? qi(owner) : "<owner_column>"} = ${uidCall});\n`;
-    if (owner) return `-- Scope the policy to the row's owner rather than to the existence of an id:\n` + statement;
-    return `-- Scope the policy to the row's owner rather than to the existence of an id,\n` +
-        `-- naming the column that holds it:\n` +
-        statement.split("\n").map((line) => (line ? `-- ${line}` : line)).join("\n");
+export const admitsSignedOutCallers = (clause: string | null, snapshot: DbSnapshot, policy: DbPolicy): boolean =>
+    matchTautology(clause, snapshot) !== null
+    || (!isOpenToAll(snapshot, policy, clause) && everyRowFor(snapshot, policy, clause)?.who === "signed-out");
+
+/**
+ * The same for every signed-in caller and no other: `policy-authenticated-tautology`.
+ *
+ * A clause that also looks at a row is left alone. `auth.role() = 'authenticated'
+ * OR is_public` does admit every signed-in caller to every row, and says so: it
+ * is how "members see everything, visitors the public rows" is written.
+ */
+export const admitsSignedInCallers = (clause: string | null, snapshot: DbSnapshot, policy: DbPolicy): boolean =>
+    signedInRoleOnlyClause(clause) !== null
+    || callerIdOnlyClause(clause, snapshot)?.guardsSentinel === true
+    || (clause !== null
+        && !readsData(clause)
+        && !isOpenToAll(snapshot, policy, clause)
+        && !admitsSignedOutCallers(clause, snapshot, policy)
+        && everyRowFor(snapshot, policy, clause)?.who === "signed-in");
+
+/**
+ * The finding for a clause that is true for a signed-out caller without being
+ * the null test this check is named after: `auth.uid() IS NULL OR …`, a guard
+ * with no null test beside it, `coalesce(…)`, a branch of an `OR`.
+ */
+function evaluatedFinding(
+    snapshot: DbSnapshot,
+    policy: DbPolicy,
+    usingMatched: boolean,
+    checkMatched: boolean
+): Finding | null {
+    const openTo = (clause: string | null, matched: boolean) =>
+        matched || isOpenToAll(snapshot, policy, clause) ? null : everyRowFor(snapshot, policy, clause);
+    const open = [openTo(policy.using, usingMatched), openTo(policy.withCheck, checkMatched)]
+        .flatMap((entry) => (entry?.who === "signed-out" ? [entry] : []));
+    const worst = open.find((entry) => entry.certain) ?? open[0];
+    if (!worst) return null;
+
+    const clauses = flaggedClauses(policy, (e) => admitsSignedOutCallers(e, snapshot, policy));
+    const { severity, gate } = unconditionalReading(snapshot, policy, clauses);
+    const caller = worst.role === "PUBLIC" ? "a signed-out caller" : `a signed-out caller arriving as ${worst.role}`;
+
+    return finding({
+        id: ID,
+        severity: worst.certain ? severity : "medium",
+        confidence: "heuristic",
+        title: `Policy "${policy.name}" on ${policy.schema}.${policy.table} is true for every signed-out caller`,
+        target: { schema: policy.schema, table: policy.table, policy: policy.name },
+        detail:
+            `Read with the identity ${caller} has, the ${listAnd(clauses)} expression of this ` +
+            `${policy.command} policy is true whatever the row holds. One part of it — a branch of an OR, a ` +
+            `comparison with a value nobody arrives with, a fallback for a missing id — admits them, and no ` +
+            `other part takes a row away.` +
+            (worst.certain
+                ? ""
+                : ` That is with a signed-out caller's id left NULL, which is the usual convention; this ` +
+                  `database does not say whether the layer in front of it follows it.`) +
+            (gate
+                ? ` The ${gate.name} also ${gate.verb} to this command, ANDed after it, so access may still ` +
+                  `be gated — verify that it covers the rows you expect.`
+                : ""),
+        impact:
+            `An unauthenticated caller reaches every row this policy covers, including rows belonging to ` +
+            `other users or tenants.`,
+        fix: isCorabaseManagedPolicy(snapshot, policy)
+            ? managedPolicyFix(
+                policy,
+                "drop the part of the rule that is true without a session, or scope it to the row's owner " +
+                "(an `ownerField`)"
+            )
+            : scopeToOwnerFix(snapshot, policy, clauses, {
+                intro:
+                    "Drop the part that is true for everyone and keep the rest; if a row is only its\n" +
+                    "-- owner's, this is the whole policy",
+                introWithoutColumn:
+                    "Drop the part that is true for everyone and keep the rest; if a row is only its\n" +
+                    "-- owner's, name the column that holds the owner"
+            }).trimEnd()
+    });
 }

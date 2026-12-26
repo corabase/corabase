@@ -18,8 +18,8 @@ import { getScopes, hasScope } from "../functions/context";
 import { scopeMissing } from "../functions/guards";
 import type { CronScheduler } from "../cron/cron-scheduler";
 import { validateCronExpression } from "../cron/cron-scheduler";
-import { createOutboundPost } from "../services/outbound-post";
-import { notifySchemaChanged } from "./catalog-ddl";
+import { createOutboundPost, type OutboundResponse } from "../services/outbound-post";
+import { isMissingTable, notifySchemaChanged } from "./catalog-ddl";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
@@ -80,8 +80,7 @@ export function createRolesStore(admin: SQLAdmin): RolesStore {
             }
             return roles;
         } catch (err) {
-            const code = isRecord(err) ? err.code : undefined;
-            if (code === "42P01" || code === "3F000") return [];
+            if (isMissingTable(err)) return [];
             throw err;
         }
     };
@@ -407,38 +406,132 @@ export interface CronJobsStore {
     syncToScheduler(scheduler: CronScheduler): Promise<void>;
 }
 
-export function createCronJobsStore(admin: SQLAdmin): CronJobsStore {
+const JOB_COLUMNS = "id, name, schedule, timezone, kind, config, enabled, created_at, updated_at";
+
+/** The longest an HTTP job may go on answering after its status is in. */
+const MAX_ANSWER_MS = 60 * 60_000;
+
+/**
+ * Read an answer nobody wants to its end, without holding the run: its status
+ * was the outcome. Unread, it kept its connection open for good; cancelled, it
+ * cut off a job that sends its headers first and works while it streams. One
+ * that never ends is let go after {@link MAX_ANSWER_MS}.
+ */
+function discardBody(response: OutboundResponse): void {
+    response.body?.pipeTo(new WritableStream(), { signal: AbortSignal.timeout(MAX_ANSWER_MS) }).catch(() => undefined);
+}
+
+/** The id the scheduler, and the job's shared state, know a database job by. */
+const schedulerIdOf = (name: string): string => `${DB_CRON_ID_PREFIX}${name}`;
+
+/** A job's row, and the pause or resume the job list left over it, if any. */
+interface CronJobRow {
+    job: StoredCronJob;
+    override: boolean | null;
+}
+
+/**
+ * A job has one enabled state and two doors to it: its row here, and the
+ * override in `cora.cron_job_state` that the scheduler's own routes write to
+ * pause or resume any job. The override is what the scheduler obeys, so a write
+ * here that decides `enabled` clears it in the same statement — otherwise the
+ * switch in Database jobs did nothing — and a listing shows the state the job
+ * is really in.
+ *
+ * `sharedState: false` is a backend with `cronPersistence` off, whose scheduler
+ * keeps the override in its own memory and never reads the table.
+ */
+export function createCronJobsStore(admin: SQLAdmin, options: { sharedState?: boolean } = {}): CronJobsStore {
     const outboundPost = createOutboundPost();
-    const syncedIds = new Set<string>();
+    const sharedState = options.sharedState !== false;
+    /** What the scheduler holds: each job's id, and the definition it was registered from. */
+    const synced = new Map<string, string>();
     let boundScheduler: CronScheduler | undefined;
 
-    const list = async (): Promise<StoredCronJob[]> => {
-        try {
-            const rows = await admin.executeSql(
-                `SELECT id, name, schedule, timezone, kind, config, enabled, created_at, updated_at
+    const listRows = async (): Promise<CronJobRow[]> => {
+        const read = (withState: boolean) => admin.executeSql(withState
+            ? `SELECT ${JOB_COLUMNS.split(", ").map(column => `j.${column}`).join(", ")}, s.enabled AS override
+                   FROM "cora"."cron_jobs" AS j
+                   LEFT JOIN "cora"."cron_job_state" AS s ON s.job_id = '${DB_CRON_ID_PREFIX}' || j.name
+                  ORDER BY j.name ASC`
+            : `SELECT ${JOB_COLUMNS}
                    FROM "cora"."cron_jobs"
-                  ORDER BY name ASC`
-            );
-            const jobs: StoredCronJob[] = [];
+                  ORDER BY name ASC`);
+        try {
+            const rows = await read(sharedState).catch((err: unknown) => {
+                if (sharedState && isMissingTable(err)) return read(false);
+                throw err;
+            });
+            const jobs: CronJobRow[] = [];
             for (const row of rows) {
-                const parsed = rowToCronJob(row);
-                if (parsed) jobs.push(parsed);
+                const job = rowToCronJob(row);
+                if (job) jobs.push({ job, override: typeof row.override === "boolean" ? row.override : null });
             }
             return jobs;
         } catch (err) {
-            const code = isRecord(err) ? err.code : undefined;
-            if (code === "42P01" || code === "3F000") return [];
+            if (isMissingTable(err)) return [];
             throw err;
         }
     };
 
+    const list = async (): Promise<StoredCronJob[]> =>
+        (await listRows()).map(({ job, override }) => ({ ...job, enabled: override ?? job.enabled }));
+
+    /**
+     * Run a write on `cora.cron_jobs`, clearing the overrides of `jobNames`
+     * with it: one statement, so no process ever reads one without the other,
+     * and a refused write clears nothing.
+     */
+    const write = async (sql: string, params: unknown[], jobNames: readonly string[]): Promise<Record<string, unknown>[]> => {
+        if (!sharedState || jobNames.length === 0) return admin.executeSql(sql, { params });
+        try {
+            return await admin.executeSql(
+                `WITH job AS (${sql}),
+                      cleared AS (
+                          UPDATE "cora"."cron_job_state"
+                             SET enabled = NULL, updated_at = now(), updated_by = NULL
+                           WHERE job_id = ANY($${params.length + 1}::text[]) AND enabled IS NOT NULL
+                      )
+                 SELECT * FROM job`,
+                { params: [...params, jobNames.map(schedulerIdOf)] }
+            );
+        } catch (err) {
+            // No state table, so no override either. A missing `cron_jobs`
+            // fails again here, with its own error.
+            if (isMissingTable(err)) return admin.executeSql(sql, { params });
+            throw err;
+        }
+    };
+
+    /** Bring this process's scheduler in step with a write that decided `jobNames`' enabled state. */
+    const applyWrite = async (jobNames: readonly string[]): Promise<void> => {
+        if (!boundScheduler) return;
+        await syncToScheduler(boundScheduler);
+        // The copy of the override in the scheduler's memory: the only one
+        // there is without shared state.
+        for (const name of jobNames) boundScheduler.setJobEnabled(schedulerIdOf(name), null);
+    };
+
     const syncToScheduler = async (scheduler: CronScheduler): Promise<void> => {
+        if (boundScheduler !== scheduler) synced.clear();
         boundScheduler = scheduler;
-        const jobs = await list();
+        // The row's own `enabled`, never the override: the scheduler reads that
+        // itself, each time a slot comes due.
+        const rows = await listRows();
         const nextIds = new Set<string>();
-        const loaded = jobs.map((job) => {
-            const schedulerId = `${DB_CRON_ID_PREFIX}${job.name}`;
+        // Only what changed. This runs on every change to the catalog — a
+        // webhook, a role — and registering a job again re-arms its timer,
+        // drops its recent runs and warns about a duplicate id.
+        const changed = rows.filter(({ job }) => {
+            const schedulerId = schedulerIdOf(job.name);
             nextIds.add(schedulerId);
+            const definition = JSON.stringify([job.schedule, job.timezone, job.enabled, job.config]);
+            if (synced.get(schedulerId) === definition) return false;
+            synced.set(schedulerId, definition);
+            return true;
+        });
+        const loaded = changed.map(({ job }) => {
+            const schedulerId = schedulerIdOf(job.name);
             return {
                 id: schedulerId,
                 definition: {
@@ -463,9 +556,18 @@ export function createCronJobsStore(admin: SQLAdmin): CronJobsStore {
                                 body: job.config.body ?? JSON.stringify({ job: job.name, timestamp: new Date().toISOString() }),
                                 signal: controller.signal
                             });
-                            if (response.status >= 400) {
-                                throw new Error(`HTTP cron "${job.name}" failed with status ${response.status}`);
+                            // Only a 2xx is a success. A redirect is not
+                            // followed — its target was never judged by the
+                            // destination guard — so the job did not happen.
+                            if (response.status < 200 || response.status >= 300) {
+                                await response.body?.cancel().catch(() => undefined);
+                                const location = response.status >= 300 && response.status < 400 ? response.header("location") : null;
+                                throw new Error(
+                                    `HTTP cron "${job.name}" failed with status ${response.status}` +
+                                    (location ? ` (a redirect to ${location}, which is not followed)` : "")
+                                );
                             }
+                            discardBody(response);
                         } finally {
                             clearTimeout(timeout);
                         }
@@ -474,15 +576,15 @@ export function createCronJobsStore(admin: SQLAdmin): CronJobsStore {
             };
         });
 
-        for (const oldId of syncedIds) {
+        for (const oldId of [...synced.keys()]) {
             if (!nextIds.has(oldId)) {
                 scheduler.unregisterJob(oldId);
+                synced.delete(oldId);
             }
         }
-        syncedIds.clear();
-        for (const id of nextIds) syncedIds.add(id);
 
         if (loaded.length > 0) {
+            for (const { id } of loaded) scheduler.unregisterJob(id);
             scheduler.registerJobs(loaded);
         }
     };
@@ -509,31 +611,39 @@ export function createCronJobsStore(admin: SQLAdmin): CronJobsStore {
     const create = async (input: StoredCronJobInput): Promise<StoredCronJob> => {
         const valid = validateInput(input);
         const id = randomUUID();
-        const rows = await admin.executeSql(
+        // An earlier job of this name may have left its pause behind.
+        const rows = await write(
             `INSERT INTO "cora"."cron_jobs" (id, name, schedule, timezone, kind, config, enabled)
              VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
-             RETURNING id, name, schedule, timezone, kind, config, enabled, created_at, updated_at`,
-            { params: [id, valid.name, valid.schedule, valid.timezone, valid.kind, JSON.stringify(valid.config), valid.enabled] }
+             RETURNING ${JOB_COLUMNS}`,
+            [id, valid.name, valid.schedule, valid.timezone, valid.kind, JSON.stringify(valid.config), valid.enabled],
+            [valid.name]
         );
         const created = rows[0] ? rowToCronJob(rows[0]) : null;
         if (!created) throw new ApiError(500, "INTERNAL_ERROR", "Failed to create cron job.");
-        if (boundScheduler) await syncToScheduler(boundScheduler);
+        await applyWrite([created.name]);
         await notifySchemaChanged(admin, "cron_job_created");
         return created;
     };
 
     const update = async (id: string, patch: Partial<StoredCronJobInput>): Promise<StoredCronJob> => {
-        const existing = (await list()).find(j => j.id === id);
-        if (!existing) throw ApiError.notFound(`Cron job "${id}" not found.`);
+        const current = (await listRows()).find(({ job }) => job.id === id);
+        if (!current) throw ApiError.notFound(`Cron job "${id}" not found.`);
+        const { job: existing, override } = current;
+        // The override goes by the job's name, so a rename carries the state it
+        // gave the job over to the row.
+        const renamed = patch.name !== undefined && patch.name.trim() !== existing.name;
+        const decidesEnabled = patch.enabled !== undefined || renamed;
         const valid = validateInput({
             name: patch.name ?? existing.name,
             schedule: patch.schedule ?? existing.schedule,
             timezone: patch.timezone ?? existing.timezone,
             kind: patch.kind ?? existing.kind,
             config: patch.config ?? existing.config,
-            enabled: patch.enabled ?? existing.enabled
+            enabled: patch.enabled ?? (renamed ? override : null) ?? existing.enabled
         });
-        const rows = await admin.executeSql(
+        const decided = decidesEnabled ? [existing.name, valid.name] : [];
+        const rows = await write(
             `UPDATE "cora"."cron_jobs"
                 SET name = $2,
                     schedule = $3,
@@ -543,21 +653,27 @@ export function createCronJobsStore(admin: SQLAdmin): CronJobsStore {
                     enabled = $7,
                     updated_at = NOW()
               WHERE id = $1
-             RETURNING id, name, schedule, timezone, kind, config, enabled, created_at, updated_at`,
-            { params: [id, valid.name, valid.schedule, valid.timezone, valid.kind, JSON.stringify(valid.config), valid.enabled] }
+             RETURNING ${JOB_COLUMNS}`,
+            [id, valid.name, valid.schedule, valid.timezone, valid.kind, JSON.stringify(valid.config), valid.enabled],
+            decided
         );
         const updated = rows[0] ? rowToCronJob(rows[0]) : null;
         if (!updated) throw ApiError.notFound(`Cron job "${id}" not found.`);
-        if (boundScheduler) await syncToScheduler(boundScheduler);
+        await applyWrite(decided);
         await notifySchemaChanged(admin, "cron_job_updated");
-        return updated;
+        return decidesEnabled ? updated : { ...updated, enabled: override ?? updated.enabled };
     };
 
     const remove = async (id: string): Promise<boolean> => {
-        const rows = await admin.executeSql(`DELETE FROM "cora"."cron_jobs" WHERE id = $1 RETURNING id`, { params: [id] });
+        const name = (await listRows()).find(({ job }) => job.id === id)?.job.name;
+        const rows = await write(
+            "DELETE FROM \"cora\".\"cron_jobs\" WHERE id = $1 RETURNING id",
+            [id],
+            name === undefined ? [] : [name]
+        );
         const deleted = rows.length > 0;
         if (deleted) {
-            if (boundScheduler) await syncToScheduler(boundScheduler);
+            await applyWrite([]);
             await notifySchemaChanged(admin, "cron_job_deleted");
         }
         return deleted;

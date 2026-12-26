@@ -1,5 +1,5 @@
 ---
-sourceHash: 46713d35d5da5c94
+sourceHash: ddd893f0a0b319c7
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST autogenerados para cada tabla, con filtrado, ordenación, paginación e inclusión de relaciones.
@@ -138,7 +138,7 @@ Por la misma razón, `page` y `offset` juntos devuelven un 400 `PAGE_WITH_OFFSET
 
 ### Omitir el recuento
 
-`meta.total` es un `COUNT(*)` sobre cada fila coincidente; en una tabla grande, representa la mayor parte del coste de una solicitud de listado. `?count=none` (`GET /api/data/orders?count=none`) lo omite: no hay `meta.total`, mientras que `meta.hasMore` sigue siendo exacto (la lectura solicita una fila más allá de la página). `?count=exact` es el valor predeterminado; cualquier otro valor devuelve un 400 `INVALID_COUNT`. Una lectura con `?distinct=true` nunca se cuenta, y tampoco una búsqueda vectorial con un `vectorThreshold` (consulta [Búsqueda vectorial](/docs/backend/vector-search/)).
+`meta.total` es un `COUNT(*)` sobre cada fila coincidente; en una tabla grande, representa la mayor parte del coste de una solicitud de listado. `?count=none` (`GET /api/data/orders?count=none`) lo omite: no hay `meta.total`, mientras que `meta.hasMore` sigue siendo exacto (la lectura solicita una fila más allá de la página). `?count=exact` es el valor predeterminado; cualquier otro valor devuelve un 400 `INVALID_COUNT`. Una página con menos filas que su `limit` es el final del listado, así que su total no necesita ningún `COUNT(*)`, salvo que se ejecute un hook `beforeQuery`. Una lectura con `?distinct=true` nunca se cuenta, y tampoco una búsqueda vectorial con un `vectorThreshold` (consulta [Búsqueda vectorial](/docs/backend/vector-search/)).
 
 ### Paginación por cursor
 
@@ -245,10 +245,11 @@ Cada fallo, desde cualquier ruta, se devuelve en una misma estructura:
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | La solicitud está mal formada o pide algo imposible |
 | 401 | `UNAUTHORIZED` | Sin credencial, o con una que no identifica a nadie |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | Una credencial que identifica a alguien sin los permisos suficientes |
-| 404 | `NOT_FOUND` | El elemento solicitado no existe |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | La fila, o la tabla, no existe |
 | 409 | `CONFLICT` | El estado entra en conflicto: una clave duplicada, un árbol desincronizado |
 | 501 | varía | La funcionalidad existe pero **no está configurada** en este despliegue |
-| 503 | `SERVICE_UNAVAILABLE` | Una dependencia está caída; la solicitud nunca llegó a ella |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Una dependencia está caída o no puede atender la solicitud ahora. No se guardó nada; envíala de nuevo |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | Se perdió la conexión con la base de datos mientras se confirmaba una escritura. Puede que se haya guardado |
 
 Una funcionalidad que está ausente porque este despliegue no la habilitó responde con 501 junto con un código y un motivo, no 404; un 404 inexplicable en una ruta que la interfaz de usuario acaba de llamar se interpreta como un despliegue roto.
 
@@ -285,7 +286,7 @@ GET /api/data/articles?include=*
 GET /api/data/articles?include=comments.author
 ```
 
-Un nombre que no sea una relación de la tabla devuelve un **400 `UNKNOWN_RELATION`**, en cualquier nivel. Anteriormente se ignoraba, respondiendo 200 omitiendo simplemente el campo, lo que era indistinguible de una fila que genuinamente no tiene fila relacionada, haciendo que un error tipográfico pareciera datos vacíos. Una ruta con una profundidad superior a tres saltos devuelve `INCLUDE_TOO_DEEP`. Un nombre debe ser la clave exacta de la relación en el objeto `relations` de la tabla; las variantes en slug y snake_case que versiones anteriores intentaban no son válidas. Las filas relacionadas se devuelven en el [`orderBy`](/docs/collections/relations/) declarado por la relación cuando la solicitud no especifica ninguno, y una clave foránea generada por una relación en una columna `bigint` o `numeric` se devuelve como un número.
+Un nombre que no sea una relación de la tabla devuelve un **400 `UNKNOWN_RELATION`**, en cualquier nivel. Anteriormente se ignoraba, respondiendo 200 omitiendo simplemente el campo, lo que era indistinguible de una fila que genuinamente no tiene fila relacionada, haciendo que un error tipográfico pareciera datos vacíos. Una ruta con una profundidad superior a tres saltos devuelve `INCLUDE_TOO_DEEP`. Un nombre debe ser la clave exacta de la relación en el objeto `relations` de la tabla; las variantes en slug y snake_case que versiones anteriores intentaban no son válidas. Las filas relacionadas se devuelven en el [`orderBy`](/docs/collections/relations/) declarado por la relación cuando la solicitud no especifica ninguno, y una clave foránea generada por una relación en una columna `bigint` o `numeric` se devuelve como un número. Un `bigint` por encima de 2⁵³ − 1 se sirve como una cadena con sus dígitos, aquí y en todas partes, y se acepta de vuelta así. Un `numeric` es un número, exacto hasta unos 15 dígitos significativos. Si tiene más, se redondea, y al enviar de vuelta la fila entera se guarda el valor redondeado: omite ese campo en la escritura o envía sus dígitos como una cadena.
 
 ### Filtrar y limitar una relación
 
@@ -343,7 +344,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Cada hook se espera con `await`, y cualquier excepción lanzada por alguno de ellos revierte la escritura por completo:
 
 1. **`beforeSave`, `beforeDelete`** se ejecutan antes de la escritura. Pueden modificar los valores entrantes, validar o rechazar la solicitud lanzando un error: el cliente recibe un **400 `CALLBACK_REJECTED`** y no se escribe nada.
-2. **`afterSave`, `afterDelete`** se ejecutan después de la escritura pero *antes* del commit. Un error revierte la fila y responde con el mismo 400, indicando el hook en `details.stage`. Mantienen la transacción abierta mientras se ejecutan, por lo que no son el lugar adecuado para webhooks ni llamadas de red externas; consulta [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) para saber dónde ubicar ese trabajo.
+2. **`afterSave`, `afterDelete`** se ejecutan después de la escritura pero *antes* del commit. Un error revierte la fila y responde con el mismo 400, indicando el hook en `details.stage`. (Un [fallo de la base de datos](/docs/backend/hooks#blocking-vs-async-semantics) dentro de un hook conserva su propio código.) Mantienen la transacción abierta mientras se ejecutan, por lo que no son el lugar adecuado para webhooks ni llamadas de red externas; consulta [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) para saber dónde ubicar ese trabajo.
 
 ## Endpoints del sistema
 
@@ -358,7 +359,7 @@ Cada hook se espera con `await`, y cualquier excepción lanzada por alguno de el
 
 ## OpenAPI / Swagger
 
-La especificación OpenAPI se genera automáticamente a partir de tus tablas: describe los endpoints list, query, count, aggregate, read, create, update, delete y bulk de cada tabla servida por el backend, sus rutas anidadas y `_batch`, con sus parámetros de consulta y esquemas de respuesta. No es un mapa completo de toda la superficie HTTP —las rutas de autenticación, almacenamiento, funciones y tareas cron se documentan únicamente en este sitio web— y las columnas marcadas como `.private()` se excluyen de ella. El atributo `description` de una tabla y `.describe()` de una columna constituyen sus descripciones.
+La especificación OpenAPI se genera automáticamente a partir de tus tablas: describe los endpoints list, query, count, aggregate, read, create, update, delete y bulk de cada tabla servida por el backend, sus rutas anidadas, el historial y `_batch`, y las [RPC](/docs/backend/rpc/) que quien llama puede invocar, con sus parámetros de consulta y esquemas de respuesta. No es un mapa completo de toda la superficie HTTP —las rutas de autenticación, almacenamiento, funciones y tareas cron se documentan únicamente en este sitio web— y las columnas marcadas como `.private()` se excluyen de ella. El atributo `description` de una tabla y `.describe()` de una columna constituyen sus descripciones.
 
 Para una tabla con [`softDelete`](/docs/collections/soft-delete/), la especificación indica que una eliminación (individual o masiva) mueve la fila a la papelera, y documenta `?hard=true` en ambas eliminaciones, así como `?deleted=include|only` en el listado, la lectura individual, el recuento y la agregación. El explorador de API de Studio solo envía los parámetros indicados en la especificación, por lo que esto es lo que le permite purgar una fila o listar la papelera.
 

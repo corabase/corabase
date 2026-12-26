@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import {
     checkReleaseBump, bumpLevel, unreleasedSection, contractConstants,
     enginesNode, mentionsEngines,
-    SURFACE, DERIVED_NAMES, MANIFEST, CHANGELOG, CLI_SURFACE, removedCliLines,
+    SURFACE, DERIVED_NAMES, MANIFEST, CHANGELOG, CLI_SURFACE, EXPORTS_SURFACE, removedCliLines,
     OTHER_SURFACES
 } from "../check-release-bump.mjs";
 
@@ -367,9 +367,66 @@ test("the same line under another section is a different line", () => {
     assert.deepEqual(removedCliLines(CLI_BEFORE, moved), ["exit codes: 1 failure"]);
 });
 
+test("a surface first recorded for 0.44.0 is new to an older release, and unguarded from there on", () => {
+    const responses = "contracts/surfaces/responses.txt";
+    const messages = [];
+    const { log, error } = console;
+    console.log = console.error = message => messages.push(message);
+    const release = (from, version) => checkReleaseBump({
+        version,
+        from,
+        // Every baseline is at the tag but this one, as at v0.43.0.
+        readAtTag: file => file === responses ? null : file === MANIFEST ? MANIFEST_TEXT : "",
+        readNow: file => file === MANIFEST ? MANIFEST_TEXT : "",
+        templatePins: () => 0,
+        manifests: () => []
+    });
+    try {
+        assert.equal(release("v0.43.0", "0.43.1"), 0);
+        assert.match(messages.join("\n"), /responses\.txt is first recorded for 0\.44\.0/);
+        messages.length = 0;
+        // A tag that should have it and does not is a baseline that was lost.
+        for (const [from, version] of [["v0.44.0", "0.44.1"], ["v1.0.0", "1.0.1"]]) assert.equal(release(from, version), 1, from);
+        assert.match(messages.join("\n"), /responses\.txt did not exist at v0\.44\.0/);
+    } finally {
+        console.log = log;
+        console.error = error;
+    }
+});
+
 test("a name that left any other generated surface cannot ship as a patch", () => {
     for (const [file] of OTHER_SURFACES) {
         assert.equal(run({ version: "0.13.1", now: { [file]: "## names\nkept\n" } }), 1, file);
         assert.equal(run({ version: "0.13.1", now: { [file]: "## names\nkept\nold\nnew\n" } }), 0, file);
+    }
+});
+
+test("a member gained on an admin export is not the export lost, and one that goes is a break", () => {
+    const exports = members => ({ [EXPORTS_SURFACE]: `## @corabase/app\ninterface Translations { ${members} }\n` });
+    const release = members => run({ version: "0.13.1", before: exports("save, undo"), now: exports(members) });
+    assert.equal(release("save, saved_app_left, undo"), 0);
+    assert.equal(release("save"), 1);
+});
+
+test("a baseline from 0.39 on is compared as written, old scope names included", () => {
+    const { log, error } = console;
+    console.log = console.error = () => {};
+    const surface = "## @corabase/types\nconst MODULE_ALIASES { @rebasepro/app }\n";
+    const release = (from, before, now) => checkReleaseBump({
+        version: "0.44.0",
+        from,
+        readAtTag: file => file === SURFACE ? before : file === MANIFEST ? MANIFEST_TEXT : "## names\nkept\n",
+        readNow: file => file === SURFACE ? now : file === MANIFEST ? MANIFEST_TEXT : "## names\nkept\n",
+        templatePins: () => 0,
+        manifests: () => []
+    });
+    try {
+        assert.equal(release("v0.43.0", surface, surface), 0);
+        assert.equal(release("v0.43.0", surface, "## @corabase/types\n"), 1);
+        // Before the rename the packages themselves had the old scope.
+        assert.equal(release("v0.38.0", "## @rebasepro/types\nconst KEPT\n", "## @corabase/types\nconst KEPT\n"), 0);
+    } finally {
+        console.log = log;
+        console.error = error;
     }
 });

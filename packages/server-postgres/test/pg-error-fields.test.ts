@@ -49,6 +49,15 @@ describe("pg errors name the field, not the column", () => {
             expect(message).not.toContain("author_id");
         });
 
+        it("names the table as the API does, not as the database does", () => {
+            const stored = { ...posts, table: "blog_posts" };
+            const said = (table: string) =>
+                pgErrorToFriendlyMessage(err({ code: "23502", column: "author_id", table }), "posts", { table: stored }).message;
+            expect(said("blog_posts")).toBe('Missing required field: "authorId" in "posts" cannot be empty.');
+            // Another table, which a trigger wrote.
+            expect(said("audit")).toContain('in "audit"');
+        });
+
         it("falls back to the column when the collection is unknown", () => {
             const { message, violations } = pgErrorToFriendlyMessage(
                 err({ code: "23502", column: "author_id", table: "posts" }),

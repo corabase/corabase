@@ -55,6 +55,7 @@ import {
     isPooledPool,
     pooledTransactionSettings,
     searchPathList,
+    transactionSettingsConfig,
     transactionSettingsStatements
 } from "../src/connection";
 import { logger } from "@corabase/server";
@@ -70,6 +71,27 @@ function lastPool(): MockPoolInstance {
 beforeEach(() => {
     poolInstances.length = 0;
     jest.clearAllMocks();
+});
+
+describe("a connection string where the options go, as before 0.43", () => {
+    // It opened a pool on localhost, `pg`'s default without a connection string.
+    it.each([
+        ["createPostgresDatabaseConnection", createPostgresDatabaseConnection],
+        ["createDirectDatabaseConnection", createDirectDatabaseConnection],
+        ["createReadReplicaConnection", createReadReplicaConnection]
+    ])("%s refuses it, showing the call to write and not the password", (name, connect) => {
+        let refusal: unknown;
+        try {
+            Reflect.apply(connect, undefined, ["postgresql://user:s3cret@db.example.com:5432/mydb"]);
+        } catch (error) {
+            refusal = error;
+        }
+
+        expect(refusal).toBeInstanceOf(TypeError);
+        expect(String(refusal)).toContain(`${name}({ connectionString, schema, poolConfig })`);
+        expect(String(refusal)).not.toContain("s3cret");
+        expect(poolInstances).toHaveLength(0);
+    });
 });
 
 describe("createPostgresDatabaseConnection", () => {
@@ -362,6 +384,23 @@ describe("pinSearchPath", () => {
  */
 describe("a pooled pool", () => {
     const connStr = "postgresql://user:pass@pooler:6432/mydb";
+    /** How the values a transaction reads are spelled, whatever the database is set to. */
+    const FORMATS = [
+        "SET LOCAL DateStyle = 'ISO'",
+        "SET LOCAL IntervalStyle = 'postgres'",
+        "SET LOCAL bytea_output = 'hex'",
+        "SET LOCAL extra_float_digits = '1'"
+    ];
+
+    it("sets how values are spelled where it can: at connect, or in each transaction", () => {
+        createPostgresDatabaseConnection({ connectionString: connStr });
+        expect(lastPool().config.onConnect).toEqual(expect.any(Function));
+        const { pool } = createPostgresDatabaseConnection({ connectionString: connStr, poolConfig: { pooled: true } });
+        expect(lastPool().config).not.toHaveProperty("onConnect");
+        expect(transactionSettingsConfig(pooledTransactionSettings(pool)).slice(2)).toEqual([
+            ["DateStyle", "ISO"], ["IntervalStyle", "postgres"], ["bytea_output", "hex"], ["extra_float_digits", "1"]
+        ]);
+    });
 
     it("sends no statement_timeout and no search_path at connect", () => {
         const result = createPostgresDatabaseConnection({ connectionString: connStr, poolConfig: { pooled: true } });
@@ -378,8 +417,9 @@ describe("a pooled pool", () => {
         expect(isPooledPool(pool)).toBe(true);
         expect(pooledTransactionSettings(pool)).toEqual({ searchPath: "public", statementTimeoutMs: 12_000 });
         expect(transactionSettingsStatements(pooledTransactionSettings(pool))).toEqual([
-            "SET LOCAL search_path TO \"public\"",
-            "SET LOCAL statement_timeout = 12000"
+            "SET LOCAL search_path TO \"public\", \"pg_temp\"",
+            "SET LOCAL statement_timeout = 12000",
+            ...FORMATS
         ]);
     });
 
@@ -398,7 +438,7 @@ describe("a pooled pool", () => {
 
     it("sets no search_path when told to inherit the server's", () => {
         expect(transactionSettingsStatements({ searchPath: false, statementTimeoutMs: 1000 }))
-            .toEqual(["SET LOCAL statement_timeout = 1000"]);
+            .toEqual(["SET LOCAL statement_timeout = 1000", ...FORMATS]);
     });
 });
 

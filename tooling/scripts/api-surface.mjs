@@ -264,7 +264,14 @@ function kindOf(decl) {
     return ts.SyntaxKind[decl.kind];
 }
 
-export function extractSurface({ pkg, dts, mustHaveMembers = [] }) {
+/**
+ * `promised` is for a baseline of the 1.0 promise: a type tagged
+ * `@outsidePromise` is named in it and not described, and a member tagged so
+ * is left out. The runtime packages'
+ * holds every member, promised or not: their code is swapped under a deployed
+ * bundle, which breaks by either.
+ */
+export function extractSurface({ pkg, dts, mustHaveMembers = [], promised = false }) {
     const entry = path.join(ROOT, dts);
     if (!fs.existsSync(entry)) {
         throw new Error(
@@ -301,7 +308,9 @@ export function extractSurface({ pkg, dts, mustHaveMembers = [] }) {
         }
 
         const kind = kindOf(decl);
-        const members = memberNames(decl, resolved, { checker });
+        const outside = node => promised && ts.getJSDocTags(node).some(tag => tag.tagName.text === "outsidePromise");
+        const left = new Set((decl.members ?? []).filter(outside).map(member => member.name?.getText()));
+        const members = outside(decl) ? null : memberNames(decl, resolved, { checker })?.filter(member => !left.has(member));
         if (members && members.length) {
             lines.push(`${kind} ${name} { ${members.join(", ")} }`);
         } else {

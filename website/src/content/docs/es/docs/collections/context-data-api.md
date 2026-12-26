@@ -1,5 +1,5 @@
 ---
-sourceHash: 01f61888e06fe309
+sourceHash: 535254db455717e0
 title: La API context.data
 sidebar_label: API context.data
 description: Lee y escribe en otras tablas desde dentro de un hook de tabla con context.data — sus métodos, los privilegios con los que se ejecuta, la semántica de transacciones y la conexión que mantiene un hook.
@@ -163,9 +163,11 @@ Por lo tanto, la escritura desencadenante y todo lo que escribieron sus hooks se
 - Un hook mantiene abierta la transacción mientras se ejecuta, por lo que uno lento implica un bloqueo retenido y una conexión del pool ocupada — tanto en `beforeSave` y `beforeDelete` como en los hooks `after`. Consulta [Un hook mantiene una conexión](#un-hook-mantiene-una-conexión).
 - Una escritura de `context.data` también ejecuta los hooks de la tabla de destino, por lo que un `afterSave` que actualiza su propia fila se ejecuta de nuevo a sí mismo. Las escrituras anidadas con más de 16 niveles de profundidad se rechazan con **500 `CALLBACK_RECURSION`**, indicando el hook y la tabla, y toda la escritura se revierte. Haz que una escritura de este tipo sea condicional, tal como lo hace el ejemplo siguiente.
 
-Deja que un fallo lance una excepción cuando la escritura desencadenante no deba sobrevivir a él. Captúralo cuando deba sobrevivir, pero solo alrededor de una **escritura** de `context.data`: una creación, actualización o eliminación que la base de datos rechace (una infracción de clave única o foránea, un trigger) se deshace por sí sola, y el resto se confirma.
+Deja que un fallo lance una excepción cuando la escritura desencadenante no deba sobrevivir a él. Captúralo cuando deba sobrevivir, pero solo alrededor de una **escritura** de `context.data`: una creación, actualización o eliminación rechazada, por la base de datos (una infracción de clave única o foránea, un trigger) o por un hook de su propia tabla, se deshace por sí sola: su fila, su historial, sus trabajos, sus webhooks y sus eventos en tiempo real. El resto se confirma.
 
-Cualquier otra instrucción que falle en la transacción de la escritura —una búsqueda, la lectura que realiza una actualización o eliminación para encontrar su fila (un id que la columna clave no puede albergar), un encolado de trabajo que la base de datos haya rechazado— anula esa transacción en Postgres, y capturar el error en JavaScript no revierte eso. La escritura se rechaza con **500 `TRANSACTION_ABORTED`** y no se almacena nada, en lugar de responder con éxito ante una escritura que fue revertida. Deja que dicho fallo lance una excepción o comprueba la condición antes de ejecutar la instrucción.
+Las escrituras que un hook inicia juntas, como con `Promise.all`, se ejecutan una tras otra, y una que falla no deshace las demás. No hagas que una espere a otra: ninguna podría terminar, y tras un minuto la segunda se rechaza con **500 `WRITES_WAIT_FOR_EACH_OTHER`**.
+
+Cualquier otra instrucción que falle en la transacción de la escritura —una búsqueda, un encolado de trabajo que la base de datos haya rechazado— anula esa transacción en Postgres, y capturar el error en JavaScript no revierte eso. La escritura se rechaza con **500 `TRANSACTION_ABORTED`** y no se almacena nada, en lugar de responder con éxito ante una escritura que fue revertida. Cuando la base de datos no pudo aceptar la sentencia en absoluto (disco lleno, interbloqueo, tiempo agotado), la escritura responde ese 503 en su lugar. Deja que dicho fallo lance una excepción o comprueba la condición antes de ejecutar la instrucción.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

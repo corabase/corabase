@@ -140,6 +140,23 @@ export function isNotModified(
 }
 
 /**
+ * The request's `Range`, unless `If-Range` says the client holds the start of
+ * another version. The rest of this one would be joined to it, so such a
+ * request is served whole, as one without a range.
+ *
+ * RFC 9110 §13.1.5 asks for a strong validator there. The tag's is weak in form
+ * only (size and modification time), and it is compared as nginx compares its
+ * own: refusing it would make every resumed download start again.
+ */
+export function applicableRange(c: Context, validators: ObjectValidators): string | undefined {
+    const held = c.req.header("if-range")?.trim();
+    const current = !held || (/^(?:W\/)?"/.test(held)
+        ? weakMatch(held, validators.etag)
+        : Date.parse(held) === validators.lastModifiedMs);
+    return current ? c.req.header("range") : undefined;
+}
+
+/**
  * Put the validators and the cache policy on a response.
  *
  * Applied to the 304 as well as the 200: a 304 that omits them tells the client

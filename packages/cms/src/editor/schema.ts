@@ -1,4 +1,4 @@
-import { Schema, NodeSpec, MarkSpec } from "prosemirror-model";
+import { Schema, NodeSpec, MarkSpec, type Node } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
 
 const marks: { [key: string]: MarkSpec } = {
@@ -239,6 +239,46 @@ const nodes: { [key: string]: NodeSpec } = {
             }];
         }
     },
+    /** An image inside a line of text; `image` is one on its own. */
+    inline_image: {
+        inline: true,
+        group: "inline",
+        attrs: {
+            src: {},
+            alt: { default: null },
+            title: { default: null }
+        },
+        draggable: true,
+        parseDOM: [
+            {
+                // Before `image`, whose tag matches it too.
+                priority: 60,
+                tag: "img[src][data-inline-image]",
+                getAttrs(dom: HTMLElement | string) {
+                    if (typeof dom === "string") return false;
+                    return {
+                        src: dom.getAttribute("src"),
+                        title: dom.getAttribute("title"),
+                        alt: dom.getAttribute("alt")
+                    };
+                }
+            }
+        ],
+        toDOM(node) {
+            const {
+                src,
+                alt,
+                title
+            } = node.attrs;
+            return ["img", {
+                src,
+                alt,
+                title,
+                "data-inline-image": "",
+                class: "rounded-lg max-w-full !m-0"
+            }];
+        }
+    },
     bullet_list: {
         content: "list_item+",
         group: "block",
@@ -328,6 +368,15 @@ const nodes: { [key: string]: NodeSpec } = {
                 setDOMAttr(value: unknown, attrs: any) {
                     if (value && typeof value === "string") attrs.style = (attrs.style || "") + `background-color: ${value};`
                 }
+            },
+            align: {
+                default: null,
+                getFromDOM(dom: HTMLElement) {
+                    return /^(left|right|center)$/.exec(dom.style.textAlign)?.[0] ?? null;
+                },
+                setDOMAttr(value: unknown, attrs: { style?: string }) {
+                    if (typeof value === "string") attrs.style = `${attrs.style ?? ""}text-align: ${value};`;
+                }
             }
         }
     })
@@ -337,3 +386,8 @@ export const schema = new Schema({
     nodes,
     marks
 });
+
+/** Whether a node is an image, on its own or inside a line of text. */
+export function isImageNode(node: Node): boolean {
+    return node.type === schema.nodes.image || node.type === schema.nodes.inline_image;
+}

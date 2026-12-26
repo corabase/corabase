@@ -8,7 +8,7 @@ export const playlist = defineTable("playlist", {
         name: col.varchar({ length: 120 })
     },
     relations: {
-        track: rel.manyToMany(() => track)
+        track: rel.manyToMany(() => track, { onDelete: "no action" })
     },
     rls: "admin-only"
 });

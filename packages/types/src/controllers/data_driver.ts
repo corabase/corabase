@@ -1,5 +1,5 @@
 import { CorabaseApiError } from "../errors";
-import type { EntityStatus } from "../types/entities";
+import type { RowStatus } from "../types/entities";
 import type { FilterValues } from "../types/filter-operators";
 import type { OrderByTuple } from "../types/filter-operators";
 import type { CorabaseCallContext } from "../call_context";
@@ -269,7 +269,7 @@ export interface SaveProps<M extends Record<string, unknown> = Record<string, un
     values: Partial<M>;
     id?: string | number; // can be empty for new entities
     previousValues?: Partial<M>;
-    status: EntityStatus;
+    status: RowStatus;
     /**
      * Write the row with INSERT ... ON CONFLICT DO UPDATE on the primary key
      * instead of choosing between insert and update up front.
@@ -312,6 +312,8 @@ export interface SaveProps<M extends Record<string, unknown> = Record<string, un
      * caller's row-level security allows is then made even when it hides the new
      * row from them, and is answered with the row's key columns alone. Ignored
      * on an update and an upsert, which address a row the caller can read.
+     * `true` where the caller has no way to ask for less (an MCP tool): the
+     * refusal of a row they may not read back then does not suggest it.
      */
     returning?: boolean;
 }
@@ -334,6 +336,15 @@ export interface RowPrecondition {
      * plain existence check does not need it and does not pay for it.
      */
     lock?: boolean;
+    /**
+     * {@link check} asks only whether the row is there, and the caller asks
+     * again itself when the write fails. A driver that needs the row for
+     * nothing else may then skip the read and the check: its write matches
+     * nothing, and fails, where the row is not there.
+     *
+     * @outsidePromise Between the REST routes and the driver.
+     */
+    onlyPresence?: boolean;
     /**
      * Judge the row as this caller reads it at the address written (their
      * policies, their `beforeQuery`, the trash hidden unless the write is a
@@ -485,6 +496,17 @@ export interface UpdateRelationPivotProps {
 }
 
 /**
+ * One statement a write's outcome is recorded with, `$1…` for its values.
+ * See {@link DataDriver.recordingOutcome}.
+ *
+ * Shared between Corabase packages; apps do not import it.
+ */
+export interface OutcomeStatement {
+    sql: string;
+    params: unknown[];
+}
+
+/**
  * One operation of a {@link DataDriver.batchWrite}.
  *
  * `path` rather than a slug, because a batch entry addresses rows exactly as
@@ -528,6 +550,29 @@ export type FilterCombinationValidProps = {
     sortBy?: [string, "asc" | "desc"];
 };
 
+/** What {@link DataDriver.scanOtherTables} reads, and hands its rows to. */
+export interface OtherTablesScan {
+    /** The slugs of the tables the caller reads itself, left out here. */
+    except: readonly string[];
+    /** Leave row history out too: the caller reads it itself. */
+    exceptHistory?: boolean;
+    /** Rows per page. */
+    pageSize?: number;
+    /**
+     * Called with each page: a row is the list of its values, those of types
+     * that hold no text (numbers, dates, bytes) left out. What it throws ends
+     * the scan and is thrown on.
+     */
+    visit: (table: string, rows: readonly unknown[][]) => Promise<void>;
+}
+
+/** What {@link DataDriver.scanOtherTables} read, as `schema.table`. */
+export interface OtherTablesScanned {
+    scanned: string[];
+    /** The tables it could not read, or not all of. */
+    unscanned: { table: string; reason: string }[];
+}
+
 /** Options of {@link DataDriver.sql}. */
 export interface CallerSqlOptions {
     /** The statement's values, referenced as `$1`, `$2`, … in the query text. */
@@ -537,6 +582,24 @@ export interface CallerSqlOptions {
      * read-only, and an `INSERT`, `UPDATE` or `DELETE` fails with `25006`.
      */
     write?: boolean;
+    /**
+     * Answer values as `/api/data` spells them, for a result served as JSON:
+     * a `numeric` as a number, and an array of numbers or dates as an array,
+     * each item as a column of its type. A number is the nearest double, so
+     * digits past the seventeenth are lost. Off by default: a `numeric` stays
+     * the text Postgres sent, with every digit.
+     */
+    apiValues?: boolean;
+    /**
+     * What the rows are, for a statement whose columns the database gives no
+     * origin, as those of a function's result: whole rows of this table or
+     * view, or `null` for rows of a type of their own. Rows of a declared
+     * table come back with the columns it serves this caller, and the
+     * statement is refused, before it runs, for one the server withholds.
+     * Absent, each column is judged by the origin the database gives it.
+     * @outsidePromise Between the RPC routes and the driver.
+     */
+    rowsOf?: { schema: string; name: string } | null;
 }
 
 /**
@@ -550,17 +613,23 @@ export interface CallerSqlOptions {
  * For *consuming* data in application code, use `client.data` /
  * `context.data` instead — this interface is only for providing it.
  *
+ * A function or a hook handed a driver can rely on `fetchCollection`,
+ * `fetchOne`, `save` and `admin`. The other members are between the server
+ * and its driver, and any release may change them.
+ *
  * @group Datasource
  */
 export interface DataDriver {
 
     /**
      * Key that identifies this driver
+     * @outsidePromise Between the server and its driver.
      */
     key?: string;
 
     /**
      * If the driver has been initialised
+     * @outsidePromise Between the server and its driver.
      */
     initialised?: boolean;
 
@@ -576,6 +645,7 @@ export interface DataDriver {
      * `fetchCollection` will be used instead, with no real time updates.
      * @param props
      * @return Function to cancel subscription
+     * @outsidePromise Between the server and its driver.
      */
     listenCollection?<M extends Record<string, unknown> = Record<string, unknown>>(props: ListenCollectionProps<M>): () => void;
 
@@ -589,6 +659,7 @@ export interface DataDriver {
      * Get realtime updates on one row.
      * @param props
      * @return Function to cancel subscription
+     * @outsidePromise Between the server and its driver.
      */
     listenOne?<M extends Record<string, unknown> = Record<string, unknown>>(props: ListenOneProps<M>): () => void;
 
@@ -615,6 +686,7 @@ export interface DataDriver {
      *
      * @param onExternalChange call with a changed collection's path
      * @return stop calling `onExternalChange`
+     * @outsidePromise Between the server and its driver.
      */
     subscribeToExternalChanges?(onExternalChange: (path: string) => void): () => void;
 
@@ -635,6 +707,7 @@ export interface DataDriver {
      *
      * Optional: drivers that cannot do this leave it undefined and callers fall
      * back to `save` per row.
+     * @outsidePromise Between the server and its driver.
      */
     saveMany?<M extends Record<string, unknown> = Record<string, unknown>>(props: SaveManyProps<M>): Promise<Record<string, unknown>[]>;
 
@@ -646,6 +719,7 @@ export interface DataDriver {
      * `BULK_UNSUPPORTED` rather than silently falling back to a loop of single
      * writes, which would be neither atomic nor one round trip — the two things
      * a caller reaches for a batch to get.
+     * @outsidePromise Between the server and its driver.
      */
     updateMany?<M extends Record<string, unknown> = Record<string, unknown>>(props: UpdateManyProps<M>): Promise<Record<string, unknown>[]>;
 
@@ -657,6 +731,7 @@ export interface DataDriver {
      * error, and is how a compare-and-set reports that it lost.
      *
      * Optional: a driver that cannot do it atomically leaves it undefined.
+     * @outsidePromise Between the server and its driver.
      */
     updateWhere?<M extends Record<string, unknown> = Record<string, unknown>>(props: UpdateWhereProps<M>): Promise<Record<string, unknown>[]>;
 
@@ -664,6 +739,7 @@ export interface DataDriver {
      * Delete every row a filter matches, under the same rules as
      * {@link updateWhere}. Resolves to how many rows went; none is not an
      * error.
+     * @outsidePromise Between the server and its driver.
      */
     deleteWhere?<M extends Record<string, unknown> = Record<string, unknown>>(props: DeleteWhereProps<M>): Promise<number>;
 
@@ -671,6 +747,7 @@ export interface DataDriver {
      * Recompute the rows of a collection that serves a materialized view —
      * see `SDKTableClient.refresh`. Optional: only a driver with views
      * has one.
+     * @outsidePromise Between the server and its driver.
      */
     refreshView?(path: string, options?: { concurrently?: boolean }): Promise<void>;
 
@@ -710,12 +787,20 @@ export interface DataDriver {
      * browser against Firestore's own semantics rather than behind
      * `corabase.data`, and that exception is stated here rather than left to be
      * discovered.
+     * @outsidePromise Between the server and its driver.
      */
     delete<M extends Record<string, unknown> = Record<string, unknown>>(props: DeleteProps<M>): Promise<void>;
 
     /**
-     * Delete all entities from a collection.
-     * @param path Collection path
+     * Empty the table a path ends in: one statement, for the rows the driver's
+     * role may delete. The table's hooks do not run, its soft delete is not
+     * applied, no history is recorded, and a path through a relation
+     * (`authors/1/posts`) empties the whole related table.
+     *
+     * @deprecated Use {@link deleteWhere} with a filter every row matches —
+     * `deleteWhere({ path, filter: { id: ["is-not-null", null] } })` — which
+     * does all of that. Will be removed in a future release.
+     * @outsidePromise Between the server and its driver.
      */
     deleteAll?(path: string): Promise<void>;
 
@@ -731,6 +816,7 @@ export interface DataDriver {
      * Optional. A driver whose junctions carry nothing but the two keys leaves
      * it undefined, and the REST layer answers `RELATION_PIVOT_UNSUPPORTED`
      * rather than pretending the write landed.
+     * @outsidePromise Between the server and its driver.
      */
     updateRelationPivot?(props: UpdateRelationPivotProps): Promise<void>;
 
@@ -738,6 +824,7 @@ export interface DataDriver {
      * Delete many rows in one transaction, addressed by id.
      *
      * Ids; a filter is {@link deleteWhere}. Optional, as `saveMany` is.
+     * @outsidePromise Between the server and its driver.
      */
     deleteMany?<M extends Record<string, unknown> = Record<string, unknown>>(props: DeleteManyProps<M>): Promise<void>;
 
@@ -764,10 +851,34 @@ export interface DataDriver {
      * atomic must not pretend to. The REST layer answers `BATCH_UNSUPPORTED`
      * rather than falling back to a loop, which would be the non-atomic
      * sequence the caller reached for this to avoid.
+     * @outsidePromise Between the server and its driver.
      */
     batchWrite?<M extends Record<string, unknown> = Record<string, unknown>>(
         props: BatchWriteProps<M>
     ): Promise<(Record<string, unknown> | null)[]>;
+
+    /**
+     * This driver, for one write whose outcome is recorded by the transaction
+     * that makes it: the first write transaction the returned driver opens
+     * asks `record` for a statement once its work is done, and runs it, as the
+     * connection's owner, right before the `COMMIT`. Both are stored or
+     * neither is, which is what lets a write be recognised when its answer
+     * was lost.
+     *
+     * `record` is handed what the write resolves to. It returns the statements
+     * to try, in order: a later one runs only when the database refused the
+     * value the one before it stores (too large, not representable). When the
+     * last fails, so does the write.
+     *
+     * `keptBy` is the driver whose database the statements are for. One
+     * transaction covers one database, so the answer is `undefined` when this
+     * driver writes to another. That, or a driver without this method, leaves
+     * the caller to record the outcome after the write.
+     *
+     * Shared between Corabase packages; apps do not call it.
+     * @outsidePromise Between the server and its driver.
+     */
+    recordingOutcome?(keptBy: DataDriver, record: (result: unknown) => OutcomeStatement[]): DataDriver | undefined;
 
     /**
      * Check if the given property is unique in the given collection
@@ -776,6 +887,7 @@ export interface DataDriver {
      * @param value
      * @param id
      * @return `true` if there are no other fields besides the given entity
+     * @outsidePromise Between the server and its driver.
      */
     checkUniqueField(
         path: string,
@@ -786,6 +898,7 @@ export interface DataDriver {
 
     /**
      * Count the number of entities in a collection
+     * @outsidePromise Between the server and its driver.
      */
     count?<M extends Record<string, unknown> = Record<string, unknown>>(props: FetchCollectionProps<M>): Promise<number>;
 
@@ -802,6 +915,7 @@ export interface DataDriver {
      * `ETag` the row the body was rendered from.
      *
      * Optional: a driver without it is called directly, read by read.
+     * @outsidePromise Between the server and its driver.
      */
     readTogether?<T>(work: (driver: DataDriver) => Promise<T>): Promise<T>;
 
@@ -823,6 +937,7 @@ export interface DataDriver {
      * Optional: an engine without row-level security has none. On the
      * server's own (unscoped) driver it is absent too — that one's raw SQL is
      * `admin.executeSql`, which runs as the owner.
+     * @outsidePromise Between the server and its driver.
      */
     sql?(query: string, options?: CallerSqlOptions): Promise<Record<string, unknown>[]>;
 
@@ -841,12 +956,25 @@ export interface DataDriver {
      * Optional. A sweep reads a collection without read hooks through
      * `fetchCollection`, and refuses one with read hooks whose driver lacks
      * this, rather than trust what the hooks let through.
+     * @outsidePromise Between the server and its driver.
      */
     scanStoredRows?(props: {
         path: string;
         /** Rows per page. */
         pageSize?: number;
     }): AsyncIterable<Record<string, unknown>[]>;
+
+    /**
+     * Every row of every other table in this driver's database, as stored: a
+     * many-to-many's junction, a table no `defineTable` declares, and the
+     * tables Corabase keeps for itself.
+     *
+     * The other half of `scanStoredRows`, for the same whole-store sweeps: a
+     * file named only in a junction's pivot column is in use. A driver without
+     * it has tables a sweep cannot read, and the sweep then keeps every file.
+     * @outsidePromise Between the server and its driver.
+     */
+    scanOtherTables?(props: OtherTablesScan): Promise<OtherTablesScanned>;
 
     /**
      * Rows of a table this caller did not read through the driver, served as a
@@ -867,26 +995,32 @@ export interface DataDriver {
      *
      * Optional. A server door that serves stored rows refuses to serve them
      * through a driver without it, rather than serve them unmasked.
+     * @outsidePromise Between the server and its driver.
      */
     serveStoredRows?(path: string, rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]>;
 
     /**
      * Check if the given filter combination is valid
      * @param props
+     * @outsidePromise Between the server and its driver.
      */
     isFilterCombinationValid?(props: FilterCombinationValidProps): boolean;
 
     /**
      * Get the object to generate the current time in the driver
+     * @outsidePromise Between the server and its driver.
      */
     currentTime?: () => unknown;
 
+    /** @outsidePromise Between the server and its driver. */
     delegateToCMSModel?: (data: unknown) => unknown;
 
+    /** @outsidePromise Between the server and its driver. */
     cmsToDelegateModel?: (data: unknown) => unknown;
 
     /**
      * Flag to indicate if the driver has requested the initialization of the text search index
+     * @outsidePromise Between the server and its driver.
      */
     needsInitTextSearch?: boolean;
 
@@ -896,6 +1030,7 @@ export interface DataDriver {
      * Optional REST-optimised fetch service. When present, the REST API
      * generator uses these methods instead of the generic `fetchOne` /
      * `fetchCollection` pipeline, enabling include-aware eager-loading.
+     * @outsidePromise Between the server and its driver.
      */
     restFetchService?: RestFetchService;
 
@@ -905,6 +1040,7 @@ export interface DataDriver {
      * {@link DeleteProps.precondition} on it there. A caller may then leave its
      * own read of the row out. A driver without it ignores the precondition,
      * so a caller must read the row itself.
+     * @outsidePromise Between the server and its driver.
      */
     readonly checksRowPreconditions?: boolean;
 

@@ -1,12 +1,13 @@
 import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
 
 import type { FieldProps } from "@corabase/cms-types";
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useId } from "react";
 
 import { RowReference, AdminRow } from "@corabase/cms-types";
 import { ErrorView } from "@corabase/app";
 import { ReadOnlyFieldBinding } from "./ReadOnlyFieldBinding";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { EntityPreviewContainer } from "../../components/EntityPreviewBinding";
 import { ReferencePreview } from "../../preview";
@@ -40,7 +41,6 @@ function ReferenceFieldBindingInternal({
     setValue,
     error,
     showError,
-    isSubmitting,
     disabled,
     minimalistView,
     touched,
@@ -50,6 +50,8 @@ function ReferenceFieldBindingInternal({
     hideLabel,
     size = "medium"
 }: FieldProps<ReferenceProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
     if (!property.path) {
         throw new Error("Property path is required for ReferenceFieldBinding");
     }
@@ -87,7 +89,7 @@ function ReferenceFieldBindingInternal({
 
     const onEntryClick = (e: React.SyntheticEvent) => {
         e.preventDefault();
-        if (disabled || isSubmitting) return;
+        if (disabled) return;
         referenceDialogController.open();
     };
 
@@ -101,16 +103,16 @@ function ReferenceFieldBindingInternal({
                 className={"h-8 text-text-secondary dark:text-text-secondary-dark ml-3.5"}/>}
 
             {!collection && <ErrorView
-                error={"The specified collection does not exist. Check console"}/>}
+                error={t("collection_does_not_exist")}/>}
 
-            {collection && <>
+            {collection && <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
 
                 {refValue && <ReferencePreview
                     disabled={!property.path}
                     previewProperties={property.admin?.previewProperties}
                     hover={!disabled}
                     size={size}
-                    onClick={disabled || isSubmitting ? undefined : onEntryClick}
+                    onClick={disabled ? undefined : onEntryClick}
                     reference={refValue}
                     includeRowLink={property.admin?.includeRowLink}
                     includeId={property.admin?.includeId}
@@ -118,19 +120,20 @@ function ReferenceFieldBindingInternal({
 
                 {!refValue && <div className="justify-center text-left">
                     <EntityPreviewContainer className={cls("px-6 h-12 text-sm font-medium flex items-center gap-6",
-                        disabled || isSubmitting
+                        disabled
                             ? "text-surface-accent-500"
                             : "cursor-pointer text-surface-accent-700 dark:text-surface-accent-300 hover:bg-surface-hover group-hover:bg-surface-hover")}
-                        onClick={disabled || isSubmitting ? undefined : onEntryClick}
+                        onClick={disabled ? undefined : onEntryClick}
                         size={"medium"}>
                         <IconForView collectionOrView={collection}
                             className={"text-surface-300 dark:text-surface-600"}/>
                         {t("edit_name", { name: property.name ?? propertyKey }).toUpperCase()}
                     </EntityPreviewContainer>
                 </div>}
-            </>}
+            </FieldGroup>}
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}

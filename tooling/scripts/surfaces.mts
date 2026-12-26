@@ -12,10 +12,14 @@
  * `contracts/surfaces/<name>.txt`:
  *
  *   - `http`        routes, query parameters and operators, API error codes
- *   - `wire`        headers, cookies, socket frames, database names
+ *   - `wire`        headers, cookies, socket frames, database names, webhook deliveries
  *   - `cli`         commands, flags, `--json` error codes, exit codes
  *   - `config`      `corabase.json` key paths, from its published schema
  *   - `env`         every environment variable the shipped code reads
+ *   - `sdk`         the client an app holds: every member reachable from what
+ *                   `@corabase/client` exports, with parameters and answers
+ *   - `authoring`   the same for backend code: `corabase`, what a function, a
+ *                   hook, a cron or a job is handed, and the schema builders
  *   - `deprecated`  `@deprecated` aliases TypeScript cannot see: must stay empty
  *   - `exports`     `cms`, `app`, `ui`, `studio`, `server-postgres`, read from
  *                   the built `.d.ts` (`--exports`, after the build)
@@ -45,14 +49,17 @@ import { RESERVED_QUERY_KEYS } from "../../packages/common/src/data/filter-diale
 import * as types from "../../packages/types/src/index";
 import { REST_TO_CANONICAL } from "../../packages/types/src/types/filter-operators";
 import { extractSurface, staleDistMessage, staleTargets } from "./api-surface.mjs";
+import { classify } from "./check-api-surface.mjs";
 import { collectRoutes } from "./docs-verify/check-endpoint-index.mjs";
 import { collectErrorCodes } from "./docs-verify/check-error-codes.mjs";
 import { ENV_REGISTRY, FOREIGN_ENV_NAMES } from "./env-registry.mjs";
+import { RECORDED_SURFACES, recordedFile } from "./recorded-surface.mjs";
 import {
-    braced, cliFlags, codeEnvNames, compareSurface, configKeyPaths, decide, deprecatedReexports, docsEnvNames, envRegistryProblems,
-    markDeprecatedShortFlag, mustBeEmptyViolations, queryParamNames, renderSurface, sourceFiles, stripComments
+    braced, cliFlags, codeEnvNames, compareSurface, configKeyPaths, cookieNames, decide, deprecatedReexports, docsEnvNames, envRegistryProblems,
+    markDeprecatedShortFlag, mustBeEmptyViolations, queryParamNames, parseSurface, renderSurface, sourceFiles, stripComments
 } from "./surfaces-lib.mjs";
 import type { EnvEntry } from "./surfaces-lib.mjs";
+import { readTypeSurface, sourceProgram, surfaceFiles } from "./type-surface.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const OUT = path.join(ROOT, "contracts", "surfaces");
@@ -87,7 +94,11 @@ function nonEmpty(surface: string, section: string, lines: string[]): string[] {
 // ── http ────────────────────────────────────────────────────────────────────
 
 function collectHttp(): Section[] {
-    const { routeSpecs } = collectRoutes(ROOT) as { routeSpecs: { method: string; path: string }[] };
+    const { routeSpecs, findings } = collectRoutes(ROOT) as { routeSpecs: { method: string; path: string }[]; findings: { kind: string; message: string }[] };
+    // A route the scan cannot place is one no baseline would hold. One it knew
+    // and that is gone shows below, as the removal it is.
+    const unread = findings.filter(finding => finding.kind !== "gone");
+    if (unread.length > 0) throw new Error(`the route scan does not cover the server:\n  ${unread.map(finding => finding.message).join("\n  ")}`);
     const routes = routeSpecs.map(r => `${r.method} ${r.path}`);
     // The names a listing skips as filters, and every name a data-API route
     // file reads off the request itself (`?on_conflict=` is no filter's
@@ -124,10 +135,11 @@ lines: nonEmpty("http", "errors", errors) }
 const legacy = (name: string) => /^(x-rebase-|__rb_|rebase_|rebase$|REBASE_)/.test(name) ? `${name} (legacy)` : name;
 
 /**
- * `x-` headers that belong to someone else: a proxy's, or a vendor API this
- * code calls. Every other `x-` literal is one Corabase sends or reads.
+ * `x-` headers that belong to someone else: a proxy's, a vendor API this code
+ * calls, or a browser's own (`x-dns-prefetch-control`, a `<meta http-equiv>` in
+ * a saved app's frame). Every other `x-` literal is one Corabase sends or reads.
  */
-const FOREIGN_HEADER = /^x-(forwarded-|real-ip$|amz-|github-)/;
+const FOREIGN_HEADER = /^x-(forwarded-|real-ip$|amz-|github-|dns-prefetch-control$)/;
 
 function collectWire(): Section[] {
     const headers = new Set<string>();
@@ -142,7 +154,7 @@ function collectWire(): Section[] {
         for (const file of sourceFiles(path.join(ROOT, "packages", pkg, "src"))) {
             const text = stripComments(fs.readFileSync(file, "utf8"));
             for (const m of text.matchAll(/["'`](x-[a-z0-9-]*[a-z0-9])["'`]/g)) if (!FOREIGN_HEADER.test(m[1])) headers.add(m[1]);
-            for (const m of text.matchAll(/["'`](__(?:rb|cora|corabase)_[a-z0-9_]+)["'`]/g)) cookies.add(m[1]);
+            for (const name of cookieNames(text)) cookies.add(name);
             // Credentials already handed out start with it, and their readers
             // tell a key from a token by it.
             for (const m of text.matchAll(/["'`](rk_[a-z]*_?)["'`$]/g)) keyPrefixes.add(m[1]);
@@ -162,6 +174,12 @@ function collectWire(): Section[] {
     for (const m of frames.matchAll(/extends WebSocketMessage\s*\{\s*type:\s*([^;]+);/g)) {
         for (const literal of m[1].matchAll(/"([A-Za-z_]+)"/g)) outbound.add(literal[1]);
     }
+    // What a receiver reads and verifies. Its code is another company's, so a
+    // name that goes is noticed by nobody here.
+    const deliveries = stripComments(read("packages/server/src/services/webhook-service.ts"));
+    const delivered = new Set([...deliveries.matchAll(/["'`](X-Webhook-[A-Za-z]+)["'`]/g)].map(m => m[1]));
+    const body = /\bpayload:\s*\{([^{}]*)\}/.exec(deliveries)?.[1] ?? "";
+    for (const m of body.matchAll(/^\s*([a-z_]+)\s*[:,]/gm)) delivered.add(`body.${m[1]}`);
     return [
         { name: "headers",
 lines: nonEmpty("wire", "headers", [...headers].map(legacy)) },
@@ -175,6 +193,8 @@ lines: nonEmpty("wire", "socket frames out", [...outbound]) },
 lines: nonEmpty("wire", "database names", [...database].map(legacy)) },
         { name: "SQL functions",
 lines: nonEmpty("wire", "SQL functions", [...sqlFunctions]) },
+        { name: "webhook delivery",
+lines: nonEmpty("wire", "webhook delivery", [...delivered]) },
         { name: "API key prefixes",
 lines: nonEmpty("wire", "API key prefixes", [...keyPrefixes]) }
     ];
@@ -358,9 +378,32 @@ function exportTargets(): { pkg: string; dts: string }[] {
 function collectExports(): Section[] {
     return exportTargets().map(target => ({
         name: target.pkg,
-        lines: nonEmpty("exports", target.pkg, String(extractSurface(target)).split("\n").filter(line => line.trim() && !line.startsWith("#")))
+        lines: nonEmpty("exports", target.pkg, String(extractSurface({ ...target, promised: true })).split("\n").filter(line => line.trim() && !line.startsWith("#")))
     }));
 }
+
+// ── the client and the backend, through their types ─────────────────────────
+
+let typeProgram: ReturnType<typeof sourceProgram> | undefined;
+
+function collectTypes(name: "sdk" | "authoring"): Section[] {
+    typeProgram ??= sourceProgram(ROOT, surfaceFiles(ROOT));
+    const { entryPoints, types: reached } = readTypeSurface(typeProgram, ROOT, name);
+    return [
+        { name: "entry points", lines: nonEmpty(name, "entry points", entryPoints) },
+        { name: "types", lines: nonEmpty(name, "types", reached) }
+    ];
+}
+
+/** How a line of `sdk` and `authoring` is read. */
+const TYPE_LINES = `
+\`X.key?: T\` is a member, \`X.method(a: A, b?: B): R\` a call, one line for each
+overload. \`X | T\` is one alternative of a union, \`X = …\` a type only its own
+text describes. \`{…}\` is an object with no name, its members on the lines
+below under the path to it: \`X.method(options).key\` for a parameter's,
+\`X.method().key\` for the answer's. \`X requires a, b\` is what a caller has to
+pass, so an option that becomes compulsory changes that line. \`@package/file\`
+tells apart two types of one name.`;
 
 // ── runtime exports (built) ─────────────────────────────────────────────────
 
@@ -396,16 +439,19 @@ const SURFACES: Surface[] = [
         collect: collectHttp,
         title: "HTTP surface: routes, query grammar, error codes.",
         intro: `
-Routes are every route the server registers (the scan \`check:endpoint-index\`
-uses); a data-driven family (a table's CRUD, a project's functions) is one
-line. Query is the reserved parameters and the filter operators. Errors are the
-API error codes with every status each is raised with.`
+Routes are every route the server registers, those behind an option included
+(the scan the endpoint index is checked with), held to a booted server's by
+packages/server-postgres/test/surface-routes.test.ts. A name a project chooses
+(a table, a function, an RPC) is a parameter, and \`*\` is the rest of the path:
+/api/data/:parent/:parentId/* is every nested path. Query is the reserved
+parameters and the filter operators. Errors are the API error codes with every
+status each is raised with.`
     },
     {
         name: "wire",
         enforced: true,
         collect: collectWire,
-        title: "Wire names: headers, cookies, socket frames, database names.",
+        title: "Wire names: headers, cookies, socket frames, database names, webhook deliveries.",
         intro: `
 Names a deployed client, proxy or database already holds. (legacy) marks a
 pre-Corabase spelling that is still written or read.`
@@ -440,6 +486,31 @@ every name the code reads (each package's src and the runtime image's
 entrypoint) and every name the docs set. Public is what the docs mention and
 holds through 1.x; internal is undocumented. → names the variable an older
 spelling is an alias of; (legacy) is a REBASE_ name.`
+    },
+    {
+        name: "sdk",
+        enforced: true,
+        collect: () => collectTypes("sdk"),
+        title: "The client SDK: every member reachable from what @corabase/client exports.",
+        intro: `
+\`client\` is what createCorabaseClient answers. Read from the source with the
+compiler, and held to a real client object by
+packages/client/test/surface-sdk.test.ts. The admin plane (users, keys, backups,
+schema, cron) is outside the 1.0 promise (docs/compatibility.md) and is here so
+that a change to it is a decision too.
+${TYPE_LINES.trim()}`
+    },
+    {
+        name: "authoring",
+        enforced: true,
+        collect: () => collectTypes("authoring"),
+        title: "Backend code: corabase, and what a function, a hook, a cron or a job is handed.",
+        intro: `
+Every member reachable from @corabase/server/functions, @corabase/server/schema
+and the frozen names of @corabase/server, through the callbacks and options they
+take. The driver contract is reached as well: it is outside the 1.0 promise, and
+a deployed bundle's driver still meets the image's server through it.
+${TYPE_LINES.trim()}`
     },
     {
         name: "deprecated",
@@ -479,6 +550,15 @@ stops it from booting.`
 ];
 
 // ── run ─────────────────────────────────────────────────────────────────────
+
+/**
+ * {@link compareSurface} for a surface written `kind Name { members }`: a member
+ * gained is an addition, not the loss of the line it was on.
+ */
+function compareMembers(baseline: string | null, text: string): { removed: string[]; added: string[] } {
+    const { removed, changed, added } = classify(baseline ?? "", text);
+    return { removed: [...removed, ...changed], added };
+}
 
 const args = process.argv.slice(2);
 const write = args.includes("--write");
@@ -535,12 +615,15 @@ sections });
         console.log(`✗ ${surface.name}: ${rel(file)} does not exist, so nothing holds this surface. Restore it, or bank a new one with \`pnpm write:surfaces\`.`);
         continue;
     }
-    const diff = compareSurface(baseline, text);
+    const diff = surface.name === "exports" ? compareMembers(baseline, text) : compareSurface(baseline, text);
     const verdict = decide(diff, { enforced: surface.enforced,
 ci,
 write,
 strict });
     const mode = surface.enforced ? "enforced" : "report";
+    // A line here is a whole signature, so a new optional argument changes one
+    // too: the line that replaced it is what says whether a caller breaks.
+    const signatures = surface.name === "sdk" || surface.name === "authoring";
     const lines = text.split("\n").filter(l => l && !l.startsWith("#") && !l.startsWith("## ")).length;
 
     if (!diff.removed.length && !diff.added.length) {
@@ -551,8 +634,8 @@ strict });
     console.log(`${verdict.fail ? "✗" : "•"} ${surface.name}: ${lines} lines, ${diff.removed.length} removed or changed, ${diff.added.length} added (${mode})`);
     for (const key of diff.removed.slice(0, SHOW)) console.log(`    - ${key}`);
     if (diff.removed.length > SHOW) console.log(`    … and ${diff.removed.length - SHOW} more removed`);
-    for (const key of diff.added.slice(0, verdict.fail ? 0 : 10)) console.log(`    + ${key}`);
-    if (!verdict.fail && diff.added.length > 10) console.log(`    … and ${diff.added.length - 10} more added`);
+    for (const key of diff.added.slice(0, verdict.fail && !signatures ? 0 : 10)) console.log(`    + ${key}`);
+    if ((!verdict.fail || signatures) && diff.added.length > 10) console.log(`    … and ${diff.added.length - 10} more added`);
 
     if (verdict.bank) {
         fs.writeFileSync(file, text);
@@ -564,7 +647,15 @@ strict });
     }
     if (verdict.fail) {
         failed = true;
-        console.log(`    ${surface.name} is enforced: a removal is a break. Put it back, or bank it on purpose with \`pnpm write:surfaces\`.`);
+        console.log(`    ${surface.name} is enforced: ${signatures ? "a line gone is a break, and one replaced is a break unless every call that compiled still does" : "a removal is a break"}. Put it back, or bank it on purpose with \`pnpm write:surfaces\`.`);
     }
+}
+// The surfaces only a running server shows are compared by the tests that record
+// them. That their baselines are there needs no server, and is said here too.
+for (const name of wantSource ? Object.keys(RECORDED_SURFACES) : []) {
+    const baseline = path.join(ROOT, recordedFile(name));
+    if (fs.existsSync(baseline) && parseSurface(fs.readFileSync(baseline, "utf8")).size > 0) continue;
+    failed = true;
+    console.log(`✗ ${name}: ${recordedFile(name)} is missing or empty, so nothing holds this surface. Restore it, or record it with \`pnpm write:surfaces:recorded\`.`);
 }
 process.exit(failed ? 1 : 0);

@@ -17,6 +17,20 @@ async function handled(err: unknown, method = "GET", path = "/test"): Promise<{ 
     return { status: res.status, body: await res.json() };
 }
 
+describe("an error whose status is not one of an error", () => {
+    // What a provider's SDK throws when it could not read a 200, or never got
+    // an answer: the number is the provider's, not one to answer with.
+    it.each([200, 204, 302, 0, 42, 999, 404.5, NaN])("answers 500 for statusCode %s", async (statusCode) => {
+        const { status, body } = await handled(Object.assign(new Error("provider"), { statusCode }));
+        expect(status).toBe(500);
+        expect(body).toMatchObject({ error: { code: "INTERNAL_ERROR" } });
+    });
+
+    it.each([400, 404, 499, 503, 599])("keeps %s", async (statusCode) => {
+        expect((await handled(Object.assign(new Error("x"), { statusCode }))).status).toBe(statusCode);
+    });
+});
+
 // ── ApiError class ────────────────────────────────────────────────────────
 describe("ApiError", () => {
     describe("constructor", () => {

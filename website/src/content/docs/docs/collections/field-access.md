@@ -289,6 +289,20 @@ Reads through `corabase.dataAsAdmin` hold the `admin` role, so a role rule does 
 hide anything from them. `[]` still does — including from `dataAsAdmin`. Use
 [`corabase.sql()`](/docs/backend/custom-functions) if you need the raw column.
 
+## Columns in your own SQL
+
+`.private()` and `.access({ read })` hold for a table's own columns. SQL run as the caller, with
+`getSql(c)`, still returns the value when it comes through a view, a function, a `UNION`, a cast
+or a whole-row reference (`SELECT t FROM t`). Leave the column out of the view or the function.
+
+If no query of a caller may reach the value, keep it in a table of its own with
+`rls: "admin-only"`, and create views over that table `WITH (security_invoker = true)`: an
+ordinary view reads as its owner and skips the rules. Do not revoke the column from
+`cora_user`. The API needs it, and Corabase grants it again.
+
+An [RPC](/docs/backend/rpc/#what-it-answers) that returns a row of a table is held to the
+table's rules.
+
 ## Validation
 
 `.access()` on a column, and `access` on a relation, throw when the module

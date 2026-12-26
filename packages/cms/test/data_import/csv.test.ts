@@ -100,6 +100,33 @@ describe("the export's formula escape reads back", () => {
     });
 });
 
+/**
+ * A quote never closed took the rest of the file as one value, and a line with
+ * a cell too many lost it: both were offered for import as if they were whole.
+ */
+describe("a line that cannot be read whole", () => {
+
+    test("is refused where its quote opens, the lines inside quotes counted", () => {
+        expect(() => parseCsvToObjects("id,note\r\n1,\"a\nb\"\r\n2,\"two\r\n3,three\r\n"))
+            .toThrow("Line 4 opens a quote that is never closed");
+    });
+
+    test("is refused where it has more cells than the header", () => {
+        expect(() => parseCsvToObjects("id,note\n1,\"a\nb\"\n\n2,Hello, world\n"))
+            .toThrow("Line 5 has 3 cells and the header 2");
+    });
+
+    test("is still read when the cells past the header are empty, as a spreadsheet writes them", () => {
+        expect(parseCsvToObjects("id,note\n1,one,,\n").data).toEqual([{ id: "1", note: "one" }]);
+    });
+
+    test("is refused in the panel's language", async () => {
+        const german = (key: string, vars?: Record<string, string | number>) => `de:${key}:${JSON.stringify(vars)}`;
+        const file = new File(["id,note\n1,\"one\n"], "notes.csv", { type: "text/csv" });
+        await expect(convertFileToJson(file, german)).rejects.toThrow("de:import_csv_unclosed_quote:{\"line\":2}");
+    });
+});
+
 describe("convertFileToJson", () => {
 
     test("reads a real CSV file", async () => {

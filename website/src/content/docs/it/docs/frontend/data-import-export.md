@@ -1,5 +1,5 @@
 ---
-sourceHash: 9df14417c08f2f57
+sourceHash: b56352fde064421a
 title: Importazione ed esportazione dati
 sidebar_label: Importazione ed esportazione dati
 description: Importa dati da file CSV, JSON ed Excel nelle tue collezioni ed esporta i dati delle collezioni in formato CSV o JSON con campi calcolati opzionali.
@@ -53,15 +53,19 @@ Una cella viene convertita solo se il tipo della proprietà può contenere esatt
 
 Una data priva di orario corrisponde a quel giorno in UTC. Per le date scritte nel formato `05/01/2024`, l'ordine viene stabilito dalla colonna: un primo numero superiore a 12 imposta la colonna con il giorno per primo, mentre un secondo numero superiore a 12 imposta il mese per primo. Se la colonna non fornisce indicazioni univoche, la scelta si basa sulle impostazioni internazionali del browser; se contiene entrambi gli ordini, una data interpretabile in entrambi i modi non viene convertita.
 
-Una cella vuota equivale all'assenza di valore: non imposta nulla e viene applicato il valore predefinito specificato per tale proprietà.
+Una cella vuota equivale all'assenza di valore: non imposta nulla. In una riga nuova viene applicato il valore predefinito specificato per tale proprietà; una riga esistente mantiene ciò che ha.
 
-Un file esportato da una collezione viene reimportato mantenendo gli stessi valori, sia in formato CSV che JSON. Una mappa con campi dichiarati viene letta allocando una colonna per campo (`address.street`), esattamente come viene scritta dall'esportazione; qualsiasi altro valore, compresi geopoint o mappe chiave-valore, occupa una sola colonna. Un numero epoch compreso tra -100.000.000.000 e 100.000.000.000 viene interpretato in secondi, pertanto una data tra il 31 ottobre 1966 e il 3 marzo 1973 esportata come timestamp non viene ripristinata: esporta tali date come testo. Un campo relativo all'ora del giorno interpreta un numero inferiore a un giorno (86.400.000) come i millisecondi trascorsi dalla mezzanotte generati dall'esportazione.
+Un file esportato da una collezione viene reimportato mantenendo gli stessi valori, sia in formato CSV che JSON. Una mappa con campi dichiarati viene letta allocando una colonna per campo (`address.street`), esattamente come viene scritta dall'esportazione; qualsiasi altro valore, compresi geopoint o mappe chiave-valore, occupa una sola colonna. Un numero epoch compreso tra -10.000.000.000 e 10.000.000.000 viene interpretato in secondi, a meno che la colonna non contenga almeno due numeri diversi fuori da quell'intervallo, che sono millisecondi: allora lo è tutta la colonna. Una data tra il 7 settembre 1969 e il 26 aprile 1970 esportata come timestamp viene quindi ripristinata quando altre date della colonna rivelano l'unità. Esporta come testo una colonna che contiene solo date simili. Un campo relativo all'ora del giorno interpreta un numero inferiore a un giorno (86.400.000) come i millisecondi trascorsi dalla mezzanotte generati dall'esportazione.
 
 ### Valori che non possono essere importati
+
+Un file CSV con una riga che non si può leggere per intero viene rifiutato, e il messaggio indica la riga: una con virgolette mai chiuse, o con più celle dell'intestazione.
 
 L'anteprima elenca tutte le celle non convertibili, suddivise per colonna, indicando il totale e le prime occorrenze con riga e motivazione. Tali celle rimangono vuote nelle righe importate; nessun valore viene trasformato in `0`, `false` o in un valore vuoto senza essere segnalato. Puoi tornare indietro per mappare la colonna su un'altra proprietà oppure correggere il file e caricarlo nuovamente.
 
 Le regole specifiche della collezione (campi obbligatori, opzioni enum, valori univoci) vengono verificate dal server durante la scrittura delle righe, in batch fino a 500 righe (in numero inferiore se le righe sono ampie, affinché ogni richiesta rimanga sotto circa 1 MB). Un batch viene salvato per intero oppure scartato completamente. Se una riga viene rifiutata, l'importazione si interrompe e ne specifica il riferimento; i batch precedenti sono già stati salvati e l'opzione **Retry** consente di riprendere dalla prima riga del batch rifiutato.
+
+Quando la connessione si interrompe e per un batch non arriva risposta, le sue righe potrebbero essere state scritte. La finestra di dialogo le indica. Cercale prima di premere **Retry**: altrimenti le righe senza id potrebbero esserci due volte.
 
 Una riga il cui id è già presente nella collezione aggiorna il record corrispondente: vengono scritte le colonne presenti nel file, mentre le altre mantengono i valori archiviati; in questo modo, un file composto da `id,price` aggiorna il prezzo dei prodotti esistenti senza dover ripetere i relativi campi obbligatori. Una nuova riga richiede comunque tutti i campi obbligatori. Un batch contenente sia aggiornamenti che nuove righe viene inviato tramite due richieste separate, pertanto una nuova riga rifiutata può lasciare comunque salvati gli aggiornamenti di quel batch; l'opzione **Retry** li riscriverà con gli stessi valori.
 

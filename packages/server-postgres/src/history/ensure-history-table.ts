@@ -33,7 +33,7 @@ export interface HistoryTableState {
     inTransaction: boolean;
     /**
      * What new entries are stored as. `2` — an update keeps the previous values
-     * of its changed fields only (`EntityHistoryEntry.format`) — once the table
+     * of its changed fields only (`RowHistoryEntry.format`) — once the table
      * has its `format` column; `1`, the whole previous row, where the column
      * could not be added this boot.
      */
@@ -122,10 +122,14 @@ export async function ensureHistoryTableExists(db: HistoryDb, options: BootLockO
         // One index serves every per-row read and prune: its prefix is the
         // `(table_name, entity_id)` lookup. The time-only one the retention
         // sweep reads is built in the background — see `ensureHistoryIndexes`.
-        await db.execute(sql.raw(`
-            CREATE INDEX IF NOT EXISTS ${HISTORY_TIME_INDEX}
-            ON cora.entity_history(table_name, entity_id, updated_at DESC)
-        `));
+        // Not run when it is there: it would wait for the table's lock first.
+        const [index] = sqlRows<{ missing: boolean }>(await db.execute(sql.raw(`SELECT to_regclass('cora.${HISTORY_TIME_INDEX}') IS NULL AS missing`)));
+        if (index?.missing !== false) {
+            await db.execute(sql.raw(`
+                CREATE INDEX IF NOT EXISTS ${HISTORY_TIME_INDEX}
+                ON cora.entity_history(table_name, entity_id, updated_at DESC)
+            `));
+        }
 
         // Every previous value of every audited row, in one table with no RLS
         // and no tenant scoping — so a readable copy defeats the row policies on
@@ -149,6 +153,11 @@ export async function ensureHistoryTableExists(db: HistoryDb, options: BootLockO
     // it inserts exactly an entry, with the owner's rights, for that single
     // statement, and only the request role may call it. The same reasoning,
     // at more length, is on `cora.enqueue_job` in the job store.
+    //
+    // `enable_seqscan`: Postgres 18 keeps the plan of a function's statement for
+    // as long as the connection lives. Made while the table was still empty, it
+    // read the whole table for each entry's stamp, so an import with history
+    // read (entries × entries / 2) rows until the first `ANALYZE` came by.
     const signature = entryFormat === 2 ? RECORD_HISTORY_SIGNATURE : LEGACY_RECORD_HISTORY_SIGNATURE;
     try {
         await db.execute(sql.raw(entryFormat === 2
@@ -160,6 +169,7 @@ export async function ensureHistoryTableExists(db: HistoryDb, options: BootLockO
             LANGUAGE sql
             SECURITY DEFINER
             SET search_path = pg_catalog, pg_temp
+            SET enable_seqscan = off
             AS $fn$
                 INSERT INTO cora.entity_history
                     (table_name, entity_id, action, changed_fields, "values", previous_values, updated_by, format, updated_at)
@@ -174,6 +184,7 @@ export async function ensureHistoryTableExists(db: HistoryDb, options: BootLockO
             LANGUAGE sql
             SECURITY DEFINER
             SET search_path = pg_catalog, pg_temp
+            SET enable_seqscan = off
             AS $fn$
                 INSERT INTO cora.entity_history
                     (table_name, entity_id, action, changed_fields, "values", previous_values, updated_by, updated_at)

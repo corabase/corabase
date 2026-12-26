@@ -1,5 +1,5 @@
 ---
-sourceHash: 2ae6201edd1671e4
+sourceHash: 5b34e85b506ebc70
 title: Despliegue de Corabase en Hetzner Cloud
 description: Despliega un proyecto de Corabase en un único servidor de Hetzner Cloud con su propio archivo Docker Compose y Caddy para HTTPS, o aprovisiónalo con Terraform, para alojamiento basado en la UE.
 sidebar_label: Hetzner Cloud
@@ -43,8 +43,10 @@ Desde tu proyecto, en tu máquina:
 
 ```bash
 cora build
-rsync -a docker-compose.yml .env dist-bundle root@<server-ip>:/opt/my-app/
+rsync -a docker-compose.yml .env docker dist-bundle root@<server-ip>:/opt/my-app/
 ```
+
+`docker/` contiene el script que crea la base de datos y su rol en el primer arranque. Sin él, el runtime no puede iniciar sesión en Postgres.
 
 `cora build` compila tus tablas, funciones y crons en `dist-bundle/`, junto con sus dependencias y el panel de administración compilado. No hay ninguna imagen de aplicación que compilar: el servidor ejecuta la imagen de runtime publicada con ese directorio montado en él.
 
@@ -55,11 +57,16 @@ En el servidor, edita `/opt/my-app/.env`. `cora init` lo rellenó para tu portá
 ```env
 CORS_ORIGINS=https://app.example.com
 CORABASE_ADMIN_EMAIL=you@example.com
+TRUSTED_PROXY_HOPS=1
 ```
+
+`TRUSTED_PROXY_HOPS=1` indica que hay un proxy delante, Caddy. Sin él, el servidor toma a todos los que llegan a través de Caddy por un solo visitante, y comparten un único límite de tasa, incluido el del inicio de sesión.
 
 Mantén los valores generados para `DATABASE_PASSWORD`, `JWT_SECRET`, `CORABASE_SERVICE_KEY` y `CORABASE_ADMIN_PASSWORD`, o reemplázalos por valores nuevos usando `openssl rand -hex 32`. El archivo de Compose los lee desde aquí y se detendrá con un mensaje indicando cualquiera que falte.
 
-El archivo pasa al servicio `api` únicamente las variables que este especifica, por lo que el resto de `.env` —entre ellas `NODE_ENV=development`— no llega al runtime. El servicio se ejecuta con `NODE_ENV=production`. Cualquier variable que el archivo no liste debe colocarse en el bloque `environment:` del servicio.
+El archivo pasa al servicio `api` únicamente las variables que nombra. Son las anteriores y los ajustes de SMTP, S3, copias de seguridad, registro de usuarios y logs cuando `.env` los define. El resto de `.env`, incluido `NODE_ENV=development`, no llega al runtime, que se ejecuta con `NODE_ENV=production`. Una variable propia va en el bloque `environment:` del servicio. Un archivo Compose de la versión 0.43 o anterior no nombra `TRUSTED_PROXY_HOPS`, `SMTP_*` ni `S3_*`: añade ahí también las que uses.
+
+Para enviar correos, define los valores `SMTP_*` en `.env` y, en el servicio `api`, descomenta `FRONTEND_URL` con `https://app.example.com`, la dirección que abren los enlaces de esos correos. No se toma de `.env`, donde es la de tu servidor de desarrollo.
 
 `CORABASE_ADMIN_EMAIL` y `CORABASE_ADMIN_PASSWORD` corresponden al primer administrador. En producción, la primera cuenta que se registra no se promociona automáticamente, por lo que el runtime crea esta en el primer inicio, mientras la tabla de usuarios está vacía. Inicia sesión con ella y cambia la contraseña. Consulta [Tu primer administrador](/docs/getting-started/deployment/#your-first-admin).
 
@@ -68,7 +75,7 @@ Luego, en `/opt/my-app/docker-compose.yml`, vincula ambos puertos publicados a l
 ```yaml
   db:
     ports:
-      - "127.0.0.1:5490:5432"
+      - "127.0.0.1:5490:5432"   # keep the first number your file has
   api:
     ports:
       - "127.0.0.1:${PORT:-3001}:3001"
@@ -152,18 +159,18 @@ El [README](https://github.com/corabase/corabase/tree/main/infra/terraform-hclou
 
 Sin esa configuración, el runtime rechaza el almacenamiento local en producción. En la mayoría de las plataformas de contenedores, el sistema de archivos se reemplaza en cada despliegue, por lo que un backend local allí provocaría una pérdida silenciosa de datos. En ese caso, las subidas responderán con `501 STORAGE_NOT_CONFIGURED` hasta que se configure un bucket.
 
-Cuando te quede pequeño un solo disco, o ejecutes un segundo servidor, traslada las subidas a Hetzner Object Storage. Es compatible con S3 y se encuentra en los mismos centros de datos. En el bloque `environment:` del servicio `api`, reemplaza `STORAGE_PATH` y `FORCE_LOCAL_STORAGE` por:
+Cuando te quede pequeño un solo disco, o ejecutes un segundo servidor, traslada las subidas a Hetzner Object Storage. Es compatible con S3 y se encuentra en los mismos centros de datos. En el bloque `environment:` del servicio `api`, borra `STORAGE_PATH` y `FORCE_LOCAL_STORAGE`, y define el bucket en `.env`:
 
-```yaml
-      STORAGE_TYPE: s3
-      S3_BUCKET: my-uploads
-      S3_ENDPOINT: https://fsn1.your-objectstorage.com
-      S3_REGION: fsn1
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+```env
+STORAGE_TYPE=s3
+S3_BUCKET=my-uploads
+S3_ENDPOINT=https://fsn1.your-objectstorage.com
+S3_REGION=fsn1
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
 ```
 
-con las dos claves en `.env`. Los archivos que ya están en el volumen no se mueven por sí solos: cópialos al bucket manteniendo sus claves.
+Los archivos que ya están en el volumen no se mueven por sí solos: cópialos al bucket manteniendo sus claves.
 
 El módulo de Terraform ofrece la misma elección mediante variables: un bucket S3, o `force_local_storage = true`, que mantiene las subidas en su volumen de datos. Consulta [Almacenamiento](/docs/backend/storage) para obtener la información completa.
 
@@ -173,15 +180,19 @@ Con `CORABASE_MIGRATE_ON_BOOT` en su valor por defecto `ensure`, el runtime apro
 
 Lo que el arranque deliberadamente nunca hace es algo destructivo: no altera el tipo de una columna, no elimina columnas ni edita una etiqueta de enum existente. El reinicio de un contenedor no debe ser capaz de modificar un esquema como efecto secundario.
 
-Por lo tanto, hay una cosa que todavía requiere [`cora db push`](/docs/architecture/schema-as-code): cualquier cambio que no sea puramente aditivo (una columna renombrada, un tipo restringido, un campo eliminado). Ejecútalo desde tu copia local del código, a través de un túnel SSH hacia el puerto loopback:
+Por lo tanto, hay una cosa que todavía requiere [`cora db push`](/docs/architecture/schema-as-code): cualquier cambio que no sea puramente aditivo (un tipo restringido o un campo eliminado). Ejecútalo desde tu copia local del código, a través de un túnel SSH hacia el puerto loopback:
 
 ```bash
+# 5490: the port the `db` service publishes in your docker-compose.yml
 ssh -N -L 5490:127.0.0.1:5490 root@<server-ip>
+# in a second terminal, from your project
 pnpm exec cora db push --dry-run \
-  --database-url 'postgresql://rebase_app:<DATABASE_PASSWORD>@localhost:5490/rebase?sslmode=disable'
+  --database-url 'postgresql://cora_app:<DATABASE_PASSWORD>@localhost:5490/corabase?sslmode=disable'
 ```
 
 Revisa el SQL que imprime el dry run y luego ejecútalo nuevamente sin `--dry-run`. `sslmode=disable` está ahí porque la base de datos de Compose no tiene TLS; el túnel es lo que cifra la conexión.
+
+Una columna con otro nombre se eliminaría y se añadiría de nuevo, sin sus datos: [cómo cambiarle el nombre](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Tener un puerto de base de datos abierto a internet es la forma en que un despliegue de Corabase permite que se lean sus filas eludiendo la seguridad a nivel de fila en lugar de pasar a través de ella. Mantenlo en loopback y utiliza el túnel.
 

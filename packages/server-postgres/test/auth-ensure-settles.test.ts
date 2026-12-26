@@ -14,6 +14,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { PgSqlDatabase } from "../src/interfaces";
+import { logger } from "@corabase/server";
 import { ensureAuthTablesExist } from "../src/auth/ensure-tables";
 
 describe("the auth ensure settles", () => {
@@ -41,6 +42,27 @@ describe("the auth ensure settles", () => {
         statements.length = 0;
         await ensureAuthTablesExist(db);
         expect(changes()).toEqual([]);
+    });
+
+    // "Email uniqueness … is now case-insensitive" is the report of a change to
+    // the accounts that are there. On a new database it changed nothing.
+    it("reports the email index only on a table that has accounts", async () => {
+        const said: string[] = [];
+        jest.spyOn(logger, "info").mockImplementation((message: string) => { said.push(message); });
+        try {
+            await ensureAuthTablesExist(db);
+            expect(said.filter(message => message.includes("Email uniqueness"))).toEqual([]);
+
+            await pglite.exec("INSERT INTO cora.users (email) VALUES ('A@example.test')");
+            const { rows } = await pglite.query<{ indexname: string }>(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'cora' AND tablename = 'users' AND indexdef ILIKE '%lower(email)%'"
+            );
+            await pglite.exec(`DROP INDEX cora."${rows[0].indexname}"`);
+            await ensureAuthTablesExist(db);
+            expect(said.filter(message => message.includes("Email uniqueness"))).toHaveLength(1);
+        } finally {
+            jest.restoreAllMocks();
+        }
     });
 
     it("still repairs what drifted", async () => {

@@ -8,7 +8,7 @@ import instrumentSansLatinUrl from "@fontsource-variable/instrument-sans/files/i
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
 import CookieBanner from "../components/CookieBanner.astro";
-import GaOptOut from "../components/GaOptOut.astro";
+import Analytics from "../components/Analytics.astro";
 import ABDevPanel from "../components/ABDevPanel.astro";
 import { EXPERIMENTS } from "../scripts/ab-testing";
 import TypeDevPanel from "../components/TypeDevPanel.astro";
@@ -16,6 +16,7 @@ import TypeDevPanel from "../components/TypeDevPanel.astro";
 import ManifestoBanner from "../components/ManifestoBanner.astro";
 
 import { getLangFromUrl, useTranslations, languages, defaultLang } from "../i18n/ui";
+import { existsInEveryLanguage } from "../i18n/localised-routes";
 import { organizationSchema } from "../data/organization";
 import fs from "node:fs";
 import nodePath from "node:path";
@@ -144,16 +145,10 @@ const canonical = path === "/" ? canonicalBase : `${canonicalBase}${path}`;
  * and `/policy/*` are English-only, and an alternate at `/de/blog/` would put a
  * 404 into a search engine's index.
  */
-const LOCALISED_ROOTS = new Set(
-    Object.keys(import.meta.glob("../pages/**/*.astro"))
-        .filter((file) => file.includes("/pages/[...lang]/"))
-        .map((file) => file.split("/pages/[...lang]/")[1].split("/")[0].replace(/\.astro$/, ""))
-);
 const localePrefixes = Object.keys(languages).filter((code) => code !== defaultLang);
 const strippedPath =
     path.replace(new RegExp(`^/(?:${localePrefixes.join("|")})(?=/|$)`), "") || "/";
-const firstSegment = strippedPath.split("/")[1] ?? "";
-const hasAlternates = firstSegment === "" || LOCALISED_ROOTS.has(firstSegment);
+const hasAlternates = existsInEveryLanguage(strippedPath);
 const alternateHref = (code: string) =>
     code === defaultLang
         ? strippedPath === "/"
@@ -390,6 +385,10 @@ const twitterImageType = /\.jpe?g$/.test(ogImage) ? "image/jpeg" : "image/png";
     <link rel="preload" as="font" type="font/woff2" href={instrumentSansLatinUrl} crossorigin>
     <link rel="stylesheet" href="/styles/fonts-mono.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="/styles/fonts-mono.css"></noscript>
+    <!-- What scrolls into view starts transparent and a script reveals it. With
+         no script to do that, whole sections of a page stayed empty. `!important`
+         because the page's own CSS comes after this, with the same specificity. -->
+    <noscript><style is:inline>.animate-on-scroll { opacity: 1 !important; }</style></noscript>
     <link rel="canonical" href={canonical}>
     {alternates.map((alt) => (
         <link rel="alternate" hreflang={alt.hreflang} href={alt.href}>
@@ -422,101 +421,7 @@ const twitterImageType = /\.jpe?g$/.test(ogImage) ? "image/jpeg" : "image/png";
         <script type="application/ld+json" set:html={JSON.stringify(breadcrumbSchema)} />
     )}
 
-<GaOptOut />
-<script is:inline>
-
-        // Initialize dataLayer and gtag function
-        window.dataLayer = window.dataLayer || [];
-
-        function gtag() {
-            dataLayer.push(arguments);
-        }
-
-        // Set default consents - only once
-        window.gtag("consent", "default", {
-            ad_storage: "denied",
-            ad_user_data: "denied",
-            ad_personalization: "denied",
-            analytics_storage: "denied",
-        });
-
-
-        // Check if user has already consented via root domain cookie
-        const match = document.cookie.match(/(^|;)\s*cookie-consent\s*=\s*([^;]+)/);
-        const cookieConsent = match ? match[2] : null;
-        if (cookieConsent === "accepted") {
-            window.gtag("consent", "update", {
-                ad_storage: "granted",
-                ad_user_data: "granted",
-                ad_personalization: "granted",
-                analytics_storage: "granted",
-            });
-        }
-
-        // Set timestamp - only once
-        window.gtag("js", new Date());
-
-        // Initialize GA4
-        window.gtag("config", "G-715WKXSHF3");
-
-        // gtag.js is 167KB and used to load `async` from the head, where it ate
-        // bandwidth and main thread the hero needed first. Every call above is
-        // just a dataLayer.push, so the queue survives an arbitrarily late
-        // library — it replays the whole thing on arrival and the pageview is
-        // still recorded. Load it once the page is idle, or sooner if the user
-        // interacts, whichever comes first.
-        //
-        // **And not before consent is granted.** Consent Mode was already set to
-        // deny everything by default, which is what stops gtag STORING anything
-        // — but the script was fetched regardless, on every visit, before the
-        // banner had been answered. That is still a request to Google carrying
-        // the visitor's IP and referrer from a page that has just told them
-        // nothing has been agreed to yet. Denying storage and not making the
-        // request are different promises, and the banner implies the second.
-        //
-        // So: load on consent. The idle and interaction triggers still apply,
-        // but only once `cookie-consent=accepted` exists — either from a
-        // previous visit (read above) or from the banner, which dispatches
-        // `corabase:consent` when the visitor accepts.
-        (function () {
-            var loaded = false;
-
-            function loadGtag() {
-                if (loaded) return;
-                loaded = true;
-                var s = document.createElement("script");
-                s.async = true;
-                s.src = "https://www.googletagmanager.com/gtag/js?id=G-715WKXSHF3";
-                document.head.appendChild(s);
-            }
-
-            function armLoaders() {
-                ["pointerdown", "keydown", "scroll"].forEach(function (evt) {
-                    addEventListener(evt, loadGtag, { once: true, passive: true });
-                });
-
-                // requestIdleCallback can be starved indefinitely on a busy page,
-                // so the timeout is what actually bounds this on slow devices.
-                if ("requestIdleCallback" in window) {
-                    requestIdleCallback(loadGtag, { timeout: 3500 });
-                } else {
-                    setTimeout(loadGtag, 3500);
-                }
-            }
-
-            if (cookieConsent === "accepted") {
-                armLoaders();
-            } else {
-                // Accepting mid-visit should start analytics on this page view,
-                // not the next one — the queued `config` call above is replayed
-                // when the library arrives, so the pageview is not lost.
-                addEventListener("corabase:consent", function (event) {
-                    if (event.detail === "accepted") armLoaders();
-                }, { once: true });
-            }
-        })();
-
-    </script>
+<Analytics />
 
     <!-- View Transitions -->
     <ClientRouter/>

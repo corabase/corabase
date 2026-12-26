@@ -90,12 +90,40 @@ export function isOpenApiDocument(value: unknown): value is OpenApiDocument {
         && isRecord(value.components.schemas);
 }
 
-/** The document, checked; throws naming the generator's output when it is not one. */
+/**
+ * What several operations share: every component but a table's schema, which
+ * is the one a reader wants to see referred to by name.
+ */
+const SHARED = /^#\/components\/(?:(parameters|responses|requestBodies)\/|(schemas)\/(?=[^/]*\.))([^/]+)$/;
+
+/** The document as each operation reads: its `$ref`s to what operations share, resolved. */
+export function withSharedInlined(doc: OpenApiDocument): OpenApiDocument {
+    const inline = (node: unknown): unknown => {
+        if (Array.isArray(node)) return node.map(inline);
+        if (!isRecord(node)) return node;
+        const shared = typeof node.$ref === "string" ? SHARED.exec(node.$ref) : null;
+        if (!shared) return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, inline(value)]));
+        const section = doc.components[shared[1] ?? shared[2]];
+        const target = isRecord(section) ? section[shared[3]] : undefined;
+        if (target === undefined) throw new Error(`The document has no ${String(node.$ref)}`);
+        return inline(target);
+    };
+    const { parameters: _parameters, responses: _responses, requestBodies: _bodies, ...components } = doc.components;
+    const schemas = Object.fromEntries(Object.entries(components.schemas).filter(([name]) => !name.includes(".")));
+    const inlined = inline({ ...doc, components: { ...components, schemas } });
+    if (!isOpenApiDocument(inlined)) throw new Error("Not an OpenAPI document once its refs are resolved");
+    return inlined;
+}
+
+/**
+ * The document, checked, with what its operations share read in place; throws
+ * naming the generator's output when it is not one.
+ */
 export function openApiDocument(value: unknown): OpenApiDocument {
     if (!isOpenApiDocument(value)) {
         throw new Error(`Not an OpenAPI document: ${JSON.stringify(value)?.slice(0, 200)}`);
     }
-    return value;
+    return withSharedInlined(value);
 }
 
 /** The operation at `path` / `method`; throws when the document has none. */

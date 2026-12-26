@@ -27,6 +27,8 @@ import type {
 } from "@corabase/types";
 import { ApiError } from "../api/errors";
 import { readRoleNames } from "./access";
+import { isAddress } from "./admin-user-bodies";
+import { leavePreviousAddress } from "./address-ownership";
 import { getUserInvitationTemplate, resolveEmailBranding, USER_INVITATION_LINK_TTL_MS } from "../email/templates";
 import { resolveEmailLinkBase } from "../email/link-base";
 import { logger } from "../utils/logger";
@@ -213,6 +215,15 @@ export async function prepareAdminUserValues(
     }
 
     // 3. Built-in default
+    // As `POST /admin/users` refuses it: an account under something that is no
+    // address could be created through the table, and never signed in to.
+    if (typeof body.email === "string" && body.email.trim() !== "" && !isAddress(body.email.trim())) {
+        const message = "Not an email address";
+        throw ApiError.badRequest(`email: ${message}`, "VALIDATION_CONSTRAINT", {
+            violations: [{ field: "email", code: "email", message }],
+            messages: [message]
+        });
+    }
     const password = body.password as string | undefined;
     const clearPassword = password || generateSecurePassword();
     const passwordHash = await resolvedHooks.hashPassword(clearPassword);
@@ -408,8 +419,25 @@ export async function assertRoleChangesAllowed(
 }
 
 /**
- * A user's new email, in the form sign-in looks it up by — or a 409 when
- * another account holds it.
+ * The address the user has, when `email` is another one: the address a change
+ * to `email` leaves. Undefined when it is the same address.
+ *
+ * Read off the user's own row, not by looking the address up: the lookup finds
+ * lower-case addresses only, so an account stored as `Ada@Corp.com` was not
+ * found, and saving it unchanged counted as a move.
+ */
+export async function addressLeftBy(
+    authRepo: Pick<AuthRepository, "getUserById">,
+    uid: string,
+    email: string
+): Promise<string | undefined> {
+    const current = await authRepo.getUserById(uid);
+    return current && normalizeEmail(current.email) !== normalizeEmail(email) ? current.email : undefined;
+}
+
+/**
+ * A user's new email, in the form sign-in looks it up by, and the address it
+ * replaces when it is another one — or a 409 when another account holds it.
  *
  * Sign-in, password reset and magic links all find the account by
  * `normalizeEmail(input)`. An address stored as typed is one those lookups
@@ -420,7 +448,7 @@ export async function normalizeUserEmailChange(
     authRepo: AuthRepository,
     uid: string,
     email: string
-): Promise<string> {
+): Promise<{ email: string; previousEmail: string | undefined }> {
     const normalized = normalizeEmail(email);
     // The same 409 `POST /users` and registration give. Both engines also map
     // the unique index behind it, which covers the race; the check is what
@@ -430,7 +458,7 @@ export async function normalizeUserEmailChange(
     if (holder && holder.id !== uid) {
         throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
     }
-    return normalized;
+    return { email: normalized, previousEmail: holder ? undefined : await addressLeftBy(authRepo, uid, normalized) };
 }
 
 /**
@@ -454,8 +482,12 @@ export function runAfterUserDelete(resolvedHooks: ResolvedAuthHooks, uid: string
 export function authCollectionUserAdmin(ctx: {
     authRepo: AuthRepository;
     resolvedHooks: ResolvedAuthHooks;
-}): Required<Pick<AuthAdapter, "prepareUserUpdates" | "prepareUserDeletions" | "finalizeUserDeletions">> {
+}): Required<Pick<AuthAdapter, "prepareUserUpdates" | "finalizeUserUpdates" | "prepareUserDeletions" | "finalizeUserDeletions">> {
     const { authRepo, resolvedHooks } = ctx;
+    // The prepared values that give their account another address, each with
+    // the address it replaces, for `finalizeUserUpdates` once they are written:
+    // by then that address is gone from the row.
+    const moving = new WeakMap<Record<string, unknown>, string>();
     return {
         async prepareUserUpdates(updates) {
             for (const { values } of updates) {
@@ -467,11 +499,31 @@ export function authCollectionUserAdmin(ctx: {
             );
             const prepared: Record<string, unknown>[] = [];
             for (const { uid, values } of updates) {
-                prepared.push(typeof values.email === "string"
-                    ? { ...values, email: await normalizeUserEmailChange(authRepo, uid, values.email) }
-                    : values);
+                if (typeof values.email !== "string") {
+                    prepared.push(values);
+                    continue;
+                }
+                const { email, previousEmail } = await normalizeUserEmailChange(authRepo, uid, values.email);
+                const stored: Record<string, unknown> = { ...values, email };
+                if (previousEmail !== undefined) {
+                    // In the same write, so the row this answers with says so.
+                    if (values.emailVerified === undefined && values.email_verified === undefined) stored.emailVerified = false;
+                    moving.set(stored, previousEmail);
+                }
+                prepared.push(stored);
             }
             return prepared;
+        },
+
+        async finalizeUserUpdates(updates) {
+            for (const { uid, values } of updates) {
+                const previousEmail = moving.get(values);
+                if (previousEmail === undefined) continue;
+                await leavePreviousAddress(authRepo, uid, {
+                    previousEmail,
+                    verified: values.emailVerified === true || values.email_verified === true
+                });
+            }
         },
 
         async prepareUserDeletions(uids) {

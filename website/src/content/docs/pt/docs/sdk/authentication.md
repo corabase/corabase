@@ -1,6 +1,6 @@
 ---
-sourceHash: de14fd7d4802c91b
-title: Autenticação
+sourceHash: 16e91aec1ec21ec0
+title: Autenticação no SDK
 sidebar_label: Autenticação
 description: Autenticação no lado do cliente com o Corabase SDK — login com e-mail/senha, provedores OAuth, gerenciamento de sessão e listeners de estado de autenticação.
 ---
@@ -178,15 +178,17 @@ perdido com a sessão.
 tudo o que ele criou enquanto anônimo continue sendo dele:
 
 ```typescript
-await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
+const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
 ```
+
+Com [`requireEmailVerification`](/docs/backend/email-verification/) ativo, responde como `signUp()`: `confirmationRequired` é `true`, `user` é `null`, e o convidado continua conectado como convidado até que o link do e-mail seja seguido. Um endereço que já tem conta recebe a mesma resposta.
 
 | Falha | Significado |
 |-------|-------------|
 | `ANONYMOUS_AUTH_DISABLED` (403) | O backend não habilitou a autenticação anônima ou a desativou desde que este convidado fez login: um convidado só se torna uma conta enquanto `allowAnonymous` estiver ativado |
 | `REGISTRATION_DISABLED` (403) | O cadastro está desativado no backend, e converter-se em uma conta conta como cadastro |
 | `NOT_ANONYMOUS` (400) | A sessão atual pertence a uma conta comum |
-| `EMAIL_EXISTS` (409) | O endereço já possui uma conta — faça login nessa conta |
+| `EMAIL_EXISTS` (409) | O endereço já possui uma conta — faça login nessa conta. Nunca é respondido com `requireEmailVerification` ativo |
 
 Um convidado que nunca mais retorna permanece como uma linha no banco. Um administrador pode
 limpá-los com `client.admin.listGuests()`, `client.admin.deleteGuest(uid)` e
@@ -202,14 +204,12 @@ identidade de um provedor à conta que já está conectada, permitindo que a mes
 por qualquer uma das opções:
 
 ```typescript
-await client.auth.linkProvider("google", { idToken });
+await client.auth.linkProvider("google", { idToken }, { password });
 ```
 
-A sessão já comprova a posse da conta, portanto, ao contrário do login, isso não
-exige que o provedor tenha verificado o e-mail, e os dois endereços não precisam
-coincidir. A operação é bem-sucedida de forma idempotente (`alreadyLinked: true`) quando essa identidade
-já estiver vinculada a esta conta, e falha com `IDENTITY_ALREADY_LINKED` (409) quando
-pertencer a outra conta.
+Uma conta com senha a informa; uma sem senha precisa ter feito login nos últimos 10 minutos, e um convidado não informa nada. Caso contrário, a chamada é recusada com `REAUTHENTICATION_REQUIRED` (403), e `details.needs` diz o que pedir: `password` ou `recent_sign_in`. Um fluxo que sai da página para o provedor troca antes a senha por uma prova, válida por 10 minutos: `const { linkProof } = await client.auth.startProviderLink("github", { password })`, depois `linkProvider("github", { code, redirectUri }, { linkProof })`.
+
+Ao contrário do login, isso não exige que o provedor tenha verificado o e-mail, e os dois endereços não precisam coincidir. A operação é bem-sucedida de forma idempotente (`alreadyLinked: true`) quando essa identidade já estiver vinculada a esta conta, e falha com `IDENTITY_ALREADY_LINKED` (409) quando pertencer a outra conta.
 
 ## Buscando um Usuário por E-mail
 
@@ -232,7 +232,7 @@ Cadastro de fator, a segunda etapa de login, códigos de recuperação e remoç�
 await client.auth.signOut();
 ```
 
-Isso revoga o token de atualização (refresh token) no servidor, limpa a sessão local e emite um evento `SIGNED_OUT`.
+Isso limpa a sessão local, emite `SIGNED_OUT` e revoga a sessão no servidor. No modo cookie, se o servidor não puder ser alcançado, a saída é lembrada no armazenamento do navegador: a sessão não é restaurada no próximo carregamento, e o servidor é avisado então.
 
 ## Gerenciamento de Sessão
 
@@ -386,11 +386,7 @@ silenciosamente. Portanto, um listener não pode informar se a restauração ter
 emite nada é indistinguível de uma ainda em andamento. Aguarde com `await isInitialized()`
 para essa finalidade e use o listener para alterações posteriores a ela.
 
-`restoreOutcome()` informa como a restauração terminou, uma vez que `isInitialized()` tenha
-sido resolvido: `"restored"`, `"none"` (nada a restaurar), `"refused"` (o servidor
-recusou a sessão) ou `"unreachable"` (não foi possível alcançar o servidor, portanto
-a sessão não foi confirmada nem recusada). No modo cookie, `"unreachable"`
-sem sessão é o único caso em que o estado "desconectado" não é garantido como verdadeiro:
+`restoreOutcome()` informa como a restauração terminou, uma vez que `isInitialized()` tenha sido resolvido: `"restored"`, `"none"` (nada a restaurar), `"refused"` (o servidor recusou a sessão) ou `"unreachable"` (não foi possível alcançar o servidor, portanto a sessão não foi confirmada nem recusada). Após uma saída que o servidor ainda não confirmou, é `"none"`. No modo cookie, `"unreachable"` sem sessão é o único caso em que o estado "desconectado" não é garantido como verdadeiro:
 
 ```typescript
 await client.auth.isInitialized();
@@ -416,9 +412,9 @@ unsubscribe();
 
 | Evento | Quando |
 |-------|------|
-| `SIGNED_IN` | Um login ou cadastro foi concluído |
+| `SIGNED_IN` | Um login ou cadastro foi concluído ou, no modo cookie, uma renovação descobriu que outra conta entrou a partir de outra aba. As requisições feitas como a conta anterior são rejeitadas, não reenviadas |
 | `TOKEN_REFRESHED` | O token de acesso foi renovado — incluindo a renovação silenciosa que restaura uma sessão no carregamento da página |
-| `USER_UPDATED` | `updateUser()` alterou o perfil, `linkAnonymous()` converteu um convidado em conta, `changeEmail()` iniciou uma alteração de endereço ou `confirmEmailChange()` migrou esta conta para o novo endereço |
+| `USER_UPDATED` | `updateUser()` alterou o perfil, `linkAnonymous()` ou um provedor vinculado converteu um convidado em conta, `changeEmail()` iniciou uma alteração de endereço ou `confirmEmailChange()` migrou esta conta para o novo endereço |
 | `SIGNED_OUT` | Um logout, `revokeAllSessions()` ou uma renovação que falhou em definitivo |
 
 ## Gerenciamento de Senha
@@ -494,11 +490,13 @@ Um usuário autenticado migra sua própria conta para outro endereço. Nada
 
 ```typescript
 // Mails a link to the new address, and a notice to the current one
-const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example");
+const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example", { password });
 
 // On the page the link opens (<frontend>/confirm-email-change?token=…):
 const { email, removedProviders } = await client.auth.confirmEmailChange(token);
 ```
+
+A senha atual é necessária: um login recente não a substitui. Uma conta sem senha precisa ter feito login nos últimos 10 minutos.
 
 O link tem validade de 24 horas; `getUser()` informa o endereço pendente como
 `pendingEmail`. A confirmação não exige sessão, e um cliente conectado com essa
@@ -519,12 +517,7 @@ await client.auth.revokeSession(sessionId);
 await client.auth.revokeAllSessions();
 ```
 
-Cada token de acesso identifica a sessão de login à qual pertence, de modo que exatamente uma entrada possui
-`isCurrentSession: true`: o dispositivo solicitante. Revogar uma sessão invalida o refresh token
-e o access token daquele dispositivo simultaneamente a partir da próxima requisição,
-tanto via HTTP quanto por um socket realtime aberto. O encerramento de sessão (`signOut()`) faz o
-mesmo para o dispositivo que efetuou o logout. Um token de acesso emitido antes desta versão não
-referencia nenhuma sessão e continuará funcionando até expirar, dentro de uma hora.
+Cada token de acesso identifica a sessão de login à qual pertence, de modo que exatamente uma entrada possui `isCurrentSession: true`: o dispositivo solicitante. Revogar uma sessão invalida o refresh token e o access token daquele dispositivo simultaneamente a partir da próxima requisição, tanto via HTTP quanto por um socket realtime aberto. O encerramento de sessão (`signOut()`) faz o mesmo para o dispositivo que efetuou o logout.
 
 ## Configuração de Autenticação
 

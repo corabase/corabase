@@ -1,5 +1,5 @@
 ---
-sourceHash: 3866e26dbb3cbaf8
+sourceHash: bf8a260ee66b3f15
 slug: it/docs/upgrading/0-24-to-0-25
 title: Aggiornamento da 0.24 a 0.25
 sidebar_label: 0.24 → 0.25
@@ -212,7 +212,7 @@ Inviato da qualsiasi altro chiamante, il flag non ha alcun effetto. Non viene ma
 
 ## 82. Una stringa vuota su un campo stringa obbligatorio viene rifiutata
 
-Una scrittura che invia `""` per una proprietà `string` con `validation.required` ora risponde con `400 VALIDATION_CONSTRAINT`, con una voce in `details.violations` pari a `{ field, code: "required" }`: la stessa risposta restituita per un valore mancante. Ciò si applica alle operazioni di creazione e aggiornamento su qualsiasi canale (REST, bulk, batch, upsert, socket realtime, MCP), anche quando la proprietà ha un `defaultValue`, poiché un valore predefinito colma una chiave assente, non una vuota. Il pannello admin scrive già `null` per un campo cancellato, quindi non è interessato.
+Una scrittura che invia `""` per una proprietà `string` con `validation.required` ora risponde con `400 VALIDATION_CONSTRAINT`, con una voce in `details.violations` pari a `{ field, code: "required" }`: la stessa risposta restituita per un valore mancante. Ciò si applica alle operazioni di creazione e aggiornamento su qualsiasi canale (REST, bulk, batch, upsert, socket realtime, MCP), anche quando la proprietà ha un `defaultValue`, poiché un valore predefinito colma una chiave assente, non una vuota. Il pannello admin scrive già `null` per un campo cancellato, quindi non è interessato. Dalla 1.0 in poi, `""` è accettato in una colonna il cui valore predefinito è proprio `""`: lì è un valore.
 
 **Chi è interessato:** il codice che scrive `""` in un campo stringa obbligatorio, ad esempio un form o un'importazione che invia tutte le colonne indipendentemente dal fatto che siano compilate o meno.
 

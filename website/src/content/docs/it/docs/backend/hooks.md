@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e97a8cedce6374d
+sourceHash: b8b0ce53ece5b24c
 title: Hook di backend globali
 sidebar_label: Hook globali
 description: "Applica hook del ciclo di vita trasversali a ogni tabella a livello di server: esporta gli hook da backend/hooks.ts, con la stessa struttura TableHooks utilizzata dagli hook della tabella stessa."
@@ -11,7 +11,7 @@ Corabase esegue gli hook di tabella a due livelli, entrambi di tipo `TableHooks`
 `@corabase/server/schema`:
 
 - **[Hook di tabella](/docs/collections/callbacks)**: la chiave `hooks` di un `defineTable`. Vengono eseguiti solo per quella tabella.
-- **Hook globali**: esportati come `hooks` da `backend/hooks.ts`. Vengono attivati su **ogni** tabella, su ogni percorso dati (API REST, WebSocket / realtime, MCP, `corabase.dataAsAdmin` lato server). L'unico scrittore che non intercettano è il sistema di autenticazione: registrazione, accesso OAuth e la gestione utenti dell'amministratore scrivono direttamente le righe degli utenti ed eseguono invece gli [hook di autenticazione](/docs/backend/authentication/) (`afterUserCreate`, …).
+- **Hook globali**: esportati come `hooks` da `backend/hooks.ts`. Vengono attivati su **ogni** tabella, su ogni percorso dati (API REST, WebSocket / realtime, MCP, `corabase.dataAsAdmin` lato server). L'unico scrittore che non intercettano è il sistema di autenticazione: registrazione, accesso OAuth e la gestione utenti dell'amministratore scrivono direttamente le righe degli utenti ed eseguono invece gli [hook di autenticazione](/docs/backend/authentication/) (`afterUserCreate`, …). Un collegamento many-to-many esegue gli hook della riga a cui appartiene: vedi [Relazioni](/docs/collections/relations/#manytomany--through-a-junction).
 
 Usa gli hook globali per:
 - **Scoping delle righe** — `beforeQuery` su ogni tabella, in modo che le letture di un tenant vengano ristrette in un unico punto invece che per ciascuna tabella. Consulta [`beforeQuery`](/docs/collections/callbacks#beforequery).
@@ -165,6 +165,12 @@ mantenuto aperta una transazione di database per l'intera durata di un round tri
 eseguendo il rollback della riga ogni volta che l'endpoint remoto non era raggiungibile.
 :::
 
+Un errore del database dentro un hook non è un rifiuto dell'hook. Se il database non è più
+raggiungibile, un'istruzione supera il tempo limite o un vincolo rifiuta qualcosa che l'hook ha
+scritto, la scrittura viene annullata e il chiamante riceve la risposta propria di quell'errore
+(`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), così un client che riprova dopo un'interruzione
+continua a farlo. Intercetta l'errore e lanciane uno tuo per rispondere `CALLBACK_REJECTED`.
+
 ### Quando viene eseguito `afterSaveError`
 
 Segnala un salvataggio fallito **a livello di database o successivamente** — dall'istruzione
@@ -176,7 +182,7 @@ il database, quindi l'hook non ne viene informato.
 | Il database rifiuta l'istruzione: una violazione di chiave univoca o esterna, un vincolo CHECK o un trigger, una policy di sicurezza a livello di riga (`WRITE_DENIED`) | Un rifiuto in `beforeSave` — l'hook che ha rifiutato è quello a conoscenza dell'evento |
 | `afterRead` o `afterSave` genera un'eccezione (il chiamante riceve `CALLBACK_REJECTED`) | Una richiesta rifiutata prima del driver: validazione (`VALIDATION_*`), un campo che il chiamante non può scrivere, un permesso mancante |
 | Impossibile registrare la voce nella cronologia | Una riga a cui il chiamante non può fare riferimento (`404`), un contrassegno tenant che non può impostare |
-| | Il commit viene rifiutato dopo che il salvataggio è ritornato: `TRANSACTION_ABORTED` (un'istruzione fallita intercettata da un hook), o un vincolo differito verificato al `COMMIT` |
+| | Il commit viene rifiutato dopo che il salvataggio è ritornato: `TRANSACTION_ABORTED` (un'istruzione fallita intercettata da un hook; un 503 quando il database non ha potuto accettarla affatto: disco pieno, deadlock, timeout), o un vincolo differito verificato al `COMMIT` |
 | | Un'eliminazione — non esiste una controparte per la cancellazione |
 
 In una scrittura massiva (bulk) o `_batch` viene eseguito per la riga che ha fallito; le righe precedenti
@@ -297,7 +303,9 @@ export const hooks: TableHooks = {
 
 Nota i vantaggi e gli svantaggi di questo approccio: se la riga di audit non può essere scritta, non
 viene eseguita nemmeno l'eliminazione. Per una traccia di audit, questo è solitamente ciò che si desidera.
-Se non è così, intercetta l'errore nell'hook e indicalo in un commento.
+Se non è così, intercetta l'errore nell'hook e indicalo in un commento. Una scrittura
+che un hook fa tramite `context.data` viene annullata per intero quando fallisce, con il lavoro, i job, i webhook
+e gli eventi dei suoi hook, quindi un hook può intercettare l'errore e proseguire.
 
 ### Logica specifica per tabella
 

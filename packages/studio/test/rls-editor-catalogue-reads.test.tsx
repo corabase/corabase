@@ -62,9 +62,9 @@ beforeEach(() => {
     executeSql.mockClear();
 });
 
-/** The sidebar's row for `table`: the clickable element around its name. */
+/** The sidebar's row for `table`: the button around its name. */
 function sidebarRow(table: string): HTMLElement {
-    const row = screen.getAllByText(table)[0].closest<HTMLElement>(".cursor-pointer");
+    const row = screen.getAllByText(table)[0].closest<HTMLElement>("button");
     if (!row) throw new Error(`no sidebar row for ${table}`);
     return row;
 }
@@ -79,6 +79,22 @@ describe("the catalogue reads of the RLS editor", () => {
         expect(catalogueReads()).toHaveLength(3);
     });
 
+    it("asks for all three at once, and lists the tables though the last one is refused", async () => {
+        const answers: Array<() => void> = [];
+        const asked = (sql: string) => new Promise<unknown>((resolve, reject) => {
+            answers.push(() => sql.includes("information_schema.tables")
+                ? reject(new Error("permission denied"))
+                : resolve({ rows: sql.includes("pg_tables") ? liveTables : [] }));
+        });
+        for (let read = 0; read < 3; read++) executeSql.mockImplementationOnce(asked);
+        render(<RLSEditor/>);
+
+        await waitFor(() => expect(catalogueReads()).toHaveLength(3));
+        expect(answers).toHaveLength(3);
+        answers.forEach(answer => answer());
+        expect(await screen.findAllByText("authors")).not.toHaveLength(0);
+    });
+
     it("reads nothing again when another table is picked", async () => {
         render(<RLSEditor/>);
         await screen.findAllByText("authors");
@@ -87,7 +103,7 @@ describe("the catalogue reads of the RLS editor", () => {
 
         for (const table of ["posts", "tags"]) {
             fireEvent.click(sidebarRow(table));
-            await waitFor(() => expect(sidebarRow(table).className).toContain("bg-surface-active"));
+            await waitFor(() => expect(sidebarRow(table).getAttribute("aria-current")).toBe("true"));
         }
         await new Promise(resolve => setTimeout(resolve, 50));
 

@@ -252,7 +252,7 @@ describe("reverting an entry that holds keys the row has no column for", () => {
         const res = await revert(app, "/api/data/posts/post-1/history/h1/revert");
 
         expect(res.status).toBe(200);
-        expect(save).toHaveBeenCalledWith(expect.objectContaining({ values: { id: "post-1", title: "then", authorId: 1 } }));
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ values: { title: "then", authorId: 1 } }));
         const body = await res.json() as { meta: { reverted_from: string; dropped_fields?: string[] } };
         expect(body.meta).toEqual({ reverted_from: "h1", dropped_fields: ["displayName", "comments"] });
     });
@@ -284,7 +284,7 @@ describe("reverting an entry that holds keys the row has no column for", () => {
 
         expect(res.status).toBe(200);
         expect(save).toHaveBeenCalledWith(expect.objectContaining({
-            values: { id: "post-1", title: "then", publishedAt: "2026-01-02T03:04:05.000Z", authorId: 1 }
+            values: { title: "then", publishedAt: "2026-01-02T03:04:05.000Z", authorId: 1 }
         }));
         const body = await res.json() as { meta: Record<string, unknown> };
         expect(body.meta).toEqual({ reverted_from: "h1", dropped_fields: ["comments"] });
@@ -294,6 +294,6 @@ describe("reverting an entry that holds keys the row has no column for", () => {
         const { app, save } = mountWith({ id: "post-1", title: "then", authorId: null });
         const res = await revert(app, "/api/data/posts/post-1/history/h1/revert");
         expect(res.status).toBe(200);
-        expect(save).toHaveBeenCalledWith(expect.objectContaining({ values: { id: "post-1", title: "then", authorId: null } }));
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ values: { title: "then", authorId: null } }));
     });
 });

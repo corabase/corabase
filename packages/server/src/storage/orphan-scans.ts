@@ -137,6 +137,8 @@ export interface OrphanScanServiceConfig {
     tables: () => readonly RegisteredTable[];
     /** The unscoped driver serving a table. See `StorageMaintenanceRoutesConfig.driverFor`. */
     driverFor: (table: TableDescriptor) => DataDriver | undefined;
+    /** The unscoped driver of every database of the server, by its key. See `ReferenceSources.databases`. */
+    databases?: () => Iterable<[string, DataDriver]>;
     /** The global table hooks, read when a scan runs. */
     globalHooks?: () => TableHooks | undefined;
     history?: StoredHistory;
@@ -354,6 +356,7 @@ export function createOrphanScanService(config: OrphanScanServiceConfig): Orphan
                 controller,
                 tables: config.tables(),
                 driverFor: config.driverFor,
+                databases: config.databases,
                 globalHooks: config.globalHooks?.(),
                 history: config.history,
                 olderThanMs: state.olderThanHours * 3_600_000,
@@ -391,6 +394,7 @@ export function createOrphanScanService(config: OrphanScanServiceConfig): Orphan
                 candidates: result.orphans,
                 tables: config.tables(),
                 driverFor: config.driverFor,
+                databases: config.databases,
                 globalHooks: config.globalHooks?.(),
                 history: config.history,
                 olderThanMs: state.olderThanHours * 3_600_000,

@@ -111,7 +111,7 @@ test.describe("BaaS REST Data API", () => {
         });
         expect(res.status(), "Accessing non-existent collection should return 404").toBe(404);
         const body = (await res.json()) as ErrorEnvelope;
-        expect(body.error.code).toBe("NOT_FOUND");
+        expect(body.error.code).toBe("TABLE_NOT_FOUND");
     });
 
     /**

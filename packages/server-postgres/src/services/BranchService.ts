@@ -8,7 +8,7 @@
  * (provisioned by 0.39 or earlier), which the move carries along.
  */
 
-import { logger } from "@corabase/server";
+import { ApiError, logger } from "@corabase/server";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { BranchInfo, CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA } from "@corabase/types";
@@ -179,15 +179,19 @@ export function reopenedDatabasesNotice(result: ReopenedDatabases): string[] {
  * PostgreSQL error in the `cause` chain, so matching on `err.message` never sees
  * the actual problem. Match on the PG error code instead — it survives wrapping
  * and, unlike the message text, is not locale-dependent.
+ *
+ * What a person can put right is an ApiError here and below: the socket Studio
+ * uses hides the text of any other error in production, so "the database has
+ * active connections: 1 x cora dev" read "An unexpected error occurred".
  */
 function describeBranchDdlError(err: unknown, fallbackContext: string): Error {
     const pgError = extractPgError(err);
 
     if (pgError?.code === PG_DUPLICATE_DATABASE) {
-        return new Error(`Database "${fallbackContext}" already exists on the server. Choose a different branch name.`);
+        return ApiError.conflict(`Database "${fallbackContext}" already exists on the server. Choose a different branch name.`);
     }
     if (pgError?.code === PG_OBJECT_IN_USE) {
-        return new Error(
+        return ApiError.conflict(
             `Cannot complete the operation: the database "${fallbackContext}" has active connections. ` +
             "Close other clients or connections and try again."
         );
@@ -288,7 +292,7 @@ const BRANCHING_UNSUPPORTED_MESSAGE =
  */
 function validateIdentifier(value: string, label: string): void {
     if (!/^[a-zA-Z0-9_-]+$/.test(value)) {
-        throw new Error(`Invalid ${label}: only letters, digits, underscores, and hyphens are allowed.`);
+        throw ApiError.badRequest(`Invalid ${label}: only letters, digits, underscores, and hyphens are allowed.`);
     }
 }
 
@@ -315,7 +319,7 @@ const MAX_BRANCH_NAME_LENGTH = 63 - BRANCH_DB_PREFIX.length;
 function assertValidBranchName(name: string): void {
     validateIdentifier(name, "branch name");
     if (name.length > MAX_BRANCH_NAME_LENGTH) {
-        throw new Error(
+        throw ApiError.badRequest(
             `Branch name "${name}" is too long: ${name.length} characters, maximum ${MAX_BRANCH_NAME_LENGTH}. ` +
             "Postgres truncates identifiers past 63 bytes, which would give the branch a name you did not choose."
         );
@@ -471,7 +475,7 @@ export class BranchService {
             throw missingRegistryError(err, table) ?? err;
         });
         if (existing.rows.length > 0) {
-            throw new Error(`Branch "${name}" already exists.`);
+            throw ApiError.conflict(`Branch "${name}" already exists.`);
         }
 
         // Disconnect any idle pools to the source DB so TEMPLATE works.
@@ -500,7 +504,7 @@ export class BranchService {
             const pgError = extractPgError(err);
             if (pgError?.code === PG_OBJECT_IN_USE) {
                 // The template — not the new database — is the one still in use.
-                throw new Error(
+                throw ApiError.conflict(
                     `Cannot create branch: the source database "${sourceDb}" ${options?.force
                         ? "still had connections after they were disconnected"
                         : "has active connections"}.\n`
@@ -561,7 +565,7 @@ export class BranchService {
         // and cannot depend on what a row happens to say.
         const mainDatabase = await this.home.database();
         if (toBranchDbName(name) === mainDatabase) {
-            throw new Error("Cannot delete the main database.");
+            throw ApiError.badRequest("Cannot delete the main database.");
         }
 
         // Verify the branch exists, and take the database name from the row
@@ -576,7 +580,7 @@ export class BranchService {
         );
         const existingRows = existing.rows as Record<string, unknown>[];
         if (existingRows.length === 0) {
-            throw new Error(`Branch "${name}" not found.`);
+            throw ApiError.notFound(`Branch "${name}" not found.`);
         }
         const dbName = existingRows[0].db_name as string;
 
@@ -584,7 +588,7 @@ export class BranchService {
         // the one we are about to drop. They differ for any row written under
         // the old scheme, and it is this one that governs.
         if (dbName === mainDatabase) {
-            throw new Error("Cannot delete the main database.");
+            throw ApiError.badRequest("Cannot delete the main database.");
         }
 
         // Disconnect any pools to this branch before dropping. Same limit as
@@ -602,7 +606,7 @@ export class BranchService {
         } catch (err) {
             const pgError = extractPgError(err);
             if (pgError?.code === PG_OBJECT_IN_USE) {
-                throw new Error(
+                throw ApiError.conflict(
                     `Cannot delete branch "${name}": the database ${options?.force
                         ? "still had connections after they were disconnected"
                         : "has active connections"}.\n`
@@ -926,7 +930,7 @@ export class BranchService {
     async dropDatabase(dbName: string): Promise<void> {
         validateIdentifier(dbName, "database name");
         if (dbName === await this.home.database()) {
-            throw new Error("Cannot delete the main database.");
+            throw ApiError.badRequest("Cannot delete the main database.");
         }
 
         await this.poolManager.disconnectDatabase(dbName);

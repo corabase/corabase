@@ -1,5 +1,5 @@
 ---
-sourceHash: 2769ab5f8c681a15
+sourceHash: a23be1006e41c86e
 title: Vektorsuche
 sidebar_label: Vektorsuche
 description: Nächste-Nachbarn-Suche über eine col.vector()-Spalte über die REST-API – die Abfrageparameter, Schwellenwerte, Embeddings, die zu lang für eine URL sind, und wie sich Filter auf einem HNSW-Index verhalten.
@@ -29,20 +29,23 @@ export const products = defineTable("products", {
 
 `col.vector({ dimensions })` ist eine pgvector-`vector(dimensions)`-Spalte, die als
 `number[]` gelesen und geschrieben wird. Sie erhält einen Approximate-Nearest-Neighbour-Index,
-sofern `index` nichts anderes festlegt:
+sofern `index` nichts anderes festlegt.
+
+Nehmen Sie die Spalte aus der Tabelle, löscht das nächste `cora db push --allow-destructive` sie. Ein Push wandelt sie nicht in einen anderen Typ um: Entfernen Sie sie, führen Sie einen Push aus, und deklarieren Sie sie dann neu.
+
+Die Optionen von `index`:
 
 | `index`-Option | Standard | Funktion |
 |---|---|---|
 | `method` | `"hnsw"` | `"hnsw"` oder `"ivfflat"`. |
-| `metric` | `"cosine"` | `"cosine"`, `"l2"` oder `"ip"` (Skalarprodukt / Inner Product), oder eine Liste: pro Metrik wird ein Index erstellt. |
+| `metric` | `"cosine"` | `"cosine"`, `"l2"` oder `"inner_product"`, oder eine Liste: pro Metrik wird ein Index erstellt. `"ip"` wird ebenfalls akzeptiert. |
 | `m` | pgvector-Standard | HNSW: Verbindungen pro Ebene. |
 | `efConstruction` | pgvector-Standard | HNSW: Größe der Kandidatenliste beim Erstellen. |
 | `lists` | pgvector-Standard | IVFFlat: Anzahl der Listen. |
 
 `index: false` erstellt keinen Index, sodass jede Vektorsuche ein exakter Scan ist. Eine
 Suche über eine Distanz, die über keinen eigenen Index verfügt, ist ebenfalls ein exakter Scan;
-indexieren Sie daher jede Metrik, nach der Sie abfragen. Der Abfrageparameter bezeichnet das
-Skalarprodukt als `inner_product`; die Spaltenoption bezeichnet es als `ip`.
+indexieren Sie daher jede Metrik, nach der Sie abfragen.
 
 
 ## Abfrageparameter
@@ -51,7 +54,7 @@ Skalarprodukt als `inner_product`; die Spaltenoption bezeichnet es als `ip`.
 |-----------|-----|--------------|
 | `vectorSearch` | `string` | Der Schlüssel der Vektorspalte, die abgefragt werden soll. |
 | `vector` | `string` | Ein JSON-serialisiertes Array von Floats, das den Abfragevektor darstellt. |
-| `vectorDistance` | `string` | Die auszuwertende Distanzmetrik. Unterstützte Werte: `cosine` (Standard, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
+| `vectorDistance` | `string` | Die auszuwertende Distanzmetrik. Unterstützte Werte: `cosine` (Standard, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). `ip` wird ebenfalls akzeptiert. |
 | `vectorThreshold` | `number` | Maximaler Distanz-Schwellenwert. Es werden nur Datensätze zurückgegeben, deren Distanz kleiner als dieser Schwellenwert ist. |
 
 Vor 0.43 hießen die Parameter in snake_case (`vector_search`, `vector_distance`, `vector_threshold`). Ein Backend liest diese Schreibweise weiterhin, wenn der camelCase-Name fehlt, sodass eine dafür geschriebene Anfrage weiter funktioniert.

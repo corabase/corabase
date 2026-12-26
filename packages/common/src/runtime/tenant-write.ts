@@ -7,7 +7,7 @@
  *
  * @module
  */
-import { isTenantClaimSource, type EntityStatus, type TenantDescriptor } from "@corabase/types";
+import { isTenantClaimSource, type RowStatus, type TenantDescriptor } from "@corabase/types";
 
 /**
  * Why a write was refused by tenancy.
@@ -40,7 +40,7 @@ export interface TenantWriteInput {
     tenant: TenantDescriptor;
     /** The write's values, after defaults and hooks. */
     values: Record<string, unknown>;
-    status: EntityStatus;
+    status: RowStatus;
     /**
      * Every tenant the caller may write into.
      *

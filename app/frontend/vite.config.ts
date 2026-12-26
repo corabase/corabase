@@ -80,6 +80,14 @@ export default defineConfig({
                             test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
                             tags: ["$initial"]
                         },
+                        // The icons the by-name map and a lazy view both hold:
+                        // left alone, the home page fetches 41 files of one
+                        // icon each.
+                        {
+                            name: "vendor-lucide-shared",
+                            test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+                            minShareCount: 2
+                        },
                         // The same for the kit and the core runtime, which this app
                         // resolves to source: what the entry reaches statically goes
                         // to one chunk each, and their lazy modules (the /debug/ui
@@ -111,6 +119,14 @@ export default defineConfig({
                         // modules the entry shares with it (transport, collection
                         // client, query builder) come out as an eager chunk named
                         // after whichever of them sorts first.
+                        // Except the store its offline engine keeps rows in: the
+                        // entry can reach it (the package exports
+                        // `MemoryOfflineStore`), but only the engine uses it.
+                        {
+                            name: "corabase-client-offline-store",
+                            test: /[\\/]packages[\\/]client[\\/]src[\\/]offline-store\.ts$/,
+                            priority: 1
+                        },
                         {
                             name: "corabase-client",
                             test: /[\\/]packages[\\/]client[\\/]src[\\/]/,

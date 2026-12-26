@@ -40,9 +40,8 @@ export function isNetworkError(error: unknown): boolean {
 /**
  * Statuses that mean "not now" rather than "not ever": a queued write that
  * gets one of these is worth replaying, while a 400 or a 403 never will be.
- * 500 is deliberately absent — an unhandled server error is far more often a
- * bug the same payload will hit again than a blip, and retrying it forever
- * jams every write behind it.
+ * 500 is deliberately absent: it may be a bug this payload will hit every
+ * time, so the queue first finds out whether the server answers anything else.
  */
 const RETRYABLE_STATUSES = new Set([408, 425, 429, 502, 503, 504]);
 
@@ -147,9 +146,13 @@ export class ConnectivityMonitor {
     private readonly initialBackoffMs: number;
     private readonly maxBackoffMs: number;
     private retryAt = 0;
+    /** The wait {@link retryAt} was set with. */
+    private wait = 0;
     private timer?: TimerHandle;
     private listeners = new Set<(online: boolean) => void>();
     private readonly respectBackoff: boolean;
+    /** Whether the browser's `online` event is heard: a worker has none to hear. */
+    private readonly hearsOnline: boolean = false;
     private readonly now: () => number;
     private readonly setTimer: (fn: () => void, ms: number) => TimerHandle;
     private readonly clearTimer: (handle: TimerHandle) => void;
@@ -189,6 +192,7 @@ export class ConnectivityMonitor {
         if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
             window.addEventListener("online", this.handleOnline);
             window.addEventListener("offline", this.handleOffline);
+            this.hearsOnline = true;
         }
         if (typeof navigator !== "undefined" && navigator.onLine === false) {
             this.state = "offline";
@@ -211,19 +215,56 @@ export class ConnectivityMonitor {
         if (this.state === "online" || !this.respectBackoff) return true;
         // Exactly one request is let through when the window opens; it is the
         // probe whose outcome decides whether we are back.
-        return this.now() >= this.retryAt;
+        return this.waitLeft() === 0;
     }
 
-    /** A request reached the server. */
+    /**
+     * How long until {@link retryAt}. Never longer than the wait it was set
+     * with: a device whose clock is set back an hour would try nothing for one.
+     */
+    private waitLeft(): number {
+        const left = this.retryAt - this.now();
+        if (left > this.wait) this.retryAt = this.now() + this.wait;
+        return Math.max(0, Math.min(left, this.wait));
+    }
+
+    /**
+     * A request reached the server.
+     *
+     * A retry that waits for a server too busy for a queued write is left to
+     * come due, at the pace its backoff reached or when the server said. Some
+     * other request getting through does not send that write: cancelled here,
+     * nothing was left to send it at all, or it was sent again at once.
+     */
     markSuccess(): void {
+        if (this.timer !== undefined && (this.state === "online" || this.busy)) {
+            this.setState("online");
+            return;
+        }
         this.backoffMs = this.initialBackoffMs;
         this.retryAt = 0;
         this.clearPendingTimer();
         this.setState("online");
     }
 
-    /** A request did not reach the server: we are offline until proven otherwise. */
+    /** How many requests have not reached the server. */
+    failures = 0;
+
+    /** Whether what waits is a queued write the server answered that it had no time for. */
+    private busy = false;
+
+    /**
+     * A request did not reach the server: we are offline until proven
+     * otherwise. One that fails while the next attempt is waited for was made
+     * along with the one that set the wait, and says nothing new: counted
+     * again, a dozen lists took the wait to its maximum at once.
+     */
     markFailure(): void {
+        this.failures++;
+        if (this.state === "offline" && this.waitLeft() > 0) {
+            this.ensureRetry();
+            return;
+        }
         this.deferRetry();
         this.setState("offline");
     }
@@ -231,20 +272,54 @@ export class ConnectivityMonitor {
     /**
      * Back off and try again later without claiming the connection is gone.
      * This is what a 429 or a 503 deserves — the server answered, so the app
-     * is demonstrably online; it just should not hammer.
+     * is demonstrably online; it just should not hammer. `atLeastMs` is how
+     * long it asked for, when it did. `busy`: the wait is a queued write's,
+     * and is not over because something else got through.
      */
-    deferRetry(): void {
+    deferRetry(atLeastMs = 0, busy = false): void {
+        this.busy = busy;
         const jitter = 0.8 + Math.random() * 0.4;
-        this.retryAt = this.now() + this.backoffMs * jitter;
-        const delay = Math.max(0, this.retryAt - this.now());
+        this.wait = Math.max(this.backoffMs * jitter, atLeastMs);
+        this.retryAt = this.now() + this.wait;
         this.backoffMs = Math.min(this.maxBackoffMs, this.backoffMs * 2);
-        this.scheduleRetry(delay);
+        this.scheduleRetry(this.wait);
+    }
+
+    /** Whether {@link onRetryDue} is going to be called. */
+    retryScheduled(): boolean {
+        return this.timer !== undefined;
+    }
+
+    /** The retry that was waited for is happening now. Its outcome decides the next. */
+    retryStarted(): void {
+        this.clearPendingTimer();
+    }
+
+    /**
+     * Let one request through now, whatever wait was set: a retry came due (a
+     * timer drops the fraction of its delay, so it can be a moment early), or
+     * the server answered another request that it has no time.
+     */
+    allowAttempt(): void {
+        this.retryAt = 0;
+    }
+
+    /**
+     * Have {@link onRetryDue} called when the next attempt is allowed, unless
+     * it is going to be, or the browser says there is no network and its
+     * `online` event will come first. The backoff stays as it is: nothing has
+     * failed since it was set.
+     */
+    ensureRetry(): void {
+        if (this.timer !== undefined) return;
+        if (this.hearsOnline && typeof navigator !== "undefined" && navigator.onLine === false) return;
+        this.scheduleRetry(this.waitLeft());
     }
 
     /** Milliseconds until the next attempt is allowed; 0 when one is allowed now. */
     msUntilRetry(): number {
         if (this.state === "online") return 0;
-        return Math.max(0, this.retryAt - this.now());
+        return this.waitLeft();
     }
 
     onChange(listener: (online: boolean) => void): () => void {
@@ -268,6 +343,8 @@ export class ConnectivityMonitor {
         if (!this.onRetryDue) return;
         this.timer = this.setTimer(() => {
             this.timer = undefined;
+            // A timer can be a moment early; the wait is over all the same.
+            this.retryAt = Math.min(this.retryAt, this.now());
             this.onRetryDue?.();
         }, Math.min(delay, MAX_TIMER_DELAY_MS));
         // A retry timer must never be the reason a Node script refuses to exit.

@@ -1,16 +1,18 @@
 import { Hono } from "hono";
 import { normalizeEmail } from "@corabase/common";
-import { ApiError, errorHandler } from "../api/errors";
+import { ApiError, errorHandler, isDatabaseUnreachable } from "../api/errors";
 import { randomBytes, randomUUID } from "crypto";
 import { generateSecureToken, hashToken } from "./admin-user-ops";
-import type { AuthRepository, OAuthProvider, OAuthProviderProfile, CreateUserData } from "./interfaces";
-import { generateRefreshToken, hashRefreshToken, processJwtService, type JwtService } from "./jwt";
+import type { AuthRepository, OAuthProvider, OAuthProviderProfile, CreateUserData, RefreshTokenInfo, UserData } from "./interfaces";
+import { generateRefreshToken, hashRefreshToken, processJwtService, type AccessTokenPayload, type JwtService } from "./jwt";
 import { extractBearerToken } from "./bearer-token";
 import type { AuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
 import { hashPassword as builtinHashPassword, isBcryptHash, verifyPassword as builtinVerifyPassword } from "./password";
+import { lastChance, sayWhenToComeBack } from "./imported-hash-check";
+import { rateLimitAddress } from "./rate-limit-address";
 import { createRequireAuth } from "./middleware";
-import { judgeAccessToken, rehashUserPassword, replaceUserPassword } from "./token-revocation";
+import { assertNotEndedMeanwhile, cancelEmailChange, judgeAccessToken, rehashUserPassword, replaceUserPassword } from "./token-revocation";
 import { EmailService, EmailConfig, resolveEmailLinkBase } from "../email";
 import { getPasswordResetTemplate, getEmailVerificationTemplate, getWelcomeEmailTemplate, resolveEmailBranding } from "../email/templates";
 import { HonoEnv } from "../api/types";
@@ -21,6 +23,7 @@ import {
     defaultAuthLimiter,
     notBefore,
     recipientEmailLimiter,
+    recipientEmailTotalLimiter,
     strictAuthLimiter,
     verificationEmailLimiter, requestClientAddress, type AuthLimiters } from "./rate-limiter";
 import { buildCaptchaMiddlewares, type CaptchaConfig } from "./captcha";
@@ -36,13 +39,16 @@ import { mountDeviceLoginRoutes, type DeviceLoginRoutesConfig } from "./device-l
 import { isBootstrapWindowOpen, isOnlyUser, isSteadyStateRegistrationOpen, isUserTableEmpty, SETUP_REQUIRED_MESSAGE } from "./registration-policy";
 import { decideOAuthAutoLink, isRedirectUriAllowed } from "./oauth-signin-policy";
 import { apiKeysOf, confirmAddressOwnership, identityProfileData, identityVouchesForAddress } from "./address-ownership";
-import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
-import { ADMIN_ROLE, isAdminScope, parseScope } from "@corabase/types";
+import type { AuthResponsePayload, TableDescriptor, TransformAuthResponseContext } from "@corabase/types";
+import { ADMIN_ROLE, isAdminScope, isReservedUserId, parseScope } from "@corabase/types";
 import { processAccessControl, type AccessControl } from "./access";
-import type { Context } from "hono";
-import { readRefreshToken, redactRefreshToken, clearRefreshCookie } from "./cookie-utils";
+import type { Context, MiddlewareHandler } from "hono";
+import { presentedRefreshToken, redactRefreshToken, clearRefreshCookie, refuseForgedSignIn } from "./cookie-utils";
 import { isDeliverableAddress } from "./deliverable-address";
-import { mountEmailChangeRoutes } from "./email-change-routes";
+import { accountAddress } from "./admin-user-bodies";
+import { livePendingEmail, mountEmailChangeRoutes } from "./email-change-routes";
+import { servedMetadata } from "./served-metadata";
+import { createAccountProof, RECENT_SIGN_IN_MS } from "./reauthentication";
 
 export { isDeliverableAddress };
 
@@ -127,6 +133,11 @@ export interface AuthModuleConfig {
      */
     platformSignIn?: PlatformSignInConfig;
     /**
+     * The users table, whose column rules say what `user.metadata` may carry
+     * (`servedMetadata`). A function, because a live schema edit replaces it.
+     */
+    usersTable?: () => TableDescriptor | undefined;
+    /**
      * Opt-in httpOnly cookie mode for refresh tokens.
      *
      * When set, the refresh token is delivered as an `httpOnly`, `Secure`,
@@ -189,9 +200,17 @@ export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
  * Configuration for httpOnly refresh-token cookies.
  */
 export interface CookieAuthConfig {
-    /** Cookie name (default: "__rb_refresh", also read as "__corabase_refresh"; see `refreshCookieNamesRead`). */
+    /**
+     * Cookie name (default: "__rb_refresh"). Unless `domain` is set or `secure`
+     * is `false`, the token is also set, and trusted first, in a cookie of this
+     * name behind `__Host-`, which no other host can set (default:
+     * "__Host-corabase_refresh").
+     */
     cookieName?: string;
-    /** Cookie domain. Omit to use the current domain. */
+    /**
+     * Cookie domain. Omit to use the current domain. With one set, every app on
+     * a host under it can replace the cookie: trust them all.
+     */
     domain?: string;
     /** Cookie path (default: "/"). */
     path?: string;
@@ -214,6 +233,7 @@ export interface CookieAuthConfig {
  */
 function buildAuthResponseWith(
     jwt: JwtService,
+    usersTable: TableDescriptor | undefined,
     user: { id: string; email: string; displayName?: string | null; photoUrl?: string | null; emailVerified?: boolean; isAnonymous?: boolean; metadata?: Record<string, unknown> | null },
     roleIds: string[],
     accessToken: string,
@@ -230,7 +250,7 @@ function buildAuthResponseWith(
             isAnonymous: user.isAnonymous ?? false,
             emailVerified: user.emailVerified ?? false,
             roles: roleIds,
-            metadata: user.metadata ?? {}
+            metadata: servedMetadata(user, roleIds, usersTable)
         },
         tokens: {
             accessToken,
@@ -254,6 +274,14 @@ export interface SessionOptions {
     /** Only for the route that has just seen the second factor. */
     skipMfaGate?: boolean;
     aal?: "aal1" | "aal2";
+    /**
+     * Throws the door's refusal when what it accepted would no longer be:
+     * the password replaced, or every session ended, since it was judged.
+     * Asked once the session is stored, which it then takes back. Left out
+     * where nothing that ends sessions also voids the credential: a provider's
+     * own sign-in, an account made by this request.
+     */
+    stillAccepted?: () => Promise<void>;
 }
 
 /** Mint a session, as every sign-in door does. See `createSessionAndTokens`. */
@@ -269,6 +297,23 @@ export type CreateSessionAndTokens = (
  */
 function getPasswordResetExpiry(): Date {
     return new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+}
+
+/** The token `/auth/link/:provider/start` answers with: who may link what, from which session. */
+interface LinkProofClaims {
+    uid: string;
+    sid?: string;
+    provider: string;
+}
+const LINK_PROOF_PURPOSE = "link-provider";
+/** As long as a recent sign-in counts: a round trip to a provider, its own second factor included. */
+const LINK_PROOF_TTL_SECONDS = RECENT_SIGN_IN_MS / 1000;
+
+/** The body of `/auth/link/:provider`: its `linkProof`, and the provider's own payload, whose schema may be strict. */
+function splitLinkProof(body: unknown): { linkProof?: string; signIn: unknown } {
+    if (typeof body !== "object" || body === null || !("linkProof" in body)) return { signIn: body };
+    const { linkProof, ...signIn } = body;
+    return { linkProof: typeof linkProof === "string" ? linkProof : undefined, signIn };
 }
 
 export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
@@ -298,13 +343,14 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         verificationEmail: verificationEmailLimiter,
         named: createRateLimiter
     };
+    const recipientEmailTotal = recipientEmailTotalLimiter(limiters);
     const buildAuthResponse = (
-        user: Parameters<typeof buildAuthResponseWith>[1],
+        user: Parameters<typeof buildAuthResponseWith>[2],
         roleIds: string[],
         accessToken: string,
         refreshToken: string,
         providerId: string
-    ): AuthResponsePayload => buildAuthResponseWith(jwt, user, roleIds, accessToken, refreshToken, providerId);
+    ): AuthResponsePayload => buildAuthResponseWith(jwt, config.usersTable?.(), user, roleIds, accessToken, refreshToken, providerId);
 
     if (config.defaultRole) {
         const declared = access.model.roles;
@@ -333,7 +379,11 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     // Attach Corabase error handler to ensure ApiError exceptions are correctly
     // formatted instead of caught by Hono's default error handler.
     // Hono's onError does NOT propagate from parent to child routers.
-    router.onError(errorHandler);
+    router.onError((error, c) => {
+        sayWhenToComeBack(error, c);
+        return errorHandler(error, c);
+    });
+    router.use("*", refuseForgedSignIn(config.cookieAuth));
 
     const authRepo = config.authRepo;
 
@@ -352,6 +402,9 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     const requireLiveSession = createRequireAuth({ revocationRepo: authRepo });
     const { emailService, emailConfig, allowRegistration = false } = config;
     const ops = resolveAuthHooks(config.authHooks);
+    // What a stolen session has to show before it is given anything that
+    // outlives it, and the one count of guesses at the current password.
+    const proof = createAccountProof({ authRepo, hooks: config.authHooks, limiters });
 
     /**
      * An account imported with another system's bcrypt hash
@@ -367,13 +420,13 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
      * one the holder just typed, so nothing about who may sign in changes, and
      * ending the account's other sessions would be wrong. A failure is logged
      * and the sign-in goes on: the bcrypt hash still works, and the next
-     * sign-in tries again.
+     * sign-in tries again. A hash that changed meanwhile is left alone.
      */
     async function upgradeImportedPasswordHash(uid: string, storedHash: string, password: string): Promise<void> {
         if (ops.hashPassword !== builtinHashPassword || ops.verifyPassword !== builtinVerifyPassword) return;
         if (!isBcryptHash(storedHash)) return;
         try {
-            await rehashUserPassword(authRepo, uid, await builtinHashPassword(password));
+            if (!(await rehashUserPassword(authRepo, uid, storedHash, await builtinHashPassword(password)))) return;
             logger.info("[Security Audit] Imported password hash upgraded", { eventType: "auth.password.rehashed", uid, from: "bcrypt" });
         } catch (error) {
             logger.warn("Could not upgrade an imported password hash; the account keeps signing in with it", {
@@ -384,26 +437,76 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     }
 
     /**
+     * `stillAccepted` for a door that took the account's password: refuses, with
+     * the door's own `refusal`, when the password was replaced since. The hash
+     * alone may have changed, by another sign-in that upgraded an imported one,
+     * so a different one is asked about the password itself. A repository
+     * whose `getUserById` leaves the hash out says nothing either way, and an
+     * account gone by now is refused by what judges its tokens.
+     */
+    function passwordStillAccepted(uid: string, judgedHash: string, password: string, refusal: () => ApiError): () => Promise<void> {
+        return async () => {
+            const stored = (await authRepo.getUserById(uid))?.passwordHash;
+            if (stored === undefined || stored === judgedHash) return;
+            if (stored && await ops.verifyPassword(password, stored)) return;
+            throw refusal();
+        };
+    }
+
+    /** How long ago a refresh token was superseded, or null when it was not. */
+    function supersededForMs(token: RefreshTokenInfo): number | null {
+        if (!token.rotatedAt) return null;
+        return token.rotatedForMs ?? Date.now() - new Date(token.rotatedAt).getTime();
+    }
+
+    /**
      * Apply the `transformAuthResponse` hook if provided.
      *
-     * Errors are caught and logged — the untransformed response is returned
-     * as a graceful fallback so auth never breaks due to a hook failure.
+     * An app may use it to take something out of the answer, so an answer it
+     * failed on is never served: the request is refused. The session a sign-in
+     * has just stored is ended with it, as nobody holds its tokens. A refresh
+     * asks the hook before it stores anything, and has nothing to end.
+     *
+     * An `ApiError` is the hook's own answer. Any other error is a fault, its
+     * status included: a 401 from a service the hook calls would sign the
+     * person out. `refusal` is what the person is then told, for a request that
+     * has done something which trying it again would not do.
      */
     async function applyTransformHook(
         response: AuthResponsePayload,
         method: TransformAuthResponseContext["method"],
         request: Request,
-        uid: string
+        uid: string,
+        refusal = "Could not complete the sign-in. Please try again."
     ): Promise<AuthResponsePayload> {
         if (!ops.transformAuthResponse) return response;
+        // Read first: the hook may change the object it is handed.
+        const { refreshToken } = response.tokens;
         try {
-            return await ops.transformAuthResponse(response, { uid, method, request });
+            const transformed = await ops.transformAuthResponse(response, { uid, method, request });
+            if (!isAuthResponse(transformed)) {
+                throw new Error("the hook returned no auth response: an object with `tokens.accessToken` is expected");
+            }
+            return transformed;
         } catch (err) {
             logger.error("[AuthHooks] transformAuthResponse error", {
                 error: err instanceof Error ? err.message : err
             });
-            return response;
+            if (method !== "refresh") {
+                await authRepo.deleteRefreshToken(await hashRefreshToken(refreshToken)).catch((error: unknown) => {
+                    logger.error("[Auth] Could not end the session of a refused sign-in", { uid, error });
+                });
+            }
+            throw err instanceof ApiError ? err : ApiError.internal(refusal);
         }
+    }
+
+    /** Whether what a hook returned is an answer a client can sign in with. */
+    function isAuthResponse(value: unknown): boolean {
+        if (typeof value !== "object" || value === null || !("tokens" in value)) return false;
+        const { tokens } = value;
+        return typeof tokens === "object" && tokens !== null
+            && "accessToken" in tokens && typeof tokens.accessToken === "string" && tokens.accessToken !== "";
     }
 
     // ── Zod input schemas ──────────────────────────────────────────────
@@ -413,11 +516,11 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         displayName: z.string().max(255).optional()
     });
     const loginSchema = z.object({
-        email: z.string().email("Invalid email address").max(255),
+        email: accountAddress,
         password: z.string().min(1, "Password is required").max(128)
     });
     const forgotPasswordSchema = z.object({
-        email: z.string().email("Invalid email address").max(255)
+        email: accountAddress
     });
     const resetPasswordSchema = z.object({
         token: z.string().min(1, "Token is required"),
@@ -537,7 +640,12 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         if (!isEmailConfigured() || !isDeliverableAddress(user.email)) return false;
         const token = generateSecureToken();
         await authRepo.setVerificationToken(user.id, hashToken(token));
+        return mailVerificationLink(user, token);
+    }
 
+    /** Mail the link that verifies `recipient.email` with `token`, which the caller has stored. */
+    async function mailVerificationLink(recipient: { email: string; displayName?: string | null }, token: string): Promise<boolean> {
+        if (!isEmailConfigured() || !isDeliverableAddress(recipient.email)) return false;
         // `verifyEmailUrl` is set by no boot path, so this used to be `""` — a
         // relative href, dead in every mail client. The resolver falls back to
         // the reset base, and `createEmailService` refuses to boot when neither
@@ -547,10 +655,10 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         const { appName, logoUrl } = resolveEmailBranding(emailConfig);
         const templateFn = emailConfig?.templates?.emailVerification;
         const emailContent = templateFn
-            ? templateFn(verifyUrl, { email: user.email, displayName: user.displayName })
-            : getEmailVerificationTemplate(verifyUrl, { email: user.email, displayName: user.displayName }, appName, logoUrl);
+            ? templateFn(verifyUrl, { email: recipient.email, displayName: recipient.displayName })
+            : getEmailVerificationTemplate(verifyUrl, { email: recipient.email, displayName: recipient.displayName }, appName, logoUrl);
         await emailService!.send({
-            to: user.email,
+            to: recipient.email,
             subject: emailContent.subject,
             html: emailContent.html,
             text: emailContent.text
@@ -563,6 +671,40 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         sendVerificationMail(user).catch((err: unknown) => {
             logger.error("Failed to send verification email", { error: err instanceof Error ? err.message : err });
         });
+    }
+
+    /**
+     * Mail an account that never confirmed its link again, in the background,
+     * and not more than once a minute: each link voids the one before it, which
+     * may be the one being opened.
+     */
+    function mailConfirmationAgain(user: UserData): void {
+        const lastSent = user.emailVerificationSentAt?.getTime() ?? 0;
+        if (Date.now() - lastSent > 60_000) sendVerificationMailInBackground(user);
+    }
+
+    /**
+     * In front of a registration: its captcha, and, where it is confirm-first
+     * and so mails an address nobody has to own, the limits the reset and
+     * magic-link routes have.
+     */
+    const registrationCaptcha = captcha.register ? [captcha.register] : [];
+    const registrationGuards: MiddlewareHandler<HonoEnv>[] = config.requireEmailVerification
+        ? [captureRecipientEmail, limiters.recipientEmail, ...registrationCaptcha, recipientEmailTotal]
+        : registrationCaptcha;
+
+    /**
+     * What a confirm-first registration answers, whether or not the address
+     * has an account, held to the same floor as every route that mails an
+     * address, so neither the words nor the time say which. One function for
+     * `/register` and `/anonymous/link`, so that the two cannot differ.
+     */
+    function answerConfirmFirst(c: Context<HonoEnv>, startedAt: number): Promise<Response> {
+        return notBefore(startedAt, RECIPIENT_ROUTE_FLOOR_MS, c.json({
+            success: true,
+            confirmationRequired: true,
+            message: "Check your inbox: follow the link we sent to confirm your address, then sign in."
+        }));
     }
 
     /**
@@ -596,7 +738,13 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         options: SessionOptions
     ) {
         if (!options.skipMfaGate) {
-            await assertMfaSatisfied(authRepo, uid, jwt);
+            try {
+                await assertMfaSatisfied(authRepo, uid, jwt);
+            } catch (error) {
+                // The refusal carries a token that stands for the first factor.
+                await options.stillAccepted?.();
+                throw error;
+            }
         }
         const aal = options.aal ?? "aal1";
         const roleIds = await authRepo.getUserRoleIds(uid);
@@ -639,15 +787,24 @@ aal };
         const sessionId = randomUUID();
         const accessToken = await jwt.generateAccessToken(uid, roleIds, aal, customClaims, isAnonymous, sessionId);
         const refreshToken = generateRefreshToken();
+        const refreshTokenHash = await hashRefreshToken(refreshToken);
 
         await authRepo.createRefreshToken(
             uid,
-            await hashRefreshToken(refreshToken),
+            refreshTokenHash,
             jwt.getRefreshTokenExpiry(),
             userAgent,
             ipAddress,
-            { id: sessionId, startedAt: new Date(), aal, method: options.method }
+            { id: sessionId, startedAt: new Date(), startsNow: true, aal, method: options.method }
         );
+        // After the row is stored, not before: whatever ends the account's
+        // sessions from here on finds it.
+        try {
+            await options.stillAccepted?.();
+        } catch (error) {
+            await authRepo.deleteRefreshToken(refreshTokenHash);
+            throw error;
+        }
 
         return { roleIds,
 accessToken,
@@ -658,7 +815,7 @@ refreshToken };
      * POST /auth/register
      * Create a new account with email/password
      */
-    router.post("/register", limiters.default, ...(captcha.register ? [captcha.register] : []), async (c) => {
+    router.post("/register", limiters.default, ...registrationGuards, async (c) => {
         const startedAt = Date.now();
         const { email, password, displayName } = parseBody(registerSchema, await c.req.json());
 
@@ -696,29 +853,14 @@ refreshToken };
             throw ApiError.badRequest(passwordValidation.errors.join(". "), "WEAK_PASSWORD");
         }
 
-        // Confirm-first registration answers the same whether or not the
-        // address has an account, held to the same floor as every route that
-        // mails an address, so neither the words nor the time say which. An
-        // existing account that never confirmed gets its link again — the
-        // registrant whose first mail went missing — and its password is not
-        // touched: whoever follows the link proves which password they know.
-        const confirmFirst = () => notBefore(startedAt, RECIPIENT_ROUTE_FLOOR_MS, c.json({
-            success: true,
-            confirmationRequired: true,
-            message: "Check your inbox: follow the link we sent to confirm your address, then sign in."
-        }));
-
-        // Check if email already exists
-        const existingUser = await authRepo.getUserByEmail(email);
-        if (existingUser) {
-            if (config.requireEmailVerification) {
-                if (!existingUser.emailVerified) sendVerificationMailInBackground(existingUser);
-                return confirmFirst();
-            }
+        if (!config.requireEmailVerification && await authRepo.getUserByEmail(email)) {
             throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
         }
 
-        // Create user
+        // Confirm-first, everything that can refuse or take its time runs
+        // before the address is looked up: the app's hook answers for an
+        // address with an account as for one without, so its refusal does not
+        // say which, and the floor on the answer starts after it.
         const passwordHash = await ops.hashPassword(password);
         let createData: import("./interfaces").CreateUserData = {
             email: normalizeEmail(email),
@@ -728,7 +870,29 @@ refreshToken };
         if (ops.beforeUserCreate) {
             createData = await ops.beforeUserCreate(createData);
         }
-        const user = await authRepo.createUser(createData);
+        const judgedAt = ops.beforeUserCreate ? Date.now() : startedAt;
+        if (config.requireEmailVerification) {
+            // An existing account that never confirmed gets its link again —
+            // the registrant whose first mail went missing — and its password
+            // is not touched: whoever follows the link proves which password
+            // they know.
+            const existingUser = await authRepo.getUserByEmail(normalizeEmail(createData.email));
+            if (existingUser) {
+                if (!existingUser.emailVerified) mailConfirmationAgain(existingUser);
+                return answerConfirmFirst(c, judgedAt);
+            }
+        }
+        let user: UserData;
+        try {
+            user = await authRepo.createUser(createData);
+        } catch (error) {
+            // The same address, registered between the lookup and here. It has
+            // an account now, and is answered like every address that has one.
+            if (config.requireEmailVerification && await authRepo.getUserByEmail(normalizeEmail(createData.email))) {
+                return answerConfirmFirst(c, judgedAt);
+            }
+            throw error;
+        }
 
         // Auto-bootstrap: if this is the very first user in the system, promote to admin.
         // This avoids the chicken-and-egg problem where the first user has no permissions
@@ -779,14 +943,12 @@ refreshToken };
         if (config.requireEmailVerification && !bootstrapAdmin) {
             // Confirm-first: no session until the address is proven.
             sendVerificationMailInBackground(user);
-            if (ops.afterUserCreate) {
-                try {
-                    await ops.afterUserCreate(user);
-                } catch (err) {
-                    logger.error("[AuthHooks] afterUserCreate error", { error: err instanceof Error ? err.message : err });
-                }
-            }
-            return confirmFirst();
+            // Not awaited: only an address without an account gets here, and
+            // the time the hook takes would say so.
+            Promise.resolve().then(() => ops.afterUserCreate?.(user)).catch((err: unknown) => {
+                logger.error("[AuthHooks] afterUserCreate error", { error: err instanceof Error ? err.message : err });
+            });
+            return answerConfirmFirst(c, judgedAt);
         }
 
         const { roleIds, accessToken, refreshToken } = await createSessionAndTokens(
@@ -836,6 +998,8 @@ displayName: user.displayName });
         }
 
         let user;
+        const refusal = () => ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
+        let stillAccepted: (() => Promise<void>) | undefined;
 
         if (ops.verifyCredentials) {
             // Full credential verification override
@@ -846,35 +1010,38 @@ displayName: user.displayName });
         } else {
             // Default: email lookup + password hash verification
             user = await authRepo.getUserByEmail(email);
-            if (!user || !user.passwordHash) {
-                // One key derivation either way, so the time to answer does
-                // not say whether the address has an account. Refusing before
-                // any hash work answered an unknown address ~15× faster than a
-                // wrong password, which is the question every other route that
-                // takes an address is careful not to answer.
-                await ops.verifyPassword(password, await dummyPasswordHash());
-                throw ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
-            }
-
-            const isValidPassword = await ops.verifyPassword(password, user.passwordHash);
-            if (!isValidPassword) {
-                logger.warn("[Security Audit] Auth login failure", {
-                    eventType: "auth.login.failure",
-                    email,
-                    uid: user.id
-                });
-                throw ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
+            // One key derivation whoever it is, so the time to answer does not
+            // say whether the address has an account. Refusing before any hash
+            // work answered an unknown address ~15× faster than a wrong
+            // password, which is the question every other route that takes an
+            // address is careful not to answer. An imported hash is checked
+            // after it, and `lastChance` hides that it was. A project with its
+            // own `verifyPassword` may keep bcrypt hashes for good: those are
+            // its ordinary ones.
+            const dummyHash = await dummyPasswordHash();
+            const stored = user?.passwordHash;
+            const imported = stored && isBcryptHash(stored) && ops.verifyPassword === builtinVerifyPassword ? stored : undefined;
+            const derived = await ops.verifyPassword(password, stored && !imported ? stored : dummyHash);
+            const matches = (derived && stored && !imported)
+                || await lastChance(rateLimitAddress(requestClientAddress(c)), imported ? () => ops.verifyPassword(password, imported) : undefined);
+            if (!user || !user.passwordHash || !matches) {
+                if (user?.passwordHash) {
+                    logger.warn("[Security Audit] Auth login failure", {
+                        eventType: "auth.login.failure",
+                        email,
+                        uid: user.id
+                    });
+                }
+                throw refusal();
             }
             await upgradeImportedPasswordHash(user.id, user.passwordHash, password);
+            stillAccepted = passwordStillAccepted(user.id, user.passwordHash, password, refusal);
         }
 
         // Only after the password is proven, so the answer tells nobody but
         // its holder that the address is unconfirmed.
         if (config.requireEmailVerification && !user.emailVerified) {
-            // Mailed again, but not more than once a minute however often
-            // the holder tries.
-            const lastSent = user.emailVerificationSentAt?.getTime() ?? 0;
-            if (Date.now() - lastSent > 60_000) sendVerificationMailInBackground(user);
+            mailConfirmationAgain(user);
             // Not `EMAIL_NOT_VERIFIED`: that is the OAuth sign-in's refusal to
             // link onto an unverified account, and a login screen says
             // something else for it.
@@ -888,7 +1055,7 @@ displayName: user.displayName });
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { method: "password" }
+            { method: "password", stillAccepted }
         );
 
         // Fire onAuthenticated hook (fire-and-forget)
@@ -959,6 +1126,39 @@ displayName: user.displayName });
     }
 
     /**
+     * Take the provider's name and photo where the account has none.
+     *
+     * Whatever is stored is kept. Nothing records whether the person typed it
+     * or an earlier sign-in copied it, and a name they chose is worth more
+     * than the provider's newer one. Only the empty fields are written, so a
+     * profile saved while this sign-in runs is not put back.
+     */
+    async function fillEmptyProfile(user: UserData, profile: OAuthProviderProfile): Promise<UserData> {
+        const missing = {
+            ...(!user.displayName && profile.displayName ? { displayName: profile.displayName } : {}),
+            ...(!user.photoUrl && profile.photoUrl ? { photoUrl: profile.photoUrl } : {})
+        };
+        if (Object.keys(missing).length === 0) return user;
+        await authRepo.updateUser(user.id, missing);
+        return { ...user, ...missing };
+    }
+
+    /**
+     * Link a provider's identity to a signed-in account, or refuse when it is
+     * somebody else's. Asked of the store after the write: another account may
+     * have linked it since the route looked, and a second link writes nothing.
+     */
+    async function linkIdentityTo(uid: string, provider: string, externalUser: OAuthProviderProfile): Promise<void> {
+        await authRepo.linkUserIdentity(uid, provider, externalUser.providerId, identityProfileData(externalUser));
+        const owner = await authRepo.getUserByIdentity(provider, externalUser.providerId);
+        if (owner && owner.id !== uid) throw identityTaken(provider);
+    }
+
+    function identityTaken(provider: string): ApiError {
+        return ApiError.conflict(`That ${provider} account is already linked to a different user.`, "IDENTITY_ALREADY_LINKED");
+    }
+
+    /**
      * Dynamically mount OAuth provider routes
      */
     if (config.oauthProviders && config.oauthProviders.length > 0) {
@@ -977,6 +1177,11 @@ displayName: user.displayName });
                 let user = await authRepo.getUserByIdentity(provider.id, externalUser.providerId);
 
                 if (!user) {
+                    // An account is found and made by its address.
+                    if (!normalizeEmail(externalUser.email)) {
+                        logger.error(`[OAuth] ${provider.id} gave no email address`);
+                        throw ApiError.unauthorized(`${provider.id} shared no email address, which signing in needs.`, "OAUTH_ERROR");
+                    }
                     // Check if email exists (link accounts)
                     user = await authRepo.getUserByEmail(externalUser.email);
 
@@ -1013,11 +1218,7 @@ displayName: user.displayName });
                         // Link Provider to existing account
                         await authRepo.linkUserIdentity(user.id, provider.id, externalUser.providerId, identityProfileData(externalUser));
 
-                        // Optional: Update profile info from external provider if empty
-                        await authRepo.updateUser(user.id, {
-                            displayName: user.displayName || externalUser.displayName || undefined,
-                            photoUrl: user.photoUrl || externalUser.photoUrl || undefined
-                        });
+                        user = await fillEmptyProfile(user, externalUser);
                     } else {
                         // Creating an account through an OAuth button is still
                         // registration, and used to be the one account-creating
@@ -1102,11 +1303,7 @@ displayName: user.displayName });
 displayName: user.displayName });
                     }
                 } else {
-                    // Update profile info from external provider
-                    await authRepo.updateUser(user.id, {
-                        displayName: externalUser.displayName || user.displayName || undefined,
-                        photoUrl: externalUser.photoUrl || user.photoUrl || undefined
-                    });
+                    user = await fillEmptyProfile(user, externalUser);
                 }
 
                 const { roleIds, accessToken, refreshToken } = await createSessionAndTokens(
@@ -1147,14 +1344,52 @@ displayName: user.displayName });
              * OAuth credential proves control of the provider identity — the
              * email plays no part in the decision, so its verification status
              * is irrelevant.
+             *
+             * The identity signs in from now on, so the session has to show it
+             * is the owner's (`auth/reauthentication.ts`): with the
+             * `linkProof` of `/link/:provider/start`, or, on an account
+             * without a password, a recent sign-in. Asked before the
+             * provider's one-time code is spent, so a refused call can be
+             * repeated with the proof.
              */
-            router.post(`/link/${provider.id}`, limiters.default, requireLiveSession, async (c) => {
-                const userCtx = c.get("user") as { uid: string } | undefined;
+            const linkRule = { action: `link ${provider.id} to this account` };
+            const requireLinkProof = proof.require({
+                ...linkRule,
+                // The body is the provider's own sign-in payload.
+                bodyIsNotOurs: true,
+                unless: async (c, session) => {
+                    const { linkProof } = splitLinkProof(await c.req.json().catch(() => undefined));
+                    const started = linkProof ? await jwt.verifyPurposeToken<LinkProofClaims>(LINK_PROOF_PURPOSE, linkProof) : null;
+                    return !!started
+                        && started.uid === session.uid && started.sid === session.sid && started.provider === provider.id;
+                }
+            });
+
+            /**
+             * POST /auth/link/:provider/start { password? }
+             *
+             * Show who is asking before the redirect to the provider. The page
+             * that comes back is a new one, without the password that was
+             * typed, and the sign-in may no longer be recent. The answer's
+             * `linkProof` carries it across: for this account, this session
+             * and this provider, for ten minutes.
+             */
+            router.post(`/link/${provider.id}/start`, limiters.default, requireLiveSession, proof.require(linkRule), async (c) => {
+                const session = c.get("user") as AccessTokenPayload;
+                const claims: LinkProofClaims = { uid: session.uid, sid: session.sid, provider: provider.id };
+                return c.json({
+                    linkProof: await jwt.signPurposeToken(LINK_PROOF_PURPOSE, { ...claims }, LINK_PROOF_TTL_SECONDS),
+                    expiresAt: new Date(Date.now() + LINK_PROOF_TTL_SECONDS * 1000).toISOString()
+                });
+            });
+
+            router.post(`/link/${provider.id}`, limiters.default, requireLiveSession, requireLinkProof, async (c) => {
+                const userCtx = c.get("user") as AccessTokenPayload | undefined;
                 if (!userCtx) {
                     throw ApiError.unauthorized("Not authenticated");
                 }
 
-                const payload = parseBody(provider.schema, await c.req.json());
+                const payload = parseBody(provider.schema, splitLinkProof(await c.req.json()).signIn);
                 const externalUser = await verifyProviderPayload(provider, payload);
 
                 // Refuse to attach an identity that already belongs to someone
@@ -1162,10 +1397,7 @@ displayName: user.displayName });
                 // user, or the sign-in lookup above becomes ambiguous.
                 const identityOwner = await authRepo.getUserByIdentity(provider.id, externalUser.providerId);
                 if (identityOwner && identityOwner.id !== userCtx.uid) {
-                    throw ApiError.conflict(
-                        `That ${provider.id} account is already linked to a different user.`,
-                        "IDENTITY_ALREADY_LINKED"
-                    );
+                    throw identityTaken(provider.id);
                 }
                 if (identityOwner) {
                     // Already linked to this same user — idempotent success.
@@ -1189,7 +1421,7 @@ displayName: user.displayName });
                     if (!isRegistrationAllowed()) {
                         throw ApiError.forbidden("A guest cannot become an account here: registration is disabled on this backend.", "REGISTRATION_DISABLED");
                     }
-                    const vouchedEmail = externalUser.emailVerified === true ? normalizeEmail(externalUser.email) : undefined;
+                    const vouchedEmail = externalUser.emailVerified === true ? normalizeEmail(externalUser.email) || undefined : undefined;
                     if (vouchedEmail && await authRepo.getUserByEmail(vouchedEmail)) {
                         throw ApiError.conflict(
                             `An account with this ${provider.id} address already exists. Sign in to it instead.`,
@@ -1201,13 +1433,16 @@ displayName: user.displayName });
                         ...(vouchedEmail ? { emailVerified: true } : {})
                     };
                     if (ops.beforeUserCreate) upgrade = await ops.beforeUserCreate(upgrade);
-                    await authRepo.linkUserIdentity(userCtx.uid, provider.id, externalUser.providerId, identityProfileData(externalUser));
+                    await linkIdentityTo(userCtx.uid, provider.id, externalUser);
                     const upgraded = await authRepo.updateUser(userCtx.uid, {
                         email: normalizeEmail(upgrade.email),
                         ...(upgrade.emailVerified !== undefined ? { emailVerified: upgrade.emailVerified } : {}),
                         isAnonymous: false
                     });
                     if (!upgraded) throw ApiError.notFound("User not found");
+                    // An upgrade with a password still waiting on its link is
+                    // settled by this one: the link would move the account.
+                    await cancelEmailChange(authRepo, upgraded.id);
                     const { roleIds, accessToken, refreshToken } = await createSessionAndTokens(
                         upgraded.id,
                         c.req.header("user-agent") || "unknown",
@@ -1215,8 +1450,9 @@ displayName: user.displayName });
                         { method: provider.id }
                     );
                     const authResponse = buildAuthResponse(upgraded, roleIds, accessToken, refreshToken, provider.id);
+                    const transformedResponse = await applyTransformHook(authResponse, "oauth", c.req.raw, upgraded.id);
                     return c.json({
-                        ...redactRefreshToken(authResponse, c, refreshToken, config.cookieAuth),
+                        ...redactRefreshToken(transformedResponse, c, refreshToken, config.cookieAuth),
                         success: true,
                         provider: provider.id,
                         alreadyLinked: false,
@@ -1224,12 +1460,9 @@ displayName: user.displayName });
                     });
                 }
 
-                await authRepo.linkUserIdentity(
-                    userCtx.uid,
-                    provider.id,
-                    externalUser.providerId,
-                    identityProfileData(externalUser)
-                );
+                await linkIdentityTo(userCtx.uid, provider.id, externalUser);
+                await assertNotEndedMeanwhile(authRepo, userCtx, async () =>
+                    authRepo.unlinkUserIdentity?.(userCtx.uid, provider.id, externalUser.providerId));
 
                 return c.json({
                     success: true,
@@ -1266,14 +1499,16 @@ displayName: user.displayName });
     router.post(
         "/forgot-password",
         limiters.strict,
-        // Per-address as well as per-IP. `strictAuthLimiter` bounds a machine;
-        // an IP is the attacker's to rotate and the mailbox being filled is
-        // not, so without this a distributed run puts an unbounded number of
-        // reset messages into one person's inbox, from this deployment's
-        // domain. See `recipientEmailLimiter`.
+        // Per sender and address, then per address, as well as per-IP.
+        // `strictAuthLimiter` bounds a machine; an IP is the attacker's to
+        // rotate and the mailbox being filled is not, so without this a
+        // distributed run puts an unbounded number of reset messages into one
+        // person's inbox, from this deployment's domain. See
+        // `recipientEmailLimiter`.
         captureRecipientEmail,
         limiters.recipientEmail,
         ...(captcha.forgotPassword ? [captcha.forgotPassword] : []),
+        recipientEmailTotal,
         async (c) => {
         const startedAt = Date.now();
         const { email } = parseBody(forgotPasswordSchema, await c.req.json());
@@ -1398,29 +1633,10 @@ message: "Password has been reset successfully" });
     });
 
     /**
-     * Per-account throttle on `/change-password`.
-     *
-     * The current password is what stands between a stolen access token and
-     * the account: it is the one thing a token holder does not have, and
-     * changing the password signs every other device out. Unthrottled, the
-     * route would answer whether a guess is right as fast as the hash allows,
-     * for as long as the token lives. Keyed on the account, not the address,
-     * because the token is the attacker's to replay from anywhere. The same
-     * numbers as `mfaVerificationLimiter`, which guards the other factor.
-     */
-    const passwordChangeLimiter = limiters.named({
-        name: "auth-change-password",
-        windowMs: 15 * 60 * 1000,
-        limit: 10,
-        keyGenerator: (c) => `change-password:${(c.get("user") as { uid?: string } | undefined)?.uid ?? requestClientAddress(c)}`,
-        message: "Too many password change attempts for this account, please try again later."
-    });
-
-    /**
      * POST /auth/change-password
      * Change password for authenticated user
      */
-    router.post("/change-password", requireLiveSession, passwordChangeLimiter, async (c) => {
+    router.post("/change-password", requireLiveSession, proof.attempts, async (c) => {
         const userCtx = c.get("user") as { uid: string; roles?: string[]; aal?: "aal1" | "aal2" } | undefined;
         if (!userCtx) {
             throw ApiError.unauthorized("Not authenticated");
@@ -1435,9 +1651,10 @@ message: "Password has been reset successfully" });
         }
 
         // Verify old password
+        const refusal = () => ApiError.unauthorized("Current password is incorrect", "INVALID_CREDENTIALS");
         const isValidOldPassword = await ops.verifyPassword(oldPassword, user.passwordHash);
         if (!isValidOldPassword) {
-            throw ApiError.unauthorized("Current password is incorrect", "INVALID_CREDENTIALS");
+            throw refusal();
         }
 
         // Validate new password strength
@@ -1452,18 +1669,34 @@ message: "Password has been reset successfully" });
         // one just proved the old password, so it gets a fresh session at the
         // level it already had, rather than a success answer and a session the
         // server had just revoked (which signed the app out on its next call).
+        //
+        // Written over the hash just judged and no other: the owner's reset
+        // may have landed while this was hashing. A sign-in may have upgraded
+        // an imported hash as well, so the old password is asked again.
         const passwordHash = await ops.hashPassword(newPassword);
-        await replaceUserPassword(authRepo, user.id, passwordHash);
+        let replacing = user.passwordHash;
+        while (!(await replaceUserPassword(authRepo, user.id, passwordHash, { replacing }))) {
+            const stored = (await authRepo.getUserById(user.id))?.passwordHash;
+            if (!stored || !(await ops.verifyPassword(oldPassword, stored))) throw refusal();
+            replacing = stored;
+        }
 
         const { roleIds, accessToken, refreshToken } = await createSessionAndTokens(
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { skipMfaGate: true, aal: userCtx.aal === "aal2" ? "aal2" : "aal1", method: "password" }
+            {
+                skipMfaGate: true,
+                aal: userCtx.aal === "aal2" ? "aal2" : "aal1",
+                method: "password",
+                stillAccepted: passwordStillAccepted(user.id, passwordHash, newPassword, refusal)
+            }
         );
         const authResponse = buildAuthResponse(user, roleIds, accessToken, refreshToken, "password");
+        const transformedResponse = await applyTransformHook(authResponse, "login", c.req.raw, user.id,
+            "The password has been changed, but this device could not be signed in again. Sign in with the new password.");
         return c.json({
-            ...redactRefreshToken(authResponse, c, refreshToken, config.cookieAuth),
+            ...redactRefreshToken(transformedResponse, c, refreshToken, config.cookieAuth),
             success: true,
             message: "Password has been changed successfully"
         });
@@ -1541,14 +1774,29 @@ message: "Verification email sent" });
         return "none";
     }
 
-    /** The account a verification token names, if the token is live. */
-    async function accountForVerificationToken(token: string) {
-        const user = await authRepo.getUserByVerificationToken(hashToken(token));
-        const sentAt = user?.emailVerificationSentAt?.getTime();
-        if (!user || (sentAt !== undefined && Date.now() - sentAt > EMAIL_VERIFICATION_TTL_MS)) {
+    /**
+     * The account a verification token names, if the token is live, with the
+     * address it proves.
+     *
+     * The token may be a guest's upgrade waiting for this link: the guest then
+     * comes back with the address it is getting, and `guestUpgradeToken` for
+     * `confirmAddressOwnership` to move it there. An address somebody took
+     * meanwhile is a 409 here, before anything on the guest is touched.
+     */
+    async function accountForVerificationToken(token: string): Promise<{ user: UserData; guestUpgradeToken?: string }> {
+        const tokenHash = hashToken(token);
+        const user = await authRepo.getUserByVerificationToken(tokenHash);
+        const live = (sentAt: Date | null | undefined) => !sentAt || Date.now() - sentAt.getTime() <= EMAIL_VERIFICATION_TTL_MS;
+        if (user && live(user.emailVerificationSentAt)) return { user };
+
+        const upgrade = user ? null : await authRepo.findPendingEmailChange?.(tokenHash) ?? null;
+        if (!upgrade?.user.isAnonymous || !live(upgrade.change.sentAt)) {
             throw ApiError.badRequest("Invalid or expired verification token", "INVALID_TOKEN");
         }
-        return user;
+        if (await authRepo.getUserByEmail(upgrade.change.email)) {
+            throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
+        }
+        return { user: { ...upgrade.user, email: upgrade.change.email }, guestUpgradeToken: tokenHash };
     }
 
     /**
@@ -1562,9 +1810,9 @@ message: "Verification email sent" });
         if (!token) {
             throw ApiError.badRequest("Verification token is required", "INVALID_INPUT");
         }
-        const user = await accountForVerificationToken(token);
+        const { user, guestUpgradeToken } = await accountForVerificationToken(token);
         const proof = await verificationProof(c, user, undefined);
-        const outcome = await confirmAddressOwnership(authRepo, user, null, { apiKeys: apiKeysOf(c), everythingProven: proof === "session" });
+        const outcome = await confirmAddressOwnership(authRepo, user, null, { apiKeys: apiKeysOf(c), everythingProven: proof === "session", guestUpgradeToken });
         return c.json({
             success: true,
             message: "Email verified successfully",
@@ -1580,7 +1828,8 @@ message: "Verification email sent" });
      *
      * - `password` proves the account's password, which is then kept, and
      *   signs the caller in — they have just proven both the address and the
-     *   password. This is how a confirm-first registration completes.
+     *   password. This is how a confirm-first registration completes, and a
+     *   guest's upgrade followed on another device.
      * - With neither a session nor a password, an account carrying a password
      *   or an identity nobody proved is answered `409 PROOF_REQUIRED` and the
      *   token is left unspent, so the person holding the link can choose:
@@ -1588,7 +1837,7 @@ message: "Verification email sent" });
      */
     router.post("/verify-email", limiters.strict, async (c) => {
         const { token, password, removeUnproven } = parseBody(verifyEmailSchema, await c.req.json());
-        const user = await accountForVerificationToken(token);
+        const { user, guestUpgradeToken } = await accountForVerificationToken(token);
         const proof = await verificationProof(c, user, password);
 
         if (proof === "none" && !removeUnproven) {
@@ -1607,10 +1856,13 @@ message: "Verification email sent" });
             authRepo,
             user,
             proof === "password" ? user.passwordHash ?? null : null,
-            { apiKeys: apiKeysOf(c), everythingProven: proof === "session" }
+            { apiKeys: apiKeysOf(c), everythingProven: proof === "session", guestUpgradeToken }
         );
 
-        if (proof !== "password") {
+        // A guest following its own link holds a session that says it is one,
+        // so it gets the account's.
+        const signsIn = proof === "password" || (proof === "session" && guestUpgradeToken !== undefined);
+        if (!signsIn) {
             return c.json({
                 success: true,
                 message: "Email verified successfully",
@@ -1625,11 +1877,20 @@ message: "Verification email sent" });
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { method: "password" }
+            {
+                method: "password",
+                ...(password !== undefined && user.passwordHash
+                    ? {
+                        stillAccepted: passwordStillAccepted(user.id, user.passwordHash, password, () =>
+                            ApiError.unauthorized("That is not this account's password.", "INVALID_CREDENTIALS"))
+                    }
+                    : {})
+            }
         );
-        const verified = { ...user, emailVerified: true };
+        const verified = { ...user, emailVerified: true, isAnonymous: false };
         const authResponse = buildAuthResponse(verified, roleIds, accessToken, refreshToken, "password");
-        const transformedResponse = await applyTransformHook(authResponse, "login", c.req.raw, user.id);
+        const transformedResponse = await applyTransformHook(authResponse, "login", c.req.raw, user.id,
+            "The address has been confirmed, but this device could not be signed in. Sign in with your password.");
         return c.json({
             ...redactRefreshToken(transformedResponse, c, refreshToken, config.cookieAuth),
             success: true,
@@ -1651,11 +1912,20 @@ message: "Verification email sent" });
         // signed out on every reload.
         //
         // `refreshToken` is already optional under cookieAuth and
-        // `readRefreshToken` already falls back to the cookie; this is only
+        // `presentedRefreshToken` already falls back to the cookie; this is only
         // what makes that reachable.
         const body = await c.req.json().catch(() => ({}));
         const parsed = parseBody(refreshSchema, body);
-        const refreshToken = readRefreshToken(c, parsed, config.cookieAuth);
+        const reuseWindowMs = Math.max(0, config.refreshTokenReuseIntervalSeconds ?? 10) * 1000;
+        const { token: refreshToken, redirect } = await presentedRefreshToken(c, parsed, config.cookieAuth, async token => {
+            const row = await authRepo.findRefreshTokenByHash(await hashRefreshToken(token));
+            if (!row) return null;
+            const superseded = (supersededForMs(row) ?? 0) > reuseWindowMs;
+            return { sessionId: row.sessionId, issuedAt: row.createdAt, usable: !row.revoked && row.expiresAt > new Date() && !superseded };
+        });
+        // 307: the browser sends the same request again, with the cookies it
+        // holds after this answer.
+        if (redirect) return c.body(null, 307, { Location: redirect });
 
         if (!refreshToken) {
             // A probe that presents no token is a visitor with no session, and
@@ -1705,9 +1975,10 @@ message: "Verification email sent" });
         // A session that began before the user's revocation mark is void, even
         // if its row survived. This closes the race in which a refresh already
         // in flight inserts a rotated token microseconds after a password reset
-        // has deleted every row it could see.
+        // has deleted every row it could see. A mark that cannot be read is no
+        // answer: the refresh fails, and the token is good for the next try.
         const sessionStartedAt = storedToken.sessionStartedAt ?? storedToken.createdAt;
-        const tokensValidAfter = await authRepo.getTokensValidAfter?.(storedToken.uid).catch(() => null);
+        const tokensValidAfter = await authRepo.getTokensValidAfter?.(storedToken.uid);
         if (tokensValidAfter && sessionStartedAt < tokensValidAfter) {
             await authRepo.deleteRefreshToken(tokenHash);
             clearRefreshCookie(c, config.cookieAuth);
@@ -1718,9 +1989,8 @@ message: "Verification email sent" });
         // client that never received the answer — a response lost to a deploy,
         // a suspended laptop, two tabs booting together. Inside the reuse window
         // it earns a fresh token of the same session rather than a 401.
-        const reuseWindowMs = Math.max(0, config.refreshTokenReuseIntervalSeconds ?? 10) * 1000;
-        const supersededAt = storedToken.rotatedAt ? new Date(storedToken.rotatedAt) : null;
-        if (supersededAt && Date.now() - supersededAt.getTime() > reuseWindowMs) {
+        const supersededFor = supersededForMs(storedToken);
+        if (supersededFor !== null && supersededFor > reuseWindowMs) {
             // A token replayed long after it was superseded is either a
             // straggler — a client that lost an answer and slept — or a copy
             // someone else is using. Which risk to take is the deployment's
@@ -1741,7 +2011,7 @@ message: "Verification email sent" });
                 eventType: "auth.refresh.reuse",
                 uid: storedToken.uid,
                 sessionId: storedToken.sessionId,
-                supersededSecondsAgo: Math.round((Date.now() - supersededAt.getTime()) / 1000),
+                supersededSecondsAgo: Math.round(supersededFor / 1000),
                 userAgent: c.req.header("user-agent") || "unknown",
                 sessionRevoked: revoke
             });
@@ -1751,6 +2021,8 @@ message: "Verification email sent" });
                 } else {
                     await authRepo.deleteRefreshToken(tokenHash);
                 }
+                // The thief this ends may have asked for one.
+                await cancelEmailChange(authRepo, storedToken.uid);
                 clearRefreshCookie(c, config.cookieAuth);
                 throw ApiError.unauthorized("Refresh token already used; this session has been ended", "SESSION_REVOKED");
             }
@@ -1760,22 +2032,20 @@ message: "Verification email sent" });
         // Generate new tokens
         const roleIds = await authRepo.getUserRoleIds(storedToken.uid);
 
-        // Best-effort: load the user so we can return it in the response, which
-        // lets the client restore a session from an httpOnly cookie alone (cold
-        // start in cookie mode). This enrichment must NEVER break refresh — on
-        // any failure we fall back to a tokens-only response (the pre-existing
-        // behavior), and the client restores the user via GET /me.
-        const user = await authRepo.getUserById(storedToken.uid).catch((err: unknown) => {
-            logger.warn("[Auth] Could not load user during token refresh; returning tokens only", {
-                uid: storedToken.uid,
-                error: err instanceof Error ? err.message : String(err)
-            });
-            return null;
+        // Returned with the tokens, so a client can restore a session from an
+        // httpOnly cookie alone. It also says whether the account is disabled
+        // and whether it is a guest's, so nothing is issued while it cannot be
+        // read: a guest's token would pass for a real account's.
+        const user = await authRepo.getUserById(storedToken.uid).catch((error: unknown) => {
+            if (isDatabaseUnreachable(error)) throw error;
+            logger.warn("[Auth] Could not read the account behind a refresh; refusing it", { uid: storedToken.uid, error });
+            throw new ApiError(503, "ROLE_LOOKUP_FAILED", "Could not verify your account. Please try again.");
         });
 
         // A disabled account keeps no session: refresh is how a session lives
         // past its access token, so it ends here too.
-        if (user?.disabled) {
+        // So does one under a reserved id, which no token may name.
+        if (user?.disabled || isReservedUserId(storedToken.uid)) {
             await authRepo.deleteRefreshToken(tokenHash);
             clearRefreshCookie(c, config.cookieAuth);
             throw ApiError.unauthorized("This account has been disabled", "ACCOUNT_DISABLED");
@@ -1815,6 +2085,33 @@ aal: sessionAal };
         );
         const newRefreshToken = generateRefreshToken();
 
+        const tokensOnlyResponse: AuthResponsePayload = {
+            tokens: {
+                accessToken: newAccessToken,
+                refreshToken: newRefreshToken,
+                accessTokenExpiresAt: jwt.getAccessTokenExpiry()
+            }
+        };
+        let refreshResponse: AuthResponsePayload = tokensOnlyResponse;
+        if (user) {
+            try {
+                const built = buildAuthResponse(user, roleIds, newAccessToken, newRefreshToken, sessionMethod);
+                // The client replaces its user with this one, so it says what
+                // `/me` says of an address change still waiting on its link.
+                refreshResponse = built.user
+                    ? { ...built, user: { ...built.user, pendingEmail: await livePendingEmail(authRepo, user.id) } }
+                    : built;
+            } catch (err: unknown) {
+                logger.warn("[Auth] Could not build enriched refresh response; returning tokens only", {
+                    error: err instanceof Error ? err.message : String(err)
+                });
+                refreshResponse = tokensOnlyResponse;
+            }
+        }
+        // Before the rotation: a hook that fails must leave the presented token
+        // good for the next try, or its outage signs everybody out.
+        const transformedResponse = await applyTransformHook(refreshResponse, "refresh", c.req.raw, storedToken.uid);
+
         // Rotate: mark the presented token superseded and mint its successor
         // into the same session. Note the ORDER and the absence of a delete —
         // the old row has to survive, because it is the only thing that can
@@ -1833,7 +2130,7 @@ aal: sessionAal };
             method: sessionMethod
         };
 
-        if (!supersededAt) {
+        if (supersededFor === null) {
             if (authRepo.markRefreshTokenRotated) {
                 await authRepo.markRefreshTokenRotated(tokenHash);
             } else {
@@ -1850,7 +2147,7 @@ aal: sessionAal };
         // (see `RefreshTokenSession.rotatedFrom`). Not asked when the presented
         // row was deleted above for want of `markRefreshTokenRotated`: there is
         // no row left to hold the write to.
-        const presentedKept = Boolean(supersededAt) || typeof authRepo.markRefreshTokenRotated === "function";
+        const presentedKept = supersededFor !== null || typeof authRepo.markRefreshTokenRotated === "function";
         const minted = await authRepo.createRefreshToken(
             storedToken.uid,
             await hashRefreshToken(newRefreshToken),
@@ -1867,40 +2164,25 @@ aal: sessionAal };
         // Housekeeping, deliberately after the new token exists and never
         // allowed to fail the request: rotation adds a row per refresh, and
         // nothing else would ever remove them.
+        //
+        // Under "revoke-session" a superseded row is what a replay is
+        // recognised by, however late it comes, so it stays until it expires:
+        // no rotation predates the epoch, which leaves the prune the expired.
         authRepo.pruneRefreshTokens?.(
             storedToken.uid,
             session.id,
-            new Date(Date.now() - reuseWindowMs)
+            config.refreshTokenReuse === "revoke-session" ? new Date(0) : new Date(Date.now() - reuseWindowMs)
         ).catch((err: unknown) => {
             logger.warn("[Auth] Refresh token prune failed", {
                 error: err instanceof Error ? err.message : String(err)
             });
         });
 
-        const tokensOnlyResponse: AuthResponsePayload = {
-            tokens: {
-                accessToken: newAccessToken,
-                refreshToken: newRefreshToken,
-                accessTokenExpiresAt: jwt.getAccessTokenExpiry()
-            }
-        };
-        let refreshResponse: AuthResponsePayload = tokensOnlyResponse;
-        if (user) {
-            try {
-                refreshResponse = buildAuthResponse(user, roleIds, newAccessToken, newRefreshToken, sessionMethod);
-            } catch (err: unknown) {
-                logger.warn("[Auth] Could not build enriched refresh response; returning tokens only", {
-                    error: err instanceof Error ? err.message : String(err)
-                });
-                refreshResponse = tokensOnlyResponse;
-            }
-        }
         if (ops.onAuthenticated && user) {
             ops.onAuthenticated(user, "refresh").catch(err => {
                 logger.error("[AuthHooks] onAuthenticated error", { error: err instanceof Error ? err.message : err });
             });
         }
-        const transformedResponse = await applyTransformHook(refreshResponse, "refresh", c.req.raw, storedToken.uid);
         const finalResponse = redactRefreshToken(transformedResponse, c, newRefreshToken, config.cookieAuth);
         return c.json(finalResponse);
     });
@@ -1908,7 +2190,7 @@ aal: sessionAal };
     // ═══════════════════════════════════════════════════════════════════════
     // Self-service email change
     // ═══════════════════════════════════════════════════════════════════════
-    mountEmailChangeRoutes({ router, config, ops, parseBody, requireLiveSession, limiters });
+    mountEmailChangeRoutes({ router, config, ops, parseBody, requireLiveSession, limiters, currentPasswordLimiter: proof.attempts });
 
     mountSessionRoutes({
         router,
@@ -1921,8 +2203,11 @@ aal: sessionAal };
         createSessionAndTokens,
         applyTransformHook,
         requireLiveSession,
-        registerCaptcha: captcha.register,
-        sendVerificationMail: sendVerificationMailInBackground
+        sendVerificationMail: sendVerificationMailInBackground,
+        mailConfirmationAgain,
+        registrationGuards,
+        mailVerificationLink,
+        answerConfirmFirst
     });
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -1938,7 +2223,8 @@ aal: sessionAal };
         buildAuthResponse,
         createSessionAndTokens,
         applyTransformHook,
-        requireLiveSession
+        requireLiveSession,
+        proof
     });
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -1949,6 +2235,7 @@ aal: sessionAal };
             router,
             config,
             limiters,
+            recipientEmailTotal,
             ops,
             parseBody,
             buildAuthResponse,
@@ -1987,6 +2274,7 @@ aal: sessionAal };
             ops,
             parseBody,
             requireLiveSession,
+            proof,
             buildAuthResponse,
             createSessionAndTokens,
             applyTransformHook

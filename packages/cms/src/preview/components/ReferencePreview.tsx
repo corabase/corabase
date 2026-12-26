@@ -4,7 +4,7 @@ import { DefaultMissingReference } from "../../components/DefaultMissingReferenc
 
 import { RowReference } from "@corabase/cms-types";
 import type { PreviewSize } from "../../types/components/PropertyPreviewProps";
-import { useCustomizationController, useBatchedFetch, useSlotComponent, CollectionScopeProvider } from "@corabase/app";
+import { useCustomizationController, useBatchedFetch, useSlotComponent, CollectionScopeProvider, useTranslation } from "@corabase/app";
 import { Skeleton } from "@corabase/ui";
 import { ErrorBoundary } from "@corabase/ui";
 import { ErrorView } from "@corabase/app";
@@ -35,6 +35,7 @@ export type ReferencePreviewProps = {
  * @group Preview components
  */
 export const ReferencePreview = function ReferencePreview(props: ReferencePreviewProps) {
+    const { t } = useTranslation();
     const reference = props.reference;
     const nested = useIsNestedEntityPreview();
     if (!(typeof reference === "object" && "isEntityReference" in reference && reference.isEntityReference())) {
@@ -45,7 +46,7 @@ export const ReferencePreview = function ReferencePreview(props: ReferencePrevie
         return <EntityPreviewContainer
             onClick={props.onClick}
             size={props.size ?? "medium"}>
-            <ErrorView error={"Unexpected value. Click to edit"}
+            <ErrorView error={t("unexpected_value_click_to_edit")}
                 tooltip={JSON.stringify(reference)}/>
         </EntityPreviewContainer>;
     }
@@ -68,6 +69,7 @@ function ReferencePreviewInternalInner({
     path,
     collection
 }: ReferencePreviewProps & { path: string, collection?: AdminCollection }) {
+    const { t } = useTranslation();
     const ResolvedMissingReference = useSlotComponent("row.missing-reference", DefaultMissingReference);
     const nested = useIsNestedEntityPreview();
 
@@ -80,12 +82,12 @@ function ReferencePreviewInternalInner({
             }
             if (nested) {
                 return <InlineEntityPreviewMissing label={String(reference.id)}
-                    tooltip={`Collection not found: ${reference.path}`}/>;
+                    tooltip={t("collection_not_found_path", { path: reference.path })}/>;
             }
             return <EntityPreviewContainer
                 onClick={onClick}
                 size={size ?? "medium"}>
-                <ErrorView error={"Unexpected reference value. Click to edit"}
+                <ErrorView error={t("unexpected_reference_value")}
                     tooltip={reference.pathWithId}/>
             </EntityPreviewContainer>;
         }
@@ -147,6 +149,7 @@ function ReferencePreviewExisting<M extends Record<string, unknown> = Record<str
     path: string,
     collection: AdminCollection<M>
 }) {
+    const { t } = useTranslation();
 
     const ResolvedEntityPreview = useSlotComponent("row.preview", RowPreviewBinding);
     const customizationController = useCustomizationController();
@@ -181,9 +184,9 @@ function ReferencePreviewExisting<M extends Record<string, unknown> = Record<str
     let body: React.ReactNode;
 
     if (!reference) {
-        body = <ErrorView error={"Reference not set"}/>;
+        body = <ErrorView error={t("reference_not_set")}/>;
     } else if (usedEntity && !usedEntity.values) {
-        body = <ErrorView error={"Reference does not exist"}
+        body = <ErrorView error={t("reference_does_not_exist")}
             tooltip={reference.path}/>;
     }
     if (body) {
@@ -217,13 +220,13 @@ function ReferencePreviewExisting<M extends Record<string, unknown> = Record<str
     if (!usedEntity) {
         if (inline) {
             return <InlineEntityPreviewMissing label={String(reference.id)}
-                tooltip={"Entity not found"}/>;
+                tooltip={t("entity_not_found")}/>;
         }
         return (
             <EntityPreviewContainer onClick={disabled ? undefined : onClick}
                 hover={disabled ? undefined : hover}
                 size={size}>
-                <ErrorView error={"Entity not found"}/>
+                <ErrorView error={t("entity_not_found")}/>
             </EntityPreviewContainer>
         );
     }
@@ -251,7 +254,7 @@ function ReferencePreviewExisting<M extends Record<string, unknown> = Record<str
     return <ResolvedEntityPreview size={size}
         previewKeys={previewProperties}
         disabled={disabled}
-        entity={usedEntity}
+        adminRow={usedEntity}
         collection={collection}
         onClick={onClick}
         includeRowLink={includeRowLink}

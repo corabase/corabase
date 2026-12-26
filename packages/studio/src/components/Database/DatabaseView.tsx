@@ -209,7 +209,7 @@ export function DatabaseView() {
                                     aria-current={active ? "page" : undefined}
                                     onClick={() => select(entry)}
                                     className={cls(
-                                        "group/nav flex items-center gap-2.5 h-[30px] px-3 rounded-lg text-left transition-colors",
+                                        "group/nav flex items-center gap-2.5 min-h-[30px] py-1 px-3 rounded-lg text-left transition-colors",
                                         "hover:bg-surface-hover",
                                         active && "bg-surface-active"
                                     )}
@@ -217,7 +217,7 @@ export function DatabaseView() {
                                     <span className="text-text-secondary dark:text-text-secondary-dark group-hover/nav:text-text-primary dark:group-hover/nav:text-text-primary-dark">
                                         <Icon size={iconSize.smallest}/>
                                     </span>
-                                    <Typography variant="body2" className="flex-1 truncate text-[13px] font-medium">
+                                    <Typography variant="body2" className="flex-1 min-w-0 text-[13px] font-medium">
                                         {t(`studio_database_section_${entry}`)}
                                     </Typography>
                                     {entry === "advisors" && advisorCount !== null && advisorCount > 0 && (

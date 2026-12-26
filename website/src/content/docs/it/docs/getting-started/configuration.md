@@ -1,5 +1,5 @@
 ---
-sourceHash: fcb639c5f7849192
+sourceHash: 533856a770107e61
 title: Ambiente e configurazione
 sidebar_label: Configurazione
 description: Tutte le variabili d'ambiente e le opzioni di configurazione per i progetti Corabase.
@@ -164,7 +164,7 @@ di effettuare richieste autenticate verso il dev server con la sua sessione e le
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | Registrazione con conferma obbligatoria: nessun accesso tramite password finché l'indirizzo email non viene verificato. Richiede il servizio email; in assenza di esso l'avvio viene rifiutato. | `false` |
 | `CAPTCHA_PROVIDER` | Attiva la verifica captcha sulle route di autenticazione: `turnstile` o `hcaptcha`. Se non impostata, il captcha non è attivo. | — |
 | `CAPTCHA_SECRET` | Il segreto del provider, impiegato lato server per verificare il token trasmesso dal browser. Obbligatorio quando `CAPTCHA_PROVIDER` è configurato. | — |
-| `CAPTCHA_ROUTES` | Elenco separato da virgole delle route di autenticazione da proteggere (ad esempio `register,login`). Se non impostato, protegge il set predefinito del provider. | — |
+| `CAPTCHA_ROUTES` | Elenco separato da virgole delle route di autenticazione da proteggere, tra `register`, `login`, `forgotPassword`, `magicLink` e `emailOtp`. Se non impostato, le protegge tutte tranne `login`. Un altro nome blocca l'avvio. | — |
 
 ### Storage
 
@@ -200,7 +200,6 @@ un hook `storageAuthorize` esportato da `backend/storage.ts` (fornito di default
 | `STORAGE_RENDITION_CACHE` | Memorizza in cache le rendition generate delle immagini (ridimensionamenti, conversioni di formato) invece di produrle a ogni richiesta. | `false` |
 
 ### Email (Opzionale)
-`MAGIC_LINK_URL`.
 
 | Variabile | Descrizione |
 |----------|-------------|
@@ -223,10 +222,10 @@ un hook `storageAuthorize` esportato da `backend/storage.ts` (fornito di default
 | `DB_POOL_IDLE_TIMEOUT` | Millisecondi di conservazione di una connessione inattiva | `30000` |
 | `DB_POOL_CONNECT_TIMEOUT` | Millisecondi di attesa per ottenere una connessione | `10000` |
 | `DATABASE_DIRECT_URL` | Connessione diretta (senza pooler). Necessaria per [Realtime](/docs/backend/realtime): `LISTEN`/`NOTIFY` non sopravvive a pooler di transazioni come PgBouncer; senza di essa, le notifiche delle modifiche vengono disabilitate con un avviso invece di perdersi silenziosamente. Anche il [job worker](/docs/backend/jobs) vi mantiene il proprio `LISTEN` di attivazione. Popola `directConnectionString` dell'adapter Postgres quando non configurato. | — |
-| `DATABASE_READ_URL` | Replica di lettura, ad esempio un hot standby. Quando fa riferimento a un altro server, le letture autenticate (elenchi, record singoli, conteggi, aggregazioni) vengono gestite da esso con la medesima row-level security; scritture, accessi, realtime, cron, job, la console SQL e `corabase.sql` rimangono sul primario. Un client che ha appena eseguito una scrittura legge dal primario per `CORABASE_READ_STICKY_MS`, e tutti leggono dal primario se la replica ha un ritardo superiore a `CORABASE_READ_MAX_LAG_MS` o riscontra errori. Popola `readConnectionString` dell'adapter Postgres se non specificato; fino alla versione 0.28 compresa il pool della replica veniva aperto ma mai utilizzato per le letture. | — |
+| `DATABASE_READ_URL` | Replica di lettura, ad esempio un hot standby. Quando fa riferimento a un altro server, le letture autenticate (elenchi, record singoli, conteggi, aggregazioni) vengono gestite da esso con la medesima row-level security; scritture, accessi, realtime, cron, job, la console SQL e `corabase.sql` rimangono sul primario. Un client che ha appena eseguito una scrittura legge dal primario per `CORABASE_READ_STICKY_MS`, e tutti leggono dal primario se la replica ha un ritardo superiore a `CORABASE_READ_MAX_LAG_MS` o riscontra errori. Popola `readConnectionString` dell'adapter Postgres se non specificato. | — |
 | `CORABASE_READ_STICKY_MS` | Dopo una scrittura, intervallo di tempo durante il quale le letture dello stesso utente vengono indirizzate al primario, assicurando che un salvataggio seguito da un elenco mostri i dati salvati. Valido per singola istanza del server. | `5000` |
 | `CORABASE_READ_MAX_LAG_MS` | Soglia massima di ritardo della replica oltre la quale tutte le letture vengono indirizzate al primario. | `1000` |
-| `DATABASE_POOLED` | `true` se `DATABASE_URL` transita attraverso un pooler in modalità transazione come PgBouncer. In tal caso il pool non invia `search_path` o `statement_timeout` al momento della connessione (il pooler li rifiuterebbe o ignorerebbe) e li imposta all'interno di ciascuna transazione; all'avvio viene assegnato al ruolo del database un `search_path` predefinito pari a `public` per le istruzioni esterne a una transazione. `DATABASE_DIRECT_URL` diventa obbligatorio e viene utilizzato da realtime, wake-up dei job worker, creazione indici, branching e console SQL. Anche l'URL della replica viene considerato con pooler. Utilizzare `DATABASE_POOLED__<KEY>` per un'altra origine dati. | — |
+| `DATABASE_POOLED` | `true` se `DATABASE_URL` transita attraverso un pooler in modalità transazione come PgBouncer. In tal caso il pool non invia `search_path` o `statement_timeout` al momento della connessione (il pooler li rifiuterebbe o ignorerebbe) e li imposta all'interno di ciascuna transazione; all'avvio viene assegnato al ruolo del database un `search_path` predefinito pari a `public` per le istruzioni esterne a una transazione. Quando il ruolo ha formati di data e numero diversi da quelli che il server legge, il server invia i propri con ogni istruzione; il ruolo conserva i suoi. `DATABASE_DIRECT_URL` diventa obbligatorio e viene utilizzato da realtime, wake-up dei job worker, creazione indici, branching e console SQL. Anche l'URL della replica viene considerato con pooler. Utilizzare `DATABASE_POOLED__<KEY>` per un'altra origine dati. | — |
 | `CORABASE_DB_POOL_MAX` | Limite massimo per ogni pool all'interno del processo, applicato indipendentemente dal valore richiesto da ciascuno di essi. Accetta solo cifre numeriche: valori malformati vengono ignorati anziché serializzare silenziosamente le richieste del server. | — |
 
 ### Comportamento a runtime
@@ -281,7 +280,7 @@ Un progetto che ha eseguito l'eject gestisce invece queste decisioni direttament
 | `CORABASE_FUNCTIONS_MAX_TIMEOUT_MS` | Il timeout massimo che una funzione può dichiarare autonomamente con `defineFunction(…, { timeoutMs })`, in ms; una funzione che richiede un valore superiore riceverà questo limite. Numero positivo; qualsiasi altro valore viene interpretato come non impostato. | `300000` |
 | `CORABASE_EXIT_ON_UNHANDLED_REJECTION` | `true` fa sì che una unhandled promise rejection arresti il processo anziché registrarla solo nei log. Utile sotto un orchestratore che gestisce il riavvio; sconsigliato nei casi in cui un riavvio comporti impatti peggiori di un memory leak. | `false` |
 | `CORABASE_CRON_ALWAYS_ON` | Silenzia l'avviso di avvio su piattaforme rilevate dal runtime come con scalabilità a zero (scale-to-zero), dove un timer che scatta in un'istanza inattiva non scatterebbe in nessuna istanza. Non altera altri comportamenti: impostarlo se si mantiene attiva almeno un'istanza. | — |
-| `TRUSTED_PROXY_HOPS` | Numero di proxy anteposti a questo server, permettendo al rate limiter di rilevare il reale indirizzo del client da `X-Forwarded-For`. Predefinito fail-safe su `0`: senza proxy, fidarsi dell'header consentirebbe a qualsiasi chiamante di falsificare la propria identità. | `0` |
+| `TRUSTED_PROXY_HOPS` | Numero di proxy anteposti a questo server, permettendo al rate limiter di rilevare il reale indirizzo del client da `X-Forwarded-For`. Predefinito fail-safe su `0`: senza proxy, fidarsi dell'header consentirebbe a qualsiasi chiamante di falsificare la propria identità. In un server scritto da te, `rateLimit.trustedProxyHops` è la stessa impostazione. | `0` |
 
 :::note[Il provisioning all'avvio è additivo e non costituisce uno strumento di migrazione]
 Il passaggio di avvio viene eseguito in modo automatico senza alcun controllo umano sul diff; di conseguenza, non eliminerà mai una colonna, non restringerà mai un tipo e non riscriverà mai una tabella. È anche per questo che l'immagine rifiuta `CORABASE_MIGRATE_ON_BOOT=push`: un push completo calcola un diff e può eseguire senza problemi un `DROP COLUMN`, mentre il riavvio di un container non deve mai rischiare di distruggere una colonna di produzione come effetto collaterale della rischedulazione.

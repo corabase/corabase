@@ -194,6 +194,21 @@ describe("storage routes fire triggers", () => {
         expect(events[0]).toMatchObject({ event: "delete", key: "uploads/alice/b.png" });
     });
 
+    it("fires no delete for a folder that still holds files, which a delete leaves alone", async () => {
+        await upload("uploads/alice/b.png");
+        events.length = 0;
+        const remove = (key: string) => app.fetch(new Request(`http://localhost/api/storage/file/${key}`, { method: "DELETE" }));
+
+        expect((await remove("uploads/alice")).status).toBe(200);
+        expect(await controller.statObject("uploads/alice/b.png")).not.toBeNull();
+        expect(events).toEqual([]);
+
+        // Emptied, the folder does go, and the delete is reported.
+        await remove("uploads/alice/b.png");
+        await remove("uploads/alice");
+        expect(events.map(event => event.key)).toEqual(["uploads/alice/b.png", "uploads/alice"]);
+    });
+
     it("does not fire for a rendition the transform cache wrote", async () => {
         // A `**` trigger sees every key a caller can name. The rendition cache
         // writes straight to the controller, on purpose: a trigger firing on a

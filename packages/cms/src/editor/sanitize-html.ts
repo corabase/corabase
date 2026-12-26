@@ -72,7 +72,7 @@ const DROPPED_ELEMENTS = new Set([
 /** Attributes each allowed element may keep. */
 const ALLOWED_ATTRIBUTES: Record<string, Set<string>> = {
     a: new Set(["href", "title", "target", "rel"]),
-    img: new Set(["src", "alt", "title", "width", "height"]),
+    img: new Set(["src", "alt", "title", "width", "height", "data-inline-image"]),
     td: new Set(["colspan", "rowspan"]),
     th: new Set(["colspan", "rowspan", "scope"]),
     ol: new Set(["start"])

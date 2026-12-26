@@ -97,7 +97,7 @@ describe("SplitListView — Escape in an open menu", () => {
                 collection={{ slug: "products", name: "Products", properties: {} }}
                 tableController={tableController}
                 path="products"
-                selectedEntityId="5">
+                selectedRowId="5">
                 <div/>
             </SplitListView>
         );
@@ -127,15 +127,15 @@ describe("SplitListView — Escape in an open menu", () => {
 describe("SplitListView — list shortcuts with a dialog open", () => {
 
     it("a bare j pressed inside the dialog does not move the list behind it", async () => {
-        const onEntityClick = jest.fn();
+        const onRowClick = jest.fn();
         const data = [{ id: "5", path: "products", values: {} }, { id: "6", path: "products", values: {} }];
         render(<>
             <SplitListView
                 collection={{ slug: "products", name: "Products", properties: {} }}
                 tableController={fakeTableController(data)}
                 path="products"
-                selectedEntityId="5"
-                onEntityClick={onEntityClick}>
+                selectedRowId="5"
+                onRowClick={onRowClick}>
                 <div/>
             </SplitListView>
             <Dialog open={true}>
@@ -150,7 +150,7 @@ describe("SplitListView — list shortcuts with a dialog open", () => {
             document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
         });
 
-        expect(onEntityClick).not.toHaveBeenCalled();
+        expect(onRowClick).not.toHaveBeenCalled();
     });
 });
 

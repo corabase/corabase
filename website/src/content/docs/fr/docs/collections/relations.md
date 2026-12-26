@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef7d3cb95489b4e
+sourceHash: 2c5e92682ef61993
 title: Relations
 sidebar_label: Relations
 description: "Liez des tables avec rel.belongsTo, hasOne, hasMany, manyToMany et via : clés étrangères liées ou dérivées, tables de jonction avec colonnes _pivot, règles de suppression, règles de nommage et jointures multi-sauts."
@@ -29,7 +29,7 @@ export const posts = defineTable("posts", {
 La cible est un thunk, `() => users`, de sorte que deux tables peuvent pointer l'une vers l'autre quel que soit l'ordre de chargement de leurs modules. Aucune n'a besoin d'annotation de type : ce que retourne le thunk est vérifié lors de la compilation du schéma, et une relation dont la cible n'est ni une table ni une vue du schéma y est refusée.
 
 :::note[Vous venez des collections ?]
-Les relations ne sont plus des propriétés. La colonne de clé étrangère d'un `belongsTo` est dérivée de la relation, ou liée à une colonne que vous déclarez. Le guide de mise à niveau de cette version présente les correspondances.
+Les relations ne sont plus des propriétés. La colonne de clé étrangère d'un `belongsTo` est dérivée de la relation, ou liée à une colonne que vous déclarez. [Mise à niveau de 0.30 à 0.31](/docs/upgrading/0-30-to-0-31/) présente les correspondances.
 :::
 
 ## Les cinq types
@@ -124,7 +124,7 @@ export const authors = defineTable("authors", {
 `hasMany` accepte un `orderBy` : l'ordre dans lequel les lignes associées sont renvoyées lorsque l'appelant n'en spécifie aucun. Il s'agit d'une ou plusieurs clés de tri, chacune sous la forme `[column, "asc" | "desc", nulls?]`, désignant les colonnes de la cible :
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 L'ordre déclaré s'applique à un include, à la lecture d'une relation à parent unique et à un listage imbriqué (`/api/data/authors/1/posts`) chaque fois que l'appelant ne spécifie aucun ordre. L'`orderBy` d'un appelant le remplace plutôt que de l'étendre. La clé de la cible par ordre croissant termine toujours le tri, garantissant ainsi des pages stables. Une `limit` d'include par parent conserve les premières lignes de cet ordre, et un listage imbriqué pagine dessus, avec un offset ou un curseur.
@@ -155,6 +155,10 @@ La colonne `sourceKey` doit être unique : un lien qui adresse plusieurs lignes 
 ## manyToMany — via une table de jonction
 
 `manyToMany` relie les lignes via une table de jonction créée par Corabase, disposant de sa propre sécurité au niveau des lignes (RLS). La suppression d'un lien supprime la ligne de jonction, jamais la cible.
+
+Un lien appartient à la ligne dont la relation le porte. En ajouter un, modifier son `_pivot` ou le retirer, par `projects/1/members` ou dans un `PATCH` du projet, est une mise à jour du projet : il faut le droit de le mettre à jour, et cela exécute les hooks d'enregistrement, les horodatages de mise à jour, le webhook et l'événement temps réel du projet. Un `beforeSave` qui lève une erreur refuse le lien. Les hooks de la cible ne s'exécutent que lorsque la cible elle-même est créée ou écrite : retirer un lien n'exécute donc jamais ses hooks de suppression.
+
+Un lien vers une ligne que vous ne pouvez pas voir est enregistré ; un id qui n'existe pas est refusé.
 
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
@@ -222,6 +226,8 @@ Une écriture définit les liens sous forme de liste, et un élément peut compo
 
 Les colonnes de pivot acceptent tous les modificateurs de colonne sauf `.primaryKey()` : la clé de la jonction est constituée de ses deux colonnes de liaison.
 
+Un lien est une ligne de la table de jonction. Le retirer de la liste supprime cette ligne avec tout ce qu'elle contient et, si vous déclarez la jonction comme une table à part entière, les hooks de cette table ne s'exécutent pas. Pour une table qui a du contenu, comme les lignes d'une commande, déclarez un `hasMany` vers elle et écrivez ses lignes.
+
 ### `_count` : le nombre de lignes associées
 
 Un include d'une relation to-many (`hasMany`, `manyToMany`, un `via` to-many) peut demander le total aux côtés d'une page limitée de lignes, renvoyé sous le champ `_count` de la ligne. Ce total est calculé dans la même instruction, sous les mêmes filtres et la même sécurité au niveau des lignes. Consultez [Compter ce qu'une limite exclut](/docs/sdk/relations#counting-what-a-limit-leaves-out).
@@ -249,14 +255,14 @@ export const members = defineTable("members", {
 });
 ```
 
-Chaque étape joint `table`, `from` désignant une colonne de la table précédente (celle-ci, pour la première étape) et `to` une colonne de `table`. Une liste de colonnes des deux côtés réalise une jointure sur une clé composite : `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Une liste de conditions dans `on` joint une ligne qui satisfait à n'importe laquelle d'entre elles, et est en lecture seule.
+Chaque étape joint `table`, `from` désignant une colonne de la table précédente (celle-ci, pour la première étape) et `to` une colonne de `table`. Une liste de colonnes des deux côtés réalise une jointure sur une clé composite : `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Une liste de conditions dans `on` joint une ligne qui satisfait à n'importe laquelle d'entre elles.
 
 `cardinality` vaut `"many"` sauf si vous spécifiez `"one"`. Deux chaînes peuvent faire l'objet d'écritures, de la même façon que le type qu'elles remplacent :
 
-- une chaîne **to-one** d'**une seule étape** : la ligne cible contient la clé, comme avec `hasOne` ;
-- une chaîne **to-many** de **deux étapes à travers une table** intermédiaire : cette table contient les liens, comme avec `manyToMany` (sans `_pivot`).
+- une chaîne **to-one** d'**une seule étape** vers une colonne de la cible autre que sa clé primaire : la ligne cible contient la clé, comme avec `hasOne` ;
+- une chaîne **to-many** de **deux étapes à travers une table qui ne contient que des liens**, comme avec `manyToMany` (sans `_pivot`). Cette table doit être déclarée, contenir la clé vers les deux extrémités et, à côté d'elles, seulement des colonnes que la base de données remplit, comme un id ou un horodatage avec une valeur par défaut. Une constante comme valeur par défaut ne compte pas : une `quantity` dont la valeur par défaut est `1` peut contenir ce que quelqu'un a saisi, et la chaîne est alors en lecture seule.
 
-Toute autre chaîne est en lecture seule. Une création ou une mise à jour la désignant est refusée avec l'erreur `400 RELATION_NOT_WRITABLE`, tout comme une écriture imbriquée via n'importe quel `via`.
+Toute autre chaîne est en lecture seule : écrire des liens supprime et insère des lignes de la table intermédiaire, ce qui emporterait leur contenu. C'est aussi le cas d'une chaîne qui joint sur une clé composite ou sur une liste de conditions. Écrivez plutôt directement les lignes de la table intermédiaire. Une création ou une mise à jour la désignant est refusée avec l'erreur `400 RELATION_NOT_WRITABLE`, tout comme une écriture imbriquée via n'importe quel `via`.
 
 Une chaîne peut traverser une table que la lecture contient déjà — un `via` d'une table vers elle-même, ou des petits-enfants atteints à travers la même table deux fois : chaque étape est jointe sous son propre alias. Un filtre de relation ou un tri par décompte associé n'accepte pas de `via`, et l'indique par une erreur.
 
@@ -271,6 +277,8 @@ Une chaîne peut traverser une table que la lecture contient déjà — un `via`
 | `"set default"` | Définit la colonne de clé étrangère à sa valeur par défaut |
 
 Lorsque `onDelete` n'est pas défini, un `belongsTo` nullable vide le pointeur (`set null`), un `belongsTo` `NOT NULL` refuse la suppression (`restrict`), et un lien `manyToMany` est supprimé avec l'une ou l'autre des lignes (`cascade`). `NOT NULL` indique qu'une ligne ne peut pas exister sans son parent ; cela ne signifie pas que supprimer le parent doit supprimer la ligne. Spécifiez `"cascade"` si c'est ce que vous souhaitez : c'est la seule valeur qui supprime des lignes que vous n'avez pas explicitement désignées.
+
+Postgres applique ces règles lui-même, et Corabase ne voit pas les lignes qu'elles touchent. Elles n'exécutent aucun hook, n'enregistrent aucun historique et n'envoient aucun webhook. Supprimez d'abord les lignes par l'API quand cela compte.
 
 ## Noms
 

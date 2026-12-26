@@ -34,7 +34,7 @@ const NO_EXTERNAL_COLLECTIONS: readonly AdminCollection[] = [];
 import { useBuildNavigationStateController } from "../hooks/navigation/useBuildNavigationStateController";
 import { useBuildUrlController } from "../hooks/navigation/useBuildUrlController";
 import { useBuildCollectionRegistryController } from "../hooks/navigation/useBuildCollectionRegistryController";
-import { composeCollectionsInput } from "../hooks/navigation/compose_collections_input";
+import { composeCollectionsInput, preloadComposer } from "../hooks/navigation/compose_collections_input";
 import { withBrowserTables, withUserLayer } from "../hooks/navigation/ui_preferences";
 import { usePanelTables } from "../hooks/navigation/usePanelTables";
 
@@ -108,6 +108,10 @@ export function CorabaseNavigation({ children }: CorabaseNavigationProps) {
     const externalCollections = registry.cmsConfig?.externalCollections ?? NO_EXTERNAL_COLLECTIONS;
     const descriptors = usePanelTables(registry.cmsConfig?.tables, registry.cmsConfig !== null);
     const servedTables = descriptors.tables;
+    const tablesOnTheirWay = descriptors.status === "loading";
+    useEffect(() => {
+        if (tablesOnTheirWay) preloadComposer();
+    }, [tablesOnTheirWay]);
     // In an embedding (an MCP App view) the panel asks the server for no
     // preferences: the embedding received them with the screen, and they are
     // folded here exactly as the panel's own — the server's `ui-config.json`

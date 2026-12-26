@@ -29,7 +29,7 @@
 
 import { Hono } from "hono";
 import { createHistoryRoutes, type HistoryService } from "../src/history/history-routes";
-import type { ApiKeyMasked } from "@corabase/types";
+import type { ApiKeyMasked, RowHistoryEntry } from "@corabase/types";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import type { HonoEnv } from "../src/api/types";
 import { fakeDataDriver } from "./helpers/server-a-fakes";
@@ -84,7 +84,7 @@ function mount(options: {
         data: [historyEntry({ id: "h1", entity_id: "post-alice", values: ALICES_SECRET })],
         total: 1
     }));
-    const fetchHistoryEntry = jest.fn(async (_historyId: string) => historyEntry({
+    const fetchHistoryEntry = jest.fn(async (_historyId: string, _life?: unknown): Promise<RowHistoryEntry | null> => historyEntry({
         id: "h1",
         entity_id: "post-alice",
         values: ALICES_SECRET
@@ -246,6 +246,19 @@ describe("POST /:slug/:id/history/:historyId/revert — RLS", () => {
         expect(save).not.toHaveBeenCalled();
     });
 
+    it("refuses an entry of an earlier row under the same key, as one that does not exist", async () => {
+        const { app, fetchHistoryEntry, save } = mount({ visibleToCaller: ["post-alice"] });
+        // Known by its id, and not in the life of the row stored now.
+        fetchHistoryEntry.mockImplementation(async (_id: string, life?: unknown) => life
+            ? null
+            : historyEntry({ id: "h1", entity_id: "post-alice", values: ALICES_SECRET }));
+
+        const res = await revert(app, "/api/data/posts/post-alice/history/h1/revert");
+
+        expect(res.status).toBe(404);
+        expect(save).not.toHaveBeenCalled();
+    });
+
     it("still reverts for a caller who can read the row", async () => {
         const { app, save } = mount({ visibleToCaller: ["post-alice"] });
 
@@ -278,17 +291,24 @@ describe("GET /:slug/:id/history — pagination window", () => {
         expect(fetchHistory).not.toHaveBeenCalled();
     });
 
-    it("reports the offset that was applied, not the one asked for", async () => {
-        // `meta` is what a client paginates on. Echoing a requested offset the
-        // route did not honour makes it advance past rows it never received.
+    // Read as 0, it answered the first page again to a caller asking for another.
+    it.each(["abc", "-5", "1.5", "3abc"])("refuses offset=%s, as every other list does", async (offset) => {
         const { app, fetchHistory } = mount({ visibleToCaller: ["post-bob"] });
 
-        const res = await listHistory(app, "/api/data/posts/post-bob/history?limit=100&offset=-5");
+        const res = await listHistory(app, `/api/data/posts/post-bob/history?limit=100&offset=${offset}`);
 
-        const meta = (await res.json() as { meta: { limit: number; offset: number } }).meta;
-        expect(meta.limit).toBe(100);
-        expect(meta.offset).toBe(0);
-        expect(fetchHistory).toHaveBeenCalledWith("posts", "post-bob", { limit: 100, offset: 0 });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ error: { code: "INVALID_OFFSET", message: expect.stringContaining("`offset`") } });
+        expect(fetchHistory).not.toHaveBeenCalled();
+    });
+
+    it("reports the page it served", async () => {
+        const { app, fetchHistory } = mount({ visibleToCaller: ["post-bob"] });
+
+        const res = await listHistory(app, "/api/data/posts/post-bob/history?limit=100&offset=5");
+
+        expect(await res.json()).toMatchObject({ meta: { limit: 100, offset: 5 } });
+        expect(fetchHistory).toHaveBeenCalledWith("posts", "post-bob", { limit: 100, offset: 5, life: { inTrash: false } });
     });
 
     it("still defaults an absent limit rather than reading every revision", async () => {
@@ -297,6 +317,6 @@ describe("GET /:slug/:id/history — pagination window", () => {
         const res = await listHistory(app, "/api/data/posts/post-bob/history");
 
         expect(res.status).toBe(200);
-        expect(fetchHistory).toHaveBeenCalledWith("posts", "post-bob", { limit: 20, offset: 0 });
+        expect(fetchHistory).toHaveBeenCalledWith("posts", "post-bob", { limit: 20, offset: 0, life: { inTrash: false } });
     });
 });

@@ -259,9 +259,8 @@ describe.each(BOOT_MODES)("relations, served from the table %s", (mode: BootMode
             jest.spyOn(realtime, "isCdcActive").mockReturnValue(false);
             try {
                 await driver.updateRelationPivot({ path: "posts/1/tags", targetId: 1, pivot: { role: "editor" } });
-                expect(notify).toHaveBeenCalledTimes(1);
-                expect(notify.mock.calls[0][0]).toBe("posts/1/tags");
-                expect(notify.mock.calls[0][1]).toBe("1");
+                // The post, whose link it is, and the list it is served in.
+                expect(notify.mock.calls.map(([path, id]) => `${path}:${id}`)).toEqual(["posts:1", "posts/1/tags:*"]);
             } finally {
                 jest.restoreAllMocks();
             }

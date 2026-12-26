@@ -36,6 +36,12 @@ describe("a raw clause's numeric literal", () => {
     });
 });
 
+describe("a raw clause naming a value", () => {
+    it.each(["CURRENT_USER", "session_user", "CURRENT_DATE", "LOCALTIMESTAMP"])("keeps %s, which is no column", value => {
+        expect(compileUsing({ operation: "select", using: `(owner_id = ${value})` })).toContain(`owner_id = ${value}`);
+    });
+});
+
 describe("a raw clause ending in a line comment", () => {
     /** Text the clause leaves a line comment open over, which Postgres reads as comment. */
     const commentedOut = (sql: string): string[] =>

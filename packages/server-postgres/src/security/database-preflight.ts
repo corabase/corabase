@@ -1,7 +1,10 @@
 import {
     appRoleSetupInstructions,
     assertAppRoleRestricted,
+    findExposedGrants,
+    findExposedInternalTables,
     findOtherRoleMembers,
+    openFrameworkTablesSql,
     readRecordedRequestRoles,
     type ManagedTable,
     type RawSqlRunner
@@ -38,7 +41,7 @@ const managedPairs = (tables: readonly ManagedTable[]): string =>
 export async function preflightDatabase(
     run: RawSqlRunner,
     settings: RlsSettings,
-    options: { schemas: readonly string[]; managedTables: readonly ManagedTable[] }
+    options: { schemas: readonly string[]; managedTables: readonly ManagedTable[]; /** See {@link findExposedInternalTables}. */ authSchema?: string }
 ): Promise<PreflightFinding[]> {
     const findings: PreflightFinding[] = [];
     // Only schemas that exist: a GRANT on a missing one breaks the setup SQL
@@ -104,6 +107,25 @@ export async function preflightDatabase(
             });
         } else {
             findings.push({ level: "ok", check: `Request role "${role}"`, detail: "Exists, restricted, and this connection can switch to it." });
+        }
+
+        // What a boot with CORABASE_PROVISION=false refuses on. A push by 0.40 to
+        // 0.43 left the catalog tables (webhooks with their secrets) this way.
+        const exposed = await findExposedInternalTables(run, [...schemas], role, options.managedTables, options.authSchema);
+        if (exposed.length > 0) {
+            const open = await findExposedGrants(run, exposed, role, options.authSchema);
+            const swept = open.every(({ grants }) => grants.every(({ swept }) => swept));
+            findings.push({
+                level: "fail",
+                check: `Framework tables open to "${role}"`,
+                detail: `SQL run by any caller can read or write ${exposed.join(", ")}. ` +
+                    (settings.grants === "none"
+                        ? "rls.grants is \"none\", so Corabase does not take that back."
+                        : swept
+                            ? "`cora db push`, or a boot that provisions, takes that back; so does the SQL below."
+                            : "With this connection neither `cora db push` nor a boot takes all of it back; the SQL below does."),
+                sql: openFrameworkTablesSql(open, role, settings.grants).join("\n")
+            });
         }
 
         const others = await findOtherRoleMembers(run, role);

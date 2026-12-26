@@ -31,7 +31,7 @@ export const RELATION_BRAND = "rebase.relation";
 const RELATION_BRANDS: ReadonlySet<unknown> = new Set([RELATION_BRAND, "corabase.relation"]);
 
 interface RelationDefBase {
-    readonly brand: typeof RELATION_BRAND;
+    readonly brand: typeof RELATION_BRAND | "corabase.relation";
     /**
      * The table it points at, behind a thunk so two tables can point at each
      * other. Typed `() => unknown`: read it through `isTableDef` / `isViewDef`.

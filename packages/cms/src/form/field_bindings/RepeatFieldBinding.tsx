@@ -1,8 +1,9 @@
 import type { FieldProps, PropertyFieldBindingProps } from "../../types/fields";
 import type { ArrayProperty } from "@corabase/cms-types";
-import React, { useState } from "react";
+import React, { useState, useId } from "react";
 ;
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { ArrayContainer, ArrayEntryParams } from "../../components/ArrayContainer";
 import { ErrorBoundary } from "@corabase/ui";
@@ -26,7 +27,6 @@ export function RepeatFieldBinding({
     value,
     error,
     showError,
-    isSubmitting,
     setValue,
     setFieldValue,
     minimalistView: minimalistViewProp,
@@ -36,6 +36,8 @@ export function RepeatFieldBinding({
     context,
     disabled
 }: FieldProps<ArrayProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const authController = useAuthController();
     const { t } = useTranslation();
@@ -89,14 +91,14 @@ export function RepeatFieldBinding({
         </ErrorBoundary>;
     };
 
-    const canAddElements = !isDisabled(property) && !isSubmitting && !disabled && (property.admin?.canAddElements || property.admin?.canAddElements === undefined);
+    const canAddElements = !isDisabled(property) && !disabled && (property.admin?.canAddElements || property.admin?.canAddElements === undefined);
     const sortable = property.admin?.sortable === undefined ? true : property.admin.sortable;
     const arrayContainer = <ArrayContainer droppableId={propertyKey}
         addLabel={property.name ? t("add_to_field", { fieldName: property.name }) : t("add_entry")}
         value={Array.isArray(value) ? value : []}
         buildEntry={buildEntry}
         onInternalIdAdded={setLastAddedId}
-        disabled={isSubmitting || isDisabled(property)}
+        disabled={disabled || isDisabled(property)}
         canAddElements={canAddElements}
         sortable={sortable}
         newDefaultEntry={getDefaultValueFor(property.of)}
@@ -117,15 +119,18 @@ export function RepeatFieldBinding({
 
         <>
 
-            {!minimalistView && <ExpandablePanel initiallyExpanded={expanded}
-                innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2"}
-                title={title}>
-                {arrayContainer}
-            </ExpandablePanel>}
+            <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
+                {!minimalistView && <ExpandablePanel initiallyExpanded={expanded}
+                    innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2"}
+                    title={title}>
+                    {arrayContainer}
+                </ExpandablePanel>}
 
-            {minimalistView && arrayContainer}
+                {minimalistView && arrayContainer}
+            </FieldGroup>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}

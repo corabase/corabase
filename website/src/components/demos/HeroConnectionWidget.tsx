@@ -179,7 +179,7 @@ export default function HeroConnectionWidget() {
 
                 <div className="min-w-0 min-h-0">
                     {phase === "idle" && (
-                        <ul className="px-4 sm:px-5 py-4 space-y-2.5 font-mono text-[11px] leading-relaxed text-tone-500">
+                        <ul className="px-4 sm:px-5 py-4 space-y-2.5 font-mono text-[11px] leading-relaxed text-tone-400">
                             <li>Reads tables, enums, keys and foreign keys from the catalog.</li>
                             <li>Writes one <span className="text-tone-300">defineTable</span> module per table, the source of the API, the SDK and the panel.</li>
                             <li>Copies no rows. Changes nothing in the database.</li>

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2347005ef0057d66
+sourceHash: 32a1be549f7d535e
 title: Historique des entités
 sidebar_label: Historique des entités
 description: Suivez chaque modification apportée à vos entités avec une piste d'audit complète — qui a modifié quoi, quand, ainsi que l'entité complète avant/après.
@@ -113,7 +113,7 @@ de l'entrée indique de quel format il s'agit :
 | `2` | Les `changed_fields` uniquement, chacun tel qu'il figurait dans la ligne entière |
 
 La vue d'historique de l'administration et un rétablissement lisent les deux de la même manière : la vue affiche la
-valeur précédente de chaque champ modifié, et un rétablissement écrit les `values` de l'entrée choisie,
+valeur précédente de chaque champ modifié, et un rétablissement revient aux `values` de l'entrée choisie,
 qui sont complètes dans les deux formats. Pour reconstruire la ligne telle qu'elle était avant une
 modification en `format: 2`, prenez `values` et replacez-y chaque champ contenu dans `previous_values`.
 
@@ -174,6 +174,17 @@ et `updated_by` est conservé. Un hook qui lève une exception sur un ancien ins
 plutôt que de la servir non masquée, et l'historique d'une ligne définitivement supprimée renvoie
 une erreur 404 (« No row with id '…' in table '…' »).
 
+Ce qu'il voit est l'historique de la ligne stockée maintenant. Quand une ligne est supprimée
+définitivement et qu'une autre est créée sous la même clé, ses lecteurs voient les entrées depuis ce
+moment, et un retour à une entrée plus ancienne répond 404. Une suppression logique et une
+restauration ne commencent pas un nouvel historique ; purger la ligne, si. Une suppression que
+Corabase n'a pas enregistrée (SQL, une cascade) n'apparaît qu'au prochain `create` enregistré : une
+ligne supprimée puis recréée par SQL montre encore les entrées antérieures.
+
+La clé de service obtient toutes les entrées conservées sous la clé. Il en va de même pour un
+administrateur à qui les règles de la table laissent lire toutes les lignes, sauf si un hook
+`beforeQuery` s'exécute sur la table ou si ses politiques dans la base diffèrent de celles déclarées.
+
 Le pilote Postgres gère cela ; un pilote personnalisé dessert l'historique en implémentant
 `DataDriver.serveStoredRows(path, rows)`, et sans cela les routes d'historique renvoient un code 501.
 Avant la version 0.31, les entrées étaient servies telles qu'elles étaient stockées.
@@ -183,18 +194,15 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
 Réécrit les `values` de l'entrée dans la ligne via le chemin d'enregistrement normal, de sorte que le
-rétablissement soit lui-même enregistré en tant qu'`update`. Il renvoie la ligne enregistrée sous `data`
+rétablissement soit lui-même enregistré en tant qu'`update`. Il n'écrit que les champs qui diffèrent de la ligne actuelle. Il renvoie la ligne enregistrée sous `data`
 et `meta.reverted_from`, l'id de l'entrée. Un rétablissement n'écrit jamais une colonne que l'appelant
 ne peut pas lire : celles-ci conservent leur valeur actuelle.
 
-Les entrées écrites par des versions antérieures peuvent contenir des clés pour lesquelles la ligne n'a aucune colonne :
-un champ calculé par un `afterRead` (avant la version 0.24, un enregistrement stockait la ligne telle qu'`afterRead`
-la présentait), ou une relation stockée selon sa vue dans le panneau d'administration.
-Un rétablissement écrit les colonnes de la ligne et omet ces clés, une relation propriétaire étant réinjectée
-sous forme de sa clé étrangère, et liste les éléments omis dans `meta.dropped_fields`. Une valeur masquée par
-un ancien `afterRead` (`********`) possédant une colonne, elle est réécrite telle qu'elle avait été enregistrée.
-Il en va de même pour une entrée de la version 0.42 ou antérieure dont l'auteur reçoit une colonne masquée
-(`.access({ mask })`) : elle contient le masque. Vérifiez la valeur avant de rétablir une telle entrée.
+Une entrée contient un `numeric` tel que l'API le sert : un nombre exact jusqu'à environ 15 chiffres
+significatifs. Rétablir une valeur plus longue enregistre la valeur arrondie : pour la restaurer exactement,
+écrivez ses chiffres dans la ligne sous forme de chaîne.
+
+Les entrées écrites par des versions antérieures peuvent contenir des clés pour lesquelles la ligne n'a aucune colonne : un champ calculé par un `afterRead` (avant la version 0.24, un enregistrement stockait la ligne telle qu'`afterRead` la présentait), ou une relation stockée selon sa vue dans le panneau d'administration. Un rétablissement écrit les colonnes de la ligne et omet ces clés, une relation propriétaire étant réinjectée sous forme de sa clé étrangère, et liste les éléments omis dans `meta.dropped_fields`. Une colonne en lecture seule garde sa valeur actuelle et y est nommée quand l'entrée en contient une autre. Les colonnes générées, de rollup et horodatées gardent aussi la leur. Une valeur masquée par un ancien `afterRead` (`********`) possédant une colonne, elle est réécrite telle qu'elle avait été enregistrée. Il en va de même pour une entrée de la version 0.42 ou antérieure dont l'auteur reçoit une colonne masquée (`.access({ mask })`) : elle contient le masque. Vérifiez la valeur avant de rétablir une telle entrée.
 
 ## Configuration de la rétention
 

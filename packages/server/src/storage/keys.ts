@@ -301,3 +301,8 @@ export class InvalidListOptionsError extends Error {
         this.name = "InvalidListOptionsError";
     }
 }
+
+/** The refusal of a page token the source never issued. */
+export function unknownPageToken(pageToken: string): InvalidListOptionsError {
+    return new InvalidListOptionsError(`"${pageToken}" is not a page token this listing issued.`);
+}

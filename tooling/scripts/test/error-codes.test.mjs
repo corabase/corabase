@@ -47,6 +47,14 @@ test("a row naming every status the code is raised with passes", () => {
     assert.deepEqual(statusFindings(fixture("400 / 401")), []);
 });
 
+test("a code held in `const code` and answered by the shorthand is one the source raises", () => {
+    const root = fixture("400 / 401");
+    fs.writeFileSync(path.join(root, "packages/server/src/c-status.ts"),
+        "const code = \"NO_SCHEMA_DIR\";\nroute.all(\"/*\", (c) => c.json({ error: { code, message } }, 501));\n");
+    fs.appendFileSync(path.join(root, REFERENCE), "| `NO_SCHEMA_DIR` | 501 | Nothing to edit. |\n");
+    assert.deepEqual(checkErrorCodes(root).findings, []);
+});
+
 test("a row with a status the source never raises still fails", () => {
     const messages = statusFindings(fixture("400 / 401 / 403"));
     assert.equal(messages.length, 1);

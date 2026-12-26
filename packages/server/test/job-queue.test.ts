@@ -6,6 +6,7 @@ import { DUE_GRACE_MS } from "../src/jobs/job-queue";
 import { PermanentJobError } from "../src/index";
 import type { JobHandler, JobRecord } from "../src/jobs";
 import type { JobStore } from "../src/jobs";
+import { fakeStore } from "./helpers/fake-job-store";
 import { logger } from "../src/utils/logger";
 
 /**
@@ -25,89 +26,6 @@ import { logger } from "../src/utils/logger";
  *  - a job whose worker was killed is invisible to all of this — it reports
  *    nothing, ever — so only a timeout recovers it.
  */
-
-/** A store that keeps jobs in an array, with the real one's semantics. */
-function fakeStore() {
-    const jobs: (JobRecord & { lockedAt: number | null; idempotencyKey?: string })[] = [];
-    let nextId = 1;
-
-    const store: JobStore & { jobs: typeof jobs } = {
-        jobs,
-        ensureTable: async () => undefined,
-        async insert(job) {
-            if (job.idempotencyKey && jobs.some(j =>
-                j.idempotencyKey === job.idempotencyKey &&
-                (j.status === "pending" || j.status === "running")
-            )) {
-                return null;
-            }
-            const id = String(nextId++);
-            jobs.push({
-                id,
-                task: job.task,
-                payload: job.payload,
-                status: "pending",
-                runAt: job.runAt.toISOString(),
-                attempts: 0,
-                maxAttempts: job.maxAttempts,
-                lastError: null,
-                createdAt: new Date(0).toISOString(),
-                updatedAt: new Date(0).toISOString(),
-                lockedAt: null,
-                ...(job.idempotencyKey ? { idempotencyKey: job.idempotencyKey } : {})
-            });
-            return id;
-        },
-        async claim(limit, _workerId, tasks) {
-            const now = Date.now();
-            const claimed = jobs
-                .filter(j => j.status === "pending" && Date.parse(j.runAt) <= now)
-                .filter(j => tasks === undefined || tasks.includes(j.task))
-                .slice(0, limit);
-            for (const job of claimed) {
-                job.status = "running";
-                job.attempts += 1;
-                job.lockedAt = now;
-            }
-            return claimed.map(j => ({ ...j }));
-        },
-        async complete(id) {
-            const job = jobs.find(j => j.id === id);
-            if (job) {
-                job.status = "succeeded";
-                job.lockedAt = null;
-            }
-        },
-        async fail(id, error, retryAt) {
-            const job = jobs.find(j => j.id === id);
-            if (!job) return;
-            job.lastError = error;
-            job.lockedAt = null;
-            if (retryAt) {
-                job.status = "pending";
-                job.runAt = retryAt.toISOString();
-            } else {
-                job.status = "failed";
-            }
-        },
-        async reapExpired(visibilityTimeoutMs) {
-            const cutoff = Date.now() - visibilityTimeoutMs;
-            let count = 0;
-            for (const job of jobs) {
-                if (job.status !== "running" || job.lockedAt === null || job.lockedAt >= cutoff) continue;
-                count++;
-                job.lockedAt = null;
-                job.status = job.attempts < job.maxAttempts ? "pending" : "failed";
-                job.lastError = "Worker stopped responding; the job was reclaimed";
-            }
-            return count;
-        },
-        async fetch(id) {
-            return jobs.find(j => j.id === id) ?? null;
-        }
-    };
-    return store;
-}
 
 describe("a job that succeeds", () => {
     it("runs its handler with the payload and is marked succeeded", async () => {
@@ -871,6 +789,139 @@ describe("an idle worker", () => {
             release();
             await jest.advanceTimersByTimeAsync(0);
             expect(ran).toEqual([id]);
+        } finally {
+            await queue.stop();
+        }
+    });
+
+    it("starts every delayed job when it is due, whatever looks come before it", async () => {
+        // An earlier look — the safety poll, another job — took the timer, and
+        // the due times behind it were forgotten until the poll after.
+        jest.useFakeTimers({ now: 0 });
+        const { store, wakes, claims } = countingStore({ notifies: true });
+        const ran: number[] = [];
+        const queue = createJobQueue(store, { tasks: { work: () => { ran.push(Date.now()); } } });
+        queue.start();
+        try {
+            await jest.advanceTimersByTimeAsync(25_000);
+            // Due just after the safety poll at 30 s, here and in another process.
+            await queue.enqueue("work", null, { delayMs: 10_000 });
+            await store.insert({ task: "work", payload: null, runAt: new Date(48_000), maxAttempts: 3 });
+            wakes.onWake?.(48_000);
+            await queue.enqueue("work", null, { delayMs: 15_000 });
+            await jest.advanceTimersByTimeAsync(60_000);
+            expect(ran).toEqual([35_000, 40_000, 48_000].map(due => due + DUE_GRACE_MS));
+
+            // Once they have run, only the safety poll is left.
+            const before = claims();
+            await jest.advanceTimersByTimeAsync(TEN_MINUTES);
+            expect(claims() - before).toBe(20);
+        } finally {
+            await queue.stop();
+        }
+    });
+
+    /** `countingStore` with the real store's answer to when the next job is due, and how often it was asked. */
+    function askableStore(options: { notifies?: boolean } = {}) {
+        const counting = countingStore(options);
+        const { store } = counting;
+        let asked = 0;
+        store.nextRunIn = async (sinceMs, tasks) => {
+            asked++;
+            const due = store.jobs
+                .filter(job => job.status === "pending" && (tasks === undefined || tasks.includes(job.task)))
+                .map(job => Date.parse(job.runAt) - Date.now())
+                .filter(inMs => inMs > -sinceMs);
+            return due.length > 0 ? Math.min(...due) : null;
+        };
+        return { ...counting, asked: () => asked };
+    }
+
+    it.each([{ notifies: true }, { notifies: false }])(
+        "starts the delayed jobs and retries it finds stored when they are due (notified: $notifies)", async (options) => {
+            jest.useFakeTimers({ now: 0 });
+            const { store, claims, asked } = askableStore(options);
+            // Stored before this process started: nobody will notify it of them.
+            const due = [7_000, 12_345, 12_400, 71_000];
+            for (const at of due) await store.insert({ task: "work", payload: null, runAt: new Date(at), maxAttempts: 3 });
+            await store.insert({ task: "somebody-elses", payload: null, runAt: new Date(3_000), maxAttempts: 3 });
+            const ran: number[] = [];
+            const queue = createJobQueue(store, { tasks: { work: () => { ran.push(Date.now()); } } });
+            queue.start();
+            try {
+                await jest.advanceTimersByTimeAsync(100_000);
+                expect(ran).toEqual(due.map(at => at + DUE_GRACE_MS));
+
+                // Asking is not another way to poll: idle, it is once per look.
+                const before = { claims: claims(), asked: asked() };
+                await jest.advanceTimersByTimeAsync(TEN_MINUTES);
+                expect(claims() - before.claims).toBeLessThanOrEqual(21);
+                expect(asked() - before.asked).toBeLessThanOrEqual(21);
+            } finally {
+                await queue.stop();
+            }
+        });
+
+    it("does not ask after every job of a steady flow", async () => {
+        jest.useFakeTimers({ now: 0 });
+        const { store, asked } = askableStore({ notifies: true });
+        const queue = createJobQueue(store, { tasks: { work: () => undefined } });
+        queue.start();
+        try {
+            for (let i = 0; i < 300; i++) {
+                await queue.enqueue("work", null);
+                await jest.advanceTimersByTimeAsync(100);
+            }
+            expect(store.jobs.every(job => job.status === "succeeded")).toBe(true);
+            expect(asked()).toBeLessThanOrEqual(4);
+        } finally {
+            await queue.stop();
+        }
+    });
+
+    it("takes over the retry of a worker that is gone when it is due", async () => {
+        jest.useFakeTimers({ now: 0 });
+        const { store } = askableStore({ notifies: true });
+        const ran: string[] = [];
+        const worker = (name: string, fails: boolean) => createJobQueue(store, {
+            backoff: () => 50_000,
+            tasks: { work: () => { ran.push(`${name} ${Date.now()}`); if (fails) throw new Error("not yet"); } }
+        });
+        await store.insert({ task: "work", payload: null, runAt: new Date(0), maxAttempts: 3 });
+        const first = worker("first", true);
+        first.start();
+        await jest.advanceTimersByTimeAsync(10);
+        const second = worker("second", false);
+        second.start();
+        try {
+            await jest.advanceTimersByTimeAsync(1_000);
+            await first.stop();
+            await jest.advanceTimersByTimeAsync(80_000);
+            expect(ran).toEqual(["first 0", `second ${50_000 + DUE_GRACE_MS}`]);
+        } finally {
+            await second.stop();
+        }
+    });
+
+    it("starts a job that came due while every slot was busy as soon as one is free", async () => {
+        jest.useFakeTimers({ now: 0 });
+        const { store } = askableStore({ notifies: true });
+        const ran: number[] = [];
+        const queue = createJobQueue(store, {
+            concurrency: 1,
+            tasks: {
+                slow: () => new Promise(resolve => setTimeout(resolve, 9_000)),
+                work: () => { ran.push(Date.now()); }
+            }
+        });
+        await store.insert({ task: "slow", payload: null, runAt: new Date(0), maxAttempts: 3 });
+        await store.insert({ task: "work", payload: null, runAt: new Date(5_000), maxAttempts: 3 });
+        queue.start();
+        try {
+            await jest.advanceTimersByTimeAsync(60_000);
+            expect(ran).toHaveLength(1);
+            expect(ran[0]).toBeGreaterThanOrEqual(9_000);
+            expect(ran[0]).toBeLessThan(9_100);
         } finally {
             await queue.stop();
         }

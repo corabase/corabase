@@ -158,6 +158,7 @@ export type {
     TableDef,
     TableDeleteProps,
     TableDescriptor,
+    TableHookContext,
     TableHookProps,
     TableHooks,
     TableIndex,
@@ -244,6 +245,7 @@ export type { AmbientTransaction } from "./db/ambient-transaction";
 export type {
     AccountAccessState,
     AuthRepository,
+    AuthHookRepository,
     CreateUserData,
     GuestData,
     ListGuestsOptions,
@@ -295,9 +297,10 @@ export type { VerifiedCredential } from "./auth/verify-credential";
 export type { ApiKeyIdentity, ApiKeyRefusal } from "./auth/api-keys";
 
 // For a backend that serves its own tools on `/mcp` (the `mcp` option): the
-// tool shape, the error a tool refuses with, the caller's RLS-scoped driver,
-// and the data vocabulary to extend or replace.
+// tool shape, the error a tool refuses with, the caller's RLS-scoped driver
+// and custom claims, and the data vocabulary to extend or replace.
 export { McpToolError, mcpCallerDriver } from "./mcp/mcp-tools";
+export { callerClaims } from "./mcp/mcp-caller-claims";
 export type { McpToolDefinition, McpToolContext, McpCaller, McpToolAnnotations } from "./mcp/mcp-tools";
 // What a tool context's `storage` holds: the storage tools' sources and rule.
 export type { McpStorageAccess } from "./mcp/storage-tools";
@@ -337,6 +340,8 @@ export {
     errorHandler,
     isDatabaseUnreachable
 } from "./api/errors";
+/** Shared with the database drivers, so their types need it; not part of the public API. */
+export { leavesUnanswered } from "./cron/database-away";
 export type {
     CorabaseApiError,
     DeclaredErrorAnswer,
@@ -620,6 +625,8 @@ export type { BackupRoutesConfig, BackupDestination } from "./backup";
 export { authUid, authRoles } from "./utils/sql";
 /** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { authJwt } from "./utils/sql";
+/** @outsidePromise Between the server and its database driver. */
+export { base64Of, bytesOf, BYTES_TAKEN } from "./utils/bytes";
 
 // =============================================================================
 // Logger

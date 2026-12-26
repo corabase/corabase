@@ -204,6 +204,12 @@ export interface ToolDriverOptions {
      * by key, and its `total` the count of the collection's rows.
      */
     seeds?: SeedPage[];
+    /**
+     * A collection whose reads list its deleted rows too (`include`) or alone
+     * (`only`), where the read does not say: the admin panel's views never
+     * ask for them, and show_table can open on them.
+     */
+    withDeleted?: { collection: string; rows: "include" | "only" };
     /** Every change made through this driver, in order, after each one. */
     onChange?: (changes: readonly ViewChange[]) => void;
     /**
@@ -274,6 +280,14 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
     const { callTool, actions, confirm, onChange } = options;
     const configOf = options.collection ?? (() => undefined);
     const canonical = (collection: string) => configOf(collection)?.slug ?? collection;
+    /** Whether a collection's reads list its deleted rows ({@link ToolDriverOptions.withDeleted}). */
+    const deletedOf = (collection: string) =>
+        options.withDeleted && canonical(options.withDeleted.collection) === canonical(collection) ? options.withDeleted.rows : undefined;
+    /** A list's arguments, or its count's. */
+    const listArgs = (props: CmsFetchCollectionProps, collection: string) => {
+        const deleted = props.withDeleted === undefined ? deletedOf(collection) : undefined;
+        return { ...readArgs(props), ...(deleted && { deleted }) };
+    };
     // Each seed answers its page once and its count once, while it is fresh:
     // a host may draw a result stored hours ago, whose rows are that old. A
     // read time ahead of this clock counts as now.
@@ -341,6 +355,13 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
         return toWireRow(defined, props.collection ?? configOf(collection) ?? NO_CONFIG, { included: false });
     };
 
+    /** A row's id, by the collection's declared key where its config is known, by `id` otherwise. */
+    const idOf = (row: Record<string, unknown>, config: CmsFetchCollectionProps["collection"]): string | undefined => {
+        const keys = config ? getDeclaredPrimaryKeys(config) : [];
+        const id = keys.length > 1 ? buildCompositeId(row, keys) : row[keys[0]?.fieldName ?? "id"];
+        return typeof id === "string" || typeof id === "number" ? String(id) : undefined;
+    };
+
     /**
      * A page's rows into the row cache, keyed as {@link fetchOne} asks for
      * them: the row a view lists is the row its record opens with, and a row
@@ -350,11 +371,10 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
      * that lists deleted rows: `get` answers none for those.
      */
     const remember = (collection: string, page: Row[], config?: CmsFetchCollectionProps["collection"], at = Date.now()) => {
-        const keys = config ? getDeclaredPrimaryKeys(config) : [];
         for (const row of page) {
-            const id = keys.length > 1 ? buildCompositeId(row, keys) : row[keys[0]?.fieldName ?? "id"];
-            if (typeof id !== "string" && typeof id !== "number") continue;
-            rows.set(`${collection}/${String(id)}`, { read: Promise.resolve(row), at });
+            const id = idOf(row, config);
+            if (id === undefined) continue;
+            rows.set(`${collection}/${id}`, { read: Promise.resolve(row), at });
         }
     };
     // A seeded row opens with no call of its own — a record form, a detail,
@@ -395,7 +415,7 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
 
     const fetchCollection = async (props: CmsFetchCollectionProps): Promise<Record<string, unknown>[]> => {
         const collection = collectionArg(props.path);
-        const args = readArgs(props);
+        const args = listArgs(props, collection);
         const seeded = takeSeed(collection, args);
         if (seeded) {
             if (!props.withDeleted) remember(collection, seeded.rows, props.collection, seeded.at);
@@ -427,7 +447,13 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
                 // exactly; past 2^53 (a bigint) as its digits, which round to
                 // another row as a number.
                 const values = chunk.map(id => key.type === "number" ? numericKeyPart(id) ?? id : id);
-                call(actions.page, { table: collection, where: { [key.fieldName]: ["in", values] }, limit: chunk.length })
+                call(actions.page, {
+                    table: collection,
+                    where: { [key.fieldName]: ["in", values] },
+                    limit: chunk.length,
+                    // A row listed there opens, and still does once it is restored.
+                    ...(deletedOf(collection) && { deleted: "include" })
+                })
                     .then(page => {
                         if (!isRecord(page) || !Array.isArray(page.data)) throw new Error("The read returned no rows.");
                         const byId = new Map(page.data.filter(isRecord).map(row => [String(row[key.fieldName]), row]));
@@ -557,7 +583,7 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
             ? await write(action, { table: collection, data, ...(props.id !== undefined && { id: String(props.id) }) }, intent)
             : await write(action, { table: collection, id: String(props.id), data }, intent);
         const row = isRecord(saved) ? saved : { ...data };
-        const id = String(row.id ?? props.id ?? "");
+        const id = idOf(row, props.collection ?? configOf(collection)) ?? String(props.id ?? "");
         const label = options.rowLabel?.(collection, id, row);
         changed({ action: creating ? "created" : "updated", collection, id, ...(label && { label }), fields: Object.keys(data) });
         options.onWritten?.({ ...intent, id, ...(label && { title: label }) });
@@ -594,7 +620,7 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
 
         async count(props: CmsFetchCollectionProps): Promise<number> {
             const collection = collectionArg(props.path);
-            const args = pickRead(readArgs(props), ["where", "searchString", "deleted"]);
+            const args = pickRead(listArgs(props, collection), ["where", "searchString", "deleted"]);
             const seeded = takeSeedCount(collection, args);
             if (seeded !== undefined) return seeded;
             // One call for the same count asked twice at once — a KPI tile and

@@ -1,11 +1,12 @@
 import type {
     AuthClient,
     DataDriver,
-    CorabaseCallbackClient,
     CorabaseCallContext,
     CorabaseSdkData,
+    CorabaseServerClient,
     RegisteredDatabase,
     StorageSource,
+    TableHookContext,
     User
 } from "@corabase/types";
 import { buildSdkData } from "./sdk-data";
@@ -19,7 +20,8 @@ import { buildSdkData } from "./sdk-data";
  * whose type requires a client, a data plane and a storage source. This fills
  * in whatever you leave out:
  *
- * - A field you pass is used as it is.
+ * - A field you pass is used as it is. A `client` may hold only what the hook
+ *   uses: what it leaves out is `undefined` when the hook reads it.
  * - `client`, `data` and `storageSource` you do not pass are stand-ins that
  *   throw on first **use**, naming the field — "context.storageSource was not
  *   provided to createCallContext" — so a hook that touches something the test
@@ -56,6 +58,9 @@ import { buildSdkData } from "./sdk-data";
  *
  * @group Hooks and utilities
  */
+export function createCallContext<USER extends User = User, DB = RegisteredDatabase>(
+    provided?: Partial<CorabaseCallContext<USER, DB>>
+): TableHookContext<USER, DB>;
 export function createCallContext<USER extends User = User, DB = RegisteredDatabase>(
     provided: Partial<CorabaseCallContext<USER, DB>> = {}
 ): CorabaseCallContext<USER, DB> {
@@ -145,13 +150,11 @@ function missingAuth(): AuthClient {
 }
 
 /**
- * The client stand-in. `auth` is the one member the type requires; the
- * capabilities a server-side callback reaches for — functions, email, storage,
- * the admin data plane, raw SQL, the admin APIs — are present too, so that
+ * The client stand-in: everything the server's client always has, so that
  * `context.client.email.send(…)` in a hook under test throws this refusal
  * rather than "cannot read properties of undefined".
  */
-function missingClient<DB>(): CorabaseCallbackClient<DB> {
+function missingClient<DB>(): CorabaseServerClient<DB> {
     const fail = (member: string) => refuse("client", `context.client.${member}`);
     return {
         auth: missingAuth(),
@@ -170,6 +173,13 @@ function missingClient<DB>(): CorabaseCallbackClient<DB> {
         email: {
             send: fail("email.send"),
             isConfigured: fail("email.isConfigured")
+        },
+        push: {
+            isConfigured: fail("push.isConfigured"),
+            publicKey: fail("push.publicKey"),
+            sendToUser: fail("push.sendToUser"),
+            sendToSubscriptions: fail("push.sendToSubscriptions"),
+            subscriptionsOf: fail("push.subscriptionsOf")
         },
         functions: {
             invoke: fail("functions.invoke")
@@ -212,7 +222,15 @@ function missingClient<DB>(): CorabaseCallbackClient<DB> {
             revokeKey: fail("personalKeys.revokeKey"),
             listScopes: fail("personalKeys.listScopes")
         },
+        schema: {
+            tables: fail("schema.tables")
+        },
+        rpc: fail("rpc"),
         call: fail("call"),
-        sql: fail("sql")
+        resolveToken: fail("resolveToken"),
+        sql: fail("sql"),
+        sqlAsAdmin: fail("sqlAsAdmin"),
+        baseUrl: "",
+        apiPath: ""
     };
 }

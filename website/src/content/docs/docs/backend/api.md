@@ -157,7 +157,9 @@ For the same reason `page` and `offset` together are a 400
 what a list request costs. `?count=none` (`GET /api/data/orders?count=none`)
 skips it: no `meta.total`, while `meta.hasMore` stays exact (the read asks for one
 row past the page). `?count=exact` is the default; any other value is a 400
-`INVALID_COUNT`. A `?distinct=true` read is never counted, and neither is a
+`INVALID_COUNT`. A page with fewer rows than its
+`limit` is the end of the listing, so its total takes no `COUNT(*)`, unless a
+`beforeQuery` hook runs. A `?distinct=true` read is never counted, and neither is a
 vector search with a `vectorThreshold` (see [Vector Search](/docs/backend/vector-search/)).
 
 ### Cursor pagination
@@ -294,10 +296,11 @@ body.
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | The request is malformed or asks for something impossible |
 | 401 | `UNAUTHORIZED` | No credential, or one that identifies nobody |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | A credential that identifies somebody without the right |
-| 404 | `NOT_FOUND` | The thing addressed does not exist |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | The row, or the table, does not exist |
 | 409 | `CONFLICT` | The state conflicts — a duplicate key, a dirty tree |
 | 501 | varies | The surface exists but is **not configured** on this deployment |
-| 503 | `SERVICE_UNAVAILABLE` | A dependency is down; the request never reached it |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | A dependency is down or cannot serve the request now. Nothing was stored; send it again |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | The connection to the database was lost while a write was being committed. It may have been stored |
 
 A surface that is absent because this deployment did not enable it answers 501
 with a code and a reason, not 404 — an unexplained 404 on a route the UI just
@@ -354,7 +357,10 @@ table's `relations`; the slug and snake_case spellings older releases also
 tried are not. Related rows come back in the relation's declared
 [`orderBy`](/docs/collections/relations/) when the request names none, and a
 foreign key a relation generates on a `bigint` or `numeric` column is served
-as a number.
+as a number. A `bigint` past 2⁵³ − 1 is served as a string of its digits, here and
+everywhere else, and is accepted back as one. A `numeric` is a number, exact to about
+15 significant digits. One with more is rounded, so sending a row back whole stores the
+rounded value: leave that field out of the write, or send its digits as a string.
 
 ### Narrowing one relation
 
@@ -418,7 +424,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Every hook is awaited, and a throw from any of them undoes the whole write:
 
 1. **`beforeSave`, `beforeDelete`** run before the write. They can change the incoming values, validate, or refuse the request by throwing — the caller gets **400 `CALLBACK_REJECTED`** and nothing is written.
-2. **`afterSave`, `afterDelete`** run after the write but *before* the commit. A throw rolls the row back and answers the same 400, with `details.stage` naming the hook. They hold the transaction open while they run, which makes them the wrong place for a webhook or any other network call — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) says where that work goes.
+2. **`afterSave`, `afterDelete`** run after the write but *before* the commit. A throw rolls the row back and answers the same 400, with `details.stage` naming the hook. (A [database failure](/docs/backend/hooks#blocking-vs-async-semantics) inside a hook keeps its own code.) They hold the transaction open while they run, which makes them the wrong place for a webhook or any other network call — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) says where that work goes.
 
 ## System endpoints
 
@@ -433,7 +439,7 @@ Every hook is awaited, and a throw from any of them undoes the whole write:
 
 ## OpenAPI / Swagger
 
-The OpenAPI spec is auto-generated from your tables: it describes the list, query, count, aggregate, read, create, update, delete and bulk endpoints of every table the backend serves, its nested routes and `_batch`, with their query parameters and response schemas. It is not a complete map of the HTTP surface — the auth, storage, functions and cron routes are documented on this site only — and columns marked `.private()` are left out of it. A table's `description` and a column's `.describe()` are its descriptions.
+The OpenAPI spec is auto-generated from your tables: it describes the list, query, count, aggregate, read, create, update, delete and bulk endpoints of every table the backend serves, its nested routes, history and `_batch`, and the [RPCs](/docs/backend/rpc/) the caller may call, with their query parameters and response schemas. It is not a complete map of the HTTP surface — the auth, storage, functions and cron routes are documented on this site only — and columns marked `.private()` are left out of it. A table's `description` and a column's `.describe()` are its descriptions.
 
 For a [`softDelete`](/docs/collections/soft-delete/) table the spec says
 that a delete, single or bulk, moves the row to the trash, and documents

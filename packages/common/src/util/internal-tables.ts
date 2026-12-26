@@ -141,25 +141,47 @@ export const AUTH_USERS_TABLE = { schema: "cora", table: "users" } as const;
 
 /**
  * Corabase's tables the request roles are kept off in the `cora` schema only,
- * besides {@link CORABASE_INTERNAL_TABLES}: the auth user table, and the
- * stores of the OAuth server in front of `/mcp` — client secrets, live
- * authorization codes, refresh tokens, consents, pending confirmations — and
- * the review plugin's queue, which holds other callers' proposals and the rows
- * they were made against.
+ * besides {@link CORABASE_INTERNAL_TABLES}: every other table Corabase creates
+ * there, and the auth user table.
  *
- * Named by schema because a project's own `public.users` is its data. The
- * MCP store revokes its tables when it creates them, but only on a boot with
- * MCP on: a later boot with it off ran the schema-wide grant and handed the
- * request role every row of them, with RLS off. Here they are withheld on
- * every boot, whatever is switched on.
+ * Named by schema because a project's own `public.users`, `public.roles` or
+ * `public.webhooks` is its data; within `cora` these names are always
+ * Corabase's. `classifyTable` reads the same list.
+ *
+ * A store's own revoke is not enough. The schema-wide grant of a provisioning
+ * boot runs before the stores do, so a table missing here was handed to the
+ * request role on every boot and taken back a moment later (`webhooks` and
+ * `roles`), or kept by it for good where the store was switched off on that
+ * boot (the MCP stores) or never revoked at all (`sql_files`).
+ *
+ * `test/table-classification.test.ts` scans the framework sources for every
+ * `cora.<name>` table they create and fails on one that is on neither list.
  */
 export const CORA_SCHEMA_WITHHELD_TABLES: readonly string[] = [
     AUTH_USERS_TABLE.table,
+    // the BaaS catalog (`packages/server/src/baas/catalog-ddl.ts`)
+    "table_meta",
+    "storage_policies",
+    "webhooks",
+    "cron_jobs",
+    "roles",
+    // the legacy roles junction, migrated into `users.roles` and dropped at boot
+    "user_roles",
+    // auth, and the OAuth server in front of `/mcp`: client secrets, live
+    // codes, refresh tokens, consents, pending confirmations
+    "auth_device_logins",
     "oauth_clients",
     "oauth_authorization_codes",
     "oauth_refresh_tokens",
     "oauth_consents",
     "mcp_confirmations",
+    // platform services
+    "push_subscriptions",
+    "saved_apps",
+    "sql_snippets",
+    "sql_files",
+    // the review plugin's queue: other callers' proposals, and the rows they
+    // were made against
     "staged_changes"
 ];
 

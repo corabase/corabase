@@ -143,7 +143,7 @@ export interface TableDef<
     R extends RelationsShape = RelationsShape,
     S extends string = N
 > {
-    readonly brand: typeof TABLE_BRAND;
+    readonly brand: typeof TABLE_BRAND | "corabase.table";
     /** The name it was defined under. */
     readonly name: N;
     /** What it was defined with, as written. */
@@ -169,6 +169,14 @@ function assertTableShape(builder: string, name: unknown, config: unknown): void
         if (!isColumnBuilder(column)) {
             throw new Error(`Column "${key}" of table "${name}" is not a \`col.*\` builder.`);
         }
+        // Read off a write that does not name it, such a key answers with the
+        // function every object has, whose text was then stored. A view is not written.
+        if (key in Object.prototype && builder !== "defineView") {
+            throw new Error(
+                `Column "${key}" of table "${name}" has the name of something every JavaScript object has. ` +
+                `Give it another key and name the column in its builder: \`${key}Value: col.text("${key}")\`.`
+            );
+        }
     }
     const relations = "relations" in config ? config.relations : undefined;
     if (relations !== undefined) {
@@ -178,6 +186,9 @@ function assertTableShape(builder: string, name: unknown, config: unknown): void
         for (const [key, relation] of Object.entries(relations)) {
             if (!isRelationDef(relation)) {
                 throw new Error(`Relation "${key}" of table "${name}" is not a \`rel.*\` result.`);
+            }
+            if (key in Object.prototype) {
+                throw new Error(`Relation "${key}" of table "${name}" has the name of something every JavaScript object has. Give it another name.`);
             }
             if (key in columns) {
                 throw new Error(
@@ -202,7 +213,8 @@ function assertRlsDeclared(builder: string, name: string, config: object): void 
     if (ok) return;
     const detail = Array.isArray(rls)
         ? "`rls: []` grants nothing and says nothing. Write `rls: \"admin-only\"` to lock the table to admins."
-        : "Every table needs an explicit row-level security posture.";
+        : (rls === undefined || rls === null ? "" : `\`rls: ${JSON.stringify(rls)}\` is not a posture. `)
+            + "Every table needs an explicit row-level security posture.";
     throw new Error(
         `\`${builder}("${name}", …)\` has no usable \`rls\`. ${detail} ` +
         "Accepted: `\"admin-only\"`, `\"external\"`, `\"unmanaged\"`, `\"inherit\"` " +
@@ -352,7 +364,7 @@ export interface ViewDef<
     R extends RelationsShape = RelationsShape,
     S extends string = N
 > {
-    readonly brand: typeof VIEW_BRAND;
+    readonly brand: typeof VIEW_BRAND | "corabase.view";
     /** The name it was defined under. */
     readonly name: N;
     /** What it was defined with, as written. */
@@ -428,7 +440,7 @@ type Structural<T> = { [K in keyof T]: T[K] };
  * @group Schema
  */
 export interface AnyTableDef {
-    readonly brand: typeof TABLE_BRAND;
+    readonly brand: typeof TABLE_BRAND | "corabase.table";
     readonly name: string;
     readonly config: Structural<TableConfig<ColumnsShape, RelationsShape>>;
     readonly auth?: AuthTableOptions;
@@ -440,7 +452,7 @@ export interface AnyTableDef {
  * @group Schema
  */
 export interface AnyViewDef {
-    readonly brand: typeof VIEW_BRAND;
+    readonly brand: typeof VIEW_BRAND | "corabase.view";
     readonly name: string;
     readonly config: Structural<ViewConfig<ColumnsShape, RelationsShape>>;
 }

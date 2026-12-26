@@ -1,4 +1,4 @@
-import { eq, getTableColumns, getTableName, is, sql, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, getTableName, is, sql, type SQL } from "drizzle-orm";
 import { getTableConfig, PgTable, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { asCorabasePgTable, type CorabasePgTable } from "../types";
 import { users, refreshTokens, passwordResetTokens, userIdentities, magicLinkTokens, createAuthSchema } from "../schema/auth-schema";
@@ -24,11 +24,13 @@ import {
     PendingEmailChange,
     ApiError
 } from "@corabase/server";
-import { roleNameProblem } from "@corabase/types";
+import { reservedUserIdProblem, roleNameProblem } from "@corabase/types";
 import { toSnakeCase, camelCase } from "@corabase/utils";
+import { authUsersColumnDefinition } from "../schema/auth-users-columns";
+import { undeclaredColumnsOf } from "../schema/undeclared-columns";
 import { escapeLikePattern } from "../utils/drizzle-conditions";
 import { extractPgError } from "../utils/pg-error-utils";
-import { authUsersColumnDefinition } from "../schema/auth-users-columns";
+import { instantFor, instantOf, isAhead, isPast, millisecondsSince, nowFor, readInstant, readOptionalInstant } from "./instants";
 
 export interface AuthSchemaTables {
     users: CorabasePgTable;
@@ -72,6 +74,10 @@ function getColumnKey(table: CorabasePgTable | undefined, ...keys: string[]): st
         if (Object.hasOwn(table, camel)) return camel;
     }
     return undefined;
+}
+
+function isRoleList(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every(role => typeof role === "string");
 }
 
 /** Refuse a role name that would be read back as another, or as several. */
@@ -120,6 +126,7 @@ function getColumn(table: CorabasePgTable | undefined, ...keys: string[]): Corab
  */
 import { normalizeEmail } from "@corabase/common";
 import type { PgSqlDatabase } from "../interfaces";
+import { inTransaction } from "../pipelined-transaction";
 export { normalizeEmail };
 
 /**
@@ -131,6 +138,12 @@ export class UserService implements UserRepository {
     private userIdentitiesTable: CorabasePgTable;
     /** Read by `getAccountAccessState`, to say whether one sign-in is still live. */
     private refreshTokensTable: CorabasePgTable;
+    /**
+     * The columns of the users table, by row key and by SQL name, that neither
+     * the project declares nor auth makes. A user's metadata is served to the
+     * user, so such a column is no part of it.
+     */
+    private undeclared: ReadonlySet<string> = new Set();
 
     constructor(
         private db: PgSqlDatabase,
@@ -147,6 +160,15 @@ export class UserService implements UserRepository {
             this.userIdentitiesTable = asCorabasePgTable(userIdentities);
             this.refreshTokensTable = asCorabasePgTable(refreshTokens);
         }
+        this.useUsersTable(this.usersTable);
+    }
+
+    /** Read and write the users table as this one describes it from now on: the database's changed. */
+    useUsersTable(table: CorabasePgTable): void {
+        this.usersTable = table;
+        this.undeclared = new Set([...undeclaredColumnsOf(table)]
+            .filter(([, column]) => authUsersColumnDefinition(column) === undefined)
+            .flat());
     }
 
     private getQualifiedUsersTableName(): string {
@@ -171,7 +193,7 @@ export class UserService implements UserRepository {
      * NULL via NULLIF, so '' is the server context.
      */
     private async withServerContext<T>(fn: (db: PgSqlDatabase) => Promise<T>): Promise<T> {
-        return await this.db.transaction(async (tx) => {
+        return await inTransaction(this.db, async (tx) => {
             await tx.execute(sql`
                 SELECT set_config('app.uid', '', true),
                        set_config('app.user_id', '', true),
@@ -223,7 +245,7 @@ export class UserService implements UserRepository {
         ]);
 
         for (const [key, val] of Object.entries(row)) {
-            if (!knownKeys.has(key)) {
+            if (!knownKeys.has(key) && !this.undeclared.has(key)) {
                 const camelKey = camelCase(key);
                 metadata[camelKey] = val;
             }
@@ -237,11 +259,11 @@ export class UserService implements UserRepository {
             photoUrl,
             emailVerified,
             emailVerificationToken,
-            emailVerificationSentAt: emailVerificationSentAt ? new Date(emailVerificationSentAt) : null,
+            emailVerificationSentAt: readOptionalInstant(emailVerificationSentAt),
             isAnonymous,
             ...(disabledAt ? { disabled: true } : {}),
-            createdAt: createdAt ? new Date(createdAt) : new Date(),
-            updatedAt: updatedAt ? new Date(updatedAt) : new Date(),
+            createdAt: readOptionalInstant(createdAt) ?? new Date(),
+            updatedAt: readOptionalInstant(updatedAt) ?? new Date(),
             metadata
         };
     }
@@ -264,17 +286,23 @@ export class UserService implements UserRepository {
         const updatedAtKey = getColumnKey(this.usersTable, "updatedAt", "updated_at") || "updatedAt";
         const metadataKey = getColumnKey(this.usersTable, "metadata") || "metadata";
 
-        if ("id" in data) payload[idKey] = data.id;
+        if ("id" in data) {
+            // Every sign-up ends here, and an app's `beforeUserCreate` may have
+            // chosen the id: from a username, say, which the visitor picked.
+            const problem = reservedUserIdProblem(data.id);
+            if (problem) throw ApiError.badRequest(`The id ${JSON.stringify(data.id)} ${problem}. Give the account another id.`, "INVALID_ID");
+            payload[idKey] = data.id;
+        }
         if ("email" in data) payload[emailKey] = normalizeEmail(data.email);
         if ("passwordHash" in data) payload[passwordHashKey] = data.passwordHash;
         if ("displayName" in data) payload[displayNameKey] = data.displayName;
         if ("photoUrl" in data) payload[photoUrlKey] = data.photoUrl;
         if ("emailVerified" in data) payload[emailVerifiedKey] = data.emailVerified;
         if ("emailVerificationToken" in data) payload[emailVerificationTokenKey] = data.emailVerificationToken;
-        if ("emailVerificationSentAt" in data) payload[emailVerificationSentAtKey] = data.emailVerificationSentAt;
+        if ("emailVerificationSentAt" in data) payload[emailVerificationSentAtKey] = instantFor(this.usersTable[emailVerificationSentAtKey], data.emailVerificationSentAt);
         if ("isAnonymous" in data) payload[isAnonymousKey] = data.isAnonymous;
-        if ("createdAt" in data) payload[createdAtKey] = data.createdAt;
-        if ("updatedAt" in data) payload[updatedAtKey] = data.updatedAt;
+        if ("createdAt" in data) payload[createdAtKey] = instantFor(this.usersTable[createdAtKey], data.createdAt);
+        if ("updatedAt" in data) payload[updatedAtKey] = instantFor(this.usersTable[updatedAtKey], data.updatedAt);
 
         if (data.roles !== undefined) {
             assertRoleNames(data.roles);
@@ -296,7 +324,8 @@ export class UserService implements UserRepository {
             }
         }
 
-        if (Object.hasOwn(columns, metadataKey)) {
+        // Only when given: an update of another field is not one of this.
+        if (data.metadata !== undefined && Object.hasOwn(columns, metadataKey)) {
             payload[metadataKey] = Object.fromEntries(remainingMetadata);
         }
 
@@ -314,7 +343,7 @@ export class UserService implements UserRepository {
      * got the same treatment and reached the client as "Internal Server Error".
      */
     async createUser(data: CreateUserData): Promise<UserData> {
-        const payload = this.mapPayload(data);
+        const payload = this.mapPayload({ ...data, metadata: data.metadata ?? {} });
         try {
             const [row] = await this.withServerContext(async (db) =>
                 (await db.insert(this.usersTable).values(payload).returning()) as Record<string, unknown>[]
@@ -348,6 +377,12 @@ export class UserService implements UserRepository {
     }
 
     async getUserById(id: string): Promise<UserData | null> {
+        const row = await this.readUserRow(id);
+        return row ? this.mapRowToUser(row) : null;
+    }
+
+    /** The account's stored row, by its id. */
+    private async readUserRow(id: string): Promise<Record<string, unknown> | null> {
         const idCol = getColumn(this.usersTable, "id");
         if (!idCol) return null;
         let row: unknown;
@@ -360,7 +395,7 @@ export class UserService implements UserRepository {
             if (extractPgError(error)?.code === "22P02") return null;
             throw error;
         }
-        return row ? this.mapRowToUser(row as Record<string, unknown>) : null;
+        return row ? row as Record<string, unknown> : null;
     }
 
     async getUserByEmail(email: string): Promise<UserData | null> {
@@ -401,8 +436,8 @@ export class UserService implements UserRepository {
             provider: row.provider as string,
             providerId: row.provider_id as string,
             profileData: (row.profile_data as Record<string, unknown> | null) ?? null,
-            createdAt: row.created_at as Date,
-            updatedAt: row.updated_at as Date
+            createdAt: readInstant(row.created_at),
+            updatedAt: readInstant(row.updated_at)
         }));
     }
 
@@ -431,7 +466,7 @@ export class UserService implements UserRepository {
         if (!idCol) return null;
         const payload = this.mapPayload(data);
         const updatedAtKey = getColumnKey(this.usersTable, "updatedAt", "updated_at") || "updatedAt";
-        payload[updatedAtKey] = new Date();
+        payload[updatedAtKey] = instantFor(this.usersTable[updatedAtKey], new Date());
 
         let row: Record<string, unknown> | undefined;
         try {
@@ -515,9 +550,12 @@ export class UserService implements UserRepository {
             // uid is what the users table and the logs show.
             const pattern = `%${escapeLikePattern(search)}%`;
             const table = sql.raw(usersTableName);
+            const byRole = options?.withoutRoles
+                ? sql``
+                : sql`OR EXISTS (SELECT 1 FROM unnest(${table}.roles) AS user_role(name) WHERE user_role.name ILIKE ${pattern})`;
             conditions.push(sql`(${table}.${sql.raw(emailColumn)} ILIKE ${pattern}
                 OR ${table}.${sql.raw(displayNameColumn)} ILIKE ${pattern}
-                OR EXISTS (SELECT 1 FROM unnest(${table}.roles) AS user_role(name) WHERE user_role.name ILIKE ${pattern})
+                ${byRole}
                 OR CAST(${table}.${sql.raw(idColumn)} AS text) ILIKE ${pattern})`);
         }
 
@@ -530,7 +568,7 @@ export class UserService implements UserRepository {
         // order the tied rows differently for each page, so one user is served
         // on two pages and another on none.
         const tieBreak = sql`${sql.raw(usersTableName)}.${sql.raw(idColumn)} ASC`;
-        const orderByClause = roleId
+        const orderByClause = roleId || options?.withoutRoles
             ? sql`ORDER BY ${sql.raw(usersTableName)}.${sql.raw(orderColumn)} ${direction}, ${tieBreak}`
             : sql`ORDER BY array_length(${sql.raw(usersTableName)}.roles, 1) DESC NULLS LAST, ${sql.raw(usersTableName)}.${sql.raw(orderColumn)} ${direction}, ${tieBreak}`;
 
@@ -564,13 +602,20 @@ export class UserService implements UserRepository {
      * name and never to no condition: a table without the column fails the
      * statement rather than widening it.
      */
-    private isGuest(): SQL {
+    private async isGuest(): Promise<SQL> {
         const users = sql.raw(this.getQualifiedUsersTableName());
-        const column = (key: string, physical: string) => sql.identifier(getColumn(this.usersTable, key, physical)?.name ?? physical);
         const identities = sql.raw(qualifiedTableName(this.userIdentitiesTable));
-        return sql`${users}.${column("isAnonymous", "is_anonymous")} = TRUE
-            AND ${users}.${column("passwordHash", "password_hash")} IS NULL
-            AND NOT EXISTS (SELECT 1 FROM ${identities} ui WHERE ui.uid = ${users}.${column("id", "id")})`;
+        // A guest that asked to become an account has a password and waits on
+        // its link, signing in nowhere until then.
+        const upgrading = await this.hasEmailChangeColumns() ? sql` OR ${users}.pending_email IS NOT NULL` : sql``;
+        return sql`${users}.${this.physicalColumn("isAnonymous", "is_anonymous")} = TRUE
+            AND (${users}.${this.physicalColumn("passwordHash", "password_hash")} IS NULL${upgrading})
+            AND NOT EXISTS (SELECT 1 FROM ${identities} ui WHERE ui.uid = ${users}.${this.physicalColumn("id", "id")})`;
+    }
+
+    /** A users column as SQL: the name the app's table gives it, or its physical one. */
+    private physicalColumn(key: string, physical: string): SQL {
+        return sql`${sql.identifier(getColumn(this.usersTable, key, physical)?.name ?? physical)}`;
     }
 
     /** @see UserRepository.listGuests */
@@ -579,14 +624,15 @@ export class UserService implements UserRepository {
         const offset = options?.offset ?? 0;
         const users = sql.raw(this.getQualifiedUsersTableName());
         const idColumn = sql.identifier(getColumn(this.usersTable, "id")?.name ?? "id");
-        const createdAt = sql`${users}.${sql.identifier(getColumn(this.usersTable, "createdAt", "created_at")?.name ?? "created_at")}`;
+        const createdAt = instantOf(sql`${users}.${sql.identifier(getColumn(this.usersTable, "createdAt", "created_at")?.name ?? "created_at")}`);
         const tokens = sql.raw(qualifiedTableName(this.refreshTokensTable));
         // GREATEST skips the NULL of a guest with no token left.
-        const lastSeenAt = sql`GREATEST(${createdAt}, (SELECT MAX(rt.created_at) FROM ${tokens} rt WHERE rt.uid = ${users}.${idColumn}))`;
+        const lastSeenAt = sql`GREATEST(${createdAt}, (SELECT MAX(${instantOf(sql`rt.created_at`)}) FROM ${tokens} rt WHERE rt.uid = ${users}.${idColumn}))`;
 
+        const isGuest = await this.isGuest();
         const where = options?.lastSeenBefore
-            ? sql`${this.isGuest()} AND ${lastSeenAt} < ${options.lastSeenBefore.toISOString()}::timestamptz`
-            : this.isGuest();
+            ? sql`${isGuest} AND ${lastSeenAt} < ${options.lastSeenBefore.toISOString()}::timestamptz`
+            : isGuest;
 
         const counted = await this.db.execute(sql`SELECT count(*)::int AS total FROM ${users} WHERE ${where}`);
         const listed = await this.db.execute(sql`
@@ -599,8 +645,8 @@ export class UserService implements UserRepository {
         return {
             guests: (listed.rows as Array<{ id: string; created_at: string | Date; last_seen_at: string | Date }>).map(row => ({
                 id: row.id,
-                createdAt: new Date(row.created_at),
-                lastSeenAt: new Date(row.last_seen_at)
+                createdAt: readInstant(row.created_at),
+                lastSeenAt: readInstant(row.last_seen_at)
             })),
             total: (counted.rows[0] as { total: number }).total
         };
@@ -610,9 +656,10 @@ export class UserService implements UserRepository {
     async deleteGuest(id: string): Promise<boolean> {
         const users = sql.raw(this.getQualifiedUsersTableName());
         const idColumn = sql.identifier(getColumn(this.usersTable, "id")?.name ?? "id");
+        const isGuest = await this.isGuest();
         try {
             const deleted = await this.withServerContext(db => db.execute(sql`
-                DELETE FROM ${users} WHERE ${users}.${idColumn} = ${id} AND ${this.isGuest()} RETURNING 1
+                DELETE FROM ${users} WHERE ${users}.${idColumn} = ${id} AND ${isGuest} RETURNING 1
             `));
             return deleted.rows.length > 0;
         } catch (error) {
@@ -627,20 +674,26 @@ export class UserService implements UserRepository {
 
     /**
      * Update user's password hash; `null` removes the password.
+     *
+     * @see UserRepository.updatePassword for `replacing`
      */
-    async updatePassword(id: string, passwordHash: string | null): Promise<void> {
+    async updatePassword(id: string, passwordHash: string | null, replacing?: string): Promise<boolean> {
         const idCol = getColumn(this.usersTable, "id");
-        if (!idCol) return;
+        if (!idCol) return false;
         const passwordHashColKey = getColumnKey(this.usersTable, "passwordHash", "password_hash") || "passwordHash";
         const updatedAtColKey = getColumnKey(this.usersTable, "updatedAt", "updated_at") || "updatedAt";
 
-        await this.withServerContext(async (db) => db
+        const written = await this.withServerContext(async (db) => db
             .update(this.usersTable)
             .set({
                 [passwordHashColKey]: passwordHash,
-                [updatedAtColKey]: new Date()
+                [updatedAtColKey]: instantFor(this.usersTable[updatedAtColKey], new Date())
             })
-            .where(eq(idCol, id)));
+            .where(replacing === undefined
+                ? eq(idCol, id)
+                : and(eq(idCol, id), sql`${this.physicalColumn("passwordHash", "password_hash")} = ${replacing}`))
+            .returning({ id: idCol }));
+        return written.length > 0;
     }
 
     /**
@@ -658,7 +711,7 @@ export class UserService implements UserRepository {
             .set({
                 [emailVerifiedColKey]: verified,
                 [emailVerificationTokenColKey]: null,
-                [updatedAtColKey]: new Date()
+                [updatedAtColKey]: instantFor(this.usersTable[updatedAtColKey], new Date())
             })
             .where(eq(idCol, id)));
     }
@@ -677,8 +730,8 @@ export class UserService implements UserRepository {
             .update(this.usersTable)
             .set({
                 [emailVerificationTokenColKey]: token,
-                [emailVerificationSentAtColKey]: token ? new Date() : null,
-                [updatedAtColKey]: new Date()
+                [emailVerificationSentAtColKey]: token ? instantFor(this.usersTable[emailVerificationSentAtColKey], new Date()) : null,
+                [updatedAtColKey]: instantFor(this.usersTable[updatedAtColKey], new Date())
             })
             .where(eq(idCol, id)));
     }
@@ -729,7 +782,7 @@ export class UserService implements UserRepository {
             : sql`ARRAY[${sql.join(roleIds.map(role => sql`${role}`), sql`, `)}]::text[]`;
         await this.withServerContext(async (db) => db.execute(sql`
             UPDATE ${sql.raw(usersTableName)}
-            SET roles = ${rolesArray}, updated_at = NOW()
+            SET roles = ${rolesArray}, updated_at = ${new Date().toISOString()}
             WHERE id = ${uid}
         `));
     }
@@ -751,7 +804,7 @@ export class UserService implements UserRepository {
         await this.withServerContext(async (db) => db.execute(sql`
             UPDATE ${sql.raw(this.getQualifiedUsersTableName())}
             SET ${column} = (COALESCE(${column}, '{}'::jsonb) - ARRAY[${sql.join(keys.map(key => sql`${key}`), sql`, `)}]::text[]) || ${JSON.stringify(set)}::jsonb,
-                updated_at = NOW()
+                updated_at = ${new Date().toISOString()}
             WHERE id = ${uid}
         `));
     }
@@ -763,7 +816,7 @@ export class UserService implements UserRepository {
         const usersTableName = this.getQualifiedUsersTableName();
         await this.withServerContext(async (db) => db.execute(sql`
             UPDATE ${sql.raw(usersTableName)}
-            SET roles = array_append(roles, ${roleId}), updated_at = NOW()
+            SET roles = array_append(roles, ${roleId}), updated_at = ${new Date().toISOString()}
             WHERE id = ${uid} AND NOT (${roleId} = ANY(roles))
         `));
     }
@@ -779,12 +832,13 @@ export class UserService implements UserRepository {
      */
     async getAccountAccessState(uid: string, sessionId?: string): Promise<AccountAccessState | null> {
         const usersTableName = this.getQualifiedUsersTableName();
-        const watermark = getColumnKey(this.usersTable, "tokensValidAfter", "tokens_valid_after")
-            ? sql`u.tokens_valid_after`
-            : sql`NULL::timestamptz`;
+        const hasWatermark = Boolean(getColumnKey(this.usersTable, "tokensValidAfter", "tokens_valid_after"));
+        const watermark = hasWatermark ? sql`u.tokens_valid_after` : sql`NULL::timestamptz`;
         // A session is live while one of its refresh tokens is not revoked:
         // logout and `DELETE /auth/sessions/:id` revoke every row of it, and
-        // signing out everywhere deletes them. Asked only for an id shaped like
+        // signing out everywhere deletes them. A refresh in flight can write one
+        // after that delete, so a session that began before the revocation mark
+        // is not live either: `/auth/refresh` refuses it for the same. Asked only for an id shaped like
         // the ones sign-in mints, so a `uuid` column is never handed text it
         // cannot cast, and only where the table groups tokens by session.
         const tokens = this.refreshTokensTable;
@@ -794,24 +848,33 @@ export class UserService implements UserRepository {
         const revokedClause = getColumnKey(tokens, "revoked")
             ? sql`AND rt.revoked IS NOT TRUE`
             : sql``;
+        const startedAt = getColumnKey(tokens, "sessionStartedAt", "session_started_at")
+            ? sql`COALESCE(rt.session_started_at, rt.created_at)`
+            : sql`rt.created_at`;
+        const endedClause = hasWatermark
+            ? sql`AND (u.tokens_valid_after IS NULL OR ${instantOf(startedAt)} >= ${instantOf(sql`u.tokens_valid_after`)})`
+            : sql``;
         const sessionActive = canAskSession
             ? sql`EXISTS (
                 SELECT 1 FROM ${sql.raw(qualifiedTableName(tokens))} rt
-                WHERE rt.uid = u.id AND rt.session_id = ${sessionId} ${revokedClause}
+                WHERE rt.uid = u.id AND rt.session_id = ${sessionId} ${revokedClause} ${endedClause}
             )`
             : sql`NULL::boolean`;
         const disabled = await this.hasDisabledColumn()
             ? sql`u.disabled_at IS NOT NULL`
             : sql`FALSE`;
+        const emailColumn = getColumn(this.usersTable, "email");
+        const email = emailColumn ? sql`u.${sql.identifier(emailColumn.name)}` : sql`NULL::text`;
         const result = await this.db.execute(sql`
-            SELECT u.roles, ${watermark} AS tokens_valid_after, ${sessionActive} AS session_active, ${disabled} AS disabled
+            SELECT u.roles, ${email} AS email, ${watermark} AS tokens_valid_after, ${sessionActive} AS session_active, ${disabled} AS disabled
             FROM ${sql.raw(usersTableName)} u WHERE u.id = ${uid}
         `);
         if (result.rows.length === 0) return null;
-        const row = result.rows[0] as { roles: string[] | null; tokens_valid_after: Date | string | null; session_active: boolean | null; disabled: boolean };
+        const row = result.rows[0] as { roles: string[] | null; email: string | null; tokens_valid_after: Date | string | null; session_active: boolean | null; disabled: boolean };
         return {
             roles: row.roles ?? [],
-            tokensValidAfter: row.tokens_valid_after ? new Date(row.tokens_valid_after) : null,
+            email: row.email,
+            tokensValidAfter: readOptionalInstant(row.tokens_valid_after),
             ...(row.session_active === null ? {} : { sessionActive: row.session_active }),
             ...(row.disabled ? { disabled: true } : {})
         };
@@ -869,18 +932,24 @@ export class UserService implements UserRepository {
     }
 
     /** @see UserRepository.setPendingEmailChange */
-    async setPendingEmailChange(uid: string, change: { email: string; tokenHash: string } | null): Promise<void> {
+    async setPendingEmailChange(uid: string, change: { email: string; tokenHash: string; passwordHash?: string } | null): Promise<void> {
         await this.requireEmailChangeColumns();
         const usersTableName = this.getQualifiedUsersTableName();
+        const now = new Date().toISOString();
+        const passwordHash = this.physicalColumn("passwordHash", "password_hash");
         await this.withServerContext(async (db) => db.execute(change
             ? sql`
                 UPDATE ${sql.raw(usersTableName)}
                 SET pending_email = ${normalizeEmail(change.email)}, email_change_token = ${change.tokenHash},
-                    email_change_sent_at = NOW(), updated_at = NOW()
+                    ${change.passwordHash === undefined ? sql`` : sql`${passwordHash} = ${change.passwordHash},`}
+                    email_change_sent_at = ${now}, updated_at = ${now}
                 WHERE id = ${uid}`
             : sql`
                 UPDATE ${sql.raw(usersTableName)}
-                SET pending_email = NULL, email_change_token = NULL, email_change_sent_at = NULL, updated_at = NOW()
+                SET ${passwordHash} = CASE
+                        WHEN pending_email IS NOT NULL AND ${this.physicalColumn("isAnonymous", "is_anonymous")} = TRUE THEN NULL
+                        ELSE ${passwordHash} END,
+                    pending_email = NULL, email_change_token = NULL, email_change_sent_at = NULL, updated_at = ${now}
                 WHERE id = ${uid}`));
     }
 
@@ -893,7 +962,7 @@ export class UserService implements UserRepository {
             WHERE id = ${uid} AND pending_email IS NOT NULL AND email_change_sent_at IS NOT NULL
         `);
         const row = result.rows[0] as { pending_email: string; email_change_sent_at: Date | string } | undefined;
-        return row ? { email: row.pending_email, sentAt: new Date(row.email_change_sent_at) } : null;
+        return row ? { email: row.pending_email, sentAt: readInstant(row.email_change_sent_at) } : null;
     }
 
     /** @see UserRepository.findPendingEmailChange */
@@ -908,7 +977,7 @@ export class UserService implements UserRepository {
         if (!row) return null;
         return {
             user: this.mapRowToUser(row),
-            change: { email: row.pending_email as string, sentAt: new Date(row.email_change_sent_at as Date | string) }
+            change: { email: row.pending_email as string, sentAt: readInstant(row.email_change_sent_at) }
         };
     }
 
@@ -922,7 +991,8 @@ export class UserService implements UserRepository {
                 SET email = pending_email, email_verified = TRUE,
                     email_verification_token = NULL, email_verification_sent_at = NULL,
                     pending_email = NULL, email_change_token = NULL, email_change_sent_at = NULL,
-                    updated_at = NOW()
+                    ${this.physicalColumn("isAnonymous", "is_anonymous")} = FALSE,
+                    updated_at = ${new Date().toISOString()}
                 WHERE id = ${uid} AND email_change_token = ${tokenHash} AND pending_email IS NOT NULL
                 RETURNING *
             `));
@@ -946,7 +1016,7 @@ export class UserService implements UserRepository {
         const usersTableName = this.getQualifiedUsersTableName();
         await this.withServerContext(async (db) => db.execute(sql`
             UPDATE ${sql.raw(usersTableName)}
-            SET disabled_at = ${disabled ? sql`NOW()` : sql`NULL`}, updated_at = NOW()
+            SET disabled_at = ${disabled ? sql`NOW()` : sql`NULL`}, updated_at = ${new Date().toISOString()}
             WHERE id = ${uid}
         `));
     }
@@ -955,11 +1025,15 @@ export class UserService implements UserRepository {
      * Get user with their roles
      */
     async getUserWithRoles(uid: string): Promise<{ user: UserData; roles: string[] } | null> {
-        const user = await this.getUserById(uid);
-        if (!user) return null;
+        const row = await this.readUserRow(uid);
+        if (!row) return null;
 
-        const roles = await this.getUserRoleIds(uid);
-        return { user,
+        // The row was read whole, its roles with it. Asked for on their own
+        // only where the declared table leaves the column out.
+        const rolesKey = getColumnKey(this.usersTable, "roles");
+        const held = rolesKey === undefined ? undefined : row[rolesKey];
+        const roles = isRoleList(held) ? held : await this.getUserRoleIds(uid);
+        return { user: this.mapRowToUser(row),
             roles };
     }
 }
@@ -1038,12 +1112,15 @@ export class RefreshTokenService {
         const values: Record<string, unknown> = {
             uid,
             tokenHash,
-            expiresAt,
+            expiresAt: instantFor(this.col("expiresAt"), expiresAt),
             userAgent: safeUserAgent,
             ipAddress: safeIpAddress
         };
         if (session && this.has("sessionId")) values.sessionId = session.id;
-        if (session && this.has("sessionStartedAt")) values.sessionStartedAt = session.startedAt;
+        if (session && this.has("sessionStartedAt")) {
+            const column = this.col("sessionStartedAt");
+            values.sessionStartedAt = session.startsNow ? nowFor(column) : instantFor(column, session.startedAt);
+        }
         // Written on every token of the session, including the ones rotation
         // mints, because refresh reads the level off whichever row was
         // presented. A table without the column degrades to `aal1` on read,
@@ -1062,7 +1139,7 @@ export class RefreshTokenService {
             await this.db.insert(this.refreshTokensTable).values(values);
             return true;
         }
-        return await this.db.transaction(async (tx) => {
+        return await inTransaction(this.db, async (tx) => {
             // Share-locked until the insert commits. A sign-out that got to
             // the row first has revoked or deleted it by the time this lock is
             // granted, so the read finds nothing; one that comes after waits
@@ -1099,9 +1176,6 @@ export class RefreshTokenService {
      * misdescribed.
      */
     private static toInfo(row: Record<string, unknown>): RefreshTokenInfo {
-        // node-postgres returns `timestamptz` as a Date; a custom table mapped
-        // through a different driver can hand back the ISO string instead.
-        const asDate = (value: unknown): Date => value instanceof Date ? value : new Date(String(value));
         const info: RefreshTokenInfo = {
             // Copied as the driver returned them, not coerced. `String(...)`
             // here would turn a missing column into the *string* `"undefined"`,
@@ -1113,16 +1187,17 @@ export class RefreshTokenService {
             id: row.id as string,
             uid: row.uid as string,
             tokenHash: row.tokenHash as string,
-            expiresAt: asDate(row.expiresAt),
-            createdAt: asDate(row.createdAt)
+            expiresAt: readInstant(row.expiresAt),
+            createdAt: readInstant(row.createdAt)
         };
         if (row.userAgent !== undefined) info.userAgent = row.userAgent as string | null;
         if (row.ipAddress !== undefined) info.ipAddress = row.ipAddress as string | null;
         if (row.sessionId !== undefined && row.sessionId !== null) info.sessionId = String(row.sessionId);
-        if (row.rotatedAt !== undefined) info.rotatedAt = row.rotatedAt === null ? null : asDate(row.rotatedAt);
+        if (row.rotatedAt !== undefined) info.rotatedAt = row.rotatedAt === null ? null : readInstant(row.rotatedAt);
+        if (typeof row.rotatedForMs === "number") info.rotatedForMs = row.rotatedForMs;
         if (row.revoked !== undefined) info.revoked = Boolean(row.revoked);
         if (row.sessionStartedAt !== undefined && row.sessionStartedAt !== null) {
-            info.sessionStartedAt = asDate(row.sessionStartedAt);
+            info.sessionStartedAt = readInstant(row.sessionStartedAt);
         }
         // Checked rather than asserted, because this one decides an assurance
         // level. The column is a plain text column on a table the host may own,
@@ -1138,7 +1213,10 @@ export class RefreshTokenService {
 
     async findByHash(tokenHash: string): Promise<RefreshTokenInfo | null> {
         const [token] = await this.db
-            .select(this.selection())
+            .select({
+                ...this.selection(),
+                ...(this.has("rotatedAt") ? { rotatedForMs: millisecondsSince(this.col("rotatedAt")) } : {})
+            })
             .from(this.refreshTokensTable)
             .where(eq(this.refreshTokensTable.tokenHash, tokenHash));
 
@@ -1160,7 +1238,7 @@ export class RefreshTokenService {
         }
         await this.db
             .update(this.refreshTokensTable)
-            .set({ rotatedAt: new Date() })
+            .set({ rotatedAt: nowFor(this.col("rotatedAt")) })
             .where(eq(this.refreshTokensTable.tokenHash, tokenHash));
     }
 
@@ -1178,7 +1256,7 @@ export class RefreshTokenService {
     async revokeSession(sessionId: string): Promise<void> {
         if (!this.has("sessionId")) return;
         const inSession = eq(this.col("sessionId"), sessionId);
-        await this.db.transaction(async (tx) => {
+        await inTransaction(this.db, async (tx) => {
             await tx
                 .select({ id: this.refreshTokensTable.id })
                 .from(this.refreshTokensTable)
@@ -1187,7 +1265,7 @@ export class RefreshTokenService {
             if (this.has("revoked")) {
                 await tx
                     .update(this.refreshTokensTable)
-                    .set({ revoked: true, ...(this.has("rotatedAt") ? { rotatedAt: new Date() } : {}) })
+                    .set({ revoked: true, ...(this.has("rotatedAt") ? { rotatedAt: nowFor(this.col("rotatedAt")) } : {}) })
                     .where(inSession);
                 return;
             }
@@ -1205,7 +1283,7 @@ export class RefreshTokenService {
         const expiresCol = this.refreshTokensTable.expiresAt;
         if (!this.has("rotatedAt") || !this.has("sessionId")) {
             await this.db.delete(this.refreshTokensTable)
-                .where(sql`${uidCol} = ${uid} AND ${expiresCol} < NOW()`);
+                .where(sql`${uidCol} = ${uid} AND ${isPast(expiresCol)}`);
             return;
         }
         const rotatedCol = this.col("rotatedAt");
@@ -1213,11 +1291,11 @@ export class RefreshTokenService {
         await this.db.delete(this.refreshTokensTable).where(sql`
             ${uidCol} = ${uid}
             AND (
-                ${expiresCol} < NOW()
+                ${isPast(expiresCol)}
                 OR (
                     ${sessionCol} = ${sessionId}
                     AND ${rotatedCol} IS NOT NULL
-                    AND ${rotatedCol} < ${supersededBefore}
+                    AND ${millisecondsSince(rotatedCol)} > ${Date.now() - supersededBefore.getTime()}
                 )
             )
         `);
@@ -1230,14 +1308,14 @@ export class RefreshTokenService {
             .from(this.usersTable)
             .where(eq(this.usersTable.id, uid));
         const value = (row as { tokensValidAfter?: Date | string | null } | undefined)?.tokensValidAfter;
-        return value ? new Date(value) : null;
+        return readOptionalInstant(value);
     }
 
-    async setTokensValidAfter(uid: string, at: Date): Promise<void> {
+    async setTokensValidAfter(uid: string, at: Date, isNow?: boolean): Promise<void> {
         if (!this.usersTable || !(this.usersTable as Record<string, unknown>).tokensValidAfter) return;
         await this.db
             .update(this.usersTable)
-            .set({ tokensValidAfter: at })
+            .set({ tokensValidAfter: isNow ? nowFor(this.usersTable.tokensValidAfter) : instantFor(this.usersTable.tokensValidAfter, at) })
             .where(eq(this.usersTable.id, uid));
     }
 
@@ -1271,7 +1349,7 @@ export class RefreshTokenService {
      */
     async deleteExpired(): Promise<void> {
         await this.db.delete(this.refreshTokensTable)
-            .where(sql`${this.refreshTokensTable.expiresAt} < NOW()`);
+            .where(isPast(this.refreshTokensTable.expiresAt));
     }
 }
 
@@ -1337,7 +1415,7 @@ export class PasswordResetTokenService {
             FROM ${sql.raw(tableName)} 
             WHERE token_hash = ${tokenHash} 
               AND used_at IS NULL 
-              AND expires_at > NOW()
+              AND ${isAhead(sql`expires_at`)}
         `);
 
         if (result.rows.length === 0) return null;
@@ -1345,7 +1423,7 @@ export class PasswordResetTokenService {
         const row = result.rows[0] as { uid: string; expires_at: string | number | Date };
         return {
             uid: row.uid,
-            expiresAt: new Date(row.expires_at)
+            expiresAt: readInstant(row.expires_at)
         };
     }
 
@@ -1362,7 +1440,7 @@ export class PasswordResetTokenService {
             SET used_at = NOW()
             WHERE token_hash = ${tokenHash}
               AND used_at IS NULL
-              AND expires_at > NOW()
+              AND ${isAhead(sql`expires_at`)}
             RETURNING token_hash
         `);
         return result.rows.length > 0;
@@ -1382,7 +1460,7 @@ export class PasswordResetTokenService {
         const tableName = this.getQualifiedPasswordResetTokensTableName();
         await this.db.execute(sql`
             DELETE FROM ${sql.raw(tableName)} 
-            WHERE expires_at < NOW()
+            WHERE ${isPast(sql`expires_at`)}
         `);
     }
 }
@@ -1435,7 +1513,7 @@ export class MagicLinkTokenService {
             FROM ${sql.raw(tableName)} 
             WHERE token_hash = ${tokenHash} 
               AND used_at IS NULL 
-              AND expires_at > NOW()
+              AND ${isAhead(sql`expires_at`)}
         `);
 
         if (result.rows.length === 0) return null;
@@ -1443,7 +1521,7 @@ export class MagicLinkTokenService {
         const row = result.rows[0] as { uid: string; expires_at: string | number | Date };
         return {
             uid: row.uid,
-            expiresAt: new Date(row.expires_at)
+            expiresAt: readInstant(row.expires_at)
         };
     }
 
@@ -1457,7 +1535,7 @@ export class MagicLinkTokenService {
         const tableName = this.getQualifiedTableName();
         await this.db.execute(sql`
             DELETE FROM ${sql.raw(tableName)}
-            WHERE expires_at < NOW()
+            WHERE ${isPast(sql`expires_at`)}
         `);
     }
 
@@ -1473,7 +1551,7 @@ export class MagicLinkTokenService {
             SET used_at = NOW()
             WHERE token_hash = ${tokenHash}
               AND used_at IS NULL
-              AND expires_at > NOW()
+              AND ${isAhead(sql`expires_at`)}
             RETURNING token_hash
         `);
         return result.rows.length > 0;
@@ -1520,8 +1598,8 @@ export class PostgresTokenRepository implements TokenRepository {
         return this.refreshTokenService.getTokensValidAfter(uid);
     }
 
-    async setTokensValidAfter(uid: string, at: Date): Promise<void> {
-        await this.refreshTokenService.setTokensValidAfter(uid, at);
+    async setTokensValidAfter(uid: string, at: Date, isNow?: boolean): Promise<void> {
+        await this.refreshTokenService.setTokensValidAfter(uid, at, isNow);
     }
 
     async findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenInfo | null> {
@@ -1611,6 +1689,11 @@ export class PostgresAuthRepository implements AuthRepository {
         this.authSchema = authSchemaOf(tableOrTables);
     }
 
+    /** @see UserService.useUsersTable */
+    useUsersTable(table: CorabasePgTable): void {
+        this.userService.useUsersTable(table);
+    }
+
     // User operations (delegate to UserService)
 
     async createUser(data: CreateUserData): Promise<UserData> {
@@ -1669,8 +1752,8 @@ export class PostgresAuthRepository implements AuthRepository {
         return this.userService.firstUserIds(limit);
     }
 
-    async updatePassword(id: string, passwordHash: string | null): Promise<void> {
-        await this.userService.updatePassword(id, passwordHash);
+    async updatePassword(id: string, passwordHash: string | null, replacing?: string): Promise<boolean> {
+        return this.userService.updatePassword(id, passwordHash, replacing);
     }
 
     async setEmailVerified(id: string, verified: boolean): Promise<void> {
@@ -1713,7 +1796,7 @@ export class PostgresAuthRepository implements AuthRepository {
         await this.userService.setUserDisabled(uid, disabled);
     }
 
-    async setPendingEmailChange(uid: string, change: { email: string; tokenHash: string } | null): Promise<void> {
+    async setPendingEmailChange(uid: string, change: { email: string; tokenHash: string; passwordHash?: string } | null): Promise<void> {
         await this.userService.setPendingEmailChange(uid, change);
     }
 
@@ -1751,8 +1834,8 @@ export class PostgresAuthRepository implements AuthRepository {
         return this.tokenRepository.getTokensValidAfter(uid);
     }
 
-    async setTokensValidAfter(uid: string, at: Date): Promise<void> {
-        await this.tokenRepository.setTokensValidAfter(uid, at);
+    async setTokensValidAfter(uid: string, at: Date, isNow?: boolean): Promise<void> {
+        await this.tokenRepository.setTokensValidAfter(uid, at, isNow);
     }
 
     async findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenInfo | null> {
@@ -1926,8 +2009,8 @@ export class MfaService implements MfaRepository {
             factorType: row.factor_type as "totp",
             friendlyName: (row.friendly_name as string | null) ?? undefined,
             verified: row.verified as boolean,
-            createdAt: new Date(row.created_at as string),
-            updatedAt: new Date(row.updated_at as string)
+            createdAt: readInstant(row.created_at),
+            updatedAt: readInstant(row.updated_at)
         };
     }
 
@@ -1946,8 +2029,8 @@ export class MfaService implements MfaRepository {
             factorType: row.factor_type as "totp",
             friendlyName: (row.friendly_name as string | null) ?? undefined,
             verified: row.verified as boolean,
-            createdAt: new Date(row.created_at as string),
-            updatedAt: new Date(row.updated_at as string)
+            createdAt: readInstant(row.created_at),
+            updatedAt: readInstant(row.updated_at)
         }));
     }
 
@@ -1973,8 +2056,8 @@ export class MfaService implements MfaRepository {
             lastUsedCounter: row.last_used_counter === null || row.last_used_counter === undefined
                 ? null
                 : Number(row.last_used_counter),
-            createdAt: new Date(row.created_at as string),
-            updatedAt: new Date(row.updated_at as string)
+            createdAt: readInstant(row.created_at),
+            updatedAt: readInstant(row.updated_at)
         };
     }
 
@@ -2031,7 +2114,7 @@ export class MfaService implements MfaRepository {
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
         const result = await this.db.execute(sql`
             INSERT INTO ${sql.raw(tableName)} (factor_id, ip_address, expires_at)
-            VALUES (${factorId}, ${ipAddress ?? null}, ${expiresAt})
+            VALUES (${factorId}, ${ipAddress ?? null}, ${expiresAt.toISOString()})
             RETURNING id, factor_id, created_at, verified_at, ip_address
         `);
 
@@ -2039,8 +2122,8 @@ export class MfaService implements MfaRepository {
         return {
             id: row.id as string,
             factorId: row.factor_id as string,
-            createdAt: new Date(row.created_at as string),
-            verifiedAt: row.verified_at ? new Date(row.verified_at as string) : undefined,
+            createdAt: readInstant(row.created_at),
+            verifiedAt: row.verified_at ? readInstant(row.verified_at) : undefined,
             ipAddress: (row.ip_address as string | null) ?? undefined
         };
     }
@@ -2050,7 +2133,7 @@ export class MfaService implements MfaRepository {
         const result = await this.db.execute(sql`
             SELECT id, factor_id, created_at, verified_at, ip_address, attempts, expires_at
             FROM ${sql.raw(tableName)}
-            WHERE id = ${challengeId} AND expires_at > NOW() AND verified_at IS NULL
+            WHERE id = ${challengeId} AND ${isAhead(sql`expires_at`)} AND verified_at IS NULL
         `);
 
         if (result.rows.length === 0) return null;
@@ -2059,8 +2142,8 @@ export class MfaService implements MfaRepository {
         return {
             id: row.id as string,
             factorId: row.factor_id as string,
-            createdAt: new Date(row.created_at as string),
-            verifiedAt: row.verified_at ? new Date(row.verified_at as string) : undefined,
+            createdAt: readInstant(row.created_at),
+            verifiedAt: row.verified_at ? readInstant(row.verified_at) : undefined,
             ipAddress: (row.ip_address as string | null) ?? undefined,
             attempts: Number(row.attempts ?? 0)
         };
@@ -2093,7 +2176,7 @@ export class MfaService implements MfaRepository {
         const tableName = this.qualify("mfa_challenges");
         await this.db.execute(sql`
             DELETE FROM ${sql.raw(tableName)}
-            WHERE expires_at < NOW()
+            WHERE ${isPast(sql`expires_at`)}
         `);
     }
 

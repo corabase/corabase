@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "drizzle-orm";
 import { ApiError, logger, type AmbientTransaction } from "@corabase/server";
-import type { CorabaseCallContext } from "@corabase/types";
+import type { TableHookContext, DataDriver } from "@corabase/types";
 import type { DrizzleClient } from "../interfaces";
-import { extractPgError } from "../utils/pg-error-utils";
+import { databaseStateRefusal, extractPgError } from "../utils/pg-error-utils";
+import { currentWriteFrame, type WriteFrame } from "./write-depth";
 
 type RunSql = (sqlText: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
 
@@ -32,11 +33,22 @@ export class WriteTransactionScope implements AmbientTransaction {
     private readonly commitHooks: Array<() => void> = [];
     /** The first tracked statement that failed, whether or not its caller caught it. */
     private failure?: unknown;
-    private readonly settledHooks: Array<(context: CorabaseCallContext) => Promise<void>> = [];
-    private readonly committedHooks: Array<(context: CorabaseCallContext) => Promise<void>> = [];
+    private readonly settledHooks: Array<(context: TableHookContext) => Promise<void>> = [];
+    private readonly committedHooks: Array<(context: TableHookContext) => Promise<void>> = [];
     /** Whether application code (a hook) has run on this transaction. See {@link noteApplicationCode}. */
     private applicationCodeRan = false;
-    private settledContext?: CorabaseCallContext;
+    /**
+     * Whether SQL of the application's own ran on this transaction: it may
+     * have written the rows the transaction's writes name, so what those say
+     * of their rows is no longer all that happened to them.
+     */
+    rawSqlRan = false;
+    private settledContext?: TableHookContext;
+
+    constructor(
+        /** The driver this is a transaction of, by which `@corabase/server` knows which database it is on. */
+        readonly driver?: DataDriver
+    ) {}
 
     /** The transaction handle, for statements in this package that are already written against drizzle. */
     tx?: DrizzleClient;
@@ -56,7 +68,11 @@ export class WriteTransactionScope implements AmbientTransaction {
         if (!this.active) {
             return Promise.reject(new Error("This write's transaction is no longer open to new statements."));
         }
-        return this.track(this.run!(sqlText, params));
+        // Not between a sibling write's savepoint and its rollback, which
+        // would undo this statement with it.
+        return this.track(oneAtATime("a statement of `@corabase/server` (a job, a queue message)", () => this.active
+            ? this.run!(sqlText, params)
+            : Promise.reject(new Error("This write's transaction is no longer open to new statements."))));
     }
 
     /**
@@ -84,6 +100,23 @@ export class WriteTransactionScope implements AmbientTransaction {
     }
 
     /**
+     * What waits for the commit so far, taken as a savepoint opens. Calling the
+     * result drops everything queued since: the savepoint rolled back, so the
+     * webhooks and job wake-ups of its rows are about rows that never existed,
+     * though the transaction around it may still commit. What waits for the
+     * transaction to be *over* ({@link afterSettled}) is kept: a failure hook
+     * runs whichever way it went.
+     */
+    markCommitHooks(): () => void {
+        const commit = this.commitHooks.length;
+        const committed = this.committedHooks.length;
+        return () => {
+            this.commitHooks.length = Math.min(this.commitHooks.length, commit);
+            this.committedHooks.length = Math.min(this.committedHooks.length, committed);
+        };
+    }
+
+    /**
      * Wait for every tracked statement, then close to new ones — called as the
      * last thing inside the transaction, before its commit. A statement that
      * arrives after this cannot be part of the write, so it runs on its own
@@ -108,12 +141,10 @@ export class WriteTransactionScope implements AmbientTransaction {
      *
      * So one statement is asked of the transaction before its commit. On an
      * aborted one it fails with `25P02`, and the write is refused and rolled
-     * back instead. The database refusing a `context.data` create, update or
-     * delete is not caught by this: each of those statements runs in a
-     * savepoint, is undone on its own, and leaves the transaction usable —
-     * which is what makes catching one safe. (Deletes ran without one, so a
-     * caught refused delete landed here, under a message saying catching it
-     * was safe.)
+     * back instead. A `context.data` create, update or delete that failed is
+     * not caught by this: each runs in a savepoint, hooks included, is undone
+     * on its own, and leaves the transaction usable — which is what makes
+     * catching one safe.
      */
     async assertCommittable(): Promise<void> {
         if (!this.tx) return;
@@ -131,14 +162,15 @@ export class WriteTransactionScope implements AmbientTransaction {
                 "[transaction] A statement on this write's transaction failed and its error was caught; the write was rolled back",
                 { error: this.failure ?? error }
             );
+            // Not something a hook did: the database could not take the statement.
+            if (databaseStateRefusal(this.failure)) throw this.failure;
             const refusal = new ApiError(
                 500,
                 "TRANSACTION_ABORTED",
                 "A statement on this write's transaction failed and its error was caught. That aborts the " +
                 "transaction in Postgres, so the write was rolled back and nothing was stored. Only a " +
-                "`context.data` create, update or delete the database refused is undone on its own and may " +
-                "be caught; any other failed statement — a read (including the one an update or delete makes " +
-                "to find its row), a job enqueue — has to be let through."
+                "`context.data` create, update or delete that failed is undone on its own and may " +
+                "be caught; any other failed statement — a read, a job enqueue — has to be let through."
             );
             refusal.cause = this.failure ?? error;
             throw refusal;
@@ -161,7 +193,7 @@ export class WriteTransactionScope implements AmbientTransaction {
      * own. The write's transaction is gone by the time the hook runs, so a
      * context bound to it would be bound to a connection back in the pool.
      */
-    setSettledContext(context: CorabaseCallContext): void {
+    setSettledContext(context: TableHookContext): void {
         this.settledContext = context;
     }
 
@@ -172,7 +204,7 @@ export class WriteTransactionScope implements AmbientTransaction {
      * `false` when this scope has no context to hand it; the caller runs it
      * itself then.
      */
-    afterSettled(fn: (context: CorabaseCallContext) => Promise<void>): boolean {
+    afterSettled(fn: (context: TableHookContext) => Promise<void>): boolean {
         if (!this.settledContext) return false;
         this.settledHooks.push(fn);
         return true;
@@ -184,7 +216,7 @@ export class WriteTransactionScope implements AmbientTransaction {
      * `afterCommit` hooks. Dropped when the transaction rolls back. The caller
      * guards its own errors; one that escapes is logged.
      */
-    afterCommitted(fn: (context: CorabaseCallContext) => Promise<void>): void {
+    afterCommitted(fn: (context: TableHookContext) => Promise<void>): void {
         this.committedHooks.push(fn);
     }
 
@@ -258,6 +290,133 @@ const storage: AsyncLocalStorage<WriteTransactionScope | undefined> =
     ((globalThis as Record<symbol, unknown>)[STORAGE_SLOT] ??=
         new AsyncLocalStorage<WriteTransactionScope | undefined>()) as AsyncLocalStorage<WriteTransactionScope | undefined>;
 
+/**
+ * How long a write waits its turn behind another while no write begins or ends
+ * in the transaction. A hook of the one ahead may be waiting for this very
+ * write, and nothing says so: an `await` leaves no trace of what it waits on.
+ * Twice the default statement timeout, so no single statement gets here.
+ */
+export const QUIET_WRITE_LIMIT_MS = 60_000;
+
+/**
+ * One level of a write transaction: the transaction itself, or a savepoint
+ * opened in it for a write a hook started.
+ *
+ * Savepoints on one connection nest, they do not run side by side: rolling
+ * one back undoes every statement sent since, whoever sent it. A hook may
+ * start several writes at once (`Promise.all`), so the writes started at one
+ * level take turns, and a level ends only when the last of them has.
+ */
+class SavepointLevel {
+    /** The last turn taken, while it has not ended. */
+    private tail: Promise<void> | undefined;
+    /** The write whose turn it is. */
+    private running: string | undefined;
+
+    constructor(
+        readonly scope: WriteTransactionScope,
+        /** The write this level was opened in: `undefined` for one a caller started. */
+        readonly openedIn: WriteFrame | undefined
+    ) {}
+
+    /**
+     * Run `work` once every turn before it has ended — at once when none is
+     * running. `write` names it, for the refusal of a turn that never comes.
+     */
+    takeTurn<T>(write: string, work: () => Promise<T>): Promise<T> {
+        const before = this.tail;
+        const start = async () => {
+            this.running = write;
+            return work();
+        };
+        const turn = before ? this.turnAfter(before, write).then(start) : start();
+        // A refused turn ends at once, and the one it waited behind has not.
+        const ended: Promise<void> = Promise.allSettled([before, turn]).then(() => {
+            const progress = currentWriteFrame()?.progress;
+            if (progress) progress.at = Date.now();
+            if (this.tail === ended) this.tail = undefined;
+        });
+        this.tail = ended;
+        return turn;
+    }
+
+    /** `before`, or a refusal once the transaction has been quiet for {@link QUIET_WRITE_LIMIT_MS}. */
+    private turnAfter(before: Promise<void>, write: string): Promise<void> {
+        const queued = Date.now();
+        const progress = currentWriteFrame()?.progress;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const refused = new Promise<never>((_resolve, reject) => {
+            const check = () => {
+                const left = Math.max(queued, progress?.at ?? 0) + QUIET_WRITE_LIMIT_MS - Date.now();
+                if (left <= 0) reject(waitingError(write, this.running));
+                else timer = setTimeout(check, left);
+            };
+            check();
+        });
+        return Promise.race([before, refused]).finally(() => clearTimeout(timer));
+    }
+
+    async idle(): Promise<void> {
+        while (this.tail) await this.tail;
+    }
+}
+
+function waitingError(write: string, ahead = "another write"): ApiError {
+    return new ApiError(
+        500,
+        "WRITES_WAIT_FOR_EACH_OTHER",
+        `The write ${write} waited ${QUIET_WRITE_LIMIT_MS / 1000} seconds for the write ${ahead}, started before it on the same ` +
+        "transaction, and was not made. Writes a hook starts together run one after the other, so when a hook of the first " +
+        "awaits the second neither can end. Start the second from inside that hook, or await the first before starting it.",
+        { waiting: write, ahead }
+    );
+}
+
+const LEVEL_SLOT = Symbol.for("corabase.postgres.savepointLevel");
+type GlobalWithLevels = typeof globalThis & { [LEVEL_SLOT]?: AsyncLocalStorage<SavepointLevel> };
+const levels: AsyncLocalStorage<SavepointLevel> =
+    ((globalThis as GlobalWithLevels)[LEVEL_SLOT] ??= new AsyncLocalStorage<SavepointLevel>());
+
+/** The level of the open write transaction the caller is at, if any. */
+function currentLevel(): SavepointLevel | undefined {
+    const level = levels.getStore();
+    return level && level.scope === currentWriteScope() ? level : undefined;
+}
+
+/** Run `work` when no write started at the caller's level is in progress, and before the next one starts. */
+export function oneAtATime<T>(write: string, work: () => Promise<T>): Promise<T> {
+    const level = currentLevel();
+    return level ? level.takeTurn(write, work) : work();
+}
+
+/** Run `work`, which opens a savepoint, in its turn and as a level of its own. */
+export function inSavepointLevel<T>(write: string, work: () => Promise<T>): Promise<T> {
+    const level = currentLevel();
+    if (!level) return work();
+    return level.takeTurn(write, () => levels.run(new SavepointLevel(level.scope, currentWriteFrame()), work));
+}
+
+/**
+ * Wait for the writes started at this level, awaited by their hook or not:
+ * before a statement they must not be mixed with, and before the savepoint or
+ * the transaction they are part of ends.
+ */
+export async function startedWritesSettled(): Promise<void> {
+    await currentLevel()?.idle();
+}
+
+/**
+ * Whether the write the caller is inside has a savepoint, or the whole
+ * transaction, that is undone when it fails — so its statements need none of
+ * their own. True of the write a level was opened for and of each row of a
+ * batch; a write a hook starts gets a level of its own.
+ */
+export function writeIsUndoneWhole(): boolean {
+    const level = currentLevel();
+    const frame = currentWriteFrame();
+    return level !== undefined && frame !== undefined && frame.parent === level.openedIn;
+}
+
 /** The open write transaction the caller is inside, if any. */
 export function currentWriteScope(): WriteTransactionScope | undefined {
     const scope = storage.getStore();
@@ -269,7 +428,7 @@ export function currentWriteScope(): WriteTransactionScope | undefined {
  * it: a read nested inside a write's callback is not part of that write.
  */
 export function runInWriteScope<T>(scope: WriteTransactionScope | undefined, fn: () => Promise<T>): Promise<T> {
-    return storage.run(scope, fn);
+    return storage.run(scope, () => scope ? levels.run(new SavepointLevel(scope, currentWriteFrame()), fn) : fn());
 }
 
 /**

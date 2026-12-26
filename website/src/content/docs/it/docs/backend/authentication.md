@@ -1,5 +1,5 @@
 ---
-sourceHash: 49ceaa202fa0b7a3
+sourceHash: db46127c53bf53d7
 title: Autenticazione
 sidebar_label: Autenticazione
 description: Configura l'autenticazione JWT, i provider OAuth, le email SMTP, la protezione dai bot e la tabella degli utenti sul backend di Corabase.
@@ -91,7 +91,7 @@ const backend = await initializeCorabaseBackend({
 | `requireAuth` | `boolean` | `true` | Richiede una sessione per l'API dei dati |
 | `allowRegistration` | `boolean` | `false` | Apre `POST /api/auth/register`. Al di fuori della produzione, il primo utente su una tabella vuota viene comunque ammesso; in produzione l'amministratore viene specificato con `CORABASE_ADMIN_EMAIL` |
 | `disableSelfRegistration` | `boolean` | `false` | Interruttore di emergenza: chiude anche la finestra di bootstrap per il primo utente lasciata aperta da `allowRegistration: false` |
-| `allowAnonymous` | `boolean` | `false` | Abilita `POST /api/auth/anonymous`. Volutamente non vincolato da `allowRegistration` — un'app pubblica a prevalente lettura potrebbe richiedere sessioni senza account. Trasformare un ospite in un account (`POST /api/auth/anonymous/link`) costituisce registrazione e richiede anche `allowRegistration` — e che `allowAnonymous` rimanga attivo: se disattivato, rifiuta anche gli ospiti già autenticati, impedendo loro di convertirsi in un account (`403 ANONYMOUS_AUTH_DISABLED`) |
+| `allowAnonymous` | `boolean` | `false` | Abilita `POST /api/auth/anonymous`. Volutamente non vincolato da `allowRegistration` — un'app pubblica a prevalente lettura potrebbe richiedere sessioni senza account. Trasformare un ospite in un account (`POST /api/auth/anonymous/link`) costituisce registrazione e richiede anche `allowRegistration` — e che `allowAnonymous` rimanga attivo: se disattivato, rifiuta anche gli ospiti già autenticati, impedendo loro di convertirsi in un account (`403 ANONYMOUS_AUTH_DISABLED`). Con `requireEmailVerification`, l'ospite diventa l'account quando segue il link inviato per email |
 | `allowUserLookup` | `boolean` | `false` | Monta `POST /api/auth/find-user` per i flussi di invito tramite email |
 | `captcha` | `CaptchaConfig` | — | Protezione dai bot sulle route che inviano email — consulta [Protezione dai bot](#protezione-dai-bot) |
 | `defaultRole` | `string` | — | Ruolo assegnato a un utente appena registrato quando non ne viene specificato uno. Non può essere `admin`, né un ruolo dichiarato con uno scope di livello amministrativo: in entrambi i casi l'avvio viene bloccato |
@@ -101,7 +101,7 @@ const backend = await initializeCorabaseBackend({
 | `emailOtp` | `boolean` | `false` | Abilita codici di accesso a sei cifre via email — consulta [Codici monouso via email](#codici-monouso-via-email). Stesso requisito di configurazione email |
 | `deviceLogin` | `{ verificationUrl: string }` | — | Consente a un terminale o a un dispositivo privo di browser di autenticarsi tramite un altro browser — consulta [Accesso da dispositivo](/docs/backend/device-sign-in/). Richiede un database SQL |
 | `magicLinkCreatesUsers` | `boolean` | `false` | Registrazione senza password: una richiesta di magic-link o codice email per un indirizzo senza account ne crea uno (senza password, non verificato finché il link o codice non viene utilizzato), se `allowRegistration` è attivo. Esegue `beforeUserCreate` e assegna il ruolo predefinito. Se disabilitato, queste richieste non creano nulla e rispondono a un indirizzo sconosciuto esattamente come farebbero per uno noto. Variabile `AUTH_MAGIC_LINK_CREATES_USERS` |
-| `requireEmailVerification` | `boolean` | `false` | Rifiuta l'accesso con password finché l'indirizzo non viene verificato e impone la registrazione previa conferma — consulta [Verifica dell'email](/docs/backend/email-verification/). Richiede `email`; l'avvio fallisce senza di esso |
+| `requireEmailVerification` | `boolean` | `false` | Rifiuta l'accesso con password finché l'indirizzo non viene verificato e impone la conferma preventiva per la registrazione e per la conversione di un ospite — consulta [Verifica dell'email](/docs/backend/email-verification/). Richiede `email`; l'avvio fallisce senza di esso |
 | `cookieAuth` | `CookieAuthConfig \| false` | attivo | Trasmette il refresh token come cookie `httpOnly`, `Secure`, `SameSite` anziché nel corpo JSON; con `false` viene restituito nel corpo — vedi sotto |
 | `providers` | `OAuthProvider[]` | `[]` | L'array OAuth canonico; i campi nominati dei provider vengono risolti al suo interno |
 | `allowedRedirectUris` | `string[]` | — | Limita i redirect URI accettati dalle route OAuth |
@@ -135,10 +135,16 @@ genera un avviso all'avvio. `http://localhost` non ne ha bisogno.
 | Chiave | Predefinito | |
 |-----|---------|--|
 | `cookieName` | `__rb_refresh` | `cora dev` aggiunge un hash del percorso del progetto, così i progetti su `localhost` mantengono sessioni separate |
-| `domain` | dominio corrente | |
+| `domain` | solo questo host | Impostalo solo se ti fidi di ogni app su un host sotto quel dominio: ciascuna può sostituire il cookie, e quindi far accedere un visitatore a un proprio account |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` è riservato esclusivamente a frontend realmente cross-site |
 | `secure` | `true` | Sicuro per impostazione predefinita; `AUTH_COOKIE_SECURE=false` per connessioni http non cifrate |
+
+A meno che `domain` sia impostato o `secure` sia `false`, ogni accesso imposta un secondo cookie
+con lo stesso token, `__Host-corabase_refresh` (oppure `__Host-` seguito dal tuo `cookieName`).
+Nessun altro host può impostare un cookie con quel nome, quindi il server guarda prima quello. Un
+proxy o una CDN che inoltra i cookie per nome deve inoltrarli entrambi, insieme a
+`__Host-corabase_refresh_trial`.
 
 :::caution[Gli hook di tabella non vengono eseguiti per gli utenti auth]
 La creazione e gli aggiornamenti degli utenti tramite il sistema di autenticazione — registrazione, gestione
@@ -158,6 +164,8 @@ si tratta di un nuovo accesso. Per bloccare un account già autenticato, disabil
 `PUT /api/admin/users/:uid { disabled: true }`: questo rifiuterà ogni tentativo di accesso e
 refresh, invalidando ogni sessione e token associato.
 
+`beforeUserCreate(data)` riceve i dati con cui sta per essere creato l'account e li restituisce, modificati o meno. Per assegnare ruoli all'account, restituisci `{ ...data, roles: ["member"] }`. I ruoli che un amministratore indica in `POST /api/admin/users` li sostituiscono. Una registrazione non può indicarne nessuno.
+
 `beforeEmailChange(user, newEmail)` viene eseguito quando un utente autenticato richiede di
 modificare l'indirizzo associato al proprio account. Eventuali vincoli sull'indirizzo imposti in fase di registrazione
 in `beforeUserCreate` (ad esempio, solo il proprio dominio) devono essere replicati qui, altrimenti
@@ -173,7 +181,10 @@ lo status associato all'errore: un'istanza di `ApiError` o qualsiasi errore con 
 Il rate limiting limita le richieste da parte di un singolo chiamante. Tuttavia, mille indirizzi IP distinti che inviano una richiesta ciascuno
 non supereranno mai una soglia per IP — e `/auth/register`, `/auth/forgot-password` e
 `/auth/magic-link` comportano tutti l'invio di email, per cui il costo di un form non protetto si riflette
-sulla reputazione del proprio dominio mittente.
+sulla reputazione del proprio dominio mittente. Un singolo mittente può far spedire cinque email a un
+indirizzo in 15 minuti, e l'indirizzo ne accetta venti in tutto, da chiunque arrivino. Senza un captcha,
+quindi, chi invia da più reti può esaurire le email che servono a una persona per accedere o
+reimpostare una password.
 
 ```ts
 auth: {
@@ -198,13 +209,16 @@ nell'header proprietario del widget (`cf-turnstile-response` / `h-captcha-respon
 supportate; imposta `tokenField` per utilizzare una proprietà diversa nel body.
 
 **`login` non è protetto per impostazione predefinita.** Sottoporre a verifica ogni tentativo di accesso penalizza tutti
-gli utenti legittimi, mentre per gli attacchi di credential stuffing sono già previsti il rate limiter e il blocco dell'account.
-Puoi comunque aggiungerlo a `routes` se necessario.
+gli utenti legittimi. Il rate limiter limita ogni indirizzo IP a 200 accessi e registrazioni in 15 minuti; non conta per
+account, e gli account non vengono mai bloccati. Aggiungi `login` a `routes` contro i tentativi distribuiti su molti
+indirizzi, oppure rifiuta tu stesso un accesso lanciando un errore da `beforeLogin`.
 
 `POST /auth/anonymous/link`, dove a un utente anonimo vengono associati email e password, viene considerata
 una registrazione: richiede la verifica per `register` ed esegue `beforeUserCreate`,
 esattamente come avviene per `/auth/register`. L'accesso ospite in sé (`POST /auth/anonymous`) non richiede
 alcuna verifica captcha.
+
+Un captcha che non può funzionare blocca l'avvio: un provider senza segreto, o un nome in `routes` o `CAPTCHA_ROUTES` che non sia `register`, `login`, `forgotPassword`, `magicLink` o `emailOtp`.
 
 #### Comportamento fail-closed
 
@@ -305,9 +319,8 @@ il che trasformerebbe un milione di possibilità in un vettore di attacco vulner
 I seguenti accorgimenti garantiscono la sicurezza delle sei cifre:
 
 - **Validità di dieci minuti** e utilizzo singolo.
-- **Cinque tentativi di verifica per indirizzo per ciascuna finestra temporale**, calcolati sull'indirizzo
-  anziché sull'IP del chiamante: l'IP può essere facilmente ruotato dall'aggressore, a differenza dell'account
-  preso di mira. I conteggi vengono memorizzati nello store di rate-limiting del deployment —
+- **Cinque tentativi ogni 15 minuti** da un singolo mittente per un indirizzo, e venti per quell'indirizzo
+  da chiunque. Un /64 IPv6 conta come un solo mittente. I conteggi vengono memorizzati nello store di rate-limiting del deployment —
   per singola replica per impostazione predefinita, oppure condivisi impostando `CORABASE_RATE_LIMIT_STORE=sql`.
 - **Cifre con distribuzione uniforme**, generate tramite `randomInt` anziché l'operatore modulo su byte casuali.
 - `POST /auth/otp` risponde in modo indistinguibile per indirizzi non registrati, impedendo così
@@ -485,10 +498,7 @@ a partire da email non verificate.
 
 ### Verifica dell'email
 
-La registrazione comporta l'invio all'indirizzo indicato di un link di verifica;
-aprendo tale link vengono mantenute solo le credenziali che l'utente è contestualmente
-in grado di provare. Il parametro `requireEmailVerification` impone che l'attivazione della registrazione
-avvenga solo dopo la conferma. Consulta [Verifica dell'email](/docs/backend/email-verification/).
+La registrazione comporta l'invio all'indirizzo indicato di un link di verifica; aprendo tale link vengono mantenute solo le credenziali che l'utente è contestualmente in grado di provare. Il parametro `requireEmailVerification` impone la conferma preventiva per la registrazione e per la conversione di un ospite. Consulta [Verifica dell'email](/docs/backend/email-verification/).
 
 ## Tabelle create automaticamente
 

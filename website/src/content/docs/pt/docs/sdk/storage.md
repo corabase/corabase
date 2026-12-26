@@ -1,5 +1,5 @@
 ---
-sourceHash: 9441dcfa11737103
+sourceHash: 91f56349eaeb5a3e
 title: Armazenamento e Arquivos
 sidebar_label: Armazenamento
 description: Faça upload, download, listagem e exclusão de arquivos usando o módulo de armazenamento do SDK tipado do Corabase.
@@ -81,12 +81,12 @@ O SDK armazena URLs assinadas em cache para evitar chamadas redundantes ao servi
 
 ### URLs privadas vs. públicas
 
-- **Arquivos privados** recebem uma URL com um **token de download de curta duração e com escopo de caminho** (`?token=…`, 5 minutos, a menos que o servidor defina `STORAGE_DOWNLOAD_TOKEN_TTL`, o qual a versão 0.23 não lê) — nunca o seu token de acesso. Como ele expira, **não persista uma URL privada**; armazene o **caminho** do arquivo e chame `getSignedUrl()` novamente ao renderizá-lo.
-- **Arquivos públicos** (armazenados sob o prefixo `public/` — defina `storage: { public: true }` na propriedade ou passe `public: true` para `putObject`) recebem uma URL **estável, sem token, permanente e passível de cache em CDN** sem ida e volta ao servidor. Estas são seguras para armazenar em um banco de dados e usar como hotlink.
+- **Arquivos privados** recebem uma URL com um **token de download de curta duração e com escopo de caminho** (`?token=…`, 5 minutos, a menos que o servidor defina `STORAGE_DOWNLOAD_TOKEN_TTL`) — nunca o seu token de acesso. Como ele expira, **não persista uma URL privada**; armazene o **caminho** do arquivo e chame `getSignedUrl()` novamente ao renderizá-lo.
+- **Arquivos públicos** (armazenados sob o prefixo `public/` — declare a coluna `col.storage({ path, public: true })` ou passe `public: true` para `putObject`) recebem uma URL **estável, sem token, permanente e passível de cache em CDN** sem ida e volta ao servidor. Estas são seguras para armazenar em um banco de dados e usar como hotlink.
 
 ### Arquivos dentro de texto
 
-Textos que incorporam um arquivo — as imagens em um campo markdown — também não podem conter uma URL privada; portanto, contêm uma **referência de armazenamento** no lugar: `rebase-storage:posts/cover.png`, com `?storageId=media` quando o arquivo está em uma fonte nomeada. É isso que o editor markdown do painel de administração grava para uma imagem enviada. Troque as referências por URLs ao renderizar o texto:
+Textos que incorporam um arquivo — as imagens em um campo markdown — também não podem conter uma URL privada; portanto, contêm uma **referência de armazenamento** no lugar: `corabase-storage:posts/cover.png`, com `?storageId=media` quando o arquivo está em uma fonte nomeada. (Textos gravados antes da 0.43 contêm `rebase-storage:`, que ainda é lido.) É isso que o editor markdown do painel de administração grava para uma imagem enviada. Troque as referências por URLs ao renderizar o texto:
 
 ```typescript
 import { resolveStorageReferences } from "@corabase/client";

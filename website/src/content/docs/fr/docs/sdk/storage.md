@@ -1,5 +1,5 @@
 ---
-sourceHash: 9441dcfa11737103
+sourceHash: 91f56349eaeb5a3e
 title: Stockage et fichiers
 sidebar_label: Stockage
 description: Téléversez, téléchargez, listez et supprimez des fichiers à l'aide du module de stockage du SDK typé Corabase.
@@ -81,12 +81,12 @@ Le SDK met en cache les URL signées afin d'éviter les appels serveur redondant
 
 ### URL privées vs URL publiques
 
-- **Fichiers privés** : ils obtiennent une URL avec un **jeton de téléchargement à courte durée de vie et limité au chemin** (`?token=…`, 5 minutes à moins que le serveur ne définisse `STORAGE_DOWNLOAD_TOKEN_TTL`, que la version 0.23 ne lit pas) — jamais votre jeton d'accès. Comme elle expire, **ne persistez pas d'URL privée** ; stockez le **chemin** du fichier et appelez à nouveau `getSignedUrl()` au moment de l'afficher.
-- **Fichiers publics** (stockés sous le préfixe `public/` — définissez `storage: { public: true }` sur la propriété, ou transmettez `public: true` à `putObject`) : ils obtiennent une URL **stable, sans jeton, permanente et pouvant être mise en cache par CDN**, sans aucun aller-retour vers le serveur. Celles-ci peuvent être stockées sans risque dans une base de données et intégrées directement (hotlinking).
+- **Fichiers privés** : ils obtiennent une URL avec un **jeton de téléchargement à courte durée de vie et limité au chemin** (`?token=…`, 5 minutes à moins que le serveur ne définisse `STORAGE_DOWNLOAD_TOKEN_TTL`) — jamais votre jeton d'accès. Comme elle expire, **ne persistez pas d'URL privée** ; stockez le **chemin** du fichier et appelez à nouveau `getSignedUrl()` au moment de l'afficher.
+- **Fichiers publics** (stockés sous le préfixe `public/` — déclarez la colonne `col.storage({ path, public: true })`, ou transmettez `public: true` à `putObject`) : ils obtiennent une URL **stable, sans jeton, permanente et pouvant être mise en cache par CDN**, sans aucun aller-retour vers le serveur. Celles-ci peuvent être stockées sans risque dans une base de données et intégrées directement (hotlinking).
 
 ### Fichiers au sein d'un texte
 
-Un texte qui intègre un fichier — par exemple les images dans un champ Markdown — ne peut pas non plus contenir d'URL privée ; il utilise donc une **référence de stockage** à la place : `rebase-storage:posts/cover.png`, avec `?storageId=media` lorsque le fichier se trouve dans une source nommée. C'est ce que l'éditeur Markdown du panneau d'administration enregistre pour une image téléversée. Remplacez les références par des URL lors du rendu du texte :
+Un texte qui intègre un fichier — par exemple les images dans un champ Markdown — ne peut pas non plus contenir d'URL privée ; il utilise donc une **référence de stockage** à la place : `corabase-storage:posts/cover.png`, avec `?storageId=media` lorsque le fichier se trouve dans une source nommée. (Un texte enregistré avant la 0.43 contient `rebase-storage:`, qui est toujours lu.) C'est ce que l'éditeur Markdown du panneau d'administration enregistre pour une image téléversée. Remplacez les références par des URL lors du rendu du texte :
 
 ```typescript
 import { resolveStorageReferences } from "@corabase/client";

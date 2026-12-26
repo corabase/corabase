@@ -1,5 +1,5 @@
 ---
-sourceHash: 09ec9acaee45686e
+sourceHash: ef00d9d301d328f7
 title: Soft Delete
 sidebar_label: Soft Delete
 description: "softDelete auf einer Tabelle verwandelt Löschvorgänge in einen Zeitstempel, blendet markierte Zeilen bei jedem Lesevorgang aus und stellt sie mit einer gewöhnlichen Aktualisierung wieder her."
@@ -50,7 +50,7 @@ Ein **Wiederherstellen** ist ein gewöhnliches Update, das das Feld wieder auf `
 curl -X PATCH /api/data/invoices/7 -d '{"deletedAt": null}'
 ```
 
-Diese Aktualisierung ist die einzige, die eine markierte Zeile erreicht. Jede andere Bearbeitung wird mit `404` beantwortet, so wie die Zeile auch auf jeden Standard-Lesevorgang reagiert; stellen Sie sie zuerst wieder her.
+Diese Aktualisierung ist die einzige, die eine markierte Zeile erreicht. Jede andere Bearbeitung wird mit `404` beantwortet, so wie die Zeile auch auf jeden Standard-Lesevorgang reagiert; stellen Sie sie zuerst wieder her. Von zwei gleichzeitigen Löschungen einer Zeile gelingt eine, und die andere ist ein `404`. Eine Aktualisierung, die nach der Löschung kommt, ist ebenfalls ein `404`.
 
 Der umgekehrte Weg ist kein Update. Das Setzen des Feldes auf einen Wert wird mit `400` `FIELD_NOT_WRITABLE` abgelehnt – löschen Sie stattdessen die Zeile –, damit die `delete`-Berechtigung, `beforeDelete` und `afterDelete` immer darauf angewendet werden. Ein Upsert kann eine Zeile erstellen, die bereits mit einem Zeitstempel versehen ist, versieht jedoch niemals eine bereits gespeicherte Zeile mit einem Stempel.
 

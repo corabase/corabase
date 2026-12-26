@@ -1,5 +1,5 @@
 ---
-sourceHash: 82c2508b43a8a072
+sourceHash: af6fe3c229e7332a
 title: Ejecutar más de una instancia
 sidebar_label: Más de una instancia
 description: "Cada parte del estado que un proceso de Corabase mantiene para sí mismo y la configuración que lo comparte: qué configurar antes de que una segunda réplica, un despliegue progresivo o un despliegue dividido reciba tráfico."
@@ -19,7 +19,7 @@ Revisa la lista a continuación antes de que la segunda reciba tráfico. Ninguno
 | --- | --- | --- |
 | Secretos de firma | Generados por proceso en desarrollo | `JWT_SECRET` y `CORABASE_SERVICE_KEY`, configurados explícitamente e **idénticos** en todas partes |
 | Contadores de límite de tasa | En memoria | `CORABASE_RATE_LIMIT_STORE=sql` |
-| Dirección del cliente detrás de un proxy | `TRUSTED_PROXY_HOPS=0` | El número de proxies intermediarios, igual en todas partes |
+| Dirección del cliente detrás de un proxy | `TRUSTED_PROXY_HOPS=0`, o `rateLimit.trustedProxyHops` en un servidor que escribes tú | El número de proxies intermediarios, igual en todas partes |
 | Suscripciones a tablas | Compartidas a través de la base de datos cuando CDC está activado | `REALTIME_CDC=auto` (por defecto) |
 | Canales de difusión (broadcast) y presencia | En memoria | `REALTIME_CHANNEL_BUS=postgres` |
 | Archivos subidos, `STORAGE_TYPE=local` | El propio disco de la instancia | S3 o GCS, o un volumen compartido en el directorio superior de `STORAGE_PATH` |
@@ -28,7 +28,7 @@ Revisa la lista a continuación antes de que la segunda reciba tráfico. Ninguno
 | Vista de Logs de Studio | Un búfer circular de las últimas 10 000 líneas | Nada: envía stdout a un agregador de registros |
 | Temporizadores de cron | Cada proceso que ejecuta el programador | Reclamados en la base de datos: una ejecución por intervalo. `CORABASE_CRON_SCHEDULER` define dónde residen los temporizadores |
 | Auditoría de RLS programada | Cada proceso que la tiene habilitada | `CORABASE_RLS_AUDIT=false` en todos excepto uno |
-| `index.html` de una aplicación estática | Leído una vez por proceso | Reiniciar cada instancia cuando cambie la compilación (build) |
+| Los archivos de una aplicación estática | El disco propio de la instancia | Una imagen o un bundle nuevos en cada instancia, o un volumen compartido |
 | `/metrics` | Cada proceso contabiliza el suyo | Extraer métricas (scrape) de cada instancia |
 
 Las siguientes secciones detallan qué sucede con cada elemento cuando se deja a nivel de proceso.
@@ -69,7 +69,7 @@ La auditoría de RLS programada es la excepción: no se reclama, por lo que cada
 
 ## Aplicaciones estáticas
 
-Un proceso que sirve el frontend o el CMS (`CORABASE_SERVE_STATIC`, activado por defecto) lee el `index.html` de cada aplicación una vez y lo mantiene en memoria. Reemplazar la compilación (build) en un volumen compartido no afecta a un proceso en ejecución: este continuará sirviendo el documento anterior, el cual hace referencia a fragmentos (chunks) que podrían ya no existir. Despliega una nueva compilación reiniciando o actualizando progresivamente cada instancia, algo que una nueva imagen o bundle hace de todos modos. Con una CDN delante y `CORABASE_SERVE_STATIC=false`, esto no se aplica.
+Un proceso que sirve el frontend o el CMS (`CORABASE_SERVE_STATIC`, activado por defecto) lee la compilación (build) de su propio disco, y una imagen o un bundle nuevos traen una compilación nueva. Una compilación reemplazada en un volumen compartido se sirve sin reiniciar. Mientras hay dos compilaciones activas a la vez, una página de una instancia puede pedir a otra un fragmento (chunk) que esta no tiene, así que haz que ese tiempo sea corto. Con una CDN delante y `CORABASE_SERVE_STATIC=false`, esto no se aplica.
 
 ## Métricas
 
@@ -78,3 +78,5 @@ Un proceso que sirve el frontend o el CMS (`CORABASE_SERVE_STATIC`, activado por
 ## Aprovisionamiento en el arranque
 
 Cada instancia ejecuta el paso de esquema aditivo durante el arranque (`CORABASE_MIGRATE_ON_BOOT=ensure`). Las instancias con el mismo rol pueden ejecutarlo al mismo tiempo: está diseñado para tolerar que un par cree la misma tabla un instante antes. En un despliegue dividido, exactamente un rol realiza el aprovisionamiento y todos los demás configuran `none`; consulta [Procesos divididos](/docs/deployment/split-processes/).
+
+Cuando una versión nueva cambia el `rls` de una tabla, las instancias de la versión anterior siguen sirviendo la tabla durante el despliegue, con las políticas que haya entonces en la base de datos. Una instancia antigua que se reinicie entretanto no lo hace. Con el aprovisionamiento activado, vuelve a poner sus propias políticas anteriores, hasta que arranca una instancia de la versión nueva. Con `CORABASE_PROVISION=false` puede rechazar la tabla con `503 TABLE_WITHHELD`, porque las políticas que espera ya no están.

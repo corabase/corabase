@@ -11,6 +11,8 @@ import crypto from "crypto";
 import { detectPackageManager, getPMCommands } from "../utils/package-manager";
 import { cliVersion } from "../utils/version";
 import { invokedCorabaseCommand } from "../utils/invoked-command";
+import { childInterrupted } from "../utils/spawn-error";
+import { databaseUrlProblem } from "../utils/database-url";
 import { dockerClaimedPorts } from "../utils/dev-preflight";
 import { Refusal } from "../utils/refusal";
 import type arg from "arg";
@@ -25,6 +27,7 @@ import { AGENT_KEYS, AGENTS, type AgentKey, reportRootPointers, resolveAgentName
 import { writeRootPointers } from "../utils/root-pointer";
 import { configureAgents, printAgentSetup, promptForAgents, retargetScaffoldMcpConfig } from "./agent-setup";
 import { RESOURCE_GRAPH_FILENAME } from "../resources/derive";
+import { askNpm, npmFailure } from "./upgrade";
 
 import { ExitCode } from "../cli-contract";
 const access = promisify(fs.access);
@@ -225,26 +228,7 @@ export type InitQuestion =
     | { type: "confirm"; name: string; message: string; default: boolean; when?: (answers: Record<string, unknown>) => boolean }
     | { type: "select"; name: string; message: string; choices: ReadonlyArray<{ name: string; value: unknown; short: string }>; default: unknown; when?: (answers: Record<string, unknown>) => boolean };
 
-/**
- * Why `input` cannot be this project's `DATABASE_URL`, or null when it can.
- *
- * The runtime refuses anything that is not a URL, and only a Postgres one can
- * work, so `init` refuses the same — before the scaffold is written around it.
- * The value itself is never repeated back: it may hold a password.
- */
-export function databaseUrlProblem(input: string): string | null {
-    const expected = "(expected postgresql://user:password@host:5432/database)";
-    let parsed: URL;
-    try {
-        parsed = new URL(input.trim());
-    } catch {
-        return `not a PostgreSQL connection string ${expected}`;
-    }
-    if (parsed.protocol !== "postgresql:" && parsed.protocol !== "postgres:") {
-        return `not a PostgreSQL connection string: it starts with ${parsed.protocol}// ${expected}`;
-    }
-    return null;
-}
+export { databaseUrlProblem };
 
 /** One line saying `dir` already holds files, or null when it may be scaffolded into. */
 function scaffoldConflictLine(dir: string): string | null {
@@ -509,7 +493,7 @@ async function promptForOptions(rawArgs: string[], pm: PackageManager): Promise<
     }
 
     const databaseUrlArg = args["--database-url"]?.trim();
-    if (databaseUrlArg) {
+    if (databaseUrlArg !== undefined) {
         const problem = databaseUrlProblem(databaseUrlArg);
         if (problem) {
             console.error(chalk.red(`✗ --database-url is ${problem}.`));
@@ -1210,14 +1194,31 @@ async function createProject(options: InitOptions) {
         console.log("");
         console.log(chalk.gray(`  Installing dependencies with ${pm}...`));
         console.log("");
+        // Ctrl-C reaches this process too, and would end it before it could say
+        // that the project is complete but for this.
+        let interrupted = false;
+        const onInterrupt = () => { interrupted = true; };
+        process.on("SIGINT", onInterrupt);
         try {
             await execa(installCmd[0], installCmd.slice(1), {
                 cwd: options.targetDirectory,
                 stdio: "inherit"
             });
             installed = true;
-        } catch {
-            console.warn(chalk.yellow(`  Warning: Failed to install dependencies. You may need to run \`${installCmd.join(" ")}\` manually.`));
+        } catch (error) {
+            interrupted ||= childInterrupted(error);
+            if (!interrupted) {
+                console.warn(chalk.yellow(`  Warning: Failed to install dependencies. You may need to run \`${installCmd.join(" ")}\` manually.`));
+            }
+        } finally {
+            process.off("SIGINT", onInterrupt);
+        }
+        if (interrupted) {
+            const tables = options.introspect ? `, then \`${execCmd.join(" ")}\` and \`${generateCmd.join(" ")}\`` : "";
+            console.warn("");
+            console.warn(chalk.yellow(`  Stopped. The project is in ${formatCdTarget(process.cwd(), options.targetDirectory) || "this folder"}, and its install did not finish.`));
+            console.warn(chalk.yellow(`  Run \`${installCmd.join(" ")}\`${tables} there to finish it.`));
+            process.exit(ExitCode.Interrupted);
         }
     }
 
@@ -1231,9 +1232,15 @@ async function createProject(options: InitOptions) {
         if (options.installDeps) {
             console.log(chalk.gray("  Introspecting the database into backend/schema..."));
             console.log("");
+            // As for the install: Ctrl-C would end this process before it could say so.
+            let interrupted = false;
+            const onInterrupt = () => { interrupted = true; };
+            process.on("SIGINT", onInterrupt);
             try {
-                // --force replaces the blank preset's schema with the database's tables
-                await execa(execCmd[0], execCmd.slice(1), {
+                // --force replaces the blank preset's schema with the database's tables.
+                // The introspector asks on the terminal it inherits whether to
+                // sample rows; --yes answered that too, with its default.
+                await execa(execCmd[0], [...execCmd.slice(1), ...(options.interactive ? [] : ["--no-data-inference"])], {
                     cwd: options.targetDirectory,
                     stdio: "inherit",
                     // Tells the driver it runs inside init, which closes on its
@@ -1243,16 +1250,30 @@ async function createProject(options: InitOptions) {
                 // The scaffold holds the blank preset's schema.generated.ts;
                 // regenerate it from the introspected tables or the
                 // backend serves a schema that doesn't match the database.
-                await execa(generateCmd[0], generateCmd.slice(1), {
-                    cwd: options.targetDirectory,
-                    stdio: "inherit",
-                    env: { CORABASE_INIT_SCAFFOLD: "1" }
-                });
-                console.log(chalk.green("  Database successfully introspected!"));
-                introspected = true;
-            } catch {
-                console.warn(chalk.yellow("  Warning: Failed to introspect database automatically."));
-                console.warn(chalk.yellow(`  You can run \`${execCmd.join(" ")}\` then \`${generateCmd.join(" ")}\` manually after setup.`));
+                if (!interrupted) {
+                    await execa(generateCmd[0], generateCmd.slice(1), {
+                        cwd: options.targetDirectory,
+                        stdio: "inherit",
+                        env: { CORABASE_INIT_SCAFFOLD: "1" }
+                    });
+                }
+                if (!interrupted) {
+                    console.log(chalk.green("  Database successfully introspected!"));
+                    introspected = true;
+                }
+            } catch (error) {
+                interrupted ||= childInterrupted(error);
+                if (!interrupted) {
+                    console.warn(chalk.yellow("  Warning: Failed to introspect database automatically."));
+                    console.warn(chalk.yellow(`  You can run \`${execCmd.join(" ")}\` then \`${generateCmd.join(" ")}\` manually after setup.`));
+                }
+            } finally {
+                process.off("SIGINT", onInterrupt);
+            }
+            if (interrupted) {
+                console.warn(chalk.yellow(`  Stopped. The project is in ${formatCdTarget(process.cwd(), options.targetDirectory) || "this folder"}, without the tables of your database.`));
+                console.warn(chalk.yellow(`  To write them, run \`${execCmd.join(" ")}\` and then \`${generateCmd.join(" ")}\` there.`));
+                process.exit(ExitCode.Interrupted);
             }
         } else {
             console.warn(chalk.yellow("  Skipping introspection because dependencies were not installed."));
@@ -1554,7 +1575,7 @@ const RELEASE_PROBE_PACKAGE = "@corabase/server";
 
 async function probeRelease(version: string): Promise<ReleaseProbe> {
     try {
-        const { stdout } = await execa("npm", ["view", `${RELEASE_PROBE_PACKAGE}@${version}`, "version"]);
+        const stdout = await askNpm(`${RELEASE_PROBE_PACKAGE}@${version}`);
         if (stdout.trim() === version) return { kind: "published" };
         // npm answers an unpublished version with empty output rather than an
         // error on some registries. Empty is a gap, not a success.
@@ -1564,12 +1585,8 @@ async function probeRelease(version: string): Promise<ReleaseProbe> {
         if (/E404|404 Not Found|No match(ing)? version/i.test(text)) {
             return { kind: "gap", found: "nothing" };
         }
-        return { kind: "unreachable", reason: firstLine(text) || "the registry could not be reached" };
+        return { kind: "unreachable", reason: npmFailure(error) || "the registry could not be reached" };
     }
-}
-
-function firstLine(text: string): string {
-    return text.split("\n").map(l => l.trim()).filter(Boolean)[0] ?? "";
 }
 
 async function replacePlaceholders(options: InitOptions) {

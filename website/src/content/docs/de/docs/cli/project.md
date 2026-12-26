@@ -1,5 +1,5 @@
 ---
-sourceHash: fdb252b0fb50fda4
+sourceHash: 2c632f6899ff6d47
 title: Eine laufende App
 sidebar_label: Eine laufende App
 description: CLI-Befehle, die über ihre API auf eine laufende Corabase-App zugreifen – Zeilen, Benutzer, Cron, Protokolle, Funktionen, Dateien, der RLS-Simulator – auf cora dev, einem Server Ihrer Wahl oder einem Corabase-Cloud-Projekt.
@@ -19,7 +19,7 @@ Diese Befehle kommunizieren über die eigene API einer laufenden App mit dieser.
 | `--session` | Die persönliche Sitzung senden, die `cora auth login` für diesen Server gespeichert hat |
 | `--anon` | Nichts senden: das, was ein Besucher erhält |
 
-Nichts sonst wird erraten: Ohne `CORABASE_BASE_URL` und ohne laufendes `cora dev` verweigert ein Befehl die Ausführung, anstatt den Service-Key an irgendeinen Dienst zu senden, der an einem Port lauscht. Das laufende `cora dev` ist dasjenige, dessen Prozess aktiv ist, an dem Port, den sein Backend gemeldet hat (`.corabase/dev.json`, andernfalls das backend-eigene `.corabase/state.json`); `.corabase-dev-url` ist für Ihre Skripte gedacht, und ein abgebrochener Durchlauf hinterlässt sie, sodass kein Befehl sie liest. Jeder Befehl akzeptiert `--json` (und gibt JSON aus, wann immer stdout kein Terminal ist, wie bei `cora cloud`) sowie `--yes`, was die Bestätigung beantwortet, die jeder destruktive Befehl verlangt; ohne Terminal bricht er stattdessen mit `confirmation_required` ab, anstatt nachzufragen.
+Nichts sonst wird erraten: Ohne `CORABASE_BASE_URL` und ohne laufendes `cora dev` verweigert ein Befehl die Ausführung, anstatt den Service-Key an irgendeinen Dienst zu senden, der an einem Port lauscht. Das laufende `cora dev` ist dasjenige, dessen Prozess aktiv ist, an dem Port, den sein Backend gemeldet hat (`.corabase/dev.json`, andernfalls das backend-eigene `.corabase/state.json`); `.corabase-dev-url` ist für Ihre Skripte gedacht, und ein abgebrochener Durchlauf hinterlässt sie, sodass kein Befehl sie liest. Jeder Befehl akzeptiert `--json` sowie `--yes`, was die Bestätigung beantwortet, die jeder destruktive Befehl verlangt; ohne Terminal bricht er stattdessen mit `confirmation_required` ab, anstatt nachzufragen.
 
 `cora api-keys`, `cora storage orphans|move` und `cora schema reconcile` akzeptieren dieselben Flags.
 
@@ -34,7 +34,7 @@ cora api /api/admin/rls-audit --project acme
 cora api PATCH data/posts/42 --input change.json --include
 ```
 
-Ein Pfad ohne vorangestelltes `/` befindet sich unter `/api`. `-f key=value` ist ein String-Feld und `-F` ein typisiertes Feld (`true`, `false`, `null`, Zahlen, JSON, `@file`); Felder bilden den Query-String bei einem GET, HEAD oder DELETE und andernfalls einen JSON-Body. Anders als bei `gh api` macht ein Feld allein den Request niemals zu einem POST: Eine Schreiboperation gibt ihre Methode explizit an oder übergibt `--input`. Die Antwort wird so ausgegeben, wie sie empfangen wurde – JSON formatiert (pretty-printed) – und eine Nicht-2xx-Antwort wird ausgegeben und beendet den Prozess mit Exit-Code 1. Ein `Authorization`-Header wird verweigert; die Ziel-Flags wählen die Anmeldedaten.
+Ein Pfad ohne vorangestelltes `/` befindet sich unter `/api`. `-f key=value` ist ein String-Feld und `-F` ein typisiertes Feld (`true`, `false`, `null`, Zahlen, JSON, `@file`); ihre langen Namen sind `--raw-field` und `--field`. Felder bilden den Query-String bei einem GET, HEAD oder DELETE und andernfalls einen JSON-Body. Anders als bei `gh api` macht ein Feld allein den Request niemals zu einem POST: Eine Schreiboperation gibt ihre Methode explizit an oder übergibt `--input`. Die Antwort wird so ausgegeben, wie sie empfangen wurde – JSON formatiert (pretty-printed) – und eine Nicht-2xx-Antwort wird ausgegeben und beendet den Prozess mit Exit-Code 1. Ein `Authorization`-Header wird verweigert; die Ziel-Flags wählen die Anmeldedaten.
 
 ## `cora data`
 

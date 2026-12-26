@@ -53,12 +53,12 @@ Run `cora --help` or `cora <command> --help` for detailed usage.
 
 `cora cloud` talks to the hosted control plane (default `https://app.corabase.dev`,
 override with `--url` or `CORABASE_CLOUD_URL`). Sign in once — credentials are stored
-in `~/.rebase/credentials.json`, keyed per host — then link a directory to a project
+in `~/.corabase/credentials.json`, keyed per host — then link a directory to a project
 so deploy/logs/status need no flags.
 
 ```bash
 cora cloud login                 # sign in (stores a session)
-cora cloud link                  # pick a project → writes .rebase/cloud.json
+cora cloud link                  # pick a project → writes .corabase/cloud.json
 cora cloud deploy                # deploy the linked project + stream build logs
 cora cloud logs --runtime        # tail runtime logs
 cora cloud status                # project status at a glance

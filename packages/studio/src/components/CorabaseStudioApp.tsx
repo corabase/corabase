@@ -116,7 +116,7 @@ function StudioSignInScreen({
                             label={t("studio_app_display_name_optional")}
                             value={displayName}
                             onChange={(e) => setDisplayName(e.target.value)}
-                            placeholder="Admin"
+                            placeholder={t("admin")}
                         />
                     )}
                     <TextField

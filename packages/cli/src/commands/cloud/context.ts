@@ -19,7 +19,7 @@ import { spawn } from "child_process";
 import chalk from "chalk";
 import arg from "arg";
 import inquirer from "inquirer";
-import { createMemoryStorage, createCorabaseClient, type AuthStorage } from "@corabase/client";
+import { CorabaseApiError, createMemoryStorage, createCorabaseClient, type AuthStorage } from "@corabase/client";
 import { findProjectRoot } from "../../utils/project";
 import { projectPathsToTry, projectStatePath, projectStateWritePath, removeProjectFile, userConfigPath } from "../../utils/project-files";
 import { parseCommandArgs } from "../../utils/args";
@@ -485,6 +485,65 @@ const normalizeUrl = normalizeCloudUrl;
 
 export type CloudClient = ReturnType<typeof createCorabaseClient>;
 
+/** How long a read may go unanswered. A control plane answers one in well under a second. */
+const READ_TIMEOUT_MS = 30_000;
+
+/**
+ * The global `fetch` — read at call time, so a test's stand-in is used — that
+ * gives up on a read nobody answers. Without it a server that accepts the
+ * connection and never replies held a command for minutes, in silence.
+ *
+ * A read is a GET, and the session refresh that goes before one. An upload may
+ * take as long as it takes, and any other write may have happened by the time
+ * it is given up on, so neither has a limit. A command that waits for a deploy
+ * asks again and again: each of its reads has the limit, the wait does not.
+ */
+export const readTimedFetch: typeof globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (method.toUpperCase() !== "GET" && !url.pathname.endsWith("/auth/refresh")) return globalThis.fetch(input, init);
+    const limit = AbortSignal.timeout(READ_TIMEOUT_MS);
+    try {
+        return await globalThis.fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, limit]) : limit });
+    } catch (error) {
+        if (!limit.aborted) throw error;
+        throw new CorabaseApiError(
+            `${url.origin} did not answer within ${READ_TIMEOUT_MS / 1000} seconds.`,
+            { status: 0, code: "NETWORK_ERROR", cause: error }
+        );
+    }
+};
+
+/**
+ * Send an archive to the control plane and return its answer. Rejects with a
+ * sentence: `fetch` says only "fetch failed" of a connection that dropped, and
+ * a refusal is an envelope of JSON around the one line worth reading.
+ *
+ * `what` names the upload, `the bundle`: more than one goes up in a deploy.
+ */
+export async function uploadArchive(what: string, url: string, init: RequestInit): Promise<Response> {
+    let res: Response;
+    try {
+        res = await globalThis.fetch(url, init);
+    } catch (error) {
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+        throw new Error(
+            `The connection to ${new URL(url).origin} failed while ${what} was being uploaded: ${cause instanceof Error ? cause.message : String(cause)}`,
+            { cause: error }
+        );
+    }
+    if (res.ok) return res;
+    const text = await res.text().catch(() => "");
+    let said = text;
+    try {
+        const body: { error?: { message?: unknown } } | null = JSON.parse(text);
+        if (typeof body?.error?.message === "string") said = body.error.message;
+    } catch {
+        // Not JSON: a proxy's own page or line, shown as it came.
+    }
+    throw new Error(`Uploading ${what} was refused (${res.status}): ${said || res.statusText}`);
+}
+
 /**
  * Build an SDK client bound to a control-plane host, backed by the on-disk
  * credential store. `autoRefresh` is disabled so we never leave a dangling
@@ -515,6 +574,7 @@ export function createCloudClient(url: string): CloudClient {
         // minimum version — and it cannot do that for a caller that never
         // identified itself. Until this line, none of them did.
         headers: { "User-Agent": cliUserAgent() },
+        fetch: readTimedFetch,
         auth: {
             storage: createFileAuthStorage(url),
             persistSession: true,
@@ -608,12 +668,9 @@ export function noticeDeprecation(response: Response): void {
     warn(notice, link ? `See ${link}` : undefined);
 }
 
-/**
- * `fetch` for a token client: the global one — read at call time, so a test's
- * stand-in is used — with every answer shown to {@link noticeDeprecation}.
- */
+/** `fetch` for a token client: {@link readTimedFetch}, with every answer shown to {@link noticeDeprecation}. */
 const deprecationAwareFetch: typeof globalThis.fetch = async (input, init) => {
-    const response = await globalThis.fetch(input, init);
+    const response = await readTimedFetch(input, init);
     noticeDeprecation(response);
     return response;
 };
@@ -635,7 +692,7 @@ function tokenScopes(url: string, token: string): Promise<string[] | undefined> 
     if (!pending) {
         pending = (async () => {
             try {
-                const res = await fetch(`${url}/api/auth/scopes`, {
+                const res = await readTimedFetch(`${url}/api/auth/scopes`, {
                     headers: { Authorization: `Bearer ${token}`, "User-Agent": cliUserAgent() }
                 });
                 if (!res.ok) return undefined;
@@ -679,7 +736,7 @@ function namesAnotherProject(rawArgs: string[], projectId: string): boolean {
  */
 export async function probeToken(url: string, token: string): Promise<"accepted" | "refused" | "unknown"> {
     try {
-        const probe = await fetch(`${url}/api/auth/scopes`, {
+        const probe = await readTimedFetch(`${url}/api/auth/scopes`, {
             headers: { Authorization: `Bearer ${token}`, "User-Agent": cliUserAgent() }
         });
         if (probe.ok) return "accepted";
@@ -724,6 +781,17 @@ export interface SessionHolder {
         getSession(): { accessToken: string; expiresAt: number } | null;
         refreshSession(): Promise<{ accessToken: string }>;
     };
+}
+
+/**
+ * Whether a refresh failed without an answer about the session: offline, or a
+ * control plane that is failing. The session is still good then, and signing in
+ * again would fail the same way.
+ */
+export function refreshNotAnswered(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    if ("code" in error && error.code === "NETWORK_ERROR") return true;
+    return "status" in error && typeof error.status === "number" && (error.status >= 500 || error.status === 429);
 }
 
 /**
@@ -916,7 +984,8 @@ export async function requireSessionClient(
     if (session.expiresAt <= Date.now() + EXPIRY_BUFFER_MS) {
         try {
             await client.auth.refreshSession();
-        } catch {
+        } catch (error) {
+            if (refreshNotAnswered(error)) reportError(error, `Failed to refresh your session for ${url}`);
             fail(
                 `Your session for ${chalk.cyan(url)} has expired.`,
                 `Run ${chalk.bold("cora cloud login")} to sign in again.`,
@@ -1251,9 +1320,19 @@ export async function lookupProjectId(ref: string, client: CloudClient): Promise
     return row?.id === undefined ? undefined : String(row.id);
 }
 
-/** Like `lookupProjectId`, but exits with guidance when the ref matches nothing. */
+/**
+ * Like `lookupProjectId`, but exits with guidance when the ref matches nothing,
+ * and says what failed when the lookup did. Most commands call it before their
+ * own `try`: a control plane that answered 500 printed the two words of its
+ * status alone, and under `--json` nothing on stdout.
+ */
 export async function resolveProjectRef(ref: string, client: CloudClient): Promise<string> {
-    const id = await lookupProjectId(ref, client);
+    let id: string | undefined;
+    try {
+        id = await lookupProjectId(ref, client);
+    } catch (error) {
+        reportError(error, `Failed to look up the project ${ref}`);
+    }
     if (id === undefined) {
         fail(
             `No project with slug ${chalk.bold(ref)}.`,
@@ -1820,6 +1899,16 @@ positionals: parsed.positionals };
     } catch (err) {
         fail(err instanceof Error ? err.message : String(err), undefined, "usage");
     }
+}
+
+/**
+ * Refuse a name that is given and empty: `--project "$STAGING"`, or `projects
+ * delete "$OLD"`, with the variable unset. Read as "none given", the command
+ * went on to the linked project, which is not the one the line named.
+ */
+export function refuseEmptyName(what: string, value: string | undefined): void {
+    if (value === undefined || value.trim() !== "") return;
+    fail(`${what} is empty, which is what a variable that is not set leaves. Nothing was run.`, undefined, "usage");
 }
 
 /**

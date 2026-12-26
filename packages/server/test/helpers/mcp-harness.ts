@@ -16,7 +16,7 @@
  */
 import type { McpAppCompilerSource as McpRouteConfigAppCompiler } from "../../src/mcp/mcp-apps";
 import { Hono } from "hono";
-import type { AuthAdapter, DataDriver, TableDescriptor } from "@corabase/types";
+import { scopesBeyond, type AuthAdapter, type DataDriver, type TableDescriptor } from "@corabase/types";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { compileTables, type AnySchemaDef } from "@corabase/common";
 import { collectionsToTableDefs } from "@corabase/common/migrate";
@@ -25,6 +25,7 @@ import { createOAuthRoutes } from "../../src/mcp/oauth-routes";
 import { createMcpRoutes, createMcpWellKnownRoutes, type McpRoutesConfig } from "../../src/mcp/mcp-routes";
 import { base64UrlEncode } from "../../src/mcp/oauth-metadata";
 import { sha256Bytes } from "../../src/utils/portable-crypto";
+import { AUTHORIZATION_CODE_TTL_MS } from "../../src/mcp/oauth-store";
 import type {
     OAuthStore, OAuthClient, AuthorizationCodeRecord, RefreshTokenRecord
 } from "../../src/mcp/oauth-store";
@@ -39,6 +40,7 @@ export const JWT_SECRET = "test-secret-for-the-mcp-oauth-flow-0123456789";
 
 export function memoryStore(): OAuthStore {
     const clients = new Map<string, OAuthClient>();
+    const registeredAt = new Map<string, number>();
     const codes = new Map<string, { record: AuthorizationCodeRecord; expiresAt: number; consumed: boolean }>();
     const refresh = new Map<string, {
         record: RefreshTokenRecord; issuedAt: number; expiresAt: number; consumed: boolean; revoked: boolean;
@@ -48,10 +50,20 @@ export function memoryStore(): OAuthStore {
 
     return {
         async ensureTables() { /* nothing to create */ },
-        async registerClient(client) { clients.set(client.clientId, client); },
+        async registerClient(client) { clients.set(client.clientId, client); registeredAt.set(client.clientId, Date.now()); },
         async getClient(id) { return clients.get(id) ?? null; },
         async countClients() { return clients.size; },
+        async reclaimUnusedClients(registeredBefore) {
+            const inUse = new Set([...consents.keys()].map(key => key.slice(key.lastIndexOf(":") + 1)));
+            for (const entry of [...refresh.values(), ...codes.values()]) {
+                if (!entry.consumed && !("revoked" in entry && entry.revoked) && entry.expiresAt > Date.now()) inUse.add(entry.record.clientId);
+            }
+            const unused = [...clients.keys()].filter(id => !inUse.has(id) && (registeredAt.get(id) ?? 0) < registeredBefore.getTime());
+            for (const id of unused) clients.delete(id);
+            return unused.length;
+        },
 
+        now: async () => new Date(),
         async saveAuthorizationCode(code, record, expiresAt) {
             codes.set(code, { record, expiresAt: expiresAt.getTime(), consumed: false });
         },
@@ -59,13 +71,15 @@ export function memoryStore(): OAuthStore {
             const entry = codes.get(code);
             if (!entry || entry.consumed || entry.expiresAt < Date.now()) return null;
             entry.consumed = true;
-            return entry.record;
+            return { ...entry.record, issuedAt: new Date(entry.expiresAt - AUTHORIZATION_CODE_TTL_MS) };
         },
 
-        async saveRefreshToken(token, record, expiresAt) {
+        async saveRefreshToken(token, record, expiresAt, issuedFrom) {
+            if (issuedFrom && ("code" in issuedFrom ? !codes.has(issuedFrom.code) : refresh.get(issuedFrom.refreshToken)?.revoked !== false)) return false;
             refresh.set(token, {
                 record, issuedAt: Date.now(), expiresAt: expiresAt.getTime(), consumed: false, revoked: false
             });
+            return true;
         },
         async peekRefreshToken(token) {
             const entry = refresh.get(token);
@@ -108,6 +122,10 @@ export function memoryStore(): OAuthStore {
         },
 
         async recordConsent(uid, clientId, scope) {
+            const beyond = (record: { uid: string; clientId: string; scope: string }) => record.uid === uid && record.clientId === clientId
+                && scopesBeyond(record.scope.split(" "), scope.split(" ")).length > 0;
+            for (const [code, { record }] of codes) if (beyond(record)) codes.delete(code);
+            for (const entry of refresh.values()) if (beyond(entry.record)) entry.revoked = true;
             consents.set(`${uid}:${clientId}`, { scope, grantedAt: new Date().toISOString() });
         },
 
@@ -135,6 +153,9 @@ export function memoryStore(): OAuthStore {
         },
 
         async revokeGrant(uid, clientId) {
+            for (const [code, { record }] of codes) {
+                if (record.uid === uid && record.clientId === clientId) codes.delete(code);
+            }
             let touched = false;
             for (const entry of refresh.values()) {
                 if (entry.record.uid === uid && entry.record.clientId === clientId && !entry.revoked) {
@@ -326,6 +347,8 @@ export async function authorize(
         scope?: string; uid?: string; roles?: string[]; clientId?: string; verifier?: string;
         /** Consent with this session instead of a fresh one for `uid`/`roles`. */
         sessionToken?: string;
+        /** Where the code is sent. The harness client's own redirect when absent. */
+        redirectUri?: string;
     } = {}
 ) {
     let clientId = opts.clientId;
@@ -337,7 +360,7 @@ export async function authorize(
     const query = new URLSearchParams({
         response_type: "code",
         client_id: clientId,
-        redirect_uri: REDIRECT,
+        redirect_uri: opts.redirectUri ?? REDIRECT,
         code_challenge: challenge,
         code_challenge_method: "S256",
         resource: RESOURCE,

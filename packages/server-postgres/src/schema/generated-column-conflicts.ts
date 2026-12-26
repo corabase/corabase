@@ -28,6 +28,7 @@
  * are rows someone else read. Unit-tested in
  * `generated-column-conflicts.test.ts`.
  */
+import { withoutSpans } from "../utils/sql-lexer";
 import { atlasExcludePattern } from "./atlas-exclude";
 import { extractPlanStatements, fromAlterTable } from "./destructive-sql";
 
@@ -71,6 +72,7 @@ const ALTER_COLUMN_RE = new RegExp(
 const DROP_COLUMN_RE = new RegExp(
     String.raw`\bDROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?(${IDENT})`, "gi"
 );
+const DROP_TABLE_RE = new RegExp(String.raw`^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(${IDENT})(?:\.(${IDENT}))?`, "i");
 
 const unquote = (ident: string): string =>
     ident.startsWith("\"") ? ident.slice(1, -1) : ident;
@@ -93,7 +95,7 @@ export function parseColumnMutations(planSql: string): ColumnMutation[] {
     // retyped searched column failed every push with no hint, while
     // `db generate`, which parses a clean migration file, got it right.
     for (const raw of extractPlanStatements(planSql)) {
-        const statement = fromAlterTable(raw);
+        const statement = withoutSpans(fromAlterTable(raw), ["string"]);
         const table = TABLE_RE.exec(statement);
         if (!table) continue;
         // With both groups present the first is the schema; with one, the
@@ -118,9 +120,19 @@ export function parseColumnMutations(planSql: string): ColumnMutation[] {
     return mutations;
 }
 
+/** Every table an Atlas plan drops. */
+export function parseTableDrops(planSql: string): { schema?: string; table: string }[] {
+    return extractPlanStatements(planSql).flatMap(raw => {
+        const drop = DROP_TABLE_RE.exec(raw.trim());
+        if (!drop) return [];
+        return [drop[2] ? { schema: unquote(drop[1]), table: unquote(drop[2]) } : { table: unquote(drop[1]) }];
+    });
+}
+
 /**
  * The generated columns that block a plan: those reading a column it retypes
- * or drops.
+ * or drops. Not one the plan drops itself: Atlas puts that drop first, and
+ * Postgres runs every drop of a statement before its retypes.
  *
  * A mutation with no schema matches on table name alone. That is deliberately
  * loose — a bare `ALTER TABLE posts` resolves through `search_path` at
@@ -133,11 +145,13 @@ export function findGeneratedColumnConflicts(
     dependencies: GeneratedColumnDependency[]
 ): GeneratedColumnConflict[] {
     const conflicts = new Map<string, GeneratedColumnConflict>();
+    const onTableOf = (mutation: ColumnMutation, dependency: GeneratedColumnDependency): boolean =>
+        mutation.table === dependency.table && (mutation.schema === undefined || mutation.schema === dependency.schema);
 
     for (const dependency of dependencies) {
+        if (mutations.some(m => m.kind === "drop" && m.column === dependency.column && onTableOf(m, dependency))) continue;
         for (const mutation of mutations) {
-            if (mutation.table !== dependency.table) continue;
-            if (mutation.schema !== undefined && mutation.schema !== dependency.schema) continue;
+            if (!onTableOf(mutation, dependency)) continue;
             if (mutation.column !== dependency.dependsOn) continue;
 
             const key = `${dependency.schema}.${dependency.table}.${dependency.column}`;

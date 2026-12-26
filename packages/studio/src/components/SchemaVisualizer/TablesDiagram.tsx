@@ -139,7 +139,7 @@ function DiagramCanvas({ catalog, focusTable = null, alwaysFocus = false, highli
                 fitViewOptions={{ padding: 0.15 }}
                 minZoom={0.1}
                 maxZoom={2}
-                proOptions={{ hideAttribution: true }}
+                attributionPosition="top-left"
                 colorMode={isDark ? "dark" : "light"}
                 className="bg-surface-well"
             >
@@ -158,7 +158,8 @@ function DiagramCanvas({ catalog, focusTable = null, alwaysFocus = false, highli
                         }}
                         nodeColor={(node) => ((node.data as TableNodeData).isJunction ? (isDark ? "#3b2f6b" : "#ede9fe") : (isDark ? "#2b2d4a" : "#eef2ff"))}
                         maskColor={isDark ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.08)"}
-                        className="!bg-surface-card !border !border-hairline !shadow-sm !rounded-lg"
+                        // Above the legend, which stands in the same corner.
+                        className="!mb-14 !bg-surface-card !border !border-hairline !shadow-sm !rounded-lg"
                     />
                 )}
             </ReactFlow>
@@ -209,7 +210,8 @@ function DiagramCanvas({ catalog, focusTable = null, alwaysFocus = false, highli
             )}
 
             {!compact && (
-                <div className="absolute bottom-3 right-3 flex items-center gap-3 px-3 py-1.5 bg-surface-card rounded-lg border border-hairline shadow-sm">
+                // Beside the zoom buttons in the other corner, not over them.
+                <div className="absolute bottom-3 right-3 max-w-[calc(100%-4rem)] flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 bg-surface-card rounded-lg border border-hairline shadow-sm">
                     <div className="flex items-center gap-1.5">
                         <div className="w-5 h-0.5 bg-indigo-500 rounded"/>
                         <Typography variant="caption" color="secondary">{t("studio_tables_diagram_legend_fk")}</Typography>

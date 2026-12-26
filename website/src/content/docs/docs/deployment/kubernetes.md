@@ -98,7 +98,7 @@ failure mode is silence**, from the values you already gave it:
 - `CORABASE_ROLE` per unit — `all` on the api when there is no functions unit, so it still serves your functions
 - `CORABASE_MIGRATE_ON_BOOT=none` everywhere, because the migration Job owns the schema
 - `CORABASE_CRON_SCHEDULER=false` / `CORABASE_JOB_WORKERS=false` on the api once a worker exists
-- `TRUSTED_PROXY_HOPS` on the functions unit
+- `TRUSTED_PROXY_HOPS` on the api and the functions unit, from `ingress.trustedProxyHops`: 1 behind the ingress, unless you say how many proxies there are <span class="since-badge" data-since="0.44">Since 0.44</span>
 - `CORABASE_RATE_LIMIT_STORE=sql` as soon as a second process serves HTTP
 
 A wrong `CORABASE_ROLE` serves no HTTP while `/health` still answers, so readiness
@@ -172,9 +172,11 @@ instead, naming the value to change:
 - `ingress.enabled` with no host, or `bundle.mode=url` with no URL
 - an unrecognised `migrationJob.mode` or `sharedState.rateLimitStore`
 - no `config.adminEmail` with self-registration off — a release nobody can sign
-  in to. Set the two admin values, or `config.allowSelfRegistration=true`
-  understanding that the first person to reach the sign-up form becomes its
-  administrator
+  in to. Set the two admin values. `config.allowSelfRegistration=true` gets past
+  this refusal and not the problem: it opens sign-up, and in production nobody
+  who registers becomes an administrator
+- a `jwtSecret`, `serviceKey` or `adminPassword` that YAML read as a number.
+  Quote it, or pass it with `--set-string`
 - a `config.adminPassword` under 12 characters, or a `config.adminEmail` whose
   domain has no dot. The runtime refuses to seed either, at boot, and leaves the
   same locked-out release

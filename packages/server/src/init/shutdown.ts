@@ -1,4 +1,6 @@
 import { Server } from "http";
+import { Server as SecureServer } from "https";
+import { Server as NetServer, type Socket } from "net";
 import { RealtimeProvider } from "@corabase/types";
 import { logger } from "../utils/logger";
 import { drainBackgroundWork } from "../functions/wait-until";
@@ -14,6 +16,8 @@ interface ShutdownConfig {
     cronScheduler?: { stop(timeoutMs?: number): Promise<void> | void };
     /** Structural, for the same no-circular-imports reason as the backend below. */
     jobQueue?: { stop(timeoutMs?: number): Promise<void> };
+    /** The webhook deliveries held in memory; with a job queue there are none. */
+    webhooks?: { flush(timeoutMs?: number): Promise<boolean> };
     /** Structural, same reason. */
     rlsAudit?: { stop(): void };
     /** The expired-token sweep: its timer, and the tick it may have running. */
@@ -174,6 +178,93 @@ function cleanupReserveMs(timeoutMs: number): number {
  */
 const WORK_DRAIN_SHARE = 2 / 3;
 
+/** How long the connections open when a server stops may take to send their next request. */
+const HAND_OVER_MS = 1_000;
+
+/** How long a client may take, once the server stops, to read the rest of an answer that is written. */
+const SLOW_READER_MS = 5_000;
+
+/** The connections of each server given to {@link watchConnections}. */
+const connectionsOf = new WeakMap<NetServer, Set<Socket>>();
+
+/**
+ * Know which connections still have bytes of an answer to send when `server`
+ * stops. Node calls a connection idle from the moment its answer is handed to
+ * it, and `closeIdleConnections()` then cuts off a client that reads slowly.
+ */
+export function watchConnections(server: NetServer): void {
+    if (connectionsOf.has(server)) return;
+    const open = new Set<Socket>();
+    connectionsOf.set(server, open);
+    const add = (socket: Socket) => {
+        open.add(socket);
+        socket.once("close", () => open.delete(socket));
+    };
+    server.on("connection", add);
+    // Over TLS it is this one that holds what is still to be sent.
+    server.on("secureConnection", add);
+}
+
+/**
+ * Stop accepting connections, and call back once the open ones have ended.
+ *
+ * `http.Server.close()` also ends every idle connection in the same instant,
+ * and a proxy keeps a set of them to send the next request on. One it was
+ * writing to was reset, and a proxy does not send a POST twice: the caller got
+ * a 502 on a deploy under load. A connection refused, it tries elsewhere.
+ */
+function stopListening(server: Pick<Server, "close">, closed: () => void): void {
+    const close = server instanceof Server || server instanceof SecureServer ? NetServer.prototype.close : server.close;
+    close.call(server, closed);
+}
+
+/**
+ * Answer what the open connections still send, telling each `Connection: close`
+ * so the proxy ends it; what is open after that is idle, and safe to end here.
+ *
+ * Returns as soon as nothing is connected. In production only: elsewhere what
+ * is connected is a browser tab, and Ctrl-C should not wait for it.
+ */
+async function handOverConnections(server: Server, budgetMs: number): Promise<void> {
+    if (process.env.NODE_ENV !== "production") return;
+    server.prependListener("request", (request, response) => {
+        // HTTP/2 has no such header, and Node warns about it.
+        if (request.httpVersionMajor < 2 && !response.headersSent) response.setHeader("Connection", "close");
+    });
+    const connected = () => new Promise<number>(resolve => server.getConnections((err, count) => resolve(err ? 0 : count)));
+    for (const until = Date.now() + budgetMs; Date.now() < until && await connected() > 0;) {
+        await new Promise<void>(resolve => { setTimeout(resolve, 50); });
+    }
+}
+
+/**
+ * End every idle connection until the server has closed. One whose response
+ * finishes a moment from now — a stream just ended, a request in flight — is
+ * idle then, and would hold the server open for the whole keep-alive timeout.
+ * A connection still serving a request is never touched, and while a client is
+ * still reading an answer none is, for `slowReaderMs` at most.
+ */
+async function endIdleUntil(server: Server, closed: Promise<void>, slowReaderMs: number): Promise<void> {
+    const patientUntil = Date.now() + slowReaderMs;
+    const beingRead = () => [...connectionsOf.get(server) ?? []].some(socket => socket.writableLength > 0);
+    const endIdle = () => {
+        if (Date.now() < patientUntil && beingRead()) return;
+        server.closeIdleConnections?.();
+    };
+    endIdle();
+    const sweep = setInterval(endIdle, 100);
+    sweep.unref();
+    await closed;
+    clearInterval(sweep);
+}
+
+/** Close a server that has nothing behind it — the static runtime's — without cutting a request off. */
+export async function drainHttpServer(server: Server): Promise<void> {
+    const closed = new Promise<void>(resolve => stopListening(server, resolve));
+    await handOverConnections(server, HAND_OVER_MS);
+    await endIdleUntil(server, closed, SLOW_READER_MS);
+}
+
 export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => Promise<void> {
     /**
      * Close the email transport's pooled connections. Last, so a request still
@@ -233,6 +324,23 @@ export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => 
                 }
             };
 
+            // The last steps, once nothing in this backend can write or send:
+            // the webhook deliveries still in memory — queued by the writes
+            // above, the last request's included, and gone with the process —
+            // then the email transport.
+            const finish = async (): Promise<void> => {
+                const flushBudget = Math.min(5_000, timeLeft() ?? 5_000);
+                if (await config.webhooks?.flush(flushBudget) === false) {
+                    logger.warn(
+                        `Some webhook deliveries did not finish within ${flushBudget}ms and are being dropped. ` +
+                        "With the job queue (`jobs`) they are rows, and the next process sends them."
+                    );
+                }
+                clearTimeout(forceTimer);
+                closeEmail();
+                resolve();
+            };
+
             (async () => {
                 logger.info("Shutting down Corabase Backend...");
 
@@ -285,6 +393,14 @@ export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => 
                 await sweepStopped;
                 await historySweepStopped;
 
+                // 1b'. Stop accepting connections, and let the open ones go.
+                // Before the realtime teardown: what they still send can write.
+                const server = config.server;
+                const serverClosed = server && new Promise<void>(closed => stopListening(server, closed));
+                if (server) {
+                    await handOverConnections(server, timeoutMs > 0 ? Math.min(HAND_OVER_MS, timeoutMs / 10) : HAND_OVER_MS);
+                }
+
                 // 1c. Wait for post-response work handed to `waitUntil()`.
                 //
                 // Before the pool closes and before realtime teardown, because
@@ -318,31 +434,18 @@ export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => 
                     }
                 }
 
-                // 3. Close the HTTP server (stop accepting, drain in-flight).
+                // 3. Wait for the HTTP server to close: it stopped accepting at 1b'.
                 //
                 // Streams first: an open SSE tail is a request that is never
-                // "in flight" towards an end, and `close()` would wait on it
+                // "in flight" towards an end, and the close would wait on it
                 // until the force timer — the WebSockets get the same treatment
                 // in the realtime teardown above.
                 config.closeLongLivedResponses?.();
-                // `close()` closes the connections that are idle when it is
-                // called, and only those. A keep-alive connection whose response
-                // finishes a moment later — a stream just ended above, a request
-                // that was in flight — then holds the server open for the whole
-                // keep-alive timeout. Sweep the idle ones until it has closed;
-                // a connection still serving a request is never touched.
-                const server = config.server;
-                if (!server) {
-                    clearTimeout(forceTimer);
-                    // 4. The email transport, once nothing in this backend can send.
-                    closeEmail();
-                    resolve();
+                if (!server || !serverClosed) {
+                    await finish();
                     return;
                 }
-                const sweepIdle = setInterval(() => server.closeIdleConnections?.(), 100);
-                sweepIdle.unref();
-                server.close(() => {
-                    clearInterval(sweepIdle);
+                void endIdleUntil(server, serverClosed, Math.min(SLOW_READER_MS, (timeLeft() ?? Infinity) / 2)).then(() => {
                     logger.info("HTTP server closed");
                     // 3b. Drain `waitUntil()` again. A request still in flight
                     // at step 1c had not handed over its work yet — the
@@ -351,12 +454,7 @@ export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => 
                     // cut off by the pool closing and `exit(0)`, unwarned.
                     // Every request has finished now; what remains of the
                     // budget is what this may spend.
-                    void drainWaitUntil(Math.min(5_000, timeLeft() ?? 5_000), true).then(() => {
-                        clearTimeout(forceTimer);
-                        // 4. The email transport, once no request can send.
-                        closeEmail();
-                        resolve();
-                    });
+                    void drainWaitUntil(Math.min(5_000, timeLeft() ?? 5_000), true).then(finish);
                 });
             })();
         });

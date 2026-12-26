@@ -46,7 +46,7 @@ export const tasks = defineTable("tasks", {
         title: col.text().notNull().validate({ min: 3, max: 200 }),
         status: col.enum(["todo", "doing", "done"]).notNull().default("todo"),
         dueDate: col.date(),
-        ownerId: col.uuid().notNull().onCreateUser(),
+        ownerId: col.text().notNull().onCreateUser(), // user ids are text
         createdAt: col.timestamp({ withTimezone: true }).onCreateNow(),
         updatedAt: col.timestamp({ withTimezone: true }).onUpdateNow(),
         __order: col.text().describe("Fractional index maintained by the Kanban board")
@@ -462,8 +462,11 @@ table names sorted and joined by `_` (`posts_tags`), with columns
 **`rel.via`** reads through joins you spell out:
 `rel.via(() => orders, { steps: [{ table: "order_items", on: { from: "id", to: "product_id" } }, { table: "orders", on: { from: "order_id", to: "id" } }] })`
 (from `app/backend/schema/products.ts`). It is read-only, except a one-step
-to-one chain (written like `hasOne`) and a two-step to-many chain through one
-table (written like `manyToMany`). A chain may pass through a table the read
+to-one chain to a column other than the target's primary key (written like
+`hasOne`), and a two-step to-many chain through one declared table that holds
+the key to both ends and beside them only columns the database fills (written
+like `manyToMany`). `order_items` has a quantity, so `products.orders` is
+read-only: write the order lines. A chain may pass through a table the read
 already holds (a `via` from a table to itself): each step is aliased.
 
 **A `manyToMany` to the table itself** (tracks similar to tracks) needs
@@ -475,7 +478,9 @@ A `manyToMany` may target a view.
 `client.data.posts.include("author", "tags").find()`. A row always carries the
 foreign key (`post.authorId`) and carries `post.author` only when included. A
 write sets a to-one link by key (`{ author: "u7" }`) and a to-many link as a
-list (`{ tags: ["t1", "t2"] }`); junction columns travel as `_pivot`. In the
+list (`{ tags: ["t1", "t2"] }`); junction columns travel as `_pivot`. Adding,
+editing or removing a link is an update of the row whose relation holds it: it
+needs that row's update rules and runs its save hooks, never the target's. In the
 CMS, every to-many relation becomes a tab under the record.
 
 Refused when the schema compiles: a target that is not a table or view of the
@@ -1007,7 +1012,8 @@ Security Rules decide access. The data source is registered with
 | `pnpm dev` running | Save the file. Boot creates missing tables, columns, enum types and policies. |
 | Check after an edit | `cora verify` (`--json` names each file and fix) |
 | Regenerate without `pnpm dev` | `cora schema generate` (writes `backend/src/schema.generated.ts`), then `cora generate-sdk` |
-| What boot leaves alone (rename, narrowed type, removed column) in development | `cora db push` (`--dry-run` prints the SQL; destructive changes need `--allow-destructive`) |
+| What boot leaves alone (narrowed type, removed column) in development | `cora db push` (`--dry-run` prints the SQL; destructive changes need `--allow-destructive`) |
+| Rename a column and keep its data | Never as a plain push: it drops the column and adds a new one. Keep the SQL name (`new_name: col.text("old_name")`), or run `ALTER TABLE … RENAME COLUMN …` before you save the table file. In a generated migration, replace the `DROP COLUMN` / `ADD COLUMN` statement by the rename, then run `atlas migrate hash --dir file://drizzle/migrations` in `backend/` |
 | Production | `cora db generate` (writes `drizzle/migrations/*.sql`), review, then `cora db migrate` |
 | Relax `NOT NULL` / drop columns on a deployed backend | `cora schema reconcile` (`--drop table.column`) |
 | Schema and database disagree | `cora doctor` |

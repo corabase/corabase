@@ -6,18 +6,18 @@
 const REPO_URL = "https://github.com/corabase/corabase";
 
 interface Props {
-    /** Hidden below this breakpoint; the headers have different space. */
+    /** The display, where it depends on the width: `hidden sm:inline-flex`. */
     class?: string;
 }
 
-const { class: className = "" } = Astro.props;
+const { class: className = "inline-flex" } = Astro.props;
 ---
 
 <a
     href={REPO_URL}
     target="_blank"
     rel="noopener noreferrer"
-    class={`gh-star inline-flex items-center rounded-lg border border-tone-max/10 text-sm font-semibold text-tone-300 hover:text-tone-max hover:border-tone-max/20 hover:bg-tone-max/5 transition-colors ${className}`}
+    class={`gh-star items-center rounded-lg border border-tone-max/10 text-sm font-semibold text-tone-300 hover:text-tone-max hover:border-tone-max/20 hover:bg-tone-max/5 transition-colors ${className}`}
     aria-label="Star Corabase on GitHub"
     data-track
     id="header-github-star"

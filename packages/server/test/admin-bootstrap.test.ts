@@ -171,9 +171,16 @@ describe("POST /bootstrap", () => {
             // The anonymous row is the only user, and therefore the earliest.
             const users = [user(anonId, "2026-01-01")];
             const { repo, setUserRoles } = mockRepo(users);
-            const app = createAdminUsersRoute({ authRepo: repo });
+            // No token names this uid, so it is put there as an auth middleware
+            // ahead of the route would.
+            const app = new Hono<HonoEnv>();
+            app.use("/*", async (c, next) => {
+                c.set("user", { uid: anonId, roles: [] });
+                await next();
+            });
+            app.route("/", createAdminUsersRoute({ authRepo: repo }));
 
-            const res = await app.request("/bootstrap", { method: "POST", headers: await bearer(anonId) });
+            const res = await app.request("/bootstrap", { method: "POST" });
 
             expect(res.status).toBe(403);
             const body = await res.json() as { error: { code: string } };

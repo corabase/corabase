@@ -1,5 +1,5 @@
 ---
-sourceHash: bf04879de566ff75
+sourceHash: 14caaf0cea0278e1
 title: "Ricetta: Blog CMS"
 sidebar_label: Blog CMS
 description: Crea un CMS completo per blog con articoli, autori, categorie, rich text editing e caricamento immagini — tabelle in backend/schema, presentazione in frontend/src/cms.
@@ -11,6 +11,12 @@ Crea un backend per un blog con:
 - **Articoli** con contenuti markdown e immagini di copertina
 - **Autori** con profili
 - **Categorie** con una relazione molti-a-molti
+
+Parti da un progetto vuoto. Il template predefinito ha già le proprie tabelle `authors` e `posts`, con altre colonne:
+
+```bash
+pnpm dlx @corabase/cli init my-blog --template blank
+```
 
 ## Tabelle
 
@@ -116,7 +122,23 @@ export const articles = defineTable("articles", {
 });
 ```
 
-`rls: "inherit"` su autori e categorie adotta il `defaultRls` esportato da `backend/schema/index.ts` — nello scaffold, tutti possono leggere e gli admin possono scrivere.
+`rls: "inherit"` su autori e categorie adotta il `defaultRls` esportato da `backend/schema/index.ts`. Il template vuoto non ne esporta nessuno, quindi aggiungilo insieme alle tre tabelle:
+
+```ts no-verify
+// backend/schema/index.ts
+import type { DefaultRls } from "@corabase/server/schema";
+
+export { users } from "./users";
+export { authors } from "./authors";
+export { categories } from "./categories";
+export { articles } from "./articles";
+
+// Tutti leggono, gli admin scrivono.
+export const defaultRls: DefaultRls = [
+    { operation: "select", access: "public" },
+    { operations: ["insert", "update", "delete"], roles: ["admin"] },
+];
+```
 
 ### Chi può pubblicare
 
@@ -168,7 +190,7 @@ export const authorsCms = customizeTable<typeof authors>("authors", {
 ## Configurazione
 
 1. Salva i tre file delle tabelle in `backend/schema/` ed esportali da `backend/schema/index.ts` — una `defineTable` non esportata dall'index bloccherà l'avvio.
-2. Salva i file di personalizzazione in `frontend/src/cms/` e aggiungili a `<CorabaseCMS tableCustomizations={[articlesCms, authorsCms]}>` in `App.tsx`.
+2. Salva i file di personalizzazione in `frontend/src/cms/` e aggiungili a `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]}>` in `App.tsx`.
 3. Con `cora dev` in esecuzione, questo è tutto: il salvataggio rigenera lo schema, riavvia il backend e all'avvio vengono create le tabelle, la tabella di giunzione e le relative policy di row-level security. Al di fuori di `cora dev`, sul tuo database PostgreSQL, esegui `cora schema generate` e poi `cora db push`.
 
 Ora hai a disposizione un CMS per blog completamente funzionale con:

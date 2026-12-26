@@ -2,7 +2,8 @@ import { Pool, type PoolConfig } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { logger } from "@corabase/server";
-import { guardPoolAgainstDirtyRelease, pinSearchPath, cappedPoolMax, defaultPoolTimeouts, trackPoolDemand } from "./connection";
+import { guardPoolAgainstDirtyRelease, keepPoolThroughLostConnections, pinSearchPath, cappedPoolMax, defaultPoolTimeouts, trackPoolDemand, valueFormatsOnConnect } from "./connection";
+import { returnClientsOfTransactions } from "./transaction-clients";
 import { reportPoolError } from "./pool-disconnects";
 
 export class DatabasePoolManager {
@@ -33,6 +34,7 @@ export class DatabasePoolManager {
 
         const pool = this.getPool(databaseName);
         const db = drizzle(pool);
+        returnClientsOfTransactions(db);
         this.drizzleInstances.set(databaseName, db);
         return db;
     }
@@ -58,13 +60,15 @@ export class DatabasePoolManager {
             allowExitOnIdle: true, // Prevent idle clients from hanging the Node.js process
             // The main pool's limits: a full pool answers 503 after 10 s rather
             // than queueing forever, and a statement stops at 30 s server-side.
-            ...defaultPoolTimeouts()
+            ...defaultPoolTimeouts(),
+            onConnect: valueFormatsOnConnect(defaultPoolTimeouts().connectionTimeoutMillis)
         };
         const pool = new Pool(config);
 
         // Prevent idle client errors from crashing the Node.js process
         pool.on("error", (err) => reportPoolError(`DatabasePoolManager:${databaseName}`, err));
         guardPoolAgainstDirtyRelease(pool, `pg-pool:${databaseName}`);
+        keepPoolThroughLostConnections(pool, `pg-pool:${databaseName}`);
         trackPoolDemand(pool, config, `database "${databaseName}" pool`, 10);
 
         this.pools.set(databaseName, pool);

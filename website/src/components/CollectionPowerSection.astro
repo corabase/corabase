@@ -167,6 +167,9 @@ import ChapterRule from "./ChapterRule.astro";
             } else {
                 window.addEventListener('load', () => setTimeout(update, 100));
             }
+            // And on a return to the page: this module runs once, the diagram
+            // comes back from the client-side navigation without its lines.
+            document.addEventListener('astro:page-load', () => setTimeout(update, 100));
             window.addEventListener('resize', () => requestAnimationFrame(update));
         })();
         </script>

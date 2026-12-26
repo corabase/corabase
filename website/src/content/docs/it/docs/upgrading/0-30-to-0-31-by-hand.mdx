@@ -1,5 +1,5 @@
 ---
-sourceHash: 49a9c1ed270e0536
+sourceHash: d46ec65f104a066c
 slug: it/docs/upgrading/0-30-to-0-31-by-hand
 title: Cosa hanno modificato a mano i progetti per la 0.31
 sidebar_label: Modifiche manuali 0.31
@@ -14,7 +14,7 @@ Nove progetti esistenti sono stati migrati alla 0.31 con `corabase migrate colle
 
 ## Un progetto su una release precedente alla 0.30
 
-Applica prima le modifiche al codice di ogni guida compresa tra la tua versione e la 0.30 ([Aggiornamento](/docs/upgrading/)). Il codemod carica una cartella `config/` della 0.20–0.29 e il suo controllo SQL va a buon fine, ma non applica le modifiche al codice descritte in quelle guide. Quella che ha impattato tutti i progetti più datati è [`{ row, id }` al posto di `{ entity }`](/docs/upgrading/0-27-to-0-29/#104-row-level-callbacks-get--row-id--for--entity) nel codice admin, descritta di seguito.
+Applica prima le modifiche al codice di ogni guida compresa tra la tua versione e la 0.30 ([Aggiornamento](/docs/upgrading/)). Il codemod carica una cartella `config/` della 0.20–0.29 e il suo controllo SQL va a buon fine, ma non applica le modifiche al codice descritte in quelle guide. Quella che ha impattato tutti i progetti più datati è [`{ row, id }` al posto di `{ entity }`](/docs/upgrading/0-27-to-0-29/#104-row-level-callbacks-get--row-id--for--entity-) nel codice admin, descritta di seguito.
 
 I pacchetti della 0.31 richiedono inoltre una toolchain che un progetto vincolato a una versione precedente potrebbe non avere. Queste sono le peer dependency e gli engine dei pacchetti pubblicati:
 
@@ -60,7 +60,7 @@ Le viste personalizzate, le azioni sulle entità, i resolver di visualizzazione 
 +display: { subtitle: ({ row }) => String(row.company ?? "") },
 ```
 
-Il codemod riscrive le funzioni il cui corpo legge `entity` esclusivamente come `entity.values.x`, `entity.values` o `entity.id` (trasformandoli in `row.x`, `row`, `id`) ed elenca tutte le altre, specificando file e riga, in un unico passaggio. `formContext.entityId` corrisponde a `id`. La tabella completa delle ridenominazioni si trova nella [sezione 104 della guida 0.27 → 0.29](/docs/upgrading/0-27-to-0-29/#104-row-level-callbacks-get--row-id--for--entity).
+Il codemod riscrive le funzioni il cui corpo legge `entity` esclusivamente come `entity.values.x`, `entity.values` o `entity.id` (trasformandoli in `row.x`, `row`, `id`) ed elenca tutte le altre, specificando file e riga, in un unico passaggio. `formContext.entityId` corrisponde a `id`. La tabella completa delle ridenominazioni si trova nella [sezione 104 della guida 0.27 → 0.29](/docs/upgrading/0-27-to-0-29/#104-row-level-callbacks-get--row-id--for--entity-).
 
 ## La chiave di un `belongsTo` è una colonna e una relazione può essere rinominata
 

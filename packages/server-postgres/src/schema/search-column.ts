@@ -567,6 +567,85 @@ END
 $cora_search$;`;
     });
 
+/** A search column built from another version of its table's block, which `search.sql` refuses. */
+export interface ChangedSearchColumn {
+    table: string;
+    column: string;
+    /** What rebuilds it, before the next push. */
+    drop: string;
+}
+
+/**
+ * The search columns {@link searchStampGuards} will refuse, asked before
+ * anything is applied: the guard runs after the tables have changed.
+ */
+export async function changedSearchColumns(
+    query: (text: string) => Promise<Record<string, unknown>[]>,
+    specs: readonly SearchColumnSpec[]
+): Promise<ChangedSearchColumn[]> {
+    const changed: ChangedSearchColumn[] = [];
+    for (const spec of specs) {
+        const relation = `"${spec.schema}"."${spec.table}"`;
+        const recorded = new Map((await query(
+            "SELECT attname, col_description(attrelid, attnum) AS stamp FROM pg_attribute " +
+            `WHERE attrelid = to_regclass(${quote(relation)}) AND attnum > 0 AND NOT attisdropped`
+        )).map(row => [String(row.attname), row.stamp]));
+        for (const stamp of searchColumnStamps(spec)) {
+            const found = recorded.get(stamp.column);
+            if (typeof found !== "string" || !found.startsWith(SEARCH_STAMP_PREFIX) || found === stamp.fingerprint) continue;
+            changed.push({
+                table: `${spec.schema}.${spec.table}`,
+                column: stamp.column,
+                drop: `ALTER TABLE ${relation} DROP COLUMN "${stamp.column}";`
+            });
+        }
+    }
+    return changed;
+}
+
+/** The search columns a table that is already there lacks: `search.sql` adds them, and adding one rewrites the table. */
+export async function missingSearchColumns(
+    query: (text: string) => Promise<Record<string, unknown>[]>,
+    specs: readonly SearchColumnSpec[]
+): Promise<{ table: string; column: string }[]> {
+    const missing: { table: string; column: string }[] = [];
+    for (const spec of specs) {
+        const there = new Set((await query(
+            "SELECT attname FROM pg_attribute " +
+            `WHERE attrelid = to_regclass(${quote(`"${spec.schema}"."${spec.table}"`)}) AND attnum > 0 AND NOT attisdropped`
+        )).map(row => String(row.attname)));
+        if (there.size === 0) continue;
+        for (const { column } of searchColumnStamps(spec)) {
+            if (!there.has(column)) missing.push({ table: `${spec.schema}.${spec.table}`, column });
+        }
+    }
+    return missing;
+}
+
+/**
+ * The search indexes missing from a table that has their columns: `search.sql`
+ * builds them, and Atlas, kept from the search objects, plans nothing for them.
+ * One the database holds unusable is `unfinishedIndexesOfLiveTables`' to name.
+ */
+export async function missingSearchIndexes(
+    query: (text: string) => Promise<Record<string, unknown>[]>,
+    specs: readonly SearchColumnSpec[]
+): Promise<{ table: string; index: string; sql: string }[]> {
+    const missing: { table: string; index: string; sql: string }[] = [];
+    for (const spec of specs) {
+        const relation = `"${spec.schema}"."${spec.table}"`;
+        const there = new Set((await query(
+            `SELECT attname AS name FROM pg_attribute WHERE attrelid = to_regclass(${quote(relation)}) AND attnum > 0 AND NOT attisdropped ` +
+            `UNION ALL SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indrelid = to_regclass(${quote(relation)})`
+        )).map(row => String(row.name)));
+        for (const { column, indexName } of [spec, ...(spec.fuzzy ? [spec.fuzzy] : [])]) {
+            if (!there.has(column) || there.has(indexName)) continue;
+            missing.push({ table: `${spec.schema}.${spec.table}`, index: indexName, sql: `CREATE INDEX "${indexName}" ON ${relation} ("${column}")` });
+        }
+    }
+    return missing;
+}
+
 /**
  * The index names the spec creates.
  *

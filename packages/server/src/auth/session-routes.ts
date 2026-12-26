@@ -4,19 +4,22 @@ import { z } from "zod";
 import { randomBytes } from "crypto";
 import { ApiError } from "../api/errors";
 import { HonoEnv } from "../api/types";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { extractBearerToken } from "./bearer-token";
 import { logger } from "../utils/logger";
 import { requestClientAddress, type AuthLimiters } from "./rate-limiter";
 import { hashRefreshToken, type JwtService } from "./jwt";
 import type { AuthModuleConfig, CreateSessionAndTokens } from "./routes";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
-import { readRefreshToken, clearRefreshCookie, redactRefreshToken } from "./cookie-utils";
+import { readRefreshTokens, clearRefreshCookie, redactRefreshToken } from "./cookie-utils";
 import { isAnonymousAuthOpen, isSteadyStateRegistrationOpen } from "./registration-policy";
-import { revokeAllSessions } from "./token-revocation";
+import { cancelEmailChange, revokeAllSessions } from "./token-revocation";
 import type { resolveAuthHooks } from "./auth-hooks";
-import type { CreateUserData } from "./interfaces";
-import { EMAIL_CHANGE_TTL_MS } from "./email-change-routes";
+import { generateSecureToken, hashToken } from "./admin-user-ops";
+import type { CreateUserData, UserData } from "./interfaces";
+import { livePendingEmail } from "./email-change-routes";
+import { servedMetadata } from "./served-metadata";
+import { unansweredRefusal } from "../cron/database-away";
 
 interface SessionRoutesConfig {
     router: Hono<HonoEnv>;
@@ -51,21 +54,27 @@ interface SessionRoutesConfig {
         uid: string
     ) => Promise<AuthResponsePayload>;
     /**
-     * The `register` captcha, built by the caller so a misconfiguration fails
-     * the boot once. `/anonymous/link` is registration — it is where a guest
-     * becomes an account — so it is guarded by the same challenge as
-     * `/register`. Absent when captcha is off or `register` is not protected.
-     */
-    registerCaptcha?: MiddlewareHandler<HonoEnv>;
-    /**
      * Mail the account a verification link, in the background. Upgrading a
      * guest is registration, and registration starts the address proof.
      */
     sendVerificationMail?: (user: { id: string; email: string; displayName?: string | null }) => void;
+    /** The same for an account that never confirmed, not more than once a minute. */
+    mailConfirmationAgain: (user: UserData) => void;
+    /**
+     * What stands in front of `/register`: its captcha, and what limits the
+     * mail a confirm-first registration sends to one address. `/anonymous/link`
+     * is registration — it is where a guest becomes an account — so it is
+     * guarded by the same. Empty when neither is on.
+     */
+    registrationGuards: MiddlewareHandler<HonoEnv>[];
+    /** Mail the link that verifies an address with a token already stored. */
+    mailVerificationLink: (recipient: { email: string; displayName?: string | null }, token: string) => Promise<boolean>;
+    /** What `/register` answers when the address has to be confirmed first. */
+    answerConfirmFirst: (c: Context<HonoEnv>, startedAt: number) => Promise<Response>;
 }
 
 export function mountSessionRoutes(opts: SessionRoutesConfig): void {
-    const { router, config, jwt, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, requireLiveSession, registerCaptcha, sendVerificationMail } = opts;
+    const { router, config, jwt, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, requireLiveSession, sendVerificationMail, mailConfirmationAgain, registrationGuards, mailVerificationLink, answerConfirmFirst } = opts;
     const authRepo = config.authRepo;
 
     /**
@@ -96,24 +105,18 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
      * Read off the session's refresh tokens, which carry it from sign-in
      * through every rotation, found by the access token's `sid`. A token from
      * before `sid`, or a session whose rows say nothing, reads `"password"` —
-     * what `/me` always answered.
+     * what `/me` always answered. A database that did not answer says nothing
+     * about the session, so that is thrown.
      */
     async function sessionMethod(userCtx: { uid: string; sid?: string }): Promise<string> {
         if (!userCtx.sid) return "password";
-        const tokens = await authRepo.listRefreshTokensForUser(userCtx.uid).catch(() => []);
+        const tokens = await authRepo.listRefreshTokensForUser(userCtx.uid).catch((error: unknown) => {
+            const refusal = unansweredRefusal(error);
+            if (refusal !== undefined) throw refusal;
+            return [];
+        });
         const own = tokens.find(token => (token.sessionId ?? token.id) === userCtx.sid && token.method);
         return own?.method ?? "password";
-    }
-
-    /**
-     * The address the account is moving to, while its link is still live —
-     * so a settings screen opened later still says a change is waiting.
-     * `null` otherwise, and on a repository that cannot change addresses.
-     */
-    async function pendingEmail(uid: string): Promise<string | null> {
-        const change = await authRepo.getPendingEmailChange?.(uid).catch(() => null);
-        if (!change || Date.now() - change.sentAt.getTime() > EMAIL_CHANGE_TTL_MS) return null;
-        return change.email;
     }
 
     const logoutSchema = z.object({
@@ -127,7 +130,8 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
 
     const updateProfileSchema = z.object({
         displayName: z.string().max(255).optional(),
-        photoURL: z.string().url().max(2048).optional()
+        // Null or empty is no photo: a form field left blank, or cleared.
+        photoURL: z.union([z.literal(""), z.string().url().max(2048)]).nullable().optional()
     });
 
     const findUserSchema = z.object({
@@ -140,21 +144,23 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
     router.post("/logout", async (c) => {
         const body = await c.req.json().catch(() => ({}));
         const parsed = parseBody(logoutSchema, body);
-        const refreshToken = readRefreshToken(c, parsed, config.cookieAuth);
 
         // Whose sign-out this is: the refresh token's row says, and it is what
         // the SDK and the CMS send. Read from the bearer token alone, as it
         // was, `afterLogout` never fired for either of them.
         let signedOutUid: string | undefined;
-        if (refreshToken) {
+        let replaced = false;
+        for (const refreshToken of readRefreshTokens(c, parsed, config.cookieAuth)) {
             const tokenHash = await hashRefreshToken(refreshToken);
             // Kill the whole sign-in, not just the token that happened to be
             // presented. Rotation can leave siblings alive (a second tab, a
             // replay inside the reuse window), and deleting one row would
             // leave the others perfectly usable — a logout that does not log
-            // you out is worse than no logout at all.
-            const stored = await authRepo.findRefreshTokenByHash(tokenHash).catch(() => null);
-            signedOutUid = stored?.uid;
+            // you out is worse than no logout at all. So is one that could not
+            // read which sign-in it is: that fails, and can be tried again.
+            const stored = await authRepo.findRefreshTokenByHash(tokenHash);
+            signedOutUid ??= stored?.uid;
+            replaced ||= !stored;
             const sessionId = stored?.sessionId;
             if (sessionId && authRepo.revokeRefreshTokenSession) {
                 await authRepo.revokeRefreshTokenSession(sessionId);
@@ -163,18 +169,23 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
             }
         }
 
+        const accessToken = extractBearerToken(c.req.header("authorization"));
+        const caller = accessToken !== undefined && (replaced || (ops.afterLogout && !signedOutUid))
+            ? await jwt.verifyAccessToken(accessToken)
+            : null;
+        // A token with no row: another tab may have renewed the session while
+        // this request was on its way, and the row went with the renewal after.
+        // The access token names the session then. The answer is the same either
+        // way: it is not for whoever holds an old token to learn what it was.
+        if (replaced && caller?.sid) await authRepo.revokeRefreshTokenSession?.(caller.sid);
+
         // Always clear the cookie if in cookie mode
         clearRefreshCookie(c, config.cookieAuth);
 
         // Call afterLogout hook (fire-and-forget). The refresh token's owner,
         // or failing that the access token's.
         if (ops.afterLogout) {
-            if (!signedOutUid) {
-                const accessToken = extractBearerToken(c.req.header("authorization"));
-                if (accessToken !== undefined) {
-                    signedOutUid = (await jwt.verifyAccessToken(accessToken))?.uid;
-                }
-            }
+            signedOutUid ??= caller?.uid;
             if (signedOutUid) {
                 ops.afterLogout(signedOutUid).catch((err: unknown) => {
                     logger.error("[AuthHooks] afterLogout error", {
@@ -255,6 +266,8 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
         // insert a rotated token a moment after the delete has run and walk
         // away with a live session, and the watermark voids it on its next use.
         await revokeAllSessions(authRepo, userCtx.uid);
+        // Whoever asked for a reset link from this inbox could still follow it.
+        await authRepo.deleteAllPasswordResetTokensForUser(userCtx.uid);
         return c.json({
             success: true,
             message: "All sessions revoked successfully"
@@ -278,14 +291,18 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
 
         // The id names one token row, but the user is revoking a device — so
         // resolve it to its session and take the whole family down. Deleting
-        // the single row would leave that device holding a live sibling.
-        const owned = await authRepo.listRefreshTokensForUser(userCtx.uid).catch(() => []);
+        // the single row would leave that device holding a live sibling, so a
+        // session that cannot be read is a failure, not a row to delete.
+        const owned = await authRepo.listRefreshTokensForUser(userCtx.uid);
         const target = owned.find(t => t.id === id);
         if (target?.sessionId && authRepo.revokeRefreshTokenSession) {
             await authRepo.revokeRefreshTokenSession(target.sessionId);
         } else {
             await authRepo.deleteRefreshTokenById(id, userCtx.uid);
         }
+        // It may be the device that asked for it, and following its link needs
+        // no session. Nothing records which device asked.
+        await cancelEmailChange(authRepo, userCtx.uid);
         return c.json({
             success: true,
             message: "Session revoked successfully"
@@ -316,9 +333,9 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
                 providerId: await sessionMethod(userCtx),
                 isAnonymous: result.user.isAnonymous ?? false,
                 emailVerified: result.user.emailVerified,
-                pendingEmail: await pendingEmail(userCtx.uid),
+                pendingEmail: await livePendingEmail(authRepo, userCtx.uid),
                 roles: result.roles,
-                metadata: result.user.metadata ?? {}
+                metadata: servedMetadata(result.user, result.roles, config.usersTable?.())
             }
         });
     });
@@ -361,7 +378,7 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
 
         const updatedUser = await authRepo.updateUser(userCtx.uid, {
             displayName: displayName !== undefined ? displayName : undefined,
-            photoUrl: photoURL !== undefined ? photoURL : undefined
+            photoUrl: photoURL === undefined ? undefined : photoURL || null
         });
 
         if (!updatedUser) {
@@ -382,9 +399,9 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
                 providerId: await sessionMethod(userCtx),
                 isAnonymous: result.user.isAnonymous ?? false,
                 emailVerified: result.user.emailVerified,
-                pendingEmail: await pendingEmail(userCtx.uid),
+                pendingEmail: await livePendingEmail(authRepo, userCtx.uid),
                 roles: result.roles,
-                metadata: result.user.metadata ?? {}
+                metadata: servedMetadata(result.user, result.roles, config.usersTable?.())
             }
         });
     });
@@ -454,6 +471,44 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
     });
 
     /**
+     * Record the account a guest is becoming, for its link to make it so.
+     *
+     * Recorded and shown alike (`pendingEmail` on `/auth/me`) for an address
+     * that has an account, whose link is simply never mailed: the guest's
+     * session must not tell the two apart either. That account gets its own
+     * link again if it never confirmed, as on `/register`.
+     *
+     * What the hook put on the account besides the credentials is stored now:
+     * there is nowhere to keep it until the link, and it says nothing of the
+     * address.
+     */
+    async function requestUpgrade(guest: UserData, account: CreateUserData): Promise<void> {
+        if (!authRepo.setPendingEmailChange || !authRepo.findPendingEmailChange || !authRepo.applyPendingEmailChange) {
+            throw new ApiError(501, "NOT_SUPPORTED", "This backend's auth repository cannot upgrade a guest whose address has to be confirmed first.");
+        }
+        const email = normalizeEmail(account.email);
+        const { displayName, photoUrl, metadata, roles } = account;
+        if (roles?.length) {
+            // Given to this session now, they would be its on an address nobody has proven.
+            logger.warn("[AuthHooks] beforeUserCreate gave roles to a guest whose address is not confirmed yet. They are not written; assign them once it is.", { uid: guest.id });
+        }
+        if (displayName !== undefined || photoUrl !== undefined || metadata !== undefined) {
+            await authRepo.updateUser(guest.id, { displayName, photoUrl, metadata });
+        }
+        const token = generateSecureToken();
+        await authRepo.setPendingEmailChange(guest.id, { email, tokenHash: hashToken(token), passwordHash: account.passwordHash ?? undefined });
+
+        const existing = await authRepo.getUserByEmail(email);
+        if (existing) {
+            if (!existing.emailVerified) mailConfirmationAgain(existing);
+            return;
+        }
+        mailVerificationLink({ email, displayName: displayName ?? guest.displayName }, token).catch((err: unknown) => {
+            logger.error("Failed to send verification email", { error: err instanceof Error ? err.message : err });
+        });
+    }
+
+    /**
      * POST /auth/anonymous/link
      * Upgrade an anonymous user to a permanent account with email/password
      *
@@ -463,8 +518,13 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
      * account is getting. `/anonymous` carries neither, deliberately, because
      * apps mint guests on page load; the two in a row used to be a way to make
      * an account that passed neither.
+     *
+     * And to `requireEmailVerification`: the guest stays one until the link
+     * mailed to the address is followed (`/auth/verify-email`), and the answer
+     * is `/register`'s, the same whether or not the address has an account.
      */
-    router.post("/anonymous/link", limiters.strict, requireLiveSession, ...(registerCaptcha ? [registerCaptcha] : []), async (c) => {
+    router.post("/anonymous/link", limiters.strict, requireLiveSession, ...registrationGuards, async (c) => {
+        const startedAt = Date.now();
         // Gated on the same predicate as `/anonymous`: if anonymous auth is
         // off, any session reaching here predates the switch, and letting it
         // finish would be a second way to reach the state the switch exists to
@@ -502,9 +562,8 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
             throw ApiError.badRequest(passwordValidation.errors.join(". "), "WEAK_PASSWORD");
         }
 
-        // Check if email is already taken
-        const existingUser = await authRepo.getUserByEmail(normalizeEmail(email));
-        if (existingUser) {
+        // Check if email is already taken. Confirm-first, that is not said.
+        if (!config.requireEmailVerification && await authRepo.getUserByEmail(normalizeEmail(email))) {
             throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
         }
 
@@ -519,6 +578,13 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
         };
         if (ops.beforeUserCreate) {
             linkData = await ops.beforeUserCreate(linkData);
+        }
+
+        if (config.requireEmailVerification) {
+            // The floor starts after the app's hook, as on `/register`.
+            const judgedAt = ops.beforeUserCreate ? Date.now() : startedAt;
+            await requestUpgrade(user, linkData);
+            return answerConfirmFirst(c, judgedAt);
         }
 
         // Update user: set email, password, remove anonymous flag. The hash is

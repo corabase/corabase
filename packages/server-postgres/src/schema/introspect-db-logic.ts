@@ -16,6 +16,8 @@ import { inferColumnHints } from "./introspect-db-inference";
 import { mapPgType } from "./introspect-db-types";
 import { printCustomizationModule, type CustomizationValue } from "./introspect-db-customization";
 import { describeTables } from "./introspect-tables";
+import { isSafeIdentifier } from "./plan/diff-plan";
+import { NOT_GRANTED } from "./catalogue-columns";
 import type { CheckFactsByTable } from "./introspect-db-constraints";
 import type { TableClassification } from "./introspect-db-structure";
 import {
@@ -32,10 +34,14 @@ import {
 
 export interface TableRow {
     table_name: string;
+    /** Which table of that name it is: one dropped and made again has another. Absent when the caller did not read it. */
+    oid?: string;
     /** True for the parent of a partitioned table (`relkind = 'p'`). */
     is_partitioned?: boolean;
     /** Whether row-level security is on (`relrowsecurity`). Absent when the caller did not read it. */
     rls_enabled?: boolean;
+    /** `false` when this login holds no privilege on the table: another application's. Absent when not read. */
+    accessible?: boolean;
 }
 
 export interface TableColumn {
@@ -90,8 +96,16 @@ export interface ForeignKeyRow {
     ordinal?: number;
     /** `"CASCADE"`, `"RESTRICT"`, `"SET NULL"`, `"SET DEFAULT"`, `"NO ACTION"`. */
     delete_rule?: string;
+    /** The `ON UPDATE`, spelled as `delete_rule`. Absent from rows read before this was asked. */
+    update_rule?: string;
     /** The schema the referenced table is in. Absent from rows read before this was asked. */
     foreign_schema?: string;
+}
+
+/** A column `cora.set_updated_at` stamps, by the argument of its trigger. */
+export interface StampedColumnRow {
+    table_name: string;
+    column_name: string;
 }
 
 /** A plain index: columns only, no expression, as `defineTable`'s `indexes` can declare it. */
@@ -110,6 +124,13 @@ export interface IndexDefinitionRow {
     include_names?: string[] | null;
     /** Per key, whether it sorts descending. */
     descending: boolean[] | null;
+    /**
+     * Whether every key is compared and ordered the default way: the default
+     * operator class of its type, its column's own collation, NULLs last (first
+     * where it descends), and the index is valid. Absent from rows read before
+     * this was asked.
+     */
+    plain?: boolean;
     /** The WHERE of a partial index, or null. */
     predicate: string | null;
     /** `pg_get_indexdef`, for the report when it cannot be declared. */
@@ -124,6 +145,22 @@ export interface DatabaseObjectRow {
     table_name?: string | null;
     /** The SQL that recreates it, when Postgres can print it. */
     definition?: string | null;
+}
+
+/**
+ * A rule or a setting of a table that its definition has no word for. A
+ * `unique` or an `exclude` stays in the database when `cora db push` runs; the
+ * others the push takes away or changes, because Atlas makes the table match
+ * the files.
+ */
+export interface TableDetailRow {
+    kind: "unique" | "unique index" | "exclude" | "foreign key" | "identity" | "collation" | "domain" | "partitioned" | "inheritance"
+        | "unlogged" | "virtual" | "not valid" | "foreign table" | "not ours";
+    table_name: string;
+    /** The constraint, the index, or the column. */
+    name: string;
+    /** As Postgres prints it: the constraint, the index's statement, the collation, the domain, the partition key. */
+    definition: string | null;
 }
 
 /** A unique constraint or unique index, as an ordered column list. */
@@ -212,12 +249,19 @@ export interface SchemaMetadata {
     indexDefinitions?: IndexDefinitionRow[];
     /** Functions, triggers and extensions: what a table definition does not carry, for the report. */
     objects?: DatabaseObjectRow[];
+    /** Constraints and column settings no table definition states, for the report. */
+    details?: TableDetailRow[];
     /**
      * The comments of the `.rollup()` functions in `cora` (`cora:rollup:{…}`),
      * so a rollup column introspects as the rollup rather than as a plain
      * column beside a trigger. Absent when not read.
      */
     rollups?: string[];
+    /**
+     * The columns a trigger of `cora.set_updated_at` stamps on every update:
+     * `.onUpdateNow()`, whatever the column is called. Absent when not read.
+     */
+    stampedOnUpdate?: StampedColumnRow[];
     /**
      * Row counts for the tables that needed one, capped — see `countRowsUpTo`.
      * Absent for every table introspection never had a reason to count.
@@ -227,6 +271,8 @@ export interface SchemaMetadata {
 
 export interface TableMeta {
     name: string;
+    /** See {@link TableRow.oid}. */
+    oid?: string;
     columns: TableColumn[];
     pks: string[];
     fks: ForeignKeyRow[];
@@ -281,6 +327,7 @@ export function buildTablesMap(
     for (const t of tables) {
         tablesMap.set(t.table_name, {
             name: t.table_name,
+            ...(t.oid === undefined ? {} : { oid: t.oid }),
             columns: columns.filter((c) => c.table_name === t.table_name),
             pks: pks.filter((pk) => pk.table_name === t.table_name).map((pk) => pk.column_name),
             fks: fks.filter((fk) => fk.table_name === t.table_name)
@@ -596,7 +643,7 @@ export interface SchemaGenerationInput {
      * the import path from a `frontend/src/cms/<table>.tsx` to the table's
      * schema module. Absent, no customization is written.
      */
-    cms?: { tableImport: (table: string) => string };
+    cms?: { tableImport: (file: string) => string };
     /** `schema introspect --from supabase`: see `DescribeTablesOptions.from`. */
     from?: "supabase";
     /** Where the builders are imported from. `@corabase/server/schema` when omitted. */
@@ -610,6 +657,11 @@ export interface SchemaGenerationInput {
  */
 export interface GeneratedTable {
     table: string;
+    /**
+     * The name of its files, without the extension: the table's own, unless
+     * another table has it (see {@link tableModuleNames}).
+     */
+    file: string;
     /** What `backend/schema/<table>.ts` exports, and `index.ts` re-exports. */
     identifier: string;
     /** `backend/schema/<table>.ts`. */
@@ -631,8 +683,40 @@ export interface SchemaGeneration {
     failed: { table: string; reason: string }[];
     /** The generated tables whose row-level security is off: the first push switches it on. */
     rlsOff: string[];
+    /** Tables with row-level security on that keep their own policies and get no others (`defaultPolicies: false`). */
+    ownPolicies: string[];
     /** What the files do not carry, each with why and the SQL that recreates it (`describeTables`). */
     leftBehind: LeftBehind[];
+}
+
+/**
+ * The file and the export each table is written as: its own name, and the
+ * camelCase of it. `index.ts` lists the tables, two names that differ only in
+ * case are one file on macOS and Windows, and `user_profile` and `userProfile`
+ * are one export; the later of two such tables gets a name of its own, where it
+ * used to replace the earlier one's file without a word.
+ */
+export function tableModuleNames(slugs: readonly string[]): Map<string, { file: string; identifier: string }> {
+    const files = new Set(["index", ...slugs.map(slug => slug.toLowerCase())]);
+    const identifiers = new Set(slugs.map(tableIdentifier));
+    const given = { files: new Set(["index"]), identifiers: new Set<string>() };
+    const free = (base: string, reserved: ReadonlySet<string>, fold: (name: string) => string): string => {
+        for (let n = 2; ; n++) if (!reserved.has(fold(`${base}${n}`))) return `${base}${n}`;
+    };
+    const out = new Map<string, { file: string; identifier: string }>();
+    for (const slug of slugs) {
+        const lower = slug.toLowerCase();
+        const file = !given.files.has(lower) ? slug
+            : lower === "index" && !files.has("index_table") ? "index_table" : free(`${slug}_`, files, name => name.toLowerCase());
+        const natural = tableIdentifier(slug);
+        const identifier = !given.identifiers.has(natural) ? natural : free(natural, identifiers, name => name);
+        given.files.add(file.toLowerCase());
+        given.identifiers.add(identifier);
+        files.add(file.toLowerCase());
+        identifiers.add(identifier);
+        out.set(slug, { file, identifier });
+    }
+    return out;
 }
 
 /** The column types a declared key may not have (`defineTable` refuses them). */
@@ -793,11 +877,13 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
         : identifyJoinTables(tablesMap);
     // A table with no primary key cannot be declared: a row is addressed by
     // its key in every URL, filter and foreign key.
-    const keyless = [...tablesMap.values()].filter(meta => meta.pks.length === 0 && !joinTables.has(meta.name) && !(input.leaveOut?.has(meta.name) ?? false));
+    const inaccessible = metadata.tables.filter(row => row.accessible === false && !joinTables.has(row.table_name) && !(input.leaveOut?.has(row.table_name) ?? false)).map(row => row.table_name);
+    const unsayable = [...tablesMap.keys()].filter(name => !isSafeIdentifier(name) && !inaccessible.includes(name) && !(input.leaveOut?.has(name) ?? false));
+    const keyless = [...tablesMap.values()].filter(meta => meta.pks.length === 0 && !unsayable.includes(meta.name) && !inaccessible.includes(meta.name) && !joinTables.has(meta.name) && !(input.leaveOut?.has(meta.name) ?? false));
     const describe = (leaveOut: ReadonlySet<string>) => describeTables(metadata, {
         purpose: "generate",
         joinTables,
-        leaveOut: new Set([...(input.leaveOut ?? []), ...keyless.map(meta => meta.name), ...leaveOut]),
+        leaveOut: new Set([...(input.leaveOut ?? []), ...inaccessible, ...unsayable, ...keyless.map(meta => meta.name), ...leaveOut]),
         checkFacts: input.checkFacts,
         ...(input.from ? { from: input.from } : {})
     });
@@ -814,14 +900,19 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
     }
     const described = describe(new Set(unkeyable.keys()));
     const bySlug = new Map(described.tables.map(table => [table.slug, table]));
+    const moduleNames = tableModuleNames(described.tables.map(table => table.slug));
+    const moduleOf = (slug: string) => moduleNames.get(slug) ?? { file: slug, identifier: tableIdentifier(slug) };
     const resolveTarget = (target: { name?: string; slug: string }) => {
         const found = bySlug.get(target.slug);
-        return { identifier: tableIdentifier(target.slug), importPath: `./${target.slug}`, ...(found ? { table: found.table, kind: found.kind } : {}) };
+        const { file, identifier } = moduleOf(target.slug);
+        return { identifier, importPath: `./${file}`, ...(found ? { table: found.table, kind: found.kind } : {}) };
     };
 
     const out: SchemaGeneration = {
         tables: [],
         failed: [
+            ...inaccessible.map(table => ({ table, reason: NOT_GRANTED })),
+            ...unsayable.map(table => ({ table, reason: "the server does not run statements on a table with such a name. Rename it to letters, digits, spaces, `_`, `$` and `-`, and introspect again." })),
             ...keyless.map(meta => ({
                 table: meta.name,
                 reason: "it has no primary key, and a table is declared with the column (or columns) that identify a row. Add one (`ALTER TABLE … ADD PRIMARY KEY (…)`) and introspect again."
@@ -829,6 +920,7 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
             ...[...unkeyable].map(([table, reason]) => ({ table, reason }))
         ],
         rlsOff: [],
+        ownPolicies: [],
         leftBehind: described.leftBehind
     };
     for (const descriptor of described.tables) {
@@ -852,15 +944,20 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
         const read: TableDescriptor = { ...descriptor, columns };
         const table = input.adjust ? input.adjust(read) : read;
 
+        const { file, identifier } = moduleOf(descriptor.slug);
+        if (file !== descriptor.slug) {
+            remarks.unshift(`in ${file}.ts, because ${descriptor.slug.toLowerCase() === "index" ? "index.ts lists the tables" : "another table's file has the name"}.`);
+        }
         let schemaModule: string;
         try {
-            schemaModule = printTableModule(table, { resolveTarget, ...(input.specifier ? { specifier: input.specifier } : {}) });
+            schemaModule = printTableModule(table, { resolveTarget, identifier, ...(input.specifier ? { specifier: input.specifier } : {}) });
         } catch (error) {
             out.failed.push({ table: descriptor.table, reason: error instanceof Error ? error.message : String(error) });
             continue;
         }
         const row = metadata.tables.find(candidate => candidate.table_name === descriptor.table);
         if (row?.rls_enabled === false) out.rlsOff.push(descriptor.table);
+        else if (!descriptor.rls.defaultPolicies) out.ownPolicies.push(descriptor.table);
         const classification = input.classifications?.get(descriptor.table);
         const header = [
             ...(classification && classification.role !== "entity"
@@ -875,7 +972,6 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
             schemaModule = `${schemaModule.slice(0, split)}\n\n${commentLines(header)}${schemaModule.slice(split + 1)}`;
         }
 
-        const identifier = tableIdentifier(descriptor.slug);
         let customization: string | undefined;
         if (input.cms) {
             const options = customizationOf(table, meta, input, enumMap, fieldHints);
@@ -883,13 +979,13 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
                 customization = printCustomizationModule({
                     slug: descriptor.slug,
                     tableIdentifier: identifier,
-                    tableImport: input.cms.tableImport(descriptor.table),
+                    tableImport: input.cms.tableImport(file),
                     options: options.options,
                     comments: options.comments
                 });
             }
         }
-        out.tables.push({ table: descriptor.table, identifier, schemaModule, notes, remarks, ...(customization ? { customization } : {}) });
+        out.tables.push({ table: descriptor.table, file, identifier, schemaModule, notes, remarks, ...(customization ? { customization } : {}) });
     }
     return out;
 }
@@ -919,6 +1015,26 @@ export function describeRlsOffTables(tableNames: readonly string[]): string | un
         `${[...tableNames].sort().join(", ")}.\n` +
         "The first `cora dev` switches it on (so does `cora db push`): from then on the server and admins reach " +
         "their rows, and anyone else what each table's `rls` grants.";
+}
+
+/**
+ * What a table that keeps only its own policies shows the admin panel, for the
+ * introspection to say once, or `undefined` when there is none. A policy that
+ * reads a setting of the old application's (`app.tenant_id`) lets nobody in
+ * here, and the panel then shows an empty table where the database has rows.
+ */
+export function describeOwnPolicyTables(tableNames: readonly string[]): string | undefined {
+    if (tableNames.length === 0) return undefined;
+    return `${tableNames.length} table(s) keep their own policies and get no others: ${[...tableNames].sort().join(", ")}.\n` +
+        "Admins, the service key and `corabase.dataAsAdmin` read and write the rows those policies let them, which can be none.\n" +
+        "Take `defaultPolicies: false` out of a table's file to let them reach every row of it.";
+}
+
+/** Says the other schemas that hold tables, or `undefined` when there is none: a run reads one. */
+export function describeOtherSchemas(read: string, others: readonly { schema: string; tables: number }[]): string | undefined {
+    if (others.length === 0) return undefined;
+    return `Only the schema "${read}" was read. ${others.map(({ schema, tables }) => `"${schema}" has ${tables} table(s)`).join(", ")}: ` +
+        "run again with --schema <name> for each to be served.";
 }
 
 /**
@@ -1021,5 +1137,5 @@ export function generateAuthTableModule(metadata: SchemaMetadata, options: { spe
     ];
     const split = schemaModule.indexOf("\n\nexport const ");
     schemaModule = `${schemaModule.slice(0, split)}\n\n${commentLines(header)}${schemaModule.slice(split + 1)}`;
-    return { table, identifier: tableIdentifier(defaults.descriptor.slug), schemaModule, notes: [], remarks: notes };
+    return { table, file: table, identifier: tableIdentifier(defaults.descriptor.slug), schemaModule, notes: [], remarks: notes };
 }

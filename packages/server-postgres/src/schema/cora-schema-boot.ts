@@ -1,3 +1,4 @@
+import { logger } from "@corabase/server";
 import { AUTH_SCHEMA_VERSION } from "../auth/schema-version";
 import { assertCoraRequestRoleReachable } from "../security/legacy-roles";
 import type { RawSqlRunner } from "../security/rls-enforcement";
@@ -5,6 +6,7 @@ import type { RlsSettings } from "../security/rls-settings";
 import {
     assertLegacySchemaMovable,
     CoraSchemaConflictError,
+    FOREIGN_SCHEMA_NOTICE,
     LegacySchemaNotMovedError,
     moveLegacySchema,
     readCoraSchemaState,
@@ -35,7 +37,7 @@ export async function onOneConnection<T>(client: unknown, fn: (session: RawSqlRu
  * database: move a pre-0.40 one from `rebase` to `cora`, before anything else
  * reads either schema. A process that may not change the database refuses a
  * database that still has to move; a database holding both schemas is refused
- * either way. Before the rename, the request role the moved database will need
+ * either way. A `rebase` that is another application's is neither. Before the rename, the request role the moved database will need
  * is checked to be reachable, so a refusal changes nothing.
  *
  * Also, for now: a database an unreleased build left with its tables in a
@@ -53,6 +55,8 @@ export async function prepareCoraSchema(
             await moveTablesBackToCora(session);
             return;
         }
+        // Said while `cora` is still to be made: from then on it is settled.
+        if (facts.state === "fresh" && facts.foreign) logger.warn(FOREIGN_SCHEMA_NOTICE);
         if (facts.state !== "legacy") return;
         if (!options.provision) throw new LegacySchemaNotMovedError();
         await assertLegacySchemaMovable(session);

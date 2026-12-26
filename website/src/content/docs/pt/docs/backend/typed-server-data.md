@@ -1,5 +1,5 @@
 ---
-sourceHash: fa8fff56493a8ab9
+sourceHash: 9cc4edd8314e7122
 title: Dados tipados no lado do servidor
 sidebar_label: Dados tipados no lado do servidor
 description: "Registre o tipo Database gerado uma vez, e context.data, corabase.dataAsAdmin e o corabase que uma função ou cron recebe serão tipados a partir dele: linhas, filtros, ordenações, includes e entradas de escrita."
@@ -164,6 +164,7 @@ sobre o registro. Use isso para tipar um único arquivo ou para experimentar dad
 de registrar:
 
 ```ts
+import { defineFunction } from "@corabase/server/functions";
 import type { Database } from "../../generated/sdk/database.types";
 
 export default defineFunction<Database>((app, { corabase }) => {

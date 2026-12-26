@@ -54,6 +54,74 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+describe("a build that does not compile", () => {
+    // It said "the bundle was not written", having deleted the one before it:
+    // `cora start` had nothing left to start.
+    it("leaves the last build that did, and says so", async () => {
+        const { outDir } = await build();
+        const files = () => fs.readdirSync(outDir, { recursive: true }).sort();
+        const before = files();
+        const good = fs.readFileSync(path.join(scratch, "backend/functions/greet.ts"), "utf8");
+        write("backend/functions/greet.ts", `const broken: number = "x";\n${good}`);
+        write("backend/functions/added.ts", "export default { fetch: () => undefined, routes: [] };\n");
+
+        await expect(build()).rejects.toThrow("the bundle was not written, and dist-bundle/ still holds the last build that compiled.");
+        expect(files()).toEqual(before);
+
+        write("backend/functions/greet.ts", good);
+        await build();
+        expect(files()).toContain("backend/functions/added.js");
+        expect(fs.existsSync(path.join(scratch, ".corabase/previous-bundle"))).toBe(false);
+    });
+
+    it("leaves it too when it is refused after it compiled", async () => {
+        const { outDir } = await build();
+        const before = fs.readFileSync(path.join(outDir, "manifest.json"), "utf8");
+        const bucket = (key: string) => ({ kind: "bucket" as const, key, engine: "s3", transport: "server" as const, options: {} });
+        await expect(buildBundle({
+            projectRoot: scratch, appName: "backend", app: { type: "backend", runtime: "managed" }, runtimeRange: "^1", vendor: false,
+            resources: { version: 1, resources: [bucket("a-b"), bucket("a_b")] }
+        })).rejects.toThrow("both map to the environment variable");
+        expect(fs.readFileSync(path.join(outDir, "manifest.json"), "utf8")).toBe(before);
+    });
+
+    // The next build deleted what the killed one had set aside.
+    it("leaves it after a build that was killed, and the next one fails", async () => {
+        const { outDir } = await build();
+        fs.mkdirSync(path.join(scratch, ".corabase/previous-bundle"), { recursive: true });
+        fs.renameSync(outDir, path.join(scratch, ".corabase/previous-bundle/dist-bundle"));
+        fs.mkdirSync(path.join(outDir, "backend"), { recursive: true });
+        write("backend/functions/greet.ts", "export const n: number = \"x\";\n");
+
+        await expect(build()).rejects.toThrow("still holds the last build that compiled");
+        expect(fs.existsSync(path.join(outDir, "manifest.json"))).toBe(true);
+    });
+
+    it.each(["SIGINT", "SIGTERM"] as const)("puts it back when %s ends it while it compiles", async (signal) => {
+        const { outDir } = await build();
+        const tsc = path.join(scratch, "node_modules/.bin/tsc");
+        fs.rmSync(tsc);
+        fs.writeFileSync(tsc, "#!/bin/sh\ntouch dist-bundle/half\nexec sleep 60\n", { mode: 0o755 });
+        const ended = vi.spyOn(process, "kill").mockReturnValue(true);
+        const others = process.rawListeners(signal);
+
+        const running = build().catch((error: unknown) => error);
+        await vi.waitFor(() => expect(fs.existsSync(path.join(outDir, "half"))).toBe(true), { timeout: 10_000 });
+        // The last one added: execa has its own, for the child.
+        process.rawListeners(signal).filter(listener => !others.includes(listener)).at(-1)?.(signal);
+        expect(ended).toHaveBeenCalledWith(process.pid, signal);
+        expect(fs.existsSync(path.join(outDir, "manifest.json"))).toBe(true);
+        expect(fs.existsSync(path.join(outDir, "half"))).toBe(false);
+        await running;
+        expect(process.rawListeners(signal)).toEqual(others);
+    });
+
+    it("does not speak of a build there never was", async () => {
+        write("backend/functions/greet.ts", "export const n: number = \"x\";\n");
+        await expect(build()).rejects.toThrow("the bundle was not written.");
+    });
+});
+
 describe("a JSON file a function imports", () => {
     it("is written next to the function, and the function loads under plain Node", async () => {
         const { outDir } = await build();

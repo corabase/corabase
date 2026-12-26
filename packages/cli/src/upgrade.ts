@@ -34,6 +34,10 @@ import { isDeepStrictEqual } from "util";
 import { getPMCommands } from "./utils/package-manager";
 import { upgradeUiTablePreferences } from "@corabase/types";
 import { rewriteRowNamesInProse, rewriteRowNamesInSource, type TsMorph } from "./codemod/row-names";
+import { rewriteRemovedMembers } from "./codemod/removed-members";
+import { rewriteRemovedExports, rewriteRemovedNamesInProse } from "./codemod/removed-names";
+import { findChangedCalls } from "./codemod/changed-calls";
+import { rewriteSlotWrappers } from "./codemod/slot-wrappers";
 import { rewriteSlotsInProse, rewriteSlotsInSource } from "./codemod/slots";
 
 /** The dependency blocks a pin is moved in. `peerDependencies` is not one. */
@@ -1288,6 +1292,12 @@ function firstLine(text: string): string {
 }
 
 /**
+ * The version of a pin: `0.38.1` for `^0.38.1`, and for
+ * `@rebasepro/server@^0.38.1`, as a pin from before the rename is reported.
+ */
+export const pinnedVersion = (pin: string): string => pin.replace(/^@[^@]+@/, "").replace(/^[\^~]/, "");
+
+/**
  * Whether moving from `from` to `to` goes backwards — the note the summary
  * prints, and what `cora upgrade` refuses without `--allow-downgrade`.
  *
@@ -1301,8 +1311,8 @@ function firstLine(text: string): string {
  * build, is the only thing that knows.
  */
 export function isDowngrade(from: string, to: string): boolean {
-    const a = SEMVER.exec(from.replace(/^[\^~]/, ""));
-    const b = SEMVER.exec(to.replace(/^[\^~]/, ""));
+    const a = SEMVER.exec(pinnedVersion(from));
+    const b = SEMVER.exec(pinnedVersion(to));
     if (!a || !b) return false;
     for (let i = 1; i <= 3; i++) {
         const diff = Number(a[i]) - Number(b[i]);
@@ -1346,7 +1356,7 @@ export function isDowngrade(from: string, to: string): boolean {
 export function prereleaseChannel(versions: readonly string[]): string | null {
     const channels = new Set<string>();
     for (const version of versions) {
-        const prerelease = SEMVER.exec(version.replace(/^[\^~]/, ""))?.[4];
+        const prerelease = SEMVER.exec(pinnedVersion(version))?.[4];
         const channel = prerelease?.split(".")[0];
         if (channel && /^[A-Za-z][0-9A-Za-z-]*$/.test(channel)) channels.add(channel);
     }
@@ -1538,42 +1548,97 @@ export function findLegacyCliCommands(projectRoot: string, git: GitRunner = runG
     return found.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
 }
 
-/** A compose file that tags the runtime image with the pre-rename variable, as {@link findLegacyRuntimeVersionPins} reports it. */
-export interface LegacyRuntimeVersionPin {
+/** `cora api … --field`, `cora functions invoke … --raw-field`, the CLI run by its command or its package. */
+const TYPED_FIELD_COMMAND = /(?:(?<![\w/.-])(?:cora|corabase|rebase)|@(?:corabase|rebasepro)\/cli(?:@[\w.-]+)?)\s(?:.*\s)?(?:api|functions\s+invoke)\s.*--(?:raw-)?field\b/;
+const SHELL_SCRIPT = /(?:\.(?:sh|bash|zsh)|^(?:Makefile|makefile|GNUmakefile|[Jj]ustfile))$/;
+
+/**
+ * The command lines that pass `--field` or `--raw-field`, whose meanings 0.44
+ * swapped: a `package.json` script, a CI step, a Dockerfile, a shell script, a
+ * Makefile. Reported by the line the command starts on, never rewritten: once
+ * written the new way, such a line looks the same as before.
+ */
+export function findSwappedFieldFlags(projectRoot: string, git: GitRunner = runGit): NameLeftoverInFile[] {
+    const found: NameLeftoverInFile[] = [];
+    walkProjectSource(projectRoot, git, (full, name, dir) => {
+        if (name !== "package.json" && !isCiDefinition(name, dir) && !DOCKERFILE.test(name) && !SHELL_SCRIPT.test(name)) return;
+        let text: string;
+        try {
+            text = fs.readFileSync(full, "utf8");
+        } catch {
+            return;
+        }
+        let command = "";
+        let start = 0;
+        text.split(/\r?\n/).forEach((content, index) => {
+            if (command === "") start = index + 1;
+            command += content.replace(/\\$/, " ");
+            if (content.endsWith("\\")) return;
+            if (TYPED_FIELD_COMMAND.test(command) && !/^\s*#/.test(command)) {
+                found.push({
+                    file: relativeTo(projectRoot, full),
+                    line: start,
+                    message: "`--field` is typed now and `--raw-field` sends a string: swap the two names in this command. `-F` and `-f` are as they were (upgrade guide, section 208)."
+                });
+            }
+            command = "";
+        });
+    });
+    return found;
+}
+
+/**
+ * The places that meet what 0.44 answers differently under the same name: the
+ * calls ({@link findChangedCalls}) and the command lines
+ * ({@link findSwappedFieldFlags}). Nothing in the project says whether one was
+ * seen to already, so this is asked once, on the move to that release.
+ */
+export async function findChangedBehaviour(projectRoot: string, git: GitRunner = runGit, drafts: SourceDrafts = new Map()): Promise<NameLeftoverInFile[]> {
+    const { source } = readProjectSource(projectRoot, git, drafts);
+    const calls = findChangedCalls(source, await import("ts-morph"));
+    return [
+        ...[...calls].flatMap(([file, found]) => found.map(leftover => ({ file, ...leftover }))),
+        ...findSwappedFieldFlags(projectRoot, git)
+    ];
+}
+
+/** A compose file that takes the runtime image's tag from a variable, as {@link findRuntimeVersionPins} reports it. */
+export interface RuntimeVersionPin {
     /** Relative to the project root, POSIX separators. */
     file: string;
     /** 1-based: the first line that reads the variable. */
     line: number;
-    variable: "REBASE_VERSION";
+    variable: "REBASE_VERSION" | "CORABASE_VERSION";
     /** What the project's `.env` sets it to, or null when it sets nothing. */
     value: string | null;
 }
 
 const COMPOSE_FILE = /^(?:docker-)?compose[\w.-]*\.ya?ml$/;
-const LEGACY_RUNTIME_VERSION = /\$\{?REBASE_VERSION(?![A-Za-z0-9_])/;
+const RUNTIME_VERSION = /\$\{?(REBASE_VERSION|CORABASE_VERSION)(?![A-Za-z0-9_])/;
 
 /**
- * The compose files that read the runtime image's tag from `REBASE_VERSION`,
- * the name every scaffold before 0.39 wrote (`image:
- * rebasepro/server:${REBASE_VERSION:-latest}`, `.env` holding
- * `REBASE_VERSION=0.38.1`). Reported, never rewritten.
+ * The compose files whose runtime image stays behind when `target` is
+ * installed: the tag comes from a variable, `.env` holds its value, and the
+ * upgrade moves the packages and not that value. Reported, never rewritten:
+ * which release the self-hosted runtime runs is the project's decision, so
+ * this says where it is set and what to change.
  *
- * The upgrade moves the image's repository and the packages, not that pin, so
- * the self-hosted runtime stays on the old release; and the docs and new
- * scaffolds say `CORABASE_VERSION`, which compose's interpolation does not
- * alias — a reader who changes it changes nothing. Which release the runtime
- * runs is the project's decision, so this says where it is set and what to
- * change rather than changing it.
+ * `CORABASE_VERSION` is what a scaffold writes, `.env` pinned to the release it
+ * was made with; it is reported when that release is older than `target`.
+ * `REBASE_VERSION`, from the scaffolds before 0.39, is reported whatever it
+ * holds: compose does not read one name for the other, so a reader who follows
+ * the docs and changes `CORABASE_VERSION` changes nothing.
  */
-export function findLegacyRuntimeVersionPins(projectRoot: string, git: GitRunner = runGit): LegacyRuntimeVersionPin[] {
-    let value: string | null = null;
+export function findRuntimeVersionPins(projectRoot: string, target: string, git: GitRunner = runGit): RuntimeVersionPin[] {
+    let env = "";
     try {
-        const env = fs.readFileSync(path.join(projectRoot, ".env"), "utf8");
-        value = /^[ \t]*(?:export[ \t]+)?REBASE_VERSION[ \t]*=[ \t]*["']?([^"'\s#]+)/m.exec(env)?.[1] ?? null;
+        env = fs.readFileSync(path.join(projectRoot, ".env"), "utf8");
     } catch {
         // No .env: compose falls back to the file's own default.
     }
-    const found: LegacyRuntimeVersionPin[] = [];
+    const valueOf = (variable: RuntimeVersionPin["variable"]): string | null =>
+        new RegExp(`^[ \\t]*(?:export[ \\t]+)?${variable}[ \\t]*=[ \\t]*["']?([^"'\\s#]+)`, "m").exec(env)?.[1] ?? null;
+    const found: RuntimeVersionPin[] = [];
     walkProjectSource(projectRoot, git, (full, name) => {
         if (!COMPOSE_FILE.test(name)) return;
         let text: string;
@@ -1582,9 +1647,14 @@ export function findLegacyRuntimeVersionPins(projectRoot: string, git: GitRunner
         } catch {
             return;
         }
-        const index = text.split(/\r?\n/).findIndex(line => LEGACY_RUNTIME_VERSION.test(line) && !/^\s*#/.test(line));
+        const lines = text.split(/\r?\n/);
+        const index = lines.findIndex(line => RUNTIME_VERSION.test(line) && !/^\s*#/.test(line));
         if (index === -1) return;
-        found.push({ file: relativeTo(projectRoot, full), line: index + 1, variable: "REBASE_VERSION", value });
+        const variable = RUNTIME_VERSION.exec(lines[index])?.[1] === "REBASE_VERSION" ? "REBASE_VERSION" : "CORABASE_VERSION";
+        const value = valueOf(variable);
+        // `latest`, a digest or a tag of the project's own says no release to compare.
+        if (variable === "CORABASE_VERSION" && !(value && /^\d+\.\d+\.\d+/.test(value) && isDowngrade(target, value))) return;
+        found.push({ file: relativeTo(projectRoot, full), line: index + 1, variable, value });
     });
     return found.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
@@ -1608,15 +1678,16 @@ const RUNTIME_IMAGE_FILE = /^(?:(?:docker-)?compose[\w.-]*\.ya?ml|Dockerfile[\w.
 
 /**
  * The Docker Hub repository the runtime image was published under before it
- * was `corabase/server`. Only the bare repository: a registry path that ends in
+ * was `corabase/server`, bare or behind Docker Hub's own address: a registry path that ends in
  * it (`…/rebase-saas-images/rebasepro/server`) is another registry's, and stays.
  */
-const LEGACY_RUNTIME_IMAGE = /(?<![\w./-])rebasepro\/server(?![\w-])/g;
+const LEGACY_RUNTIME_IMAGE = /(?<![\w./-])((?:(?:index\.)?docker\.io\/)?)rebasepro\/server(?![\w-])/g;
 
 /**
  * Rewrite the project's references to the runtime image `rebasepro/server`
  * (`image:` in a compose file, `FROM` in a Dockerfile, an `.env` tag or a Helm
- * `repository:`) to `corabase/server`, the name it is published under.
+ * `repository:`) to `corabase/server`, the name it is published under. A
+ * comment is left as it is: it may say what the image was called before.
  *
  * Returns the files changed (or that would change, under `dryRun`), relative
  * to the project root with forward slashes.
@@ -1631,12 +1702,29 @@ export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false, g
         } catch {
             return;
         }
-        const next = text.replace(LEGACY_RUNTIME_IMAGE, "corabase/server");
+        const next = text.split("\n").map(line => {
+            // A `#` in a quoted value starts none.
+            const unquoted = line.replace(/(?<!\w)(["']).*?\1/g, quoted => "_".repeat(quoted.length));
+            const comment = /(?:^|\s)#/.exec(unquoted)?.index ?? line.length;
+            return line.slice(0, comment).replace(LEGACY_RUNTIME_IMAGE, "$1corabase/server") + line.slice(comment);
+        }).join("\n");
         if (next === text) return;
         if (!dryRun) fs.writeFileSync(full, next);
         changed.push(relativeTo(projectRoot, full));
     });
     return changed.sort();
+}
+
+/**
+ * What the passes of a dry run have written so far, by full path: nothing goes
+ * to disk, and the next pass still reads what the one before it would have
+ * left there, so the run reports what a real one does.
+ */
+export type SourceDrafts = Map<string, string>;
+
+function writeSource(full: string, text: string, dryRun: boolean, drafts: SourceDrafts): void {
+    if (dryRun) drafts.set(full, text);
+    else fs.writeFileSync(full, text);
 }
 
 /**
@@ -1656,14 +1744,14 @@ export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false, g
  * Returns the files changed (or that would change, under `dryRun`), relative
  * to the project root with forward slashes.
  */
-export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: GitRunner = runGit): string[] {
+export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: GitRunner = runGit, drafts: SourceDrafts = new Map()): string[] {
     const changed: string[] = [];
     walkProjectSource(projectRoot, git, (full, name, dir) => {
         const instructions = isAgentInstructions(name, dir);
         if (!(instructions || IMPORT_SOURCE.test(name) || COMPILER_CONFIG.test(name))) return;
         let text: string;
         try {
-            text = fs.readFileSync(full, "utf8");
+            text = drafts.get(full) ?? fs.readFileSync(full, "utf8");
         } catch {
             return;
         }
@@ -1672,7 +1760,7 @@ export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: G
             ? renameProjectFilesInProse(text.replace(LEGACY_SCOPE_IN_PROSE, "@corabase"))
             : renameProjectFileLiterals(text.replace(LEGACY_SPECIFIER, (_match, quote: string | undefined, segment: string | undefined) => `${quote ?? segment ?? ""}@corabase${quote ? "/" : ""}`));
         if (next === text) return;
-        if (!dryRun) fs.writeFileSync(full, next);
+        writeSource(full, next, dryRun, drafts);
         changed.push(relativeTo(projectRoot, full));
     });
     return changed.sort();
@@ -1680,6 +1768,8 @@ export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: G
 
 /** The source files the Row rename reads: what ts-morph parses. */
 const ROW_NAMES_SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+/** The component formats whose imports are read, and reported, but not rewritten. */
+const COMPONENT_SOURCE = /\.(?:vue|svelte|astro)$/;
 
 /**
  * Rewrite the admin names renamed for 1.0 (Entity and Record became Row) in
@@ -1698,7 +1788,7 @@ const ROW_NAMES_SOURCE = /\.(?:[cm]?[jt]sx?)$/;
  * Returns the files changed (or that would change, under `dryRun`), relative
  * to the project root with forward slashes.
  */
-export async function rewriteRowNames(projectRoot: string, dryRun = false, git: GitRunner = runGit): Promise<string[]> {
+export async function rewriteRowNames(projectRoot: string, dryRun = false, git: GitRunner = runGit, drafts: SourceDrafts = new Map()): Promise<string[]> {
     const candidates: { full: string; kind: "source" | "prose" | "preferences" }[] = [];
     walkProjectSource(projectRoot, git, (full, name, dir) => {
         if (isAgentInstructions(name, dir)) candidates.push({ full, kind: "prose" });
@@ -1710,7 +1800,7 @@ export async function rewriteRowNames(projectRoot: string, dryRun = false, git: 
     for (const { full, kind } of candidates) {
         let text: string;
         try {
-            text = fs.readFileSync(full, "utf8");
+            text = drafts.get(full) ?? fs.readFileSync(full, "utf8");
         } catch {
             continue;
         }
@@ -1729,17 +1819,102 @@ export async function rewriteRowNames(projectRoot: string, dryRun = false, git: 
             next = upgradeUiConfigFile(text);
         }
         if (next === text) continue;
-        if (!dryRun) fs.writeFileSync(full, next);
+        writeSource(full, next, dryRun, drafts);
         changed.push(relativeTo(projectRoot, full));
     }
     return changed.sort();
 }
 
-/** Something the slots rewrite left for the project: where, and what to do. */
-export interface SlotLeftoverInFile {
+/** Something a rewrite left for the project: where, and what to do. */
+export interface NameLeftoverInFile {
     file: string;
     line: number;
     message: string;
+}
+
+/** The same, of the slots rewrite. */
+export type SlotLeftoverInFile = NameLeftoverInFile;
+
+/** A rewrite of the names 0.43 removed: the files it changed, and what it left by file and line. */
+export interface RemovedNamesRewrite {
+    changed: string[];
+    leftovers: NameLeftoverInFile[];
+}
+
+/** The project's source as the passes that read across files take it (path from the root → text), and the instruction files. */
+function readProjectSource(projectRoot: string, git: GitRunner, drafts: SourceDrafts): { source: Map<string, string>; prose: Map<string, string> } {
+    const source = new Map<string, string>();
+    const prose = new Map<string, string>();
+    walkProjectSource(projectRoot, git, (full, name, dir) => {
+        const instructions = isAgentInstructions(name, dir);
+        if (!instructions && !ROW_NAMES_SOURCE.test(name) && !COMPONENT_SOURCE.test(name)) return;
+        try {
+            (instructions ? prose : source).set(relativeTo(projectRoot, full), drafts.get(full) ?? fs.readFileSync(full, "utf8"));
+        } catch {
+            // Unreadable: left as it is, like every other pass leaves it.
+        }
+    });
+    return { source, prose };
+}
+
+/**
+ * Rewrite what 0.43 removed in the project's own source: the exports a file
+ * imports ({@link rewriteRemovedExports}: `createRebaseClient`, the `rebase`
+ * singleton, `EntityFormPanel`), then the members and arguments
+ * ({@link rewriteRemovedMembers}: `ctx.rebase`, a factory's positional
+ * arguments, `entityId`). The agent instruction files take the names as words.
+ *
+ * `positional` says the project comes from a release whose factories still
+ * took positional arguments. `target` is the release it moves to: what a later
+ * one renamed keeps its name.
+ *
+ * Returns the files changed (or that would change, under `dryRun`) and what is
+ * left for the project, relative to the project root with forward slashes.
+ */
+export async function rewriteRemovedNames(
+    projectRoot: string,
+    { dryRun = false, git = runGit, drafts = new Map(), positional = true, target }: { dryRun?: boolean; git?: GitRunner; drafts?: SourceDrafts; positional?: boolean; target: string }
+): Promise<RemovedNamesRewrite> {
+    const { source, prose } = readProjectSource(projectRoot, git, drafts);
+    const changed = new Set<string>();
+    const write = (file: string, text: string): void => {
+        writeSource(path.join(projectRoot, file), text, dryRun, drafts);
+        changed.add(file);
+    };
+    for (const [file, text] of prose) {
+        const next = rewriteRemovedNamesInProse(text);
+        if (next !== text) write(file, next);
+    }
+    const leftovers: NameLeftoverInFile[] = [];
+    if ([...source.values()].some(text => text.includes("@corabase/"))) {
+        const tsm = await import("ts-morph");
+        const has = (version: string): boolean => !isDowngrade(`${version}-0`, target);
+        for (const pass of [rewriteRemovedExports, rewriteRemovedMembers]) {
+            const result = pass(source, tsm, { positional, has });
+            for (const [file, text] of result.texts) {
+                source.set(file, text);
+                write(file, text);
+            }
+            for (const [file, found] of result.leftovers) for (const leftover of found) leftovers.push({ file, ...leftover });
+        }
+    }
+    leftovers.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+    return { changed: [...changed].sort(), leftovers };
+}
+
+/**
+ * Type the wrappers {@link rewriteSlots} just put in slots as the slot hands
+ * them their props ({@link rewriteSlotWrappers}); what it cannot is left.
+ */
+async function typeSlotWrappers(projectRoot: string, dryRun: boolean, git: GitRunner, drafts: SourceDrafts): Promise<RemovedNamesRewrite> {
+    const { source } = readProjectSource(projectRoot, git, drafts);
+    if (![...source.values()].some(text => text.includes("OriginalComponent"))) return { changed: [], leftovers: [] };
+    const result = rewriteSlotWrappers(source, await import("ts-morph"));
+    for (const [file, text] of result.texts) writeSource(path.join(projectRoot, file), text, dryRun, drafts);
+    return {
+        changed: [...result.texts.keys()],
+        leftovers: [...result.leftovers].flatMap(([file, found]) => found.map(leftover => ({ file, ...leftover })))
+    };
 }
 
 /**
@@ -1747,13 +1922,14 @@ export interface SlotLeftoverInFile {
  * way 1.0 keeps ({@link rewriteSlotsInSource}): override maps become slot
  * lists, `components` becomes `slots`, the element props (`appBar`,
  * `homePage`, `loginView`, …) move into `<Corabase slots>`, and
- * `useComponentOverride` is `useSlotComponent`. The agent instruction files
- * follow ({@link rewriteSlotsInProse}).
+ * `useComponentOverride` is `useSlotComponent`. A wrapper that typed the part it
+ * wraps by hand takes the slot's own props ({@link rewriteSlotWrappers}). The
+ * agent instruction files follow ({@link rewriteSlotsInProse}).
  *
  * Returns the files changed (or that would change, under `dryRun`) and what
  * was left for the project, relative to the project root with forward slashes.
  */
-export async function rewriteSlots(projectRoot: string, dryRun = false, git: GitRunner = runGit): Promise<{ changed: string[]; leftovers: SlotLeftoverInFile[] }> {
+export async function rewriteSlots(projectRoot: string, dryRun = false, git: GitRunner = runGit, drafts: SourceDrafts = new Map()): Promise<{ changed: string[]; leftovers: SlotLeftoverInFile[] }> {
     const candidates: { full: string; kind: "source" | "prose" }[] = [];
     walkProjectSource(projectRoot, git, (full, name, dir) => {
         if (isAgentInstructions(name, dir)) candidates.push({ full, kind: "prose" });
@@ -1765,7 +1941,7 @@ export async function rewriteSlots(projectRoot: string, dryRun = false, git: Git
     for (const { full, kind } of candidates) {
         let text: string;
         try {
-            text = fs.readFileSync(full, "utf8");
+            text = drafts.get(full) ?? fs.readFileSync(full, "utf8");
         } catch {
             continue;
         }
@@ -1784,11 +1960,13 @@ export async function rewriteSlots(projectRoot: string, dryRun = false, git: Git
             next = rewriteSlotsInProse(text);
         }
         if (next === text) continue;
-        if (!dryRun) fs.writeFileSync(full, next);
+        writeSource(full, next, dryRun, drafts);
         changed.push(relativeTo(projectRoot, full));
     }
+    const wrappers = await typeSlotWrappers(projectRoot, dryRun, git, drafts);
+    leftovers.push(...wrappers.leftovers);
     leftovers.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-    return { changed: changed.sort(), leftovers };
+    return { changed: [...new Set([...changed, ...wrappers.changed])].sort(), leftovers };
 }
 
 /** A `ui-config.json` (`{ tables: { <slug>: preferences } }`) with every table's preferences upgraded; the text as it was when nothing changes or it is not that file. */

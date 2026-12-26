@@ -1,5 +1,5 @@
 ---
-sourceHash: 46713d35d5da5c94
+sourceHash: ddd893f0a0b319c7
 title: REST API
 sidebar_label: REST API
 description: Automatisch generierte REST-API-Endpunkte für jede Tabelle mit Filterung, Sortierung, Paginierung und Einbindung von Relationen.
@@ -138,7 +138,7 @@ Aus demselben Grund führen `page` und `offset` zusammen zu einem 400 `PAGE_WITH
 
 ### Zählung überspringen
 
-`meta.total` ist ein `COUNT(*)` über jede passende Zeile — bei einer großen Tabelle der Hauptaufwand einer Listenanfrage. `?count=none` (`GET /api/data/orders?count=none`) überspringt dies: kein `meta.total`, während `meta.hasMore` exakt bleibt (der Lesevorgang fordert eine Zeile mehr als die Seite an). `?count=exact` ist der Standardwert; jeder andere Wert führt zu einem 400 `INVALID_COUNT`. Ein Lesevorgang mit `?distinct=true` wird nie gezählt, ebenso wenig wie eine Vektorsuche mit einem `vectorThreshold` (siehe [Vektorsuche](/docs/backend/vector-search/)).
+`meta.total` ist ein `COUNT(*)` über jede passende Zeile — bei einer großen Tabelle der Hauptaufwand einer Listenanfrage. `?count=none` (`GET /api/data/orders?count=none`) überspringt dies: kein `meta.total`, während `meta.hasMore` exakt bleibt (der Lesevorgang fordert eine Zeile mehr als die Seite an). `?count=exact` ist der Standardwert; jeder andere Wert führt zu einem 400 `INVALID_COUNT`. Eine Seite mit weniger Zeilen als ihr `limit` ist das Ende der Liste, ihre Gesamtzahl braucht daher kein `COUNT(*)`, außer wenn ein `beforeQuery`-Hook läuft. Ein Lesevorgang mit `?distinct=true` wird nie gezählt, ebenso wenig wie eine Vektorsuche mit einem `vectorThreshold` (siehe [Vektorsuche](/docs/backend/vector-search/)).
 
 ### Cursor-Paginierung
 
@@ -245,10 +245,11 @@ Jeder Fehler, von jeder Route, wird in einem einheitlichen Umschlag (Envelope) z
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | Die Anfrage ist fehlerhaft oder fordert etwas Unmögliches an |
 | 401 | `UNAUTHORIZED` | Keine Anmeldedaten oder solche, die niemanden identifizieren |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | Anmeldedaten, die jemanden ohne entsprechende Berechtigung identifizieren |
-| 404 | `NOT_FOUND` | Die adressierte Ressource existiert nicht |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | Die Zeile oder die Tabelle existiert nicht |
 | 409 | `CONFLICT` | Der Zustand steht in Konflikt — ein doppelter Schlüssel, ein veralteter Baum (dirty tree) |
 | 501 | variiert | Die Schnittstelle existiert, ist auf diesem Deployment jedoch **nicht konfiguriert** |
-| 503 | `SERVICE_UNAVAILABLE` | Eine Abhängigkeit ist nicht verfügbar; die Anfrage hat sie nie erreicht |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Eine Abhängigkeit ist ausgefallen oder kann die Anfrage gerade nicht bedienen. Es wurde nichts gespeichert; senden Sie die Anfrage erneut |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | Die Verbindung zur Datenbank ging verloren, während ein Schreibvorgang committet wurde. Er wurde möglicherweise gespeichert |
 
 Eine Schnittstelle, die fehlt, weil dieses Deployment sie nicht aktiviert hat, antwortet mit 501 samt Code und Grund, nicht mit 404 — ein unerklärter 404 auf einer Route, die das UI gerade aufgerufen hat, wirkt wie ein fehlerhaftes Deployment.
 
@@ -286,7 +287,7 @@ GET /api/data/articles?include=*
 GET /api/data/articles?include=comments.author
 ```
 
-Ein Name, der keine Relation der Tabelle ist, führt auf jeder Ebene zu einem **400 `UNKNOWN_RELATION`**. Früher wurde dies ignoriert, was mit 200 antwortete, wobei das Feld einfach fehlte — nicht zu unterscheiden von einer Zeile, die tatsächlich keine verknüpfte Zeile hat, sodass ein Tippfehler genau wie leere Daten aussah. Ein Pfad, der tiefer als drei Hops geht, führt zu `INCLUDE_TOO_DEEP`. Ein Name ist der exakte Schlüssel der Relation in den `relations` der Tabelle; die Schreibweisen als Slug oder snake_case, die ältere Versionen ebenfalls versuchten, sind es nicht. Verknüpfte Zeilen werden im deklarierten [`orderBy`](/docs/collections/relations/) der Relation zurückgegeben, wenn die Anfrage keines angibt, und ein Fremdschlüssel, den eine Relation auf einer `bigint`- oder `numeric`-Spalte generiert, wird als Zahl bereitgestellt.
+Ein Name, der keine Relation der Tabelle ist, führt auf jeder Ebene zu einem **400 `UNKNOWN_RELATION`**. Früher wurde dies ignoriert, was mit 200 antwortete, wobei das Feld einfach fehlte — nicht zu unterscheiden von einer Zeile, die tatsächlich keine verknüpfte Zeile hat, sodass ein Tippfehler genau wie leere Daten aussah. Ein Pfad, der tiefer als drei Hops geht, führt zu `INCLUDE_TOO_DEEP`. Ein Name ist der exakte Schlüssel der Relation in den `relations` der Tabelle; die Schreibweisen als Slug oder snake_case, die ältere Versionen ebenfalls versuchten, sind es nicht. Verknüpfte Zeilen werden im deklarierten [`orderBy`](/docs/collections/relations/) der Relation zurückgegeben, wenn die Anfrage keines angibt, und ein Fremdschlüssel, den eine Relation auf einer `bigint`- oder `numeric`-Spalte generiert, wird als Zahl bereitgestellt. Ein `bigint` jenseits von 2⁵³ − 1 wird hier wie überall sonst als String seiner Ziffern geliefert und so auch wieder angenommen. Ein `numeric` ist eine Zahl, exakt bis etwa 15 signifikante Stellen. Hat es mehr, wird es gerundet, und wer eine Zeile vollständig zurücksendet, speichert den gerundeten Wert: Lassen Sie das Feld beim Schreiben weg oder senden Sie seine Ziffern als String.
 
 ### Eine Relation eingrenzen
 
@@ -344,7 +345,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Auf jeden Hook wird gewartet (awaited), und ein Fehler (throw) in einem von ihnen macht den gesamten Schreibvorgang rückgängig:
 
 1. **`beforeSave`, `beforeDelete`** werden vor dem Schreiben ausgeführt. Sie können die eingehenden Werte ändern, validieren oder die Anfrage durch Werfen einer Exception ablehnen — der Aufrufer erhält **400 `CALLBACK_REJECTED`** und es wird nichts geschrieben.
-2. **`afterSave`, `afterDelete`** werden nach dem Schreiben, aber *vor* dem Commit ausgeführt. Ein Throw führt zum Rollback der Zeile und antwortet mit demselben 400-Fehler, wobei `details.stage` den Hook benennt. Sie halten die Transaktion während ihrer Ausführung offen, weshalb sie der falsche Ort für einen Webhook oder einen anderen Netzwerkaufruf sind — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) beschreibt, wohin diese Aufgaben gehören.
+2. **`afterSave`, `afterDelete`** werden nach dem Schreiben, aber *vor* dem Commit ausgeführt. Ein Throw führt zum Rollback der Zeile und antwortet mit demselben 400-Fehler, wobei `details.stage` den Hook benennt. (Ein [Datenbankfehler](/docs/backend/hooks#blocking-vs-async-semantics) innerhalb eines Hooks behält seinen eigenen Code.) Sie halten die Transaktion während ihrer Ausführung offen, weshalb sie der falsche Ort für einen Webhook oder einen anderen Netzwerkaufruf sind — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) beschreibt, wohin diese Aufgaben gehören.
 
 ## System-Endpunkte
 
@@ -359,7 +360,7 @@ Auf jeden Hook wird gewartet (awaited), und ein Fehler (throw) in einem von ihne
 
 ## OpenAPI / Swagger
 
-Die OpenAPI-Spezifikation wird automatisch aus Ihren Tabellen generiert: Sie beschreibt die Endpunkte für List, Query, Count, Aggregate, Read, Create, Update, Delete und Bulk jeder vom Backend bereitgestellten Tabelle, deren verschachtelte Routen sowie `_batch` samt ihren Query-Parametern und Antwortschemata. Sie ist keine vollständige Abbildung der gesamten HTTP-Oberfläche — die Routen für Auth, Storage, Functions und Cron sind ausschließlich auf dieser Website dokumentiert — und Spalten, die als `.private()` markiert sind, werden darin ausgelassen. Die `description` einer Tabelle und das `.describe()` einer Spalte dienen als deren Beschreibungen.
+Die OpenAPI-Spezifikation wird automatisch aus Ihren Tabellen generiert: Sie beschreibt die Endpunkte für List, Query, Count, Aggregate, Read, Create, Update, Delete und Bulk jeder vom Backend bereitgestellten Tabelle, deren verschachtelte Routen, die Historie und `_batch` sowie die [RPCs](/docs/backend/rpc/), die der Aufrufer aufrufen darf, samt ihren Query-Parametern und Antwortschemata. Sie ist keine vollständige Abbildung der gesamten HTTP-Oberfläche — die Routen für Auth, Storage, Functions und Cron sind ausschließlich auf dieser Website dokumentiert — und Spalten, die als `.private()` markiert sind, werden darin ausgelassen. Die `description` einer Tabelle und das `.describe()` einer Spalte dienen als deren Beschreibungen.
 
 Für eine [`softDelete`](/docs/collections/soft-delete/)-Tabelle gibt die Spezifikation an, dass ein Löschvorgang (einzeln oder per Bulk) die Zeile in den Papierkorb verschiebt, und dokumentiert `?hard=true` für beide Löschvorgänge sowie `?deleted=include|only` für die Liste, das einzelne Lesen, das Zählen und das Aggregieren. Der API-Explorer des Studios sendet nur die in der Spezifikation genannten Parameter; dies ermöglicht es ihm, Zeilen endgültig zu löschen (purge) oder den Papierkorb aufzulisten.
 

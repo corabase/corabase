@@ -269,7 +269,9 @@ import { tables, enums, relations } from "./schema.generated.js";
 import { users, posts, tags, defaultRls } from "../schema/index.js";
 
 const app = new Hono<HonoEnv>();
-const server = createServer(getRequestListener(app.fetch));
+// Room for a long URL, and idle connections kept longer than the proxy in front keeps
+// them (nginx: one minute, Caddy: two), or a request sent as one closes is lost.
+const server = createServer({ maxHeaderSize: 64 * 1024, keepAliveTimeout: 130_000 }, getRequestListener(app.fetch));
 
 const { db, pool, connectionString } = createPostgresDatabaseConnection({
     connectionString: process.env.DATABASE_URL!,
@@ -383,7 +385,7 @@ import {
     openCorabase,
     postgresDriverConfigFromEnv
 } from "@corabase/server-postgres";
-import { compileSchema } from "@corabase/common";
+import { compileSchema } from "@corabase/common"; // add it to backend/package.json
 import { users, posts, defaultRls } from "../schema";
 
 // `openCorabase` and `openPostgresDriver` take the tables compiled: each
@@ -402,9 +404,9 @@ const pgConfig = postgresDriverConfigFromEnv({ connection: db, connectionString 
 const { driver, internals } = await openPostgresDriver(pgConfig, { tables, provision: false, realtime: false });
 ```
 
-`internals` is typed (`PostgresDriverInternals`: `db`, `readDb`, `registry`,
-`realtimeService`, `driver`, `poolManager`, `provisioned`), so nothing needs a
-cast. `cora console` is `openCorabase` in a REPL — see the `corabase-basics`
+`internals` is typed (`PostgresDriverInternals`: `db`, `readDb`,
+`realtimeService`, `driver`, `poolManager`), so nothing needs a cast. Its other
+members are the driver's own and can change in any release. `cora console` is `openCorabase` in a REPL — see the `corabase-basics`
 skill.
 
 ### CorabaseBackendConfig Options

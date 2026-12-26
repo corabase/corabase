@@ -224,14 +224,20 @@ describe("db push destructive-change gate E2E", () => {
         expect(await noteColumnExists()).toBe(true);
         expect(await scratchDatabases()).toEqual([]);
 
+        // ── 2c. `--yes` is not the opt-in, and says what is ───────────────
+        const yes = await runPush(["--yes"]);
+        expect(yes.exitCode, yes.all).not.toBe(0);
+        expect(yes.all ?? "").toMatch(/--yes does not approve a change that destroys data.*pass --allow-destructive/);
+        expect(await noteColumnExists()).toBe(true);
+
         // ── 3. Opt in explicitly → the drop is applied ───────────────────
         const allowed = await runPush(["--allow-destructive"]);
         expect(allowed.exitCode).toBe(0);
         expect(await noteColumnExists()).toBe(false);
-        // Atlas's report shows the statement it applies once: the plan it
-        // prints before applying is the one the push already listed.
+        // The report shows the statement it applies once more: the plan
+        // above it is the one the push listed when it asked.
         expect(allowed.all?.match(/->\s+ALTER TABLE "public"\."tasks" DROP COLUMN "note"/g) ?? []).toHaveLength(1);
-        expect(allowed.all).toMatch(/Applying approved migration/);
+        expect(allowed.all).toContain("Applying 1 statement(s) in one transaction");
     }, 150_000);
 
     /**

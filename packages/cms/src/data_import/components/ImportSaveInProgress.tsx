@@ -1,9 +1,13 @@
-import { useData } from "@corabase/app";
+import { useData, useSnackbarController, useTranslation } from "@corabase/app";
 import { Button, CenteredView, CircularProgress, Typography } from "@corabase/ui";
 import { useEffect, useRef, useState } from "react";
 import { ImportConfig } from "../types";
 import type { AdminCollection } from "@corabase/cms-types";
+import { downloadDataAsCsv } from "../../data_export/export/export";
 import { IMPORT_BATCH_SIZE, ImportSaveError, saveImportedRows } from "../utils/save_entities";
+
+/** Codes of a write that may be stored: no answer to it came, or the server could not say. */
+const UNANSWERED = new Set<unknown>(["NETWORK_ERROR", "REQUEST_TIMEOUT", "WRITE_OUTCOME_UNKNOWN"]);
 
 export function ImportSaveInProgress<C extends AdminCollection<any>>
     ({
@@ -18,6 +22,7 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
             collection: C,
             onImportSuccess: (collection: C) => void
         }) {
+    const { t } = useTranslation();
 
     const [errorSaving, setErrorSaving] = useState<ImportSaveError | undefined>(undefined);
     const dataClient = useData();
@@ -30,6 +35,26 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
     const bulkUnsupportedRef = useRef<{ current: boolean }>({ current: false });
 
     const [processedEntities, setProcessedEntities] = useState<number>(0);
+
+    // Cancel closes the dialog under the batch being written. Nothing is left
+    // here to show how that ended, so a snackbar says it.
+    const snackbarController = useSnackbarController();
+    const goneRef = useRef<boolean>(false);
+    useEffect(() => {
+        goneRef.current = false;
+        return () => {
+            goneRef.current = true;
+        };
+    }, []);
+    const rowsDone = () => t("import_rows_done", { done: committedRef.current, total: importConfig.entities.length });
+
+    /** That the rows an import stopped on may be stored all the same, when nobody knows. */
+    const unanswered = (error: ImportSaveError): string | undefined => {
+        if (!("code" in error) || !UNANSWERED.has(error.code)) return undefined;
+        return error.failedTo - error.failedFrom > 1
+            ? t("import_unanswered_rows", { from: error.failedFrom + 1, to: error.failedTo })
+            : t("import_unanswered_row", { row: error.failedFrom + 1 });
+    };
 
     function save() {
 
@@ -51,9 +76,17 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
                     setProcessedEntities(written);
                 },
                 bulkUnsupported: bulkUnsupportedRef.current,
-                collection
+                collection,
+                defaultValues: importConfig.defaultValues,
+                splitColumns: Object.values(importConfig.headersMapping).filter((path): path is string => !!path?.includes(".")),
+                shouldStop: () => goneRef.current
             }
         ).then(() => {
+            if (goneRef.current) {
+                savingRef.current = false;
+                snackbarController.open({ type: "info", message: rowsDone() });
+                return;
+            }
             onImportSuccess(collection);
             savingRef.current = false;
         }).catch((e) => {
@@ -62,6 +95,13 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
             setProcessedEntities(committedRef.current);
             setErrorSaving(error);
             savingRef.current = false;
+            if (goneRef.current) {
+                snackbarController.open({
+                    type: "error",
+                    title: t("error_saving_data"),
+                    message: [error.message, rowsDone(), unanswered(error)].filter(Boolean).join(" ")
+                });
+            }
         });
     }
 
@@ -71,18 +111,18 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
 
     if (errorSaving) {
         const total = importConfig.entities.length;
-        const failedRows = errorSaving.failedTo - errorSaving.failedFrom > 1
-            ? `rows ${errorSaving.failedFrom + 1}–${errorSaving.failedTo}`
-            : `row ${errorSaving.failedFrom + 1}`;
+        const stopped = unanswered(errorSaving) ?? (errorSaving.failedTo - errorSaving.failedFrom > 1
+            ? t("import_stopped_at_rows", { from: errorSaving.failedFrom + 1, to: errorSaving.failedTo })
+            : t("import_stopped_at_row", { row: errorSaving.failedFrom + 1 }));
         // A batch is written whole or not at all, so the server's naming of
         // the one row that failed is what says what to fix.
         const causeRow = errorSaving.failedRow !== undefined
-            ? ` Row ${errorSaving.failedRow + 1} is the one that failed.`
+            ? ` ${t("import_failed_row", { row: errorSaving.failedRow + 1 })}`
             : "";
         return (
             <CenteredView className={"flex flex-col gap-4 items-center"}>
                 <Typography variant={"h6"}>
-                    Error saving data
+                    {t("error_saving_data")}
                 </Typography>
 
                 <Typography variant={"body2"} color={"error"}>
@@ -90,16 +130,23 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
                 </Typography>
 
                 <Typography variant={"body2"}>
-                    {errorSaving.committed} of {total} rows were imported.
-                    The import stopped on {failedRows}, which {errorSaving.failedTo - errorSaving.failedFrom > 1 ? "were" : "was"} not written.{causeRow}
+                    {t("import_rows_done", { done: errorSaving.committed, total })} {stopped}{causeRow}
                 </Typography>
 
                 <Button
                     onClick={save}
                 >
                     {errorSaving.committed > 0
-                        ? `Retry from row ${errorSaving.committed + 1}`
-                        : "Retry"}
+                        ? t("import_retry_from_row", { row: errorSaving.committed + 1 })
+                        : t("retry")}
+                </Button>
+
+                {/* The rows are fixed in the file, and the ones already written must not be sent again. */}
+                <Button
+                    variant={"text"}
+                    onClick={() => downloadDataAsCsv(importConfig.importData.slice(errorSaving.committed), `${collection.slug}_not_imported`)}
+                >
+                    {t("import_download_rows_left")}
                 </Button>
             </CenteredView>
         );
@@ -110,15 +157,15 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
             <CircularProgress/>
 
             <Typography variant={"h6"}>
-                Saving data
+                {t("saving_data")}
             </Typography>
 
             <Typography variant={"body2"}>
-                {processedEntities}/{importConfig.entities.length} entities saved
+                {processedEntities}/{importConfig.entities.length} {t("entities_saved")}
             </Typography>
 
             <Typography variant={"caption"}>
-                Do not close this tab or the import will be interrupted.
+                {t("do_not_close_tab")}.
             </Typography>
 
         </div>

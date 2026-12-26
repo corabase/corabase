@@ -1,9 +1,18 @@
 ---
 import { getLangFromUrl, getUnlocalizedPath } from '../i18n/utils';
-import { languages } from '../i18n/ui';
+import { defaultLang, languages, useTranslations } from '../i18n/ui';
+import { existsInEveryLanguage } from '../i18n/localised-routes';
 
 const currentLang = getLangFromUrl(Astro.url);
 const currentUnlocalizedPath = getUnlocalizedPath(Astro.url);
+const t = useTranslations(currentLang);
+const label = t('nav.language');
+
+// The same page in the other language, or that language's home from a page that
+// exists only in English: `/es/blog/` was a 404, on the 404 page included.
+const translated = existsInEveryLanguage(currentUnlocalizedPath);
+const pathIn = (code: string) =>
+    code === defaultLang ? currentUnlocalizedPath : `/${code}${translated ? currentUnlocalizedPath : '/'}`;
 
 export interface Props {
     iconOnly?: boolean;
@@ -13,22 +22,22 @@ const { iconOnly = false } = Astro.props;
 ---
 
 {iconOnly ? (
-    <div class="relative w-9 h-9 flex items-center justify-center rounded-md hover:bg-tone-max/10 transition-colors cursor-pointer" title="Change language">
+    <div class="relative w-9 h-9 flex items-center justify-center rounded-md hover:bg-tone-max/10 transition-colors cursor-pointer" title={label}>
         <svg class="w-4 h-4 text-tone-300 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"></path>
         </svg>
         <corabase-lang-select>
             <select
                     class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    aria-label="Change language"
+                    aria-label={label}
             >
-                {Object.entries(languages).map(([code, label]) => (
+                {Object.entries(languages).map(([code, name]) => (
                         <option
-                                value={code === "en" ? currentUnlocalizedPath : `/${code}${currentUnlocalizedPath}`}
+                                value={pathIn(code)}
                                 data-lang={code}
                                 selected={code === currentLang}
                         >
-                            {label}
+                            {name}
                         </option>
                 ))}
             </select>
@@ -42,16 +51,16 @@ const { iconOnly = false } = Astro.props;
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"></path>
             </svg>
             <select
-                    aria-label="Change language"
+                    aria-label={label}
                     class="appearance-none bg-none bg-surface-card border border-hairline text-tone-400 text-sm rounded-lg focus:ring-primary focus:border-primary block w-full outline-none pl-9 pr-8 py-2 hover:bg-surface-card-hover transition-colors cursor-pointer"
             >
-                {Object.entries(languages).map(([code, label]) => (
+                {Object.entries(languages).map(([code, name]) => (
                         <option
-                                value={code === "en" ? currentUnlocalizedPath : `/${code}${currentUnlocalizedPath}`}
+                                value={pathIn(code)}
                                 data-lang={code}
                                 selected={code === currentLang}
                         >
-                            {label}
+                            {name}
                         </option>
                 ))}
             </select>
@@ -70,8 +79,8 @@ const { iconOnly = false } = Astro.props;
             const select = this.querySelector('select');
             if (!select) return;
 
-            // Each URL serves one language, so the path says which one this is.
-            this._syncToCurrentPath(select);
+            // Each page is in one language and says which on <html>.
+            this._syncToPage(select);
 
             select.addEventListener('change', (e) => {
                 if (e.currentTarget instanceof HTMLSelectElement) {
@@ -83,29 +92,13 @@ const { iconOnly = false } = Astro.props;
             // reader picked before leaving, not the language of the page.
             window.addEventListener('pageshow', (event) => {
                 if (!event.persisted) return;
-                this._syncToCurrentPath(select);
+                this._syncToPage(select);
             });
         }
 
-        _syncToCurrentPath(select: HTMLSelectElement) {
-            const currentPath = window.location.pathname;
-            // Find the option whose value best matches the current path
-            let bestIndex = 0;
-            let bestMatch = 0;
-            for (let i = 0; i < select.options.length; i++) {
-                const optVal = select.options[i].value;
-                // Exact match
-                if (optVal === currentPath) {
-                    bestIndex = i;
-                    break;
-                }
-                // Prefix match (e.g. option "/pt/" matches "/pt/docs/...")
-                if (currentPath.startsWith(optVal) && optVal.length > bestMatch) {
-                    bestMatch = optVal.length;
-                    bestIndex = i;
-                }
-            }
-            select.selectedIndex = bestIndex;
+        _syncToPage(select: HTMLSelectElement) {
+            const option = Array.from(select.options).find((o) => o.dataset.lang === document.documentElement.lang);
+            if (option) option.selected = true;
         }
     }
     customElements.define('corabase-lang-select', CorabaseLanguageSelect);

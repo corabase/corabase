@@ -11,6 +11,592 @@ Die Übersetzung steht noch aus. Der Inhalt unten ist auf Englisch.
 
 ## [Unreleased]
 
+### Breaking
+
+- **With `CORABASE_PROVISION=false`, a server does not start on a database that a push of 0.40 to 0.43 left open.** Those pushes let SQL run as a signed-in caller read and write some of Corabase's own tables, webhooks with their secrets among them. Before you roll out, run `cora db push` with the new CLI as the owner of the tables, or the SQL that `cora doctor --database` prints. A server that provisions its database, the default, closes them by itself.
+
+- **A server whose captcha cannot work does not start.** `CAPTCHA_PROVIDER` without `CAPTCHA_SECRET`, or a name in `CAPTCHA_ROUTES` (or the `routes` option) that is not a route the captcha can protect, used to start with sign-in or registration unprotected. Set the secret, or unset `CAPTCHA_PROVIDER` to run without a captcha. The routes are `register`, `login`, `forgotPassword`, `magicLink` and `emailOtp`.
+
+- **A webhook on "All tables" is delivered.** Studio offers "All tables" by default, and a webhook made that way, or with the event `*`, never sent anything. It starts sending when you upgrade. It covers your own tables; users, sessions, API keys and Corabase's other tables reach only a webhook that names them. Your own tables in the `cora` schema are included. Before you upgrade, disable the webhooks you had given up on, and check that a receiver that writes back to the API cannot start a loop. While such a webhook is enabled, each write also reads the stored row first.
+
+- **Changing an email address asks for the current password.** Call `changeEmail(newEmail, { password })`, or send `password` to `POST /api/auth/change-email`. An account without a password must have signed in within the last 10 minutes. Otherwise the answer is `403 REAUTHENTICATION_REQUIRED`, and `details.needs` says what to ask for: `password` or `recent_sign_in`. An app built on an older SDK shows the refusal's message until you update its account screen. The panel's own account screen asks for the password.
+
+- **Turning on two-factor authentication and linking a provider ask for the current password.** Pass `password` to `mfa.enroll()` for the first factor, or `{ password }` as the third argument of `linkProvider()`. An account without a password needs a sign-in within the last 10 minutes; otherwise the answer is `403 REAUTHENTICATION_REQUIRED`. A flow that leaves the page for the provider calls `startProviderLink(providerId, { password })` first (`POST /api/auth/link/:provider/start`) and passes the `linkProof` it answers to `linkProvider()`. A guest is asked for nothing.
+
+- **Creating a personal API key and approving a device ask for a recent sign-in.** A sign-in within the last 10 minutes or the current password will do, and an account with a second factor must have used it in that session. Pass `{ password }` as the second argument of `createKey()` or `approveDeviceLogin()`. In the CLI, sign in again and run the command within 10 minutes. Keys you already have keep working.
+
+- **With `requireEmailVerification`, a guest becomes an account when the link is followed.** `linkAnonymous()` used to answer with a full session for an address nobody had confirmed, and `EMAIL_EXISTS` told a guest which addresses have an account. It now returns what `signUp()` returns: check `confirmationRequired` before you read `user`. Until the link is followed the guest keeps its session and its rows, and signing in with the new address answers `INVALID_CREDENTIALS`. Without `requireEmailVerification` nothing changes.
+
+- **Adding, editing or removing a many-to-many link is an update of the row that owns it.** Through `posts/1/tags`, the post's save hooks, update stamps, webhook and realtime event run, as they do for `PATCH posts/1 {tags: […]}`. The tag's hooks run only when the tag itself is created or written: `DELETE /posts/1/tags/5` used to run the tag's `beforeDelete`, `afterDelete` and delete webhooks although the tag stays, so a hook that cleans up files destroyed what other posts used. If a hook on the tag reacted to being linked, move it to the post. A `beforeSave` on the post can now refuse a link or an unlink.
+
+- **`updateWhere` and `deleteWhere` skip the rows the caller may not write, on every table.** On a table with history, hooks or soft delete, one such row used to refuse the whole request with a 403; on a plain table it was skipped. Now it is always skipped and not counted, so check the returned count if you relied on the refusal. A hook that refuses a row still refuses the request.
+
+- **An RPC answers `numeric` as a number,** as `/api/data` does: `12.5`, not `"12.50"`. Arrays of numbers and dates are arrays, where they were text. Remove any string parsing, and return `text` from a function where every digit matters. `NaN` and values too large for a double are `null`. `getSql(c)` is unchanged and keeps the text.
+
+- **In `cora api` and `cora functions invoke`, `--field` sends a typed value and `--raw-field` a string,** as in `gh api`. They were the other way round. The short flags are unchanged: `-F` is typed, `-f` is a string. Swap the long names in your scripts; the command prints a note on stderr for each long flag whose value is now sent as another type.
+
+- **`cora db push --yes` no longer approves a change that destroys data.** Pass `--allow-destructive`, also for `--prune-policies`. A script that relied on `--yes` now stops with exit 1 and nothing applied. `--yes` is still accepted.
+
+- **A via relation is written only through a table that holds links and nothing else.** For a `rel.via`, that table must be declared, hold the key to both ends, and beside them only columns the database computes: an id, a serial, a random UUID, a timestamp. A constant default such as `quantity` 1 is not one of them. Any other `via` is read-only and answers `400 RELATION_NOT_WRITABLE`: writing one deleted the middle table's rows for every link left out, order lines for example. A `via` that can still be written deletes the rows of the links it leaves out as before, with what their columns hold. Write rows with content directly, declare the link table, or use `rel.manyToMany`, and generate the SDK again.
+
+- **An RPC that returns a table's row answers only the columns that table serves the caller.** A `.private()` column, one closed to the caller's role and one the table does not declare are left out, where `SELECT *` in the function handed them to whoever could call it. To give more, return `TABLE (…)` or a type of its own from the function. When the server withholds the table, the call answers `503 TABLE_WITHHELD` before the function runs.
+
+- **In the types, an included relation to one row may be null, a required one too.** The server already answered `null` when nothing is linked, or when the row is hidden from the caller or in the trash, but the generated types and `RowWith` said the row was always there. After you generate the SDK again, write `row.author?.name`. Nothing changes at runtime.
+
+### Added
+
+- **`aria-describedby` on `Select`, `MultiSelect`, `DateTimeField` and `BooleanSwitch`,** and more of the kit's own words in `UiLabels`, for an app in another language.
+- **A vector index and a vector search take the same names for a distance.** `inner_product` and `ip` are both accepted in either.
+- **A queue handler is told more about its job:** its context also has `id`, `task` and `maxAttempts`.
+- **`onDelivery` of a `WebhookDispatcher` gets `givenUp: true`** on the last attempt at a delivery.
+- **`cora upgrade --json` lists what it changed and what it left.** `removedNames` holds the files where it renamed something 0.43 removed, and `nameLeftovers` the places left to you, each with `file`, `line` and `message`.
+- **`callerClaims` is exported from `@corabase/server`:** the custom claims of the person calling an MCP tool, for a tool of yours that reads data as them.
+- **The schema edits `replaceRule` and `removeRule` take an optional `expected` rule.** When the rule at that position is another one, the server answers 409 `SCHEMA_EDIT_STALE_FILE` and writes nothing. Without `expected` they behave as before.
+- **A confirmation dialog can name what accepting does:** `ConfirmationDialog` takes an optional `acceptLabel`, the word on the button that accepts ("Delete"). It says "Ok" without one.
+- **An error of SQL run over the socket says where the statement stopped.** The `details` of `SQL_ERROR` hold Postgres's `sqlState`, `position`, `detail` and `hint`, where it gave them.
+
+### Changed
+
+- **Bytes in a bytea column are a base64 string everywhere,** as the documentation says: REST, SDK, realtime, history, webhooks, RPC, MCP and export. A read gave `{"type":"Buffer",…}`, and sending that back, or reverting to an older version, destroyed the bytes. Read it with `Buffer.from(value, "base64")`; a value that is not base64 is a 400.
+- **Signing in through a provider fills an empty name or photo and never overwrites one.** Every sign-in used to put the provider's name and photo back over what the person had chosen. A name or photo that changes at the provider no longer reaches the account.
+- **An administrator who changes a user's email starts the new address from nothing.** The address is unverified unless the same request sets `emailVerified`, invitations, reset links, magic links and codes sent to the old address stop working, and provider sign-ins the old address vouched for are detached. Sessions stay. Send the invitation again after you correct an address; with `requireEmailVerification` the user cannot sign in until the new address is verified.
+- **Ending a session cancels an email change that is waiting for its link.** So do a password change or reset, "sign out everywhere", and an administrator who disables the account or resets its password or second factor. Signing out of the device in hand does not. The person asks for the change again.
+- **Magic links, email codes and reset links that were mailed end with the sessions:** at a password change or reset and at "sign out everywhere". A sign-in that was under way while the password changed answers 401.
+- **Confirm-first registration mails one address its link at most once a minute,** and answers 429 to too many requests for it. Give 429 a message in your registration form.
+- **A wrong password takes at least a second to be refused.** A test that signs in with one gets slower. `POST /api/auth/login` can answer 429 while many imported passwords wait to be checked.
+- **With cookie sessions, a sign-in sets two cookies.** The second, `__Host-corabase_refresh`, is one no other host can set. If a proxy or CDN forwards cookies by name, add it and `__Host-corabase_refresh_trial` before you upgrade, or every reload is signed out. `POST /api/auth/refresh` may answer one or two `307`s to its own address. Removing `secure: false` or `domain`, or changing `cookieAuth.path`, signs browsers out once.
+- **With cookie sessions, a sign-in from another origin must say it is JSON,** with `Content-Type: application/json`, or it answers `403 CSRF_REFUSED`. The SDK already sends it; add the header to a request you wrote by hand.
+- **A table the server does not serve answers `404 TABLE_NOT_FOUND`,** no longer the `NOT_FOUND` of a missing row, and in a `_batch` no longer `400 INVALID_BATCH_BODY`. `findById()` throws it instead of returning `undefined`. If you compare codes, add this one.
+- **A database that is read-only or full, and a lock timeout, statement timeout, deadlock or serialization failure, answer 503 with a code of their own** and `Retry-After`, instead of a 500: `DATABASE_READ_ONLY`, `DATABASE_DISK_FULL`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_DEADLOCK`, `DATABASE_SERIALIZATION_FAILURE`. `/health` names the first two in `notices`.
+- **A write whose connection to the database is lost while it is committed answers `504 WRITE_OUTCOME_UNKNOWN`.** It may have been stored. Send it again with the key in `details.idempotencyKey`; if there is none, look first. When it is a hook's own transaction whose outcome is not known, no key is named: the request was undone, and sending it again runs the hook again.
+- **The service key you give an auth adapter always acts as the service.** Whatever the adapter would have answered, a request that presents its `serviceKey` is `service` with the `admin` role, and the key counts only as `Authorization: Bearer <key>`. An adapter that took such a key in a header of its own must be changed.
+- **A queued offline write waits for as long as the server is unavailable,** read-only, or not set up right. A 500 counts towards `maxRetries` only if the server answers something else properly right after it. A 401 keeps the write in `pending()` until its author signs in, and does not call `onSyncError`. A write to a table the server does not serve waits up to a week. Reload tabs that still run 0.43: they share the queue and keep the old rules.
+- **Connecting an MCP client needs the account's second factor.** The consent page asks for the code when the session was not started with it.
+- **With `requireEmailVerification`, `beforeUserCreate` also runs for an address that already has an account,** so that a refusal does not reveal which addresses do. Judge and shape the data there, and put side effects in `afterUserCreate`, which registration no longer waits for.
+- **A custom auth repository has two new duties.** `setPendingEmailChange` may receive `passwordHash`, which it stores in the same write, and `applyPendingEmailChange` must also clear the guest flag. Without `sessionStartedAt` on its refresh tokens, accounts without a password cannot change their address, turn on a second factor or link a provider.
+- **A custom auth repository should honour the third argument of `updatePassword`,** the hash to replace, and a custom device sign-in store the `at` of `decide`. Without them two changes at the same moment can still undo each other.
+- **A custom auth repository may be given an account without a photo:** `photoUrl` in `CreateUserData` can be `null`, which removes the photo on an update. One that reads it as `string | undefined` has to allow it.
+- **What a server always has is no longer optional in the types.** `functions`, `storage`, `rpc`, `admin`, `cron` and other members of `corabase` are required, also on a hook's `context.client` and in a queue handler. A stand-in written by hand for a test now needs them all; for a hook, `createCallContext()` from `@corabase/server` builds one.
+- **The [compatibility page](https://corabase.dev/docs/compatibility/) lists what is outside the 1.0 promise,** and promises that a new member of a type you implement yourself (`AuthAdapter`, `StorageController`, `ChannelBus`, `OfflineStore` and others) is optional until 2.0.
+- **A failed `context.data` write that a hook catches is undone whole.** When the inner write's own hook threw and the outer hook caught the error, the refused row was still saved and its `afterCommit` ran. Its row, history, jobs, webhooks and realtime events now go together. Writes a hook starts at the same time take turns, and one that fails no longer undoes the others. Two that wait for each other are refused after a minute with 500 `WRITES_WAIT_FOR_EACH_OTHER`.
+- **A write on `backend.driver` or `openPostgresDriver` is one transaction with its hooks.** A save whose `afterSave` threw kept its row, and a `saveMany` that failed had already sent webhooks. A hook there that catches a failed query and goes on gets `TRANSACTION_ABORTED`.
+- **A running server stays healthy when a newer release moves the auth schema.** `/health` answers 200 with `notices: ["auth_schema_newer"]` where it answered 503, so a load balancer no longer drops every old instance at once. An old release that starts on a newer database still refuses. If your deploy waited for the 503, stop the old instances once the new ones are healthy.
+- **`cora upgrade` renames everything 0.43 removed and what was renamed since, and ends in ✓ only when nothing is left.** Otherwise it says ⚠ and lists each place by file and line with what to write. The exit code is 0 in both cases. An upgrade to a release before 0.43 keeps that release's names.
+- **A functions-only process and a worker that runs only jobs each hold one more Postgres connection.** They listen for changes to webhooks, roles and policies, which used to reach them only at a restart. Count it in your connection limit.
+- **`refreshTokenReuse: "revoke-session"` keeps a session's used refresh tokens until they expire.** That is one row in `refresh_tokens` per refresh; the default policy prunes them as before.
+- **A read replica that is not streaming from its primary counts as behind,** and its reads go to the primary. A standby fed by log shipping has no streaming connection, so it counts as behind once the primary has been idle for longer than `CORABASE_READ_MAX_LAG_MS`.
+- **A `bigint` past 2^53 is served as a string of its digits,** where it was rounded to another number, and is accepted back as one. Smaller values are numbers as before. If a column of yours can hold a larger one, check with `typeof` before you do arithmetic: the generated type still says `number`.
+- **A timestamp before year 1 or after 9999, and a `date` after 9999, is served as Postgres writes it.** RFC 3339 has no spelling for it.
+- **A composite key with a part that ends in a colon or holds `:::` has a new address,** `:::a~1:::b`, because two such keys could share one. All other addresses are unchanged. Build addresses with `joinCompositeId` from `@corabase/common` instead of joining the parts yourself.
+- **A slash inside a key, in a path given as one string, is written `%2F`.** `joinDataPath` from `@corabase/common` builds such a path from its parts.
+- **`getUser(c)` in a custom function gives the account's current email address and the token's custom claims,** the same on a person's own session and on an impersonated or simulated one.
+- **`cora db push` exits 1 and applies no policies when a policy of an older rule cannot be dropped.** It warned and exited 0, and the old policy went on granting. The message names the policy: drop it as its owner, then push again.
+- **`cora db push` and `cora db migrate` exit 1 when callers can still reach Corabase's own tables** and the connection may not close them. Everything else is applied first, and the last lines are the SQL to run as the tables' owner or a superuser. Run it once, or a deploy that runs these commands keeps failing.
+- **`cora db migrate` applies the access rules once every migration is in,** and exits 1 when a table did not get its policies. While migrations are pending it grants nothing on a table that has policies; the last migration, or a start that provisions, does.
+- **`cora doctor --policies` compares what a policy says,** not only its name, roles and command. It can fail in CI on a policy that somebody changed by hand. Push to put the declared rule back.
+- **A `defineView` that is not materialized needs PostgreSQL 15,** and is refused on an older server before anything is applied. It never worked there: the push failed after it had changed the tables.
+- **`@corabase/server-postgres` needs Atlas 1.3.4 or newer.** 1.3.3 fails every push on a database that holds another role's partitioned table. A new install already gets a newer one.
+- **A temporary table no longer hides a table of the same name.** The server's connections look temporary tables up last. A SQL function that relied on the old order must write `pg_temp.name`.
+- **The OpenAPI document says that an included relation to one row can be null.**
+- **The OpenAPI document is about a quarter of its size on a project with many tables.** Repeated parameters and answers are written once, under `components`, and referred to with `$ref`.
+- **Creating an API key with a field that does not exist is a 400 that names the field.** A misspelt `expires_at` was dropped, and the key never expired. Check the expiry of keys that a script of yours creates.
+- **rls-check finds more open policies.** A CI job with `--fail-on` can turn red on a policy it used to pass; see Security.
+- **The panel's date filters show a time for a date property with no `mode`,** as its fields and previews do.
+- **`VirtualTable` calls `onEndReached` without a scroll when its rows do not fill the view,** so that a short first page is followed by the next.
+- **The Markdown editor writes code fences with backticks** when a text is edited, whichever fence it was opened with.
+- **`corabase_project_switch` and `corabase_project_remove` answer an unknown project as an MCP error** (`isError`), where they answered a success.
+- **An app built with Vite or webpack no longer downloads the offline store it does not use.** It used to come with the client, although nothing ran it. The exports of `@corabase/client` are the same. A client bundled with esbuild or webpack also leaves out the code that declares columns.
+- **`cora db push` stops when its plan would drop or change something your project does not declare,** when it cannot read the whole plan, and when the plan has a statement it does not know. No flag approves any of these.
+- **A question that asks you to type "yes" takes the whole word.** `y` no longer approves a destructive `cora db push`, a restore, a request-role migration or a schema rename.
+- **`cora upgrade` lists what 0.44 leaves to you:** `onEntityClick`, calls that now need the current password, `linkAnonymous()` and scripts with `--field`. Its next step is to type-check the backend and the frontend.
+- **Live lists cost the database fewer round trips.** A list's read sends the caller's identity with each query and opens no transaction of its own, and sockets of one user that open the same list at the same moment share its first read. The server needs far fewer queries when every page reconnects after a deploy.
+- **A write reads again only the filtered live lists its rows were or are in,** not every filtered list on the table. This now holds for deletes, upserts, bulk creates and updates, writes by filter and writes through a parent's path, and on a table related to one with an `afterRead` hook. A bulk upsert still reads them all. The [realtime page](https://corabase.dev/docs/backend/realtime/) lists the exceptions.
+- **Deep pages with a cursor start reading at the cursor,** instead of walking over every page before it. Ascending order over a column that may be null reads as before.
+- **A list page that reaches the end of its listing runs no separate count.**
+- **Small answers no longer wait for password checks.** Those of up to 16 KB are compressed at once, so lists stay fast while many people sign in.
+- **A bulk write on a table with history prunes old entries in one statement,** not one for each row.
+- **New rows upserted without their id are written together,** not one by one. Importing 50,000 new rows in the panel took 83 seconds and now takes 2.5.
+- **An update or delete of one row over REST no longer reads the row first,** without `If-Match` and on a table where nothing needs it: no history, hooks, soft delete, tenant or per-column access. While a filtered live list of the table is open on that server, the row is still read, so that only the lists it concerns are read again.
+- **Related rows with chosen fields read only those columns from the database** (`include` with `fields`), and `GET /:id` with either reads the row once, except on a table with read hooks. `GET /api/auth/me` makes one read fewer.
+- **Wide tables scroll smoothly.** A row draws the cells in view first, and the others when scrolling stops.
+- **A tooltip mounts what it opens with on the first hover or focus,** so tables and records draw with less work. The props of `Tooltip` and its markup at rest are unchanged.
+- **The panel does less to show a page.** Opening a record subscribes to it once, Studio's policies load together, its pages share one list of tables, and on a slow connection the first table shows sooner when you are already signed in.
+- **Studio's confirmation dialogs open on Cancel and show the SQL they run.**
+- **The panel and `@corabase/ui` say "record" everywhere, in every language,** also where they said "entity" or "entry": "No records found". The translation keys keep their names. A test of yours that looks for the old words needs the new one.
+- **Leaving a form with unsaved changes offers "Keep editing" and "Leave without saving",** where the buttons said Cancel and Ok.
+- **Atlas's own offers no longer appear under Corabase's commands, and its usage reporting is off.** A value you set yourself for `ATLAS_NO_ANON_TELEMETRY` is kept.
+
+- **An owner rule uses the column's index.** `ownerField`, or a `uuid` or integer column compared with `policy.authUid()`, cast the column to text, which takes every index off it: a page of my own contacts and its count read 318,000 rows, and reads 191. Who sees what is unchanged. The first start or `cora db push` rewrites those policies once and logs it. Index the owner column if it has none.
+
+- **A tenant's rows are found through the tenant index.** The rule a `tenant` declaration makes reads every row of every tenant: with 200 tenants of 1,000 rows, a count for one of them read 200,000 rows, and reads 1,500. Who sees what is unchanged. If a deploy narrows `tenant`, reads follow the new declaration at once, before a push updates the policy.
+
+- **Bulk deletes by id are one statement** on a table without hooks, history or trash. Bulk updates by somebody who owns most of a large table are much faster.
+
+- **A cursor over a column that may be empty starts at the cursor**, oldest first too. After 900,000 rows it read all of them for each page.
+
+- **`cora db push` and the boot name the large tables that will wait, and why**, before they start. Push builds declared indexes without blocking writes, and only once it is confirmed: a push that was refused had already built the missing relation indexes.
+
+- **The history sweep no longer reads the whole table for each batch.** In the CMS, opening a table asks for its total once, not twice, and a board of four columns sends 7 counts in place of 11.
+
+- **The panel's sign-in page loads 12 files in place of 68 and is 15 % smaller** in a project made by `cora init`. An existing project gets it with the upgrade, on rolldown 1.2.16 or later. The texts of Studio's tools load with the first tool you open.
+
+### Deprecated
+
+- **`deleteAll` on a data driver.** Nothing in Corabase calls it. It empties a table in one statement, without hooks, soft delete or history, and a path through a relation empties the whole related table. Use `deleteWhere` with a filter every row matches, `{ id: ["is-not-null", null] }`. It logs one warning per process and goes in a later release.
+- **Members that only the server, or only the browser, has, on the type of the other.** On `corabase`, `sql`, `dataAsAdmin`, `email` and `bucket` exist only on the server; `ws`, `setToken`, `setAuthTokenGetter` and `setOnUnauthorized` only in the browser.
+- **Six names that had two spellings.** Use `totp.uri` for `totp.qrUri`, `id` for `jobId` in a queue handler's context, `column` for `property` in `vectorSearch`, `table` for `collection` on a queued offline write, and `{ table, column }` for `{ collection, property }` in the context of `putObject`. The old names keep working.
+- **The Entity names that were left in the admin panel's components, slots and hooks.** The old names keep working and warn once, and `cora upgrade` rewrites them:
+  - `entity` is `adminRow`: the record as the panel holds it, `{ id, path, values }`. `row` is always the row the server sends.
+  - `entityId` is `rowId`, `parentEntityIds` is `parentRowIds`, and `ListView`'s `selectedEntityId` is `selectedRowId`.
+  - `highlightedEntities` is `highlightedRows`, `collectionEntitiesCount` is `rowCount`, `entitiesDisplayedFirst` is `rowsDisplayedFirst`, and `EntityFormActionsComponent` is `RowFormActionsComponent`.
+  - The types `EntityStatus` and `EntityHistoryEntry` are `RowStatus` and `RowHistoryEntry`.
+  - The types `RowViewBindingProps`, `DetailViewBindingProps` and `EditViewBindingProps` require the new names, so run `cora upgrade` if you annotate your own code with them.
+  - A wrapper that overrides only the old name, as in `<OriginalComponent {...props} entity={x} />`, has no effect: override the new one.
+- **The click handler of the panel's tables and cards.** Replace `onEntityClick(entity)` with `onRowClick(row, id)`, which gets the server's row and its id. `cora upgrade` leaves this one to you, because the arguments differ.
+- **`meta.total` on the result of `find({ count: "none" })`.** Nothing was counted, so over HTTP it is `undefined`.
+
+### Fixed
+
+- **`cora upgrade` says when the self-hosted server stays on the old release.** A project's `.env` pins the image with `CORABASE_VERSION`, and the upgrade moved only the packages, without a word.
+- **`cora db push` leaves alone an index, table or enum with a comma, quote, brace or line break in its name.** A comma made it drop a hand-made index without asking, and a quote failed every push.
+- **A schema named `rebase` that is not Corabase's is left alone.** Since 0.40, a push or a start renamed it to `cora`, with another application's tables in it.
+- **`cora db push` asks before a `DROP` that follows a default of several lines in the same statement.**
+- **`cora db push` keeps the UNIQUE constraints your tables do not declare.** Its plan names every hand-made `DEFAULT`, `NOT NULL`, `COLLATE` or `COMMENT` it removes, and `cora schema introspect` lists them too.
+- **`cora db push` keeps storage parameters set by hand,** such as `fillfactor`, on a table or an index.
+- **A new enum label can be used in the same change.** Making it the default failed every `cora db push` and `cora db migrate`. A push adds the labels first, and `cora db generate` writes them to a migration of their own.
+- **`cora db generate` works after a migration whose policy or view calls a function of your database.** It stopped with `function … does not exist`.
+- **`cora db generate` with nothing changed writes no migration** for a table with `checks` or validated columns. Each time it dropped their CHECK and added it again without validating the rows that were there.
+- **`cora db push` removes a generated column together with the column it reads,** where it refused and asked you to drop the generated column first.
+- **A default, comment or name that says "drop table" no longer asks for `--allow-destructive`,** and `cora db migrate --refuse-destructive` no longer stops on it.
+- **`cora db migrate` names the migrations it did not run** because they are older than the first one the database ran. It said that it had completed.
+- **`cora db migrate` no longer suggests recording a rename or a drop that never ran.** On a database that a start or a push set up, the `--baseline` it prints is the version before the first migration that drops, renames, changes a type or writes rows.
+- **The hint for a renamed column gives a statement that keeps its values.** It copied them into a column that did not exist yet. It now renames the column, in the database or in the migration file, and an enum's type with it.
+- **A `cora db push` stopped with Ctrl-C no longer makes every later push fail,** and two `cora db` commands at once no longer disturb each other. For a scratch database left by an older release, the push says how to remove it.
+- **`cora db push` works on a database whose name has a space or an accent, or is 63 letters long.**
+- **A live schema edit never changes the default database for a table stored on another one.** It could alter or create a table of the same name there. The edit is refused, and can be committed as source for the next start to apply.
+- **The orphan sweep and `cora storage orphans` keep a file that is named inside JSON, Markdown, a list or a URL, or only in a table the backend does not serve.** They reported it as unused, and the sweep deleted it. When a table can't be read, nothing is deleted.
+- **`POST /bulk/delete?hard=true` with a filter leaves the trash alone** unless the filter names the soft-delete column. On a table without delete hooks or history it also erased the matching rows already in the trash.
+- **Studio's row browser no longer changes or deletes another row when a key is too long for its column.** It and its CSV sort numbers and dates by value, pages no longer repeat or skip rows, and a value the column would cut or round is refused.
+- **Saving a profile, or signing in through a provider, keeps the account's `metadata`.** Every update of another field emptied it.
+- **In a key-value field, typing a key that starts with an existing one no longer changes or deletes that entry.** A duplicate key is refused with a message.
+- **Editing Markdown keeps the rest of the text.** Line breaks moved text around, images that share a line with text were lost, and task lists, code languages and table alignment were reset. A text the visual editor cannot write back unchanged opens as Markdown source.
+- **Opening a record with an untyped block no longer marks it as changed or empties the block.**
+- **A date property without `mode` keeps its time when it is edited.**
+- **A number typed in a table cell with a pause after the decimal point keeps the point.** `1.` then `5` saves 1.5, not 15, and decimals such as 1.05 can be typed in a number filter.
+- **What you type in a table cell is kept when the server takes a second to answer.** The row that came back with an earlier save replaced the words typed since. If somebody else changed the value meanwhile, your text stays and the cell says so. It also stays, with the cursor where it was, when the save is refused.
+- **Initialize on a board writes the order and nothing else.** It wrote each row whole, as it was read, and undid what a colleague had changed since.
+- **An exported file that is imported again changes only what you edited in it.** An import wrote every value back as the file shows it, and dropped the keys of a JSON column that its schema does not name. Integers past 2^53 keep their digits.
+- **An import does what its dialog says.** Cancel stops it, and the rows that were not imported can be downloaded. Default values fill new rows only, where they also overwrote existing ones, and are gone when you open the dialog again. When no answer comes for a batch, it says that its rows may have been written; look for them before you press Retry. Rows of a table with a composite key can be imported as new.
+- **A save in the panel writes only what you edited.** Saving one field also trimmed or re-cased the other texts of the record that have such a rule, and Save in a cell's popup stored the value again although nothing was changed.
+- **Escape in a table cell cancels the edit.** It saved what was typed. Times, and texts that a column's rules would change, are therefore saved when you leave the cell and not on a pause.
+- **The first click on a switch in a table cell counts.** Selecting the cell swallowed it.
+- **A date typed in part no longer empties the field,** and a long number is no longer stored rounded while you type it.
+- **Two edits in quick succession both stay:** two keys of a map in a table row, or a board card moved twice. A card that two people move, or whose move is refused, shows where the database has it.
+- **A cell's popup reports a refused save after you have closed it,** and one opened during a save no longer undoes that save.
+- **A cell says in words which rule its value breaks.**
+- **A bulk update refuses a text too long for its column,** as a single update does. It used to cut the text.
+- **A row can be reverted to an older version on a table with a generated, rollup or stamped column,** and a revert writes only the fields that differ, so the others keep their microseconds and digits. Generated, rollup, stamped and read-only columns keep their current value.
+- **Text that is a `data:` URL is stored as it was sent.** In a text column or a JSON document it was decoded, and what it held was stored instead.
+- **Dates, intervals, bytes and floats are right whatever the database's `DateStyle`, `IntervalStyle`, `bytea_output` or `extra_float_digits`.** With another `DateStyle` than ISO, a date came back in that spelling, or as another day. This covers the API, realtime from the write-ahead log, the `cora` commands and the Supabase migration.
+- **With a job queue, a webhook delivery is stored in the same transaction as the change it reports,** so a crash cannot lose it.
+- **Webhook deliveries on the job queue are retried for about a day,** where they were given up after about six seconds. A delivery queued before a worker had heard of its webhook is sent, where it was dropped and recorded as done.
+- **The offline queue honours `Retry-After`,** so a limit per minute no longer makes a long queue lose writes. A hotel's sign-in page, or a database that is read-only for a while, no longer empties the queue.
+- **One refused offline edit no longer discards the good edits merged with it,** and rows that refer to an offline `createMany` get the server's ids.
+- **Several tabs can work offline on the same rows.** Editing or deleting a row in one tab while another sends its queued write no longer loses the change, and no longer leaves the row twice or brings back a deleted one, also when the browser's storage is full.
+- **With two tabs open, a late answer no longer puts an older version of a row back on screen,** and a row whose create was refused in one tab leaves the other.
+- **When the browser's storage fails to remove a queued write that was sent, other tabs no longer keep showing it over newer data from the server.** They read the table again once it is removed.
+- **An empty answer with a success status is not taken for a saved write.** A proxy or a sign-in page in between can send one. A queued write stays queued, and one made online fails with `UNEXPECTED_RESPONSE`.
+- **A queued write is sent once and in order when the browser's storage fails.** One that was sent or refused but could not be deleted was sent again on the next visit, edits taken apart after a refusal could overtake each other, and a queue that could not be read at the start stayed unsent.
+- **Setting the device's clock back no longer stops retries and live lists.**
+- **Rows and lists on screen are never evicted from the offline store,** and a list of more rows than the store's limit is answered whole.
+- **Lists, rows and counts read with the panel's hooks stay on screen while the connection is down.** `useRowCount` and relation pickers no longer show the result of the filter before.
+- **A row created offline in a table that numbers its own rows is stored.** It was refused, or stored under a negative key where the key is a `bigint`. Edits and deletes of it follow the number the server gave it, also when the browser's storage is full. The [upgrade guide](https://corabase.dev/docs/upgrading/0-43-to-0-44-smaller/#offline-rows-stored-under-a-temporary-key) says how to find such keys.
+- **A row created offline with `returning: false`, in a table its author may not read, is stored.** It was refused when it was sent. This includes rows that 0.43 left in the queue.
+- **An offline batch whose outcome is unknown is sent again whole,** where it could be split and its rows created twice. A `createMany` that was already saved is not undone a day later.
+- **Offline storage recovers after the browser closes or erases its database,** and queued writes show after a reload. A browser that blocks it no longer stops the client from being created, one that never opens it no longer hangs the app (after five seconds it goes on in memory, with a warning), and a write there is no room for is refused with `QuotaExceededError`. If it had been sent and its answer was lost, the error is `NETWORK_ERROR`: it may be stored, and `details.idempotencyKey` is the key to send it again with.
+- **Writes queued offline are sent once the connection is back,** also when a read succeeds first, when the tab that queued them was closed, when their author signs in again at that moment, or when nobody is signed in.
+- **A backup gets its name only once it is complete,** so an interrupted one is never listed, restored or counted by retention. A backup to object storage leaves nothing in the temp folder, and the next one removes what a killed one left. `cora db backup` says that no backup was written when it fails or is stopped, and a stopped `cora db restore` says what the database holds.
+- **A resumable upload whose file could not be stored no longer tells the client it is complete.** Asking for its offset tries again, and answers the error if that fails.
+- **A server with a relation to a `defineView` starts,** and filters and sorts through that relation work.
+- **A timestamp in the years 1 to 99 keeps its year,** where 0099 was served as 1999, and a listing sorted by `NaN` or a very far date pages to its end.
+- **`include` through several tables returns each row once,** and its `limit` counts rows, not the ways to reach them.
+- **`findById("count")`, and any other key that is the name of a route, is refused with `INVALID_ID`** by the SDK, which returned the table's count as if it were a row. Read such a row with a filter: `?id=eq.count`.
+- **A null in an `in` filter no longer matches the text "null",** and `not-in` ignores it, where it matched no row at all.
+- **A filter whose value is an object is refused with `INVALID_FILTER_VALUE`.** It answered an empty list.
+- **Aggregates answer a value as the row does.** Groups, minimums, maximums and distinct values of decimals, dates and arrays came as Postgres writes them. A function that a column's type has no answer for, such as the sum of a text, is a 400 that names the column, where it was a 500.
+- **Relations and rollups work when a column's property has another name.** A `sourceKey`, a junction key or a step of a `via` that names such a column failed, or read another column. A filter or sort on a related table's field uses the property of that name, also when another property is stored under it.
+- **Related rows can be written back when their key is not called `id`.** It was a 500; a row without its key is now a 400.
+- **A vector search with an empty vector, or one of the wrong length, answers 400 and says why.** An empty page no longer says that more follows.
+- **An error for a missing required field names the table by its slug.**
+- **The columns of a table read from the database keep the table's own order.** It could change from one start to the next.
+- **A row whose text is blank can be saved back when the column's own default is blank,** as in many databases made by another system. The blank was refused as a missing value, and emptying the field in the panel failed.
+- **A column key that every JavaScript object has, such as `constructor`, is refused when the table is defined.** A write that did not name the column stored the text of a function in it. The message says how to keep the column's name under another key.
+- **The start warns about a table that cannot be written over REST because of its name:** `_batch`, the path that writes across tables.
+- **The times in a row's history are RFC 3339,** as documented. Safari could not read them, and the panel showed an invalid date.
+- **The history of a row refuses an `offset` that is not a whole number of 0 or more,** with 400 `INVALID_OFFSET`. It answered the first page.
+- **The OpenAPI document describes what the server does.** It says which columns may be null and what a create needs, and lists the history routes, the RPCs you may call and the 409, 413, 422, 429, 503 and 504 answers.
+- **A list cached offline with a `not(…)` filter leaves out the rows it names.**
+- **A nested address with a malformed key answers 404,** and a list under one is empty. Both were a 500.
+- **A table named `constructor` is served,** and the panel's filter links work on a column of that name.
+- **`?include=` loads a `belongsTo` of a table with a composite key.** The answer was 200 without the relation. An include that fails now fails the read.
+- **A row whose text key is empty has its relations in an `include`,** and a list goes on after it. One row whose numeric key has a fraction no longer fails a list with an `include`.
+- **`_batch`, MCP, `getDriver(c)` and one-shot socket calls reach the tables of a second database.** They answered an error. `history: true` on such a table never recorded anything: the start now says so, its history route answers 400, not an empty list, and the CMS shows no history for it.
+- **A webhook's payload names the schema its table is in,** where it always said `public`.
+- **`varchar(n)` and `char(n)` count characters as Postgres does,** so 12 emoji fit in `varchar(12)`. A value that is too long or out of range is refused by the name of its column, not "unknown".
+- **An RPC whose function raises a success status answers 400.** `RAISE SQLSTATE 'PT200'` was answered as a success, although the call was undone. Only `PT400` to `PT599` set the status.
+- **An RPC can have a `VARIADIC` parameter,** and a constraint broken inside its function answers 409 or 400 with a `PG_…` code, where both were a 500. A function that returns a table's rows answers them as the data API does, and a vector as a list of numbers.
+- **A function called through the SDK gets the form data it was sent.** With `functions.invoke` and `client.call`, a `FormData` went out as `{}`, and so did a `Blob`, `Map`, `Set` or `URLSearchParams`, which are now refused with `UNSUPPORTED_OPTION`.
+- **A download cut off mid-way is a `NETWORK_ERROR`** in the SDK.
+- **A running server reads its tables again after `cora db push` or `cora db migrate`.** One that was running while a column was dropped answered 500 for that table until it was restarted. Open live lists are read again then too, and when only the policies changed: a stricter rule left the rows it hides on the screen.
+- **A server that could not read a change to its roles, webhooks, storage policies or scheduled jobs tries again until it can.** It kept the old ones until the next change or a restart.
+- **`GET /api/admin/schema/status` answers `enabled: false` on a server without the schema's source,** where it was a 501, and a failed request on each load of the panel.
+- **Hooks attached with `backend.setTableHooks` stay when a server that reads its tables from the database reads them again.**
+- **A `?` or `#` in the key of a nested path no longer cuts the address short.**
+- **A realtime frame that names no table, row or field is answered with `BAD_REQUEST`,** not a server error.
+- **A table with a long name and a restrictive rule is served.** From about 46 characters it was refused with 503 `TABLE_WITHHELD` at every start.
+- **A restrictive rule with `pgRoles` no longer refuses many-to-many links to everyone else.**
+- **A start after `cora db push` or `cora db migrate` no longer warns of missing policies that are there,** and one that provisions nothing names the policies that an edited rule left behind.
+- **Webhooks and realtime events are not sent for the rows of a nested batch that was rolled back.**
+- **Reverting a user to an older version follows the rules of any other edit of a user.** The last administrator stays one, and an address in use is refused.
+- **A provider identity linked by two accounts at once goes to one of them;** the other gets a 409.
+- **Signing in right after a password reset or "sign out everywhere" works when the clocks of your servers differ.** A server some seconds behind refused the new session until it had caught up. A new AI client connection and a second factor were refused in the same way.
+- **The user routes for administrators answer 400 to a malformed field,** and name it, when they create or edit a user or reset a password. `POST /api/admin/users` answered 500 to `null`, and `PUT` could store a number as an email address.
+- **An account with an address such as `josé@example.com` or `ana@intranet` can sign in and reset its password.** An administrator or an import could create one, but the sign-in refused the address. Sign-up takes the same addresses as before.
+- **Creating a user refuses what is no email address,** in the panel and through the data API. The account could never sign in.
+- **A profile without a photo can be saved, and clearing the photo removes it.**
+- **The notice that an email change is waiting survives a session refresh.** `POST /api/auth/refresh` reports `pendingEmail` as `/api/auth/me` does.
+- **`transformAuthResponse` also runs after a password change and when a guest links a provider,** with the methods `login` and `oauth`.
+- **A sign-in provider that is missing one of its variables is named in a warning at start.**
+- **Signing out while offline, or while the server is failing, holds after a reload in cookie mode.** The client remembers the sign-out and tells the server on the next load.
+- **A sign-out that reaches the server late ends the session, also when another tab has renewed it meanwhile.** The server answered 200 and left the session open. `signOut()` now sends the access token along, so update the server and the client.
+- **In cookie mode, a sign-in waits up to five seconds for a session refresh on its way,** so that the former account's cookie cannot replace the new one.
+- **In a project that declares its tables in code, saving table settings answers 409,** for a table it does not declare too. `PATCH /api/admin/db/tables/:table` with `meta`, and `POST /api/admin/db/tables` with it, reported a success that changed nothing. The settings belong in the declaration.
+- **Registering your own webhook dispatcher no longer stops the webhooks made in Studio.**
+- **A webhook receiver that hangs no longer holds up other jobs and webhooks,** and a long backlog of one task leaves a slot for the others. A receiver that begins an answer and never ends it counts as hanging.
+- **A webhook that can never be sent is refused when you save it:** one whose address holds a user name and password, or whose headers no request can carry. Every write used to queue a delivery that failed for a day.
+- **A job that succeeded is no longer recorded as failed when the database drops while its result is saved.** A job that kills its worker no longer uses up the attempts of the other jobs on it.
+- **A scheduled job with `catchUpWindowSeconds` waits when the database is away at its time,** then runs once across all instances. A run that failed because the database went away is made again within the window, so write a handler that can start over.
+- **Without the job queue, a shutdown sends the webhook deliveries still in memory,** for up to five seconds.
+- **A webhook response cut off while it is arriving no longer crashes the server.**
+- **A scheduled job made in Studio has one on/off state.** Either switch takes effect on every instance, a job deleted and made again under its old name runs, and changing one job no longer registers them all again with "Duplicate cron job id" warnings.
+- **An HTTP scheduled job answered with a redirect is recorded as failed,** and no longer leaves a connection open.
+- **Delayed jobs and retries start when they are due,** where they could start up to 30 seconds late, also after a restart or while every slot was busy.
+- **Time limits and windows over 24.8 days work.** They ran out at once: a 30-day job timeout failed every job.
+- **Rate limits count the person and not your proxy when `rateLimit.trustedProxyHops` is set.** Sign-in, reset, second-factor, OAuth, function and RPC limits ignored it, so one person's attempts locked everyone out, and the sessions list and the device approval showed the proxy's address. The OAuth limits are now shared across replicas like the others.
+- **Waiting as long as `Retry-After` says is enough.** With `CORABASE_RATE_LIMIT_STORE=sql` the caller was refused again.
+- **A long limit holds while the shared rate-limit store is unavailable.** A limit of 200 a day let 2,400 an hour through.
+- **`/health` checks a second database on a connection of its own,** so a busy pool no longer reads as an outage.
+- **A restart of the database no longer ends the backend process.** It stopped with an uncaught "Connection terminated unexpectedly". A CLI command no longer crashes on one either.
+- **A database restart no longer costs the server connections for good.** A transaction whose first statement met a dead connection kept its place in the pool for as long as the process ran, transactions of your own on the server's database handle included. With the last place gone, every request answered 503.
+- **Rate limits and presence are shared between servers again after a database failure that passes.** One lost connection, or a database that was away at the start, left a server on its own until it restarted, and broadcasts on channels that keep their messages could go on failing.
+- **Replicas that start together no longer crash each other,** and a start on an unchanged database no longer waits for, or blocks, one that is serving.
+- **With provisioning off, a server starts when some of Corabase's own optional tables are missing,** and names them in the log. It also starts when PUBLIC can read another application's `jobs`, `branches` or `api_keys`, or the request role owns such a table.
+- **A write under an `Idempotency-Key` is done once, however its answer was lost.** When the database cannot say whether the key was used, the write is refused with a 503 that is safe to send again. A key too long to store is refused with 400 `IDEMPOTENCY_KEY_TOO_LONG`. A table on a second database has one gap left, which [the page on several databases](https://corabase.dev/docs/backend/multiple-sources/) describes.
+- **A transaction of your own that loses its connection says what became of it.** `db.transaction` reported the failed `ROLLBACK`. It now fails with `WRITE_OUTCOME_UNKNOWN` (504) when the `COMMIT` had gone out, and with `DATABASE_UNAVAILABLE` (503) when nothing was stored.
+- **A bulk create or update made in the server's own code is no longer written twice when the connection is lost while it commits.** On `backend.driver` and `openPostgresDriver` it fails with `WRITE_OUTCOME_UNKNOWN`, as a single write does.
+- **Bulk and batch deletes of a missing row, or with an id of the wrong type, answer 404,** as a single delete does, and a constraint that is checked only at commit answers 409 or 400 with its reason. These were 500.
+- **Bulk updates and deletes of the same rows in opposite order no longer deadlock.**
+- **Rows added at the same moment under one parent with a `.rollup()` are both stored.** One could be refused as a deadlock. The next start that provisions, or the next push, replaces the function in your database.
+- **In server code, an update of row 0 updates it.** `update(0, …)` added a row. An update with an empty id is a 404.
+- **Two deletes of one row at the same time count once on a table with soft delete.** Hooks, history and webhooks run for the first, and the second answers 404, as does an update that comes after the delete. An upsert of a row trashed at that moment answers 409 `ROW_IN_TRASH`.
+- **History lists a write before what its own `afterSave` or `afterDelete` hook wrote.** Racing upserts of one new key record one create.
+- **`GET /api/auth/me` answers 503 when the database did not say how the session signed in,** or whether an address change is waiting. It answered `password` and no waiting address. Saved apps on `/mcp` answer 503 instead of "Sign in".
+- **A database failure inside a table hook answers as what it is,** not as the hook's `400 CALLBACK_REJECTED`.
+- **A write that would put a row outside the rows a `beforeQuery` hook lets its writer reach answers 403 `WRITE_DENIED`,** where it was a 500. As before, nothing is written.
+- **Something thrown that is not an `Error` is reported with its message.** Several SDKs throw a plain object. From a function it answered an empty 500 and logged nothing, a job or cron failed with `[object Object]`, and a hook refused the write without its reason.
+- **An error that carries a success status is answered as a 500.** The caller took the failure for a success.
+- **The 404 of an unknown API route is complete when compression is on.** Its JSON was cut off.
+- **`corabase_db_connections` drops to zero for a state that has no connections left.**
+- **An empty `S3_ENDPOINT=`, `DATABASE_READ_URL=` or other optional URL counts as unset** instead of failing the start.
+- **Passing a connection string where the Postgres connection functions take options is refused, with the new call shown.** It connected to `localhost`.
+- **The Render, Railway, Fly and DigitalOcean blueprints check `/livez`,** so a database outage no longer fails the platform's health check.
+- **Docker Compose, Fly and the Helm chart give a stopping server time to finish.** In an existing project, add `stop_grace_period: 20s` to the server in `docker-compose.yml`.
+- **A function served by another process (`CORABASE_FUNCTIONS_UPSTREAM`) gets the request as it was sent.** Large uploads by curl answered 502, an answer silent for 300 seconds was cut off, and streamed text arrived all at once.
+- **An auth adapter that only verifies people no longer refuses its own service key.** It answered the `serviceKey` with a 401; the backend now recognises the key itself.
+- **A function or a custom auth adapter's route built with its own copy of hono keeps the status and code it throws,** instead of a plain 500.
+- **Static files with `#`, `?`, `+` or `%` in their name are served,** instead of the app's page. After a frontend is rebuilt in place, deep links serve the new page without a restart.
+- **In raw SQL with `params`, each `$n` gets its own value whatever comments or strings come before it.**
+- **Simulating an API key gives table hooks the same `context.credential` as the key itself.**
+- **A column that a policy or a view reads can be dropped, renamed or retyped,** by a push and by a migration. For a migrations folder that 0.43 left stuck, the command prints the way out.
+- **`cora db push` no longer skips a declared table or column because another object has its name.** It said it had finished. Where Postgres cannot hold both, it now stops and says so.
+- **Removing a vector column no longer fails every push after it,** and `cora db generate` works again after a migration that has one.
+- **The last column of an enum can be removed when a table you do not declare uses the enum.** The enum stays.
+- **`cora db migrate` says what to do about a migration you edited.** It names the file and the command that records the edit, where it stopped on Atlas's "checksum mismatch".
+- **`cora build` works in a project whose `backend/tsconfig.json` sets `paths`,** also through `extends`.
+- **`cora init --yes --introspect` asks nothing,** and Ctrl-C at a question of the introspection writes no tables.
+- **After `cora eject`, `cora start` runs the project's own server,** not an old `dist-bundle/`, unless you pass `--bundle`. Before a first build it says to build.
+- **A second `cora dev` in the same project is refused,** and names the first.
+- **`cora dev` stops its servers when its terminal closes or it crashes.** They stayed up and held their ports. When the backend's watcher itself ends, `cora dev` exits with code 1 instead of waiting with nothing to serve.
+- **The first `cora dev` no longer says that its cached secrets are lost on a restart.**
+- **A `cora build` that fails or is stopped keeps the last bundle,** so `cora start` still has one to run.
+- **A database that does not answer, or does not exist, is reported once and within about 30 seconds.** A push could take over two minutes and `cora doctor` almost four. The message says what to check, or how to create the database. `connect_timeout` in `DATABASE_URL` sets another wait; 0 means no limit.
+- **`cora init` and `cora upgrade` say at once that npm cannot be reached,** where they were silent for over a minute. They follow your npm `fetch-timeout`, and say so while they wait for a slow registry.
+- **`cora schema introspect` and `cora console` name where the database's address came from** when they cannot connect: a flag, the shell, a branch or `.env`.
+- **A relation to a table whose import was forgotten is reported as that,** not as an import cycle.
+- **The CLI says plainly what is wrong with a `DATABASE_URL`, a database host or password, a folder that is no project, or a typo in `backend/schema`,** with the file and the value where it knows them.
+- **An existing integer key that becomes identity or serial continues from its highest value,** where inserts failed on ids already taken.
+- **Tables that use `citext`, another extension's type or a domain can be pushed.** One partitioned table no longer blocks a push: it is left alone, and the push says so.
+- **An edited search block stops a push, and its dry run, before anything is applied,** and a push that fails says what stays applied.
+- **`cora db branch diff` reads every table,** also one with a column named `t`, and so does the merge.
+- **`cora doctor` and `cora db push` report no drift for raw SQL with comments, dollar quotes or escape strings,** and they notice a partitioned table with row-level security off.
+- **`cora doctor` and `cora db push` say to change a rule that itself says `uid() IS NOT NULL`,** where they advised another push, which wrote the same policy again.
+- **`cora verify` accepts a tenant table that inherits a public read with a `condition`.** It failed it as open to everyone.
+- **`cora doctor` reports a relation the server would refuse to start on,** in the server's words. It said that everything was in sync.
+- **A file import refuses a CSV line it cannot read whole,** by line number and before it writes anything. A quote that was never closed took the rest of the file as one value, and it was reported as a success. A line with more cells than the header lost one. This goes for `cora data import`, `cora users import` and the imports of the panel and Studio. Columns that a short line does not reach are left out, so `--upsert` no longer empties them, and a byte-order mark is ignored.
+- **A file import from the CLI names the refused row by its place in the file.** `cora data import` says which rows are written, or may be, when no answer comes, and counts only those it wrote. It also works for a caller who may add rows but not read them.
+- **The commands of `cora cloud` say what went wrong.** A read that gets no answer ends after 30 seconds; uploads and the wait for a deploy have no limit. An upload that fails says why, and that nothing was deployed. With `--project`, an error of Corabase Cloud is shown as what it is, and a sign-in is called expired only when it was refused.
+- **A deploy of an existing bundle says when it was built** (`cora cloud deploy --bundle-dir`), and warns when a later `cora build` did not finish.
+- **`cora cloud app-key rotate` says when an earlier key still works.**
+- **The line at start about unfiltered reads names only the tables whose every row is readable.** It named tables whose public rule has a condition or a role.
+- **A rule that compares a token claim with an enum, date, boolean or decimal column works.** Postgres refused the policy, and the table was left with none of its policies. Decimals are no longer rounded.
+- **Two tables with one SQL name in different schemas are both created and secured.** A server serves the first; requests to the other are refused with 503 `TABLE_WITHHELD`, and the start says why. It used to answer the second from the first one's rows. Give two served tables distinct SQL names.
+- **A live schema edit creates the views your source adds and recreates the ones whose query changed.** They answered 500, or served the old query, until a restart.
+- **Editing a column, rule or option in Studio changes only that in the source file.** Neighbours, comments, helper calls and line endings are kept, and a change to a value defined in code is refused, naming the code.
+- **Editing or removing a rule after somebody else changed the list no longer hits the wrong rule.** Studio offers to load the rules again.
+- **Studio says when a rule change writes its policies.** Committing rules alone said that nothing runs against the database, and a junction of an "external" or "unmanaged" table was said to be re-applied on every start.
+- **Studio's Logs says when "Hide noise" leaves out every entry,** instead of showing a blank pane.
+- **Studio works at phone width:** Tables, the SQL editor, the JS console, Policies, Storage, Scheduled jobs, API keys, Branches, the API explorer, Logs, the schema diagram and a role's scopes. On a tablet the headings are no longer cut. The SQL editor's Run button stays on screen on a tablet or a small laptop.
+- **Studio's SQL and JS consoles keep what you typed when you pick something in the sidebar,** and closing a tab offers an Undo.
+- **Studio's SQL and JS consoles work when the code editor cannot be fetched from its CDN.** They showed "Loading…" for good. A plain text field stands in and says why.
+- **Closing a SQL tab leaves the next one on its own database and role.** It took over those of the closed tab, so a statement written for one database could run on another.
+- **Studio asks before more of what cannot be undone:** disabling an account, dropping a policy, switching row-level security in Direct Policies, and deleting a scheduled job, a storage policy or a snippet. Dropping a table asks for its name every time, and the question shows the SQL of that drop and no earlier one.
+- **In Studio, an edit or an action applies to the row you chose** when the table reloads meanwhile: a cell is saved to its own row, and an account action to the account its dialog names.
+- **Pressing Cmd/Ctrl+Enter while a script runs does not run it again.**
+- **Escape, then Tab, leaves Studio's editors.**
+- **"Fit view" shows the whole schema diagram.**
+- **The SQL console shows the line of an error and Postgres's hint,** and says when "Limit 1000" cut the result.
+- **A schema change or an API key that is refused keeps its form open and says why.**
+- **Saving a policy to the code says when it takes effect.** The policies in the database open on the table you picked, and are listed under the rule they come from.
+- **Studio's API explorer asks for a missing path value,** where it sent the request without it. Reloading its page opens it; it answered a 404.
+- **Download in Studio's Storage saves the file under its name.** It opened a tab, or did nothing when the browser blocked it.
+- **Studio's Roles say so when they cannot be read,** where the list was empty. The number on Advisors matches the list, the warning about row-level security counts only your own tables, and Backups names no destination when none is configured.
+- **Studio says why a branch could not be created or deleted:** open connections and whose they are, a name that is taken, or a branch that is not there. In production it said "An unexpected error occurred".
+- **Selected names and schema links in Studio are readable in dark mode.**
+- **Studio's security advisor grades a finding by what the policy gives away on this server.** A new project no longer opens on two critical findings. `rls-check` grades as before.
+- **A change made by `psql` or another server right after an API write to the same row reaches every live list it affects,** when changes are read from the WAL. With trigger capture, a list can still miss one made within 300 ms.
+- **With synchronous replication, a write made outside the server reaches live queries,** when changes are read from the WAL. It could be read before it was visible, and was then never shown.
+- **A live query whose refresh failed is read again until it answers.** After a lost connection, a locked table or a full pool it kept old rows until the next write. `onError` is called once per outage.
+- **A table dropped and made again under a running server sends its changes to open lists,** without a restart.
+- **A link made with SQL, or at the junction table's own address, reaches the live lists of its relation** when the project declares the junction as a table.
+- **What an `AFTER` trigger, or SQL run by a hook on the write's own transaction, changes in the row being saved reaches filtered live lists.** With trigger capture it was taken for the write itself.
+- **Live lists of a partitioned table hear changes made with SQL or by another server** when they are captured by triggers. The notification named the partition, which the server does not know.
+- **Deleting every row of a table (`deleteAll`) is announced once it is committed.** Open lists could read the old rows again and keep them.
+- **A live count no longer says that another page follows.**
+- **Realtime channels catch up after the Postgres channel bus reconnects.** Missed retained messages are delivered, and people who left disappear from presence.
+- **A channel no longer skips messages in silence when its history is slow.** After 10 seconds it dropped what it had missed. It now waits longer, then reports `CHANNEL_HISTORY_GAP`. The first messages of a new channel are not lost either.
+- **People in one room see each other when their servers share a channel bus.** Two who joined at the same moment could stay invisible to each other. Clients of a server that shuts down leave the rosters at once.
+- **The client reconnects on Node 22's built-in WebSocket.** After a server restart it tried once and stayed disconnected, and a process that only listens ended with exit code 0.
+- **Closing a client that is still connecting no longer ends the process** when it uses the `ws` package.
+- **Subscriptions and channels an app still holds are opened again after a sign-in,** also one that follows a sign-out. When the account changes, a channel drops its tracked presence: call `track()` again after signing in.
+- **Subscribing to a row by an upper-case or unhyphenated UUID receives its updates.**
+- **A live row with an `include` follows links made or removed by SQL or through another server.** `listenById` of a post with its tags kept the old tags.
+- **An `unsubscribe` sent right after its `subscribe` always ends it.**
+- **Joining a channel whose name Postgres cannot store is refused,** with `INVALID_CHANNEL`: a name with a NUL character, or longer than 2,600 bytes on a channel that keeps its messages. The join was accepted, and every broadcast to it failed.
+- **While the server is away, a request over the socket fails at once with `CONNECTION_LOST`,** once the outage has been reported. It waited 30 seconds. The panel's "Live updates paused" notice goes away when the server is back, also when nothing on the page is live.
+- **Stopping the server while a realtime listener is reconnecting leaves no database connection or replication slot open.**
+- **An offline client recovers by itself when the server is back.** A page loaded with `keepLastUser` while the API was down confirms its session and sends what was queued, and a list whose read failed is read again.
+- **With `offline`, an older answer no longer replaces a newer change on screen,** and `LiveResult.error` clears once realtime has delivered the rows. A write the server confirmed stays on screen and in counts until a later read has it. A row created and deleted before realtime could report it leaves the screen.
+- **`count()` offline moves with queued writes for `<`, `<=`, `>` and `>=`** over numbers, booleans, timestamps and dates. A limited page that may miss a row after a local write says `partial: true`, until it is read again.
+- **Offline, or while writes wait, a list's total and `hasMore` follow a write to a row on another page.** They were off by one, and a next page could be empty.
+- **A write the app sends again under its own `Idempotency-Key` keeps that key when it has to be queued offline.** It was sent under a new one and could be done twice.
+- **A temporary id your app still holds goes on working after the row is sent,** in open queries, edits, deletes and references. An offline edit that sets a column to its own row's id is sent with the real id.
+- **A queued write that the database times out on no longer holds up the writes that do not depend on it.**
+- **An online write no longer overtakes an earlier queued write to the same row,** or to a row it refers to. It is queued behind it.
+- **A refused offline write is always reported to `onSyncError`,** even if its tab closes first. At worst your app hears of it twice. A queued delete whose table is gone is reported too, where it counted as done.
+- **`cora db restore --create-db` creates a database with a hyphen in its name,** and refuses a name it cannot use before it asks for confirmation.
+- **A storage provider that hangs no longer disables uploads and downloads until the server restarts.** A call that makes no progress for 30 seconds answers 503, on Corabase Cloud storage too, where it took five minutes, and a call ends when the client leaves.
+- **Storage that is down or overloaded answers `503 STORAGE_UNAVAILABLE`, and a full local disk `507 STORAGE_FULL`,** instead of a 500. A refused local upload no longer leaves a file without its metadata.
+- **Image renditions follow a photo's EXIF orientation,** so portrait phone photos are upright. Stored renditions are made again once. A damaged, empty or over-50-megapixel image answers 415, not 500.
+- **An upload is held to the limits of the column its path names.** A column without limits is no longer refused by another column's limits on the same path. `{propertyKey}` in a path is the column's own key.
+- **Custom metadata with accents, other scripts or emoji can be stored on S3,** and reads back as written there and on Corabase Cloud storage.
+- **An unknown page cursor in a storage listing answers 400 `INVALID_LIST_OPTIONS` on every storage type,** not only on local disk.
+- **Local storage reports a file it cannot read as an error, not as missing or deleted.** It accepts file names of up to 241 bytes and answers 400 `INVALID_STORAGE_KEY` for a longer one, or for a name that clashes with a folder or a file.
+- **A download that is resumed after the file was replaced starts again.** The end of the new file was joined to the start of the old one.
+- **On local storage, a file replaced during its download arrives whole, and always with its own type.** What a killed server left of an upload is removed after a day.
+- **A resumable upload of an empty file is stored,** and one whose length is not a whole number is a 400.
+- **Uploading to a key that ends in `/` answers 400 `INVALID_STORAGE_KEY`.** It was accepted, and the file could not be opened.
+- **Many image transforms at once no longer hold every original in memory.**
+- **Signing in no longer waits for image conversions.** One fewer runs at a time, so other work has a thread left.
+- **A read whose client has gone no longer waits for a database connection.** Behind a locked table, abandoned requests and subscriptions kept their place in line ahead of everybody else. Writes are made whether or not the client waits.
+- **An answer of which the client has read nothing for 15 minutes is closed.** It stayed in the server's memory for as long as the connection did.
+- **A server that runs for long lets go of what it no longer needs:** rows last written, timers of closed live connections, and the last use of each API key.
+- **An upload that is given up halfway, or a malformed one, is no longer logged as a server error.**
+- **Claude Code, Cursor and Gemini CLI can sign in to a backend's `/mcp`.** Their redirect addresses were refused.
+- **The MCP consent page offers the account you are signed in with in cookie mode, the default.** People who use only Google, GitHub or an email link can connect. A malformed request to the MCP sign-in endpoints answers 400 instead of 500.
+- **The review tools on `/mcp` use the caller's custom claims,** so a tenant based on a claim sees and proposes to its own queue.
+- **The tools on `/mcp` tell the assistant what is wrong with a call:** a row id that is missing or malformed, or arguments sent as text. `describe_table` no longer names tables outside the connection's grant, and a refused `create_row` no longer advises a header that an assistant cannot send.
+- **`show_table` opens with the search, deleted-rows filter and full sort order the assistant used,** and says so when it cannot start at the same offset. An `open_app` result shown again later reads its rows afresh, and a row saved in a hosted view is named by its table's key.
+- **The saved apps list shows the tables each app reads.**
+- **`corabase_dev_start` says when the dev server stopped as it started,** and restarting no longer loses track of the new server.
+- **Rows with shorter lists come back from a CSV export without extra blank items,** and dates from the early 1970s exported as timestamps import correctly.
+- **The panel asks before you leave something unsaved.** Reloading or closing the page asks for a form, also with `formAutoSave`, a table cell, a popup or a board card. A form that saves itself says which edit it could not write.
+- **Vector fields accept negative numbers as you type, and Cancel restores the previous value.** A location field that holds text that is not a coordinate stops the save and says why.
+- **Disabled list, block and key-value fields are disabled at every level.**
+- **Copy in a record's own menu opens the copy,** where it ended in an error. A copy, or a record stored again with "Save as new", can be given another related record before it is saved.
+- **When the database refuses a delete or an inline edit, the panel says why,** also when the edited row has scrolled out of view.
+- **A refused save no longer adds a second set of buttons to the form.**
+- **The History tab lists no revision twice** when the record is saved while the tab is open.
+- **A reference to a table of the same database opens in the form and the table.** A column with `referenceTo` showed "Value is not a reference."
+- **A board says how many rows have no value in its column.** They are in none of its lists.
+- **A file that the import or an upload cannot take is refused in words.** Nothing happened when you dropped one. A table cell that holds one file no longer takes several and drops all but the first.
+- **A table that waits for its first rows shows that it is loading,** where it looked empty, and the page of a record that does not exist leads back to its table.
+- **The panel says when its server cannot be reached, and signs you back in when it is there again.** With cookie sessions it showed the sign-in screen, and stayed on it.
+- **A table scrolled on after a pause stays there.** It jumped back to where it had rested.
+- **A table's own row actions no longer hide the menu beside them.**
+- **The question before a delete shows the related records.** It said "Collection not found".
+- **A press on a table closes the menu open over it, and Escape closes the import and rename dialogs.**
+- **A chip too narrow for its label ends in "…", and the time of a date in a record's side column is no longer covered by its button.**
+- **The title of a board card uses the card's whole width.**
+- **The sign-in form with `layout="form-first"` shows a refusal once,** and password managers recognise the fields of the sign-in and sign-up forms.
+- **Account settings say that they saved, and keep what you typed** when you change tab or the session is renewed. "Revoke all sessions" asks first.
+- **A number too long for its table cell ends in "…".** It was cut at the start and read as another number.
+- **The filter and import dialogs fit a phone,** a column's own filter too, and Enter applies the filters. A toolbar wider than the screen fades at the edge where it goes on.
+- **A mistake in a `customizeTable` file is shown on the page in development,** where the page stayed white.
+- **A relation picked before the current one had loaded no longer shows "Loading…" for ever.**
+- **A table keeps loading rows after a sort,** after its end was reached during a reload, and when the first page does not fill it.
+- **The panel and Studio can be used from the keyboard in more places.** Sorting a column, opening a board card, removing a value of a multi-select or relation field, opening a related record, favourite stars, navigation groups, Studio's side lists and clickable chips all take the focus, and closing a relation or user list returns it to its field. So do the user menu, Studio's storage list, `Autocomplete` suggestions, the clear button of a user field, and closing a console tab.
+- **Screen readers hear a name for every checkbox, switch and select, whether a Studio chip is on, and the error of a field with the field,** for every kind of field. Table headers and board columns are no longer announced as buttons that do nothing. A popover is named after the button that opens it, and the question before a delete has a name. A control in a table cell is named after its column. An empty one says its column too.
+- **The panel follows its language everywhere:** in the sign-in screen, validation messages, filters, field editors, history, import and export, the text editor, saved apps, Studio's tools and the kit's own words. Labels already on screen follow a change of language. Italian, Portuguese, Hindi and French use one word each for a branch, a role, a database, a table and a policy.
+- **In `@corabase/ui`:** `BooleanSwitchWithLabel` and `VirtualTable` render on a server; a disabled `Button` drawn as a link is not followed; `TextField` and `DebouncedTextField` show their `defaultValue`, and the second reports no change when it is left without typing; `VirtualTableSelect` is empty for a missing value and shows the label of a numeric option; a `Slider`'s `aria-label` names the slider; picking with Enter does not reorder an open `MultiSelect`; `FileUpload` does not call `onFilesAdded` when every file is refused.
+- **A table column at the left edge of the window can be resized, and a click on a column's edge changes nothing.** Cards that arrive while a board column is dragged appear when it is dropped.
+- **The SQL rls-check prints as a fix runs for every command and column type,** and closes the hole it is printed for.
+- **`cora schema introspect` names a table or column your login was not granted,** where it wrote a table without columns or left the column out.
+- **`cora schema introspect` writes files that compile for more databases:** with rollups, stamped columns, composite keys, tables or columns with unusual names, and tables whose names differ only in capitals. It lists what a table definition cannot say, such as inheritance, and the other schemas that hold tables.
+- **The first `cora db push` on a database you adopted leaves what it says its own way.** Foreign keys keep their names, and types, defaults, identities, comments and policies stay as they are. It used to drop and add keys, or was refused as destructive. A database whose defaults or indexes call its own functions can be pushed.
+- **A start on a database you adopted adds no second foreign key** beside one that has another name. Table names with spaces, hyphens or a digit in front are served.
+- **A migration adds no second CHECK** where the database already holds the same rule under another name.
+- **The settings of a table served without code belong to the column of that SQL name,** also beside a column such as `tenantId` next to `tenant_id`.
+- **A boot and `cora doctor` no longer report as missing what the login was not granted.**
+- **A boot no longer adds columns to another application's `refresh_tokens` table.**
+- **`cora db push --dry-run` names the grants a push takes back and the tables it cannot close.** It said "No changes".
+- **`cora upgrade` rewrites the old runtime image also when it is written `docker.io/rebasepro/server`,** and leaves comments that name it as they are.
+
+- **`rls.policyTarget: "requestRole"` works on a boot.** The policies call `cora.is_request_role`, which only `cora db push` created, so every table with rules of its own answered `503 TABLE_WITHHELD` until somebody ran it. The Supabase guide recommends this setting. A second database that declares it is covered too.
+
+- **An empty name is refused, not read as "the linked project".** `cora cloud projects delete "$NAME" --yes` with the variable unset deleted the project the folder is linked to, and `cora db restore --clean --database-url "$URL"` replaced the project's own database. `cora cloud`, `cora data`, `cora users`, `cora api`, `cora logs` and `cora db` refuse an empty project, server, organization, database, deployment or address.
+
+- **`cora eject`: the server it writes keeps the settings in the project's `.env`.** `CORABASE_PUSH`, every sign-in provider but Google, `CAPTCHA_*`, `AUTH_*`, `DISABLE_SELF_REGISTRATION`, `JWT_PRIVATE_KEY`, the storage switches and the body limit were dropped without a word. The few it cannot keep are named in a warning at boot. A project ejected earlier has to add them to `backend/src/env.ts` and `backend/src/index.ts` itself. Popup sign-in works on the ejected server, a frontend on another origin can load stored files from it, and the HTTPS header says `includeSubDomains` only with `CORABASE_HSTS_INCLUDE_SUBDOMAINS=true`.
+
+- **The stack `cora eject` writes runs the same Postgres image as the project's compose file.** The other sorts text differently and could miss rows through a text index.
+
+- **Rolling restarts behind a proxy lose no request.** A server that stops answers what the open connections still send, and lets a slow client finish the download it is reading. Idle connections are kept for 130 seconds, longer than common proxies keep theirs. A server of your own needs `keepAliveTimeout: 130_000`.
+
+- **A first `helm install` finishes.** The migration Job waited for a Secret and a ServiceAccount that Helm creates only after it. It has its own now, named `…-migrate`: a cloud role that trusts the release's exact ServiceAccount has to trust that one too.
+
+- **The Helm chart applies `ingress.trustedProxyHops` to the functions unit**, and respects an explicit `0`. Numbers in `config.env` reach the server as written. `image.tag=latest`, or a tag pinned by digest, works with `bundle.mode=url`.
+
+- **`docker compose up` in a project from `cora init` passes the server the settings `.env.example` documents**: SMTP, S3, backups, the proxy and sign-up. The empty ones are also empty for Docker Compose, which read the comment after them as their value.
+
+- **`cora db restore --create-db` gives the database to the role that owned the backed-up one**, with `--continue-on-error` too. Run by an administrator, it left a database the app could not start on.
+
+- **`cora db push` builds an index again when an earlier build failed and left it unusable**, instead of reporting the schema as synced. `--dry-run` lists new search columns and a search index that alone is missing, where it said "No changes".
+
+- **A server on Node 24 or newer refreshes the sessions of different people at the same time.** They waited for one another: twenty took 2 seconds in place of 0.1, and one refresh that never came back held up everybody for 5 seconds.
+
+- **A server starts when a new `search` block needs more than 30 seconds to add.** Every start locked the table for 30 seconds and failed. Now searching that table answers `503 SERVICE_UNAVAILABLE` until `cora db push` adds the block, and everything else works.
+
+- **`cora db push` and the boot no longer rewrite a link table's policies in turn** when `tables` is ordered by hand.
+
+- **A first import with history no longer reads all history for every row.** 20,000 rows took 20 seconds, and take 7.
+
+- **Cancel stops an export in the CMS.** It went on, and saved the file.
+
+- **Connection and schema errors say what is wrong.** A password with `#` or `/` in it, an expired, not yet valid or mismatched certificate, a role that may not connect, a view that cannot be created, a wrong `CORABASE_RATE_LIMIT_STORE`, and an import of a name that a schema file does not export are each named, with the fix.
+
+- **A port that is no port is refused by `cora dev`, and `cora console` no longer warns in a headless project** that `backend/schema` is missing. Ctrl+C while `cora init` installs or reads your database says the project is there and how to finish it.
+
+- **A webhook dispatcher of your own no longer logs that Studio's webhooks lost their handler.** The log says how to leave them delivered.
+
+- **The SQL and JS consoles no longer keep the rows of every query you ran**, and leaving one frees its editor.
+
+- **In new projects, the page no longer jumps, or shows a pale strip, while the first spinner turns.** In an existing one, add `w-full` to the classes of `<div id="root">` in `frontend/index.html`.
+
+- **What you type while a record is saving stays in the form,** counts as unsaved and is sent by the next save. It was lost. After a new record is saved, the focus and the caret stay in the field, and pressing Save again no longer opens the browser's own dialog.
+
+- **A number field refuses text that is no number** instead of saving it as empty, also in key-value fields, number filters and the defaults of an import, and `.5` in a table cell is a half, not 5. Phones show the number keyboard in cells that take no negative value.
+
+- **An upload or a save that cannot reach the server says so in words,** where it showed the server's address and "Failed to fetch". Upload limits are given in KB or MB.
+
+- **An app's own top bar or drawer is drawn around the page,** where it was inside it. A component in `shell.drawer` gets what the built-in drawer has: 72 px wide while it is collapsed, open on hover, and a menu button on phones. To start with it open, set `defaultDrawerOpen`.
+
+- **Arabic and Hebrew values are written from the right,** and long ones are cut at their end. Search marks the right letters in accented, Korean and Arabic text, and half an emoji is no longer shown as an initial.
+
+- **The page declares the language of the panel** in `<html lang>`, and a project's own plural wording is also used at a count of one.
+
+- **A field keeps the focus when the record is saved with ⌘S.** What you typed next was lost.
+
+- **Enter picks the first result in relation and user pickers.** Enter and Escape that belong to an input method, as in Japanese or Chinese, are no longer taken by the panel.
+
+- **The panel's translations address people one way and use one name per thing.** The built-in admin role is described in the panel's language, and counts of one are written in the singular.
+
+- **Accessibility.** Screen readers hear that a text or number field is required, and how many rows a search or filter found. A switch shows its state in forced-colours mode, and secondary text in Studio is readable in dark mode. A refused sign-in and the progress of an upload are read out, and Studio's lists and the collapsed menu stay readable at large browser text.
+
+### Security
+
+- **A declared table serves only the columns it declares.** Taking a `.private()` or `.access()` column out of its file left the data in the database and served it to everybody who can read the table. If you read a column that only the database has, declare it. A start and `cora doctor` name each column that is left out.
+- **`cora db push`, `cora db migrate` and a start no longer let SQL run as a signed-in caller reach Corabase's own tables:** webhooks with their secrets, roles, storage policies, scheduled jobs, table settings and SQL file records. `cora doctor --database` reports a database that is still open, and a push says so, with the SQL, when its role may not close it. If you ran the SQL that `cora db provision --print` or `cora doctor --database` printed, run `cora db push` once: it opened them too, and the stored rows of materialized views.
+- **The same three take back what PUBLIC or another role granted signed-in callers on those tables:** the ones in `cora`, auth's tables beside an auth table with a schema of its own, and the stored rows of materialized views. What they may not close they name, with the SQL that closes it, who is to run it and what else it takes away; push and migrate then exit 1. A role that read one of these tables only through PUBLIC, a reporting login for example, needs a grant of its own. Another application's table that only shares a name, such as `public.jobs`, keeps its grants.
+- **A download token opens the file it was made for and no other.** On S3, GCS and Corabase Cloud storage, a token for `docs/private` also opened `docs/private/secret.txt` without asking your storage rules.
+- **A nested path under a row the caller cannot see answers as if the row did not exist.** `/tickets/2/labels` could be read and written although a `beforeQuery` or a policy, one you wrote in SQL too, hid ticket 2, or it was in the trash, on REST, the socket and live subscriptions.
+- **A live list under a record is read again when that record changes.** When `projects/1` was deleted or closed to its reader, the open list `projects/1/notes` kept its rows on screen until a note was written.
+- **A nested address reaches the row whose key was sent.** A key that starts or ends with a slash (`/folders/f/docs/%2Fx`) reached another row, and in a longer path a row that does not belong to the one before it was accepted.
+- **The history of a row no longer includes entries of an earlier row that had the same key.** After a hard delete, whoever created a new row under that key could read the deleted row's values and revert to them. The service key, and an administrator whom nothing narrows, still get the whole history.
+- **A live schema change writes every row-level security policy it needs, or says it failed.** Changing a table's `tenant`, adding a many-to-many relation, or moving a table to "admin-only" was reported as applied while policies were missing. With `rlsRequired: false`, people outside an organization could read every organization's rows until the next restart.
+- **SQL run as the caller (`getSql(c)`, `withAuth(user).sql`) is read exactly as Postgres reads it.** A `set_config` hidden behind some comments, strings or names passed the check and could change whose rows the query saw. Text that cannot be read with certainty is refused with `SQL_NOT_ALLOWED`.
+- **`getSql(c)` refuses a table the server withholds because its row-level security is off,** with `503 TABLE_WITHHELD`. It read every row.
+- **SQL run as the caller with `write: true` can no longer leave a temporary table behind.** `SELECT … INTO TEMP people` stayed on the connection, and later requests, other people's too, used it in place of your table `people`. A `SELECT … INTO` is refused with `SQL_NOT_ALLOWED`.
+- **Removing or renaming a rule that has a `name` removes its policy** at the next start, push or migrate. It stayed, and went on granting.
+- **`cora db migrate` puts an edited rule in force and removes the old one.** The old policy stayed beside the new one and went on granting, and a change to `rls` alone never arrived.
+- **A tightened rule stops granting even when its new policy cannot be created.** Until it can, the rows only the new policy would allow are refused.
+- **A push killed halfway no longer leaves a new table without row-level security.**
+- **A live schema edit no longer gives back access to a table whose row-level security could not be enabled,** and a start no longer opens such a table for a moment.
+- **With cookie sessions, a tab still open as one account no longer sends that account's requests as another that signed in from a second tab.** The request is rejected, the tab switches with a `SIGNED_IN` event, and writes queued offline stay with the account that made them.
+- **A queued offline delete, `updateMany` or `deleteMany` is never sent with the token of someone who signs in at that moment,** and a replay that waited for its turn does not send another account's queue. A write made signed out is not sent as somebody who signs in while it is on its way.
+- **An upsert cannot match on a column its caller may not read.** The answer told whose row holds a value. It is refused with `FIELD_NOT_READABLE`, a `.private()` column is refused too, and the error for another column no longer names such a column.
+- **Sign-in, refresh and `/api/auth/me` no longer return the users table's hidden columns.** Columns you added with `.private()`, or with an `.access({ read })` the account does not hold, came back to their own account in `user.metadata`. If your app reads one there, open it to the role with `.access()`, or answer it from a function.
+- **The list of users sorts only by the fields it serves.** `GET /api/admin/users?orderBy=` took any column, so the order told the holder of `users:read` about hidden values. Another name is a 400. The user picker no longer finds or orders people by their roles, which it does not show.
+- **Editing a link's own columns through a relation you may not read no longer reveals whether the link exists.**
+- **A to-many `via` relation cannot be set to a row the caller cannot see.**
+- **Making a column private in a live schema edit ends the live queries that filter, sort or count on it,** at once. They went on, and whether a hidden value matched could be seen.
+- **A relation that joins on a column closed by `access`, `private` or `mask` is closed also when another property has that column's SQL name.** An open property named like a closed column's SQL name is no longer closed with it.
+- **A saved app in the panel can no longer send the rows it reads to another site.** It is closed when it tries to open one. In Chromium-based browsers the host names it tried, at most 200 each time it is opened, are still looked up first.
+- **An API key that loses a scope stops receiving the live updates it no longer covers.** Its open subscriptions and channels went on until the socket closed.
+- **Only the service key acts as the service.** An administrator could simulate the user id `service` and read what hooks and the server give only to the service key. No account can be created under `service`, `default`, `anonymous` or `anon` (400 `INVALID_ID`), and one that already exists cannot sign in.
+- **With cookie sessions, another site or an app on a neighbouring host can no longer sign a visitor in to its own account.** Against a neighbouring host, this is complete once the refresh tokens issued by 0.43 have expired (30 days by default), and does not hold with `cookieAuth.domain` or `secure: false`. `createCookieStorage` no longer reads a cookie another host set either.
+- **Sessions expire and end on time when the database's time zone is not UTC.** East of UTC, an expired session could still refresh for as long as the offset, and one that kept refreshing could survive "sign out everywhere". If your database's time zone is not UTC, revoke the open sessions once after you upgrade; a database in UTC was not affected.
+- **A password reset or change can no longer be undone by a sign-in or password change already under way.**
+- **"Sign out everywhere" leaves nothing behind.** A session renewed at that moment ends too, and what a session was adding is taken back.
+- **A session is not renewed while its account, or whether it was revoked, cannot be read.** `POST /api/auth/refresh` answers 503 and the token stays good for the next try. The same goes for an MCP grant. A guest could briefly get a token that passed for a real account's, and signing out reported success when it had not found the whole session.
+- **A request is authorised when its body has arrived,** so a slow one no longer outlives a sign-out or a lost role. Storage uploads and your own functions stream their body and are judged at the start.
+- **A stranger can no longer use up the mails or code attempts somebody needs to sign in or reset a password.** The limit for an address was five in 15 minutes from everybody together. It is now five per sender and twenty for the address. Someone who sends from several networks still can; a captcha stops that.
+- **A wrong password is refused after the same time whether or not the address has an account.** It took longer for an account imported with a bcrypt hash. Someone with several networks may still tell that an address was imported and has not signed in since. Checking an imported password no longer holds up other requests.
+- **A policy changed by hand in the database is no longer passed over.** `cora doctor` shows it beside what its rule makes, a server that provisions nothing warns about it, and one that puts it back says so and prints what it was.
+- **A signed-out access token no longer passes a second-factor challenge or approves an MCP application.**
+- **An AI client's access ends with its owner's sessions, to the second.** An MCP access token issued in the same second as a password change or a disable kept working for up to an hour.
+- **Signing out everywhere holds when the clocks of your servers and the database differ.** A token signed by a server whose clock ran ahead could outlive it by the difference. The same goes for the access token of an AI client and for a sign-in that waits for its second factor.
+- **A sign-in whose `transformAuthResponse` hook fails is refused.** The unchanged answer was sent, with whatever the hook was there to remove. A failed refresh keeps the session. If your hook only adds extras, catch its errors and return the response as it came. After a password change, a confirmed address, a magic link or an email code, the error says what was done and how to sign in.
+- **A provider sign-in without an email address no longer creates an account.** A Google ID token without the `email` scope made one with an empty address, and the next such sign-in could be matched to it.
+- **`refreshTokenReuse: "revoke-session"` ends the session on a replayed token however many refreshes have happened since.**
+- **A caller can no longer choose its own rate-limit bucket.** Rotating addresses inside one IPv6 /64, a port appended by a proxy, or `::ffff:1.2.3.4` for `1.2.3.4` each bought a new allowance, on sign-in too. IPv6 callers are counted per /64.
+- **Requests with very long addresses no longer fill the server's memory.** The Logs Explorer keeps the first 1,000 characters of a path.
+- **A used platform sign-in token stays used.** With a short `rateLimit.windowMs` and counts in memory it could be used again before it expired.
+- **The captcha check passes on the caller's address only as your declared proxy reports it.** It trusted a header any caller can write.
+- **While the rules of a table change, no moment allows more than the old or the new rules.**
+- **A table that was closed because it could not be protected stays closed until its policies are applied.** A push or a migrate could grant on it again before.
+- **Impersonation and access simulation allow only what both people may do** when an auth adapter narrows the scopes of either one.
+- **A membership rule reads the table it names,** where a table of the same name in the rule's own schema could decide who has access.
+- **A many-to-many link can no longer be written by a caller who may not update the row that owns it** because of the rule's `pgRoles`, `check` or `withCheck`.
+- **Subscribing to an unknown table no longer answers with the name of every table.**
+- **A symlink in the frontend build whose name needs percent-encoding is not followed out of the build directory.**
+- **The panel's MCP endpoint keeps a session to the scopes its auth adapter gives it,** as the data API does.
+- **"Use another account" on the MCP consent page no longer submits the first account.** Disconnect, "sign out everywhere" and password changes also end an MCP sign-in or token refresh that is under way, and approving an application again with less access ends the wider access it had.
+- **Anonymous registrations can no longer block new MCP clients for good.** When the table of 5,000 clients is full, registrations over an hour old that nobody approved are removed.
+- **rls-check reports a policy that is true for everyone however it is written,** such as `auth.uid() IS NULL OR …` or `COALESCE(true, false)`, and judges a policy granted to a group role for every role in the group. An open policy is no longer lowered to medium because of a `RESTRICTIVE` policy that is itself always true.
+
+- **Editing a storage policy in Studio keeps all of it.** The path segment that a claim is compared with was dropped from a rule that also has a value: whoever held that value could then open every folder. A priority of 0 became 100, and a role with a comma in its name became two. If you edited such a policy in Studio, open it and check it.
+
+- **A rule that counts rows holds for bulk writes.** "Keep one owner" or "three at most", written with a function, was asked once for all the rows of a bulk create or update and of a delete by filter: any number came in, and the last owner could go. Under a rule that calls a function of yours, each row is asked after the one before it. Such batches are slower.
+
 ## [0.43.1] - 2026-12-23
 
 ### Fixed

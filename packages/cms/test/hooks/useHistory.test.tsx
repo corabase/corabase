@@ -21,7 +21,7 @@ jest.mock("@corabase/app", () => {
 import { useHistory } from "../../src/hooks/useHistory";
 import { fakeFetch, jsonResponse } from "../helpers/http";
 
-type Revision = { id: string };
+type Revision = { id: string; updated_at?: string };
 
 function respondWith(entries: Revision[]) {
     return Promise.resolve(jsonResponse({
@@ -50,7 +50,7 @@ describe("useHistory", () => {
         const { result, rerender } = renderHook(
             ({ refreshToken }: { refreshToken: number }) => useHistory({
                 slug: "products",
-                entityId: "p1",
+                rowId: "p1",
                 refreshToken
             }),
             { initialProps: { refreshToken: 0 } }
@@ -72,7 +72,7 @@ describe("useHistory", () => {
         const { result, rerender } = renderHook(
             ({ refreshToken }: { refreshToken: number }) => useHistory({
                 slug: "products",
-                entityId: "p1",
+                rowId: "p1",
                 refreshToken
             }),
             { initialProps: { refreshToken: 0 } }
@@ -92,7 +92,7 @@ describe("useHistory", () => {
         const { result, rerender } = renderHook(
             ({ refreshToken }: { refreshToken: number }) => useHistory({
                 slug: "products",
-                entityId: "p1",
+                rowId: "p1",
                 refreshToken
             }),
             { initialProps: { refreshToken: 0 } }
@@ -118,20 +118,26 @@ describe("useHistory", () => {
 describe("useHistory — loading more", () => {
 
     const TOTAL = 25;
+    /** Revisions somebody else's saves put before `h0`, newest first. */
+    let newer: string[] = [];
 
     beforeEach(() => {
+        newer = [];
         global.fetch = fakeFetch(async (url) => {
             const params = new URL(url).searchParams;
             const limit = Number(params.get("limit"));
             const offset = Number(params.get("offset"));
-            const data = Array.from({ length: Math.max(0, Math.min(limit, TOTAL - offset)) },
-                (_, i): Revision => ({ id: `h${offset + i}` }));
-            return jsonResponse({ data, meta: { total: TOTAL, limit, offset, hasMore: offset + data.length < TOTAL } });
+            const all = [...newer, ...Array.from({ length: TOTAL }, (_, i) => `h${i}`)];
+            const data = all.slice(offset, offset + limit).map((id, i): Revision => ({
+                id,
+                updated_at: new Date(Date.UTC(2026, 0, 1) - (offset + i - newer.length) * 60_000).toISOString()
+            }));
+            return jsonResponse({ data, meta: { total: all.length, limit, offset, hasMore: offset + data.length < all.length } });
         });
     });
 
     it("reaches every revision, one page at a time", async () => {
-        const { result } = renderHook(() => useHistory({ slug: "posts", entityId: "1", pageSize: 10 }));
+        const { result } = renderHook(() => useHistory({ slug: "posts", rowId: "1", pageSize: 10 }));
         await waitFor(() => expect(result.current.entries).toHaveLength(10));
 
         act(() => result.current.loadMore());
@@ -141,6 +147,22 @@ describe("useHistory — loading more", () => {
         await waitFor(() => expect(result.current.entries).toHaveLength(25));
         expect(result.current.hasMore).toBe(false);
         expect(result.current.entries.map(e => e.id)).toEqual(Array.from({ length: TOTAL }, (_, i) => `h${i}`));
+    });
+
+    // The pages are counted from the newest revision, so each one added while
+    // the list is open moves the others back: the next page began with
+    // revisions already shown, listed twice under one React key.
+    it.each([3, 12])("shows no revision twice when %i more are saved between two pages", async (added) => {
+        const { result } = renderHook(() => useHistory({ slug: "posts", rowId: "1", pageSize: 10 }));
+        await waitFor(() => expect(result.current.entries).toHaveLength(10));
+        newer = Array.from({ length: added }, (_, i) => `new${i}`);
+
+        for (let page = 0; page < 5 && result.current.hasMore; page++) {
+            act(() => result.current.loadMore());
+            await waitFor(() => expect(result.current.isLoading).toBe(false));
+        }
+        expect(result.current.entries.map(e => e.id)).toEqual(Array.from({ length: TOTAL }, (_, i) => `h${i}`));
+        expect(result.current.hasMore).toBe(false);
     });
 });
 
@@ -169,7 +191,7 @@ describe("useHistory — while access is simulated", () => {
 
     it("sends the simulation with every history request", async () => {
         simulationState.simulation = { role: "customer", userId: "u42" };
-        const { result } = renderHook(() => useHistory({ slug: "posts", entityId: "p1" }));
+        const { result } = renderHook(() => useHistory({ slug: "posts", rowId: "p1" }));
         await waitFor(() => expect(result.current.entries).toHaveLength(1));
 
         expect(headersOf(fetchMock.mock.calls[0])).toEqual(expect.objectContaining({
@@ -185,7 +207,7 @@ describe("useHistory — while access is simulated", () => {
     });
 
     it("sends none when nothing is simulated", async () => {
-        const { result } = renderHook(() => useHistory({ slug: "posts", entityId: "p1" }));
+        const { result } = renderHook(() => useHistory({ slug: "posts", rowId: "p1" }));
         await waitFor(() => expect(result.current.entries).toHaveLength(1));
 
         expect(Object.keys(headersOf(fetchMock.mock.calls[0])).filter(h => h.includes("-simulate-"))).toEqual([]);
@@ -199,11 +221,11 @@ describe("useHistory — while access is simulated", () => {
             signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
         }));
         const { result, rerender } = renderHook(
-            ({ entityId }: { entityId: string }) => useHistory({ slug: "products", entityId }),
-            { initialProps: { entityId: "p1" } }
+            ({ rowId }: { rowId: string }) => useHistory({ slug: "products", rowId }),
+            { initialProps: { rowId: "p1" } }
         );
         await waitFor(() => expect(answers).toHaveLength(1));
-        rerender({ entityId: "p2" });
+        rerender({ rowId: "p2" });
         await waitFor(() => expect(answers).toHaveLength(2));
         expect(result.current.isLoading).toBe(true);
         await act(async () => answers[1](await respondWith([{ id: "x" }])));

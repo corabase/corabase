@@ -23,6 +23,7 @@ import { StorageSourcesContext, StorageSourcesContextValue } from "../contexts/S
 import { DatabaseAdminContext } from "../contexts/DatabaseAdminContext";
 import { ModeControllerProvider, AdminModeControllerProvider, SnackbarProvider } from "../contexts";
 import { CorabaseI18nProvider } from "../i18n/CorabaseI18nProvider";
+import { useTranslation } from "../hooks/useTranslation";
 import { CorabaseRegistryProvider } from "../hooks/useCorabaseRegistry";
 import { SchemaDriftProvider } from "../components/SchemaDriftBanner";
 import { useBuildModeController } from "../hooks/useBuildModeController";
@@ -72,6 +73,17 @@ function canExecuteSql(ws: object): ws is import("@corabase/types").DatabaseAdmi
  * `useCorabaseContext()` for every consumer — each time `<Corabase>` rendered.
  */
 const EMPTY_SLOTS: AnySlotContribution[] = [];
+
+function AuthLoadError({ error }: { error: Error | string }) {
+    const { t } = useTranslation();
+    return (
+        <CenteredView maxWidth={"md"}>
+            <ErrorView
+                title={t("error_loading_auth")}
+                error={error}/>
+        </CenteredView>
+    );
+}
 
 export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<USER, DB>) {
 
@@ -578,11 +590,9 @@ export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<U
 
     if (authController.authError) {
         return (
-            <CenteredView maxWidth={"md"}>
-                <ErrorView
-                    title={"Error loading auth"}
-                    error={authController.authError as Error | string}/>
-            </CenteredView>
+            <CorabaseI18nProvider locale={locale} translations={translations}>
+                <AuthLoadError error={authController.authError as Error | string}/>
+            </CorabaseI18nProvider>
         );
     }
 

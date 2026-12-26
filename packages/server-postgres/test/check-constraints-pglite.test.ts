@@ -136,6 +136,49 @@ describe("the plan", () => {
         expect(planCheckConstraintActions(planCheckConstraints([descriptor]), await existing(), TABLES)).toEqual([]);
     });
 
+    it("adds none a CHECK of the adopted database already holds, whoever named it, by a push or by a migration", async () => {
+        const rated = defineTable("rated", {
+            columns: {
+                id: col.integer().primaryKey(),
+                stars: col.integer().validate({ min: 1, max: 5 }),
+                delta: col.integer().validate({ min: -5 }),
+                title: col.text().validate({ max: 20 }),
+                votes: col.integer().validate({ min: 1 })
+            },
+            rls: "admin-only"
+        });
+        await db.exec(`CREATE TABLE rated (id int PRIMARY KEY, stars int CHECK (stars BETWEEN 1 AND 5), delta int, title text CHECK (char_length(title) < 21),
+            votes int, CONSTRAINT low CHECK (delta >= -5), CONSTRAINT some_votes CHECK (votes >= 1 OR stars = 1))`);
+        const actions = planCheckConstraintActions(planCheckConstraints(compileSchema([rated]).map(t => t.descriptor)), await existing(), [{ schema: "public", table: "rated" }]);
+        expect(actions.map(action => action.kind === "drop" ? action.constraint.name : action.plan.name)).toEqual(["rated_votes_min_check"]);
+
+        const migration = renderCheckConstraintsDdl(planCheckConstraints(compileSchema([rated]).map(t => t.descriptor)), [{ schema: "public", table: "rated" }]);
+        for (let run = 0; run < 2; run++) {
+            await db.exec(migration);
+            expect((await existing()).filter(check => check.comment !== null).map(check => check.name)).toEqual(["rated_votes_min_check"]);
+        }
+    });
+
+    // The migration asks in SQL what the push asks in JavaScript: the two may not come apart.
+    it.each([
+        ["stars integer", "stars >= 1"], ["stars integer", "stars > 0"], ["stars integer", "stars > 1"], ["stars integer", "1 <= stars"],
+        ["stars bigint", "stars >= 1"], ["stars smallint", "stars BETWEEN 1 AND 9"], ["stars integer", "NOT stars < 1"],
+        ["stars integer", "stars >= 1 AND title <> ''"], ["stars integer", "(stars >= 1) AND (length(title) > 2)"], ["stars integer", "stars IS NULL OR stars >= 1"],
+        ["stars integer", "char_length(title) <= 20"], ["stars integer", "length(title::varchar(30)) < 21"], ["stars integer", "cora.utf16_length(title) <= 20 AND stars > 0"],
+        ["stars integer", "stars >= -1"], ["stars integer", "octet_length(title) <= 20"], ["\"Stars\" integer, stars integer", "\"Stars\" >= 1"]
+    ])("a migration agrees with a push about %s CHECK (%s)", async (column, condition) => {
+        await db.exec(`CREATE TABLE rated (id int PRIMARY KEY, ${column}, title text, CONSTRAINT theirs CHECK (${condition}))`);
+        const [rated] = compileSchema([defineTable("rated", {
+            columns: { id: col.integer().primaryKey(), stars: col.integer().validate({ min: 1 }), title: col.text().validate({ max: 20 }) },
+            rls: "admin-only"
+        })]);
+        const plans = planCheckConstraints([rated.descriptor]);
+        const scope = [{ schema: "public", table: "rated" }];
+        const pushed = planCheckConstraintActions(plans, await existing(), scope).flatMap(action => action.kind === "add" ? [action.plan.name] : []);
+        await db.exec(renderCheckConstraintsDdl(plans, scope));
+        expect((await existing()).filter(check => check.comment !== null).map(check => check.name).sort()).toEqual(pushed.sort());
+    });
+
     it("replaces a constraint whose bound changed, under the same name, and drops one no rule declares", async () => {
         await applyPlan();
         const changed = defineTable("items", {

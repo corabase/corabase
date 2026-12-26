@@ -82,6 +82,13 @@ describe("schemaChangeSummary: what dev says after a schema edit", () => {
         expect(plain(schemaChangeSummary("generated", "generated"))).toContain("✓ Schema and SDK types regenerated");
     });
 
+    // It listed a renamed column among what `db push` is for, and push plans
+    // one as DROP COLUMN and ADD COLUMN.
+    it("does not send a renamed column to db push as if its data came along", () => {
+        const said = plain(schemaChangeSummary("generated", "generated")).replace(/\s+/g, " ");
+        expect(said).toContain("plans a renamed column as dropped and added, without its data");
+    });
+
     it("never prints the success line after a failed regeneration, and names what failed", () => {
         const schemaFailed = plain(schemaChangeSummary("failed", "generated"));
         expect(schemaFailed).not.toContain("regenerated.");
@@ -144,6 +151,20 @@ describe("regenerationFailureLines", () => {
         ]);
         expect(lines("the SDK types", sdk, reported)).toEqual([
             "  ⚠ Could not regenerate the SDK types, for the same reason."
+        ]);
+    });
+
+    it("says once which module does not import, and why", () => {
+        const failure = "Could not import /app/backend/schema/notes.ts, line 6.\n\ncol.txt is not a function\n\n"
+            + "Every module in backend/schema must import cleanly: a table that cannot be read is a route without policies.\n";
+        const reported = new Set<string>();
+        expect(lines("the SDK types", `  ✗ ${failure}\n  Re-run with --debug for the stack trace.`, reported)).toEqual([
+            "  ⚠ Could not regenerate the SDK types:",
+            "    Could not import /app/backend/schema/notes.ts, line 6.",
+            "    col.txt is not a function"
+        ]);
+        expect(lines("the database schema", `Error generating schema: ${failure}✗ Drizzle schema generation failed`, reported)).toEqual([
+            "  ⚠ Could not regenerate the database schema, for the same reason."
         ]);
     });
 

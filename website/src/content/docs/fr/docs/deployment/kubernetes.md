@@ -1,5 +1,5 @@
 ---
-sourceHash: 1e5862b7ed9f4b35
+sourceHash: 4501d9848962a03c
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Déployez Corabase sur un cluster Kubernetes avec le chart Helm officiel — un ou plusieurs Deployments, un Job de migration qui gère le schéma, et des applications statiques sur le même hôte.
@@ -105,7 +105,7 @@ des valeurs que vous lui avez déjà fournies :
 - `CORABASE_ROLE` par unité — `all` sur l'api lorsqu'il n'y a pas d'unité functions, pour qu'elle continue de servir vos fonctions
 - `CORABASE_MIGRATE_ON_BOOT=none` partout, car le Job de migration gère le schéma
 - `CORABASE_CRON_SCHEDULER=false` / `CORABASE_JOB_WORKERS=false` sur l'api dès qu'un worker existe
-- `TRUSTED_PROXY_HOPS` sur l'unité functions
+- `TRUSTED_PROXY_HOPS` sur l'unité api et sur l'unité functions, à partir de `ingress.trustedProxyHops` : 1 derrière l'ingress, sauf si vous indiquez combien il y a de proxys <span class="since-badge" data-since="0.44">Depuis 0.44</span>
 - `CORABASE_RATE_LIMIT_STORE=sql` dès qu'un deuxième processus sert du trafic HTTP
 
 Un `CORABASE_ROLE` erroné ne sert aucun trafic HTTP alors que `/health` répond
@@ -186,7 +186,8 @@ en indiquant la valeur à modifier :
 - `bundle.mode=image` alors que `image.repository` est toujours l'image de runtime standard
 - `ingress.enabled` sans hôte, ou `bundle.mode=url` sans URL
 - une valeur non reconnue pour `migrationJob.mode` ou `sharedState.rateLimitStore`
-- aucun `config.adminEmail` alors que l'auto-inscription est désactivée — une release à laquelle personne ne peut se connecter. Définissez les deux valeurs d'administration, ou `config.allowSelfRegistration=true` en sachant que la première personne à accéder au formulaire d'inscription en deviendra l'administrateur
+- aucun `config.adminEmail` alors que l'auto-inscription est désactivée — une release à laquelle personne ne peut se connecter. Définissez les deux valeurs d'administration. `config.allowSelfRegistration=true` lève ce refus sans régler le problème : l'inscription est ouverte, et en production aucune personne qui s'inscrit ne devient administrateur
+- un `jwtSecret`, un `serviceKey` ou un `adminPassword` que YAML a lu comme un nombre. Mettez-le entre guillemets, ou passez-le avec `--set-string`
 - un `config.adminPassword` de moins de 12 caractères, ou un `config.adminEmail` dont le domaine ne comporte aucun point. Le runtime refuse d'initialiser l'un ou l'autre au démarrage, provoquant la même release inaccessible
 
 ## Ce que le chart ne peut pas faire pour vous

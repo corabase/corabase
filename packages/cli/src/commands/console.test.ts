@@ -119,6 +119,8 @@ describe("cora console", () => {
         });
         await consoleCommand(["node", "cora", "console", "-e", "1", "--database-url", "postgresql://me@db.example.com/app"]);
         expect(spawned().env.CORABASE_DEV_DATABASE_KIND).toBe("external");
+        // And what named it, which its "Cannot connect" goes by.
+        expect(spawned().env.CORABASE_DATABASE_SOURCE).toBe("flag");
     });
 
     it("--eval keeps stdout for the result: the database notices go to stderr", async () => {

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5565ae2ca966b811
+sourceHash: 7c18bb1983fe8865
 title: Accès aux champs
 sidebar_label: Accès aux champs
 description: "Permissions de lecture et d'écriture par colonne selon le rôle avec .access(), colonnes qui ne quittent jamais le serveur avec .private(), et colonnes non modifiables par les clients avec .readOnly(). Un appelant autorisé par les stratégies de la ligne ne reçoit tout de même pas une colonne que ses rôles ne lui permettent pas de lire."
@@ -171,6 +171,19 @@ Un champ que personne ne peut lire est absent du schéma de lecture et des param
 Les écritures in-process — `context.data` dans un hook, `corabase.dataAsAdmin` dans un hook, une fonction ou une tâche cron — ne sont pas soumises au contrôle d'écriture : `.readOnly()`, un `access.write` par champ et `.private()` sont des règles propres aux limites de l'API. C'est précisément ce qui rend la règle applicable : il faut bien que quelque chose puisse stocker le hash du mot de passe. Ce qui reste en revanche appliqué in-process, pour une colonne comme pour le lien qui lui est associé : les horodatages du serveur prévalent sur une valeur fournie, une ligne ne peut pas changer de tenant, et sa clé ne peut pas être modifiée. La sécurité au niveau des lignes s'applique partout.
 
 Les lectures via `corabase.dataAsAdmin` détiennent le rôle `admin`, de sorte qu'une règle de rôle ne leur masque rien. `[]` le fait toujours — y compris pour `dataAsAdmin`. Utilisez [`corabase.sql()`](/docs/backend/custom-functions) si vous avez besoin d'accéder à la colonne brute.
+
+## Les colonnes dans votre propre SQL
+
+`.private()` et `.access({ read })` valent pour les colonnes propres d'une table. Le SQL exécuté en tant que l'appelant,
+avec `getSql(c)`, renvoie quand même la valeur lorsqu'elle passe par une vue, une fonction, un `UNION`, une conversion de
+type ou une référence à la ligne entière (`SELECT t FROM t`). Laissez la colonne hors de la vue ou de la fonction.
+
+Si aucune requête d'un appelant ne doit atteindre la valeur, gardez-la dans une table à part avec `rls: "admin-only"`, et
+créez les vues sur cette table `WITH (security_invoker = true)` : une vue ordinaire lit en tant que son propriétaire et
+passe outre les règles. Ne révoquez pas à `cora_user` le droit sur la colonne. L'API en a besoin, et Corabase l'accorde de
+nouveau.
+
+Un [RPC](/docs/backend/rpc/#what-it-answers) qui renvoie une ligne d'une table est soumis aux règles de la table.
 
 ## Validation
 

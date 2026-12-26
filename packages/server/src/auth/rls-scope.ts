@@ -12,7 +12,9 @@
  * @module
  */
 
+import type { Context } from "hono";
 import type { CallerCredential, DataDriver } from "@corabase/types";
+import type { HonoEnv } from "../api/types";
 
 /**
  * The identity the trusted server plane runs as: `corabase.dataAsAdmin`, and any
@@ -38,6 +40,29 @@ import type { CallerCredential, DataDriver } from "@corabase/types";
 export const SERVICE_IDENTITY: { uid: string; roles: string[] } = { uid: "service", roles: ["admin"] };
 
 /**
+ * The requests that presented the service key. Kept beside the context and not
+ * on it, so nothing a token, an auth adapter or an app's middleware says can
+ * claim it.
+ */
+const serviceKeyRequests = new WeakSet<Context<HonoEnv>>();
+
+/** Note that this request presented the service key. Only for the middleware that compared it. */
+export function markServiceKeyCaller(c: Context<HonoEnv>): void {
+    serviceKeyRequests.add(c);
+}
+
+/**
+ * Whether this request runs as the service key itself: the key was compared,
+ * and `user` is still its identity rather than somebody a later step put
+ * there. What only the service key may have is decided by this and not by the
+ * uid alone.
+ */
+export function isServiceKeyCaller(c: Context<HonoEnv>): boolean {
+    const user = c.get("user");
+    return serviceKeyRequests.has(c) && typeof user === "object" && user !== null && user.uid === SERVICE_IDENTITY.uid;
+}
+
+/**
  * Who a request runs as, as a driver is scoped to it.
  *
  * `credential` is the API key the request authenticated with, when it was one.
@@ -51,6 +76,26 @@ export interface ScopeIdentity {
     isAnonymous?: boolean;
     claims?: Record<string, unknown>;
     credential?: CallerCredential;
+}
+
+/**
+ * The request's `user`, as handlers and `getUser(c)` read it: the same for a
+ * person's own session, an administrator impersonating them, and a simulation.
+ */
+export function requestUserOf(user: {
+    uid: string;
+    email?: string;
+    roles: string[];
+    isAnonymous?: boolean;
+    claims?: Record<string, unknown>;
+}): NonNullable<HonoEnv["Variables"]["user"]> {
+    return {
+        uid: user.uid,
+        ...(user.email === undefined ? {} : { email: user.email }),
+        roles: user.roles,
+        isAnonymous: user.isAnonymous === true,
+        ...(user.claims ? { claims: user.claims } : {})
+    };
 }
 
 /**

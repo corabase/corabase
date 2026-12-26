@@ -1,5 +1,5 @@
 ---
-sourceHash: bf04879de566ff75
+sourceHash: 14caaf0cea0278e1
 title: "Receta: Blog CMS"
 sidebar_label: Blog CMS
 description: Crea un CMS de blog completo con artículos, autores, categorías, edición de texto enriquecido y subida de imágenes — tablas en backend/schema, presentación en frontend/src/cms.
@@ -11,6 +11,13 @@ Crea un backend de blog con:
 - **Artículos** con contenido en markdown e imágenes de portada
 - **Autores** con perfiles
 - **Categorías** con una relación de muchos a muchos
+
+Empieza con un proyecto vacío. La plantilla predeterminada tiene sus propias
+tablas `authors` y `posts`, con otras columnas:
+
+```bash
+pnpm dlx @corabase/cli init my-blog --template blank
+```
 
 ## Tablas
 
@@ -118,8 +125,24 @@ export const articles = defineTable("articles", {
 ```
 
 `rls: "inherit"` en autores y categorías toma el `defaultRls` que exporta tu
-`backend/schema/index.ts`; en el scaffold, todos leen y los administradores
-escriben.
+`backend/schema/index.ts`. La plantilla vacía no exporta ninguno, así que añádelo
+junto con las tres tablas:
+
+```ts no-verify
+// backend/schema/index.ts
+import type { DefaultRls } from "@corabase/server/schema";
+
+export { users } from "./users";
+export { authors } from "./authors";
+export { categories } from "./categories";
+export { articles } from "./articles";
+
+// Todos leen, los administradores escriben.
+export const defaultRls: DefaultRls = [
+    { operation: "select", access: "public" },
+    { operations: ["insert", "update", "delete"], roles: ["admin"] },
+];
+```
 
 ### Quién puede publicar
 
@@ -182,7 +205,7 @@ export const authorsCms = customizeTable<typeof authors>("authors", {
    `backend/schema/index.ts`: un `defineTable` que el index no exporte
    impedirá el arranque.
 2. Guarda los archivos de personalización en `frontend/src/cms/` y añádelos a
-   `<CorabaseCMS tableCustomizations={[articlesCms, authorsCms]}>` en `App.tsx`.
+   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]}>` en `App.tsx`.
 3. Con `cora dev` en ejecución, eso es todo: al guardar se regenera el esquema,
    se reinicia el backend y el arranque crea las tablas, la tabla de unión y
    sus políticas de seguridad a nivel de fila. Fuera de `cora dev`, contra tu

@@ -9,7 +9,8 @@ export function ConfirmationDialog({
     onCancel,
     title,
     loading,
-    body
+    body,
+    acceptLabel
 }: {
     open: boolean,
     onAccept: () => void,
@@ -17,6 +18,8 @@ export function ConfirmationDialog({
     loading?: boolean,
     title: React.ReactNode,
     body?: React.ReactNode,
+    /** What accepting does, in a word or two ("Delete"). "Ok" when left out. */
+    acceptLabel?: string
 }) {
     const { t } = useTranslation();
     return (
@@ -30,6 +33,7 @@ export function ConfirmationDialog({
             </DialogContent>
 
             <DialogActions>
+                {/* The focus opens on Cancel: Enter, pressed by habit, must not confirm. */}
                 <Button
                     variant={"text"}
                     onClick={onCancel}
@@ -38,9 +42,8 @@ export function ConfirmationDialog({
                 <LoadingButton
                     type="submit"
                     loading={loading}
-                    onClick={onAccept}
-                    autoFocus>
-                    {t("ok")}
+                    onClick={onAccept}>
+                    {acceptLabel ?? t("ok")}
                 </LoadingButton>
             </DialogActions>
         </Dialog>

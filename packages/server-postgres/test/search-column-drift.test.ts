@@ -106,7 +106,7 @@ describe("drift between the block and the column it built", () => {
         // canned answer is the rows the catalogue read it matches asks for.
         const client: Queryable = {
             query: async <T>(sql: string) => {
-                if (sql.includes("information_schema.columns")) {
+                if (sql.includes("AS udt_name")) {
                     return {
                         rows: ["id", "full_name", "headline", "search_vector"].map(column_name => ({
                             table_schema: "public", table_name: "talents", column_name

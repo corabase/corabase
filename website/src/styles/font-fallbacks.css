@@ -1,0 +1,55 @@
+/* What a page is set in until its webfonts arrive: Arial, scaled to take the
+   room Inter and Instrument Sans take. In plain Arial the lines broke at other
+   words, so a paragraph gained or lost a line and moved the page under it when
+   the font came in (layout shift up to 0.15 on a slow phone connection).
+
+   The numbers are each font's average character width and vertical metrics over
+   Arial's, and for bold over Arial Bold's: bold drawn from the regular face is
+   too wide. On nine pages at 390 and 1440px, 108 text blocks changed height when
+   the font arrived; with one face per font 34 do, with bold apart fewer still.
+   Where there is no Arial (Android) the faces are skipped and the stack goes on
+   as in ui/theme.css, which these two stacks otherwise repeat. */
+@font-face {
+    font-family: "Inter Fallback";
+    font-weight: 100 500;
+    src: local("Arial");
+    size-adjust: 107.12%;
+    ascent-override: 90.44%;
+    descent-override: 22.52%;
+    line-gap-override: 0%;
+}
+
+@font-face {
+    font-family: "Inter Fallback";
+    font-weight: 600 900;
+    src: local("Arial Bold");
+    size-adjust: 101.05%;
+    ascent-override: 95.87%;
+    descent-override: 23.87%;
+    line-gap-override: 0%;
+}
+
+@font-face {
+    font-family: "Instrument Sans Fallback";
+    font-weight: 100 500;
+    src: local("Arial");
+    size-adjust: 102.74%;
+    ascent-override: 94.42%;
+    descent-override: 24.33%;
+    line-gap-override: 0%;
+}
+
+@font-face {
+    font-family: "Instrument Sans Fallback";
+    font-weight: 600 900;
+    src: local("Arial Bold");
+    size-adjust: 97.04%;
+    ascent-override: 99.96%;
+    descent-override: 25.76%;
+    line-gap-override: 0%;
+}
+
+@theme {
+    --font-sans: "Inter Variable", "Inter", "Inter Fallback", ui-sans-serif, system-ui, "Helvetica", "Arial", sans-serif;
+    --font-headers: "Instrument Sans Variable", "Instrument Sans", "Instrument Sans Fallback", "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+}

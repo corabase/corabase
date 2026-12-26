@@ -1,5 +1,5 @@
 ---
-sourceHash: e67486f824f18b3f
+sourceHash: bf93c1f077fbe0fc
 title: Realtime & WebSocket
 sidebar_label: Realtime
 description: Echtzeit-Datensynchronisierung, Broadcast-Kanäle und Presence-Tracking über WebSocket.
@@ -163,8 +163,8 @@ in dessen Kontext ausgeführte Abfrage mitgeteilt, was *er* sehen darf:
 
 2. **Gedrosseltes RLS-Refetch (Debounce).** Nach **300ms** (`REFETCH_DEBOUNCE_MS`) ruft der Server
    die Tabelle mit Ihren ursprünglichen Filtern und Ihrer Sortierreihenfolge erneut ab. Die Abfrage
-   läuft innerhalb einer Transaktion, die transaktionslokal `app.user_id` und
-   `app.user_roles` aus dem `SubscriptionAuthContext` des Abonnenten setzt. So wertet Postgres
+   wird zusammen mit `app.user_id` und `app.user_roles` aus dem
+   `SubscriptionAuthContext` des Abonnenten gesendet, die nur für diese Abfrage gelten. So wertet Postgres
    die Row-Level Security unter der Identität dieses Clients aus, und nur die Zeilen,
    für die er autorisiert ist, werden im `collection_update` gesendet. Das Debouncing
    fasst zudem eine Serie von Schreibvorgängen in einer einzigen Abfrage zusammen. Es wartet 300 ms ohne
@@ -176,6 +176,8 @@ in dessen Kontext ausgeführte Abfrage mitgeteilt, was *er* sehen darf:
    Abonnenten nichts: Ein Schreibvorgang auf Zeile 9.000 einer Liste, die die ersten 50 anzeigt, kostet
    nur den Lesevorgang, keinen Frame an jeden Betrachter. Nach einem Fehler-Frame werden die nächsten Zeilen
    erneut gesendet, selbst wenn sie unverändert sind.
+
+   Ein Lesevorgang, der aus einem vorübergehenden Grund fehlschlug, wird nach 1 bis 30 Sekunden erneut versucht, oder später, wenn er selbst länger als 30 Sekunden braucht, um fehlzuschlagen. Eine Tabelle, die nicht vorhanden ist, wird einige Male versucht. `onError` wird einmal pro Ausfall aufgerufen. Eine Änderung an einer Tabelle, die nur eine Policy liest (etwa eine Mitgliedschaftszeile), an einer Funktion, die eine Policy aufruft, oder ein `GRANT` oder `REVOKE` aktualisiert eine offene Liste nicht: Sie behält die gezeigten Zeilen bis zu ihrem nächsten Lesevorgang, der die neuen Rechte anwendet. Ein Schreibvorgang auf ihre Tabelle löst diesen Lesevorgang aus. Eine Liste unter einem Datensatz (`projects/1/notes`) wird auch dann neu gelesen, wenn sich ein Datensatz auf ihrem Pfad ändert, gelöscht wird oder nicht mehr sichtbar ist.
 
 Frühere Versionen sendeten vor diesem Refetch einen sofortigen `collection_patch` mit der geschriebenen Zeile,
 für ein tab-übergreifendes Feedback im Sub-Millisekundenbereich. Diese Zeile war jedoch
@@ -216,8 +218,8 @@ Der Frame hat das Format `{ rows, pks, meta }`:
 }
 ```
 
-`meta` wird innerhalb derselben RLS-gebundenen Transaktion gezählt, die die Zeilen gelesen hat,
-sodass es exakt die Zeilen neben sich beschreibt. Ohne dies musste ein Client, der eine Gesamtzahl benötigte,
+`meta` wird direkt nach dem Lesen der Zeilen gezählt, unter derselben Identität und denselben Policies,
+sodass es die Zeilen neben sich beschreibt. Ohne dies musste ein Client, der eine Gesamtzahl benötigte,
 **pro Push** ein `GET /count` absetzen – ein zusätzlicher Roundtrip pro Schreibvorgang und
 Abonnent sowie ein Zeitfenster, in dem der Zähler und die Zeilen unterschiedliche
 Zustände der Tabelle abbildeten.
@@ -235,10 +237,11 @@ betroffenen Tabelle gestellt werden – nicht mit der Anzahl der offenen Sockets
 - Abonnements, die dieselbe Frage (gleicher Pfad, Filter, Sortierung, Seite,
   `include`, `fields`, Suche) als derselbe Principal (gleiche Benutzer-ID, Rollen,
   Gast-Flag und Claims) stellen, teilen sich ein Refetch. Ein Schreibvorgang in eine Liste kostet
-  **eine Transaktion pro solcher Gruppe** – den Lesevorgang und seine Zählung –, unabhängig davon, wie viele Sockets
+  **einen Lesevorgang pro solcher Gruppe** – die Seite und ihre Zählung –, unabhängig davon, wie viele Sockets
   sie halten; jedes Mitglied erhält dennoch einen Frame, der aus den unter dieser
   Identität gelesenen Zeilen erstellt wurde. Eine erste Seite, die kürzer als ihr `limit` zurückkehrt, stellt den
-  gesamten Datensatz dar und wird daher gar nicht erst gezählt.
+  gesamten Datensatz dar und wird daher gar nicht erst gezählt. Sockets eines Principals, die dieselbe Frage im selben Moment
+  abonnieren, teilen sich auch den ersten Lesevorgang, solange er noch nicht begonnen hat.
 - Ein Einzeldatensatz-Abonnement wird nur abgefragt, wenn sich sein eigener Datensatz ändert.
 - Eine Liste, die mit `==` oder `in` auf eine Spalte der Tabelle gefiltert ist, wird nur abgefragt,
   wenn der Schreibvorgang sie betreffen kann: wenn die Zeile vor dem
@@ -250,7 +253,7 @@ betroffenen Tabelle gestellt werden – nicht mit der Anzahl der offenen Sockets
 - Unterschiedliche Principals teilen sich niemals einen Lesevorgang – dadurch wird verhindert, dass
   ein Frame eine Zeile enthält, die sein Leser nicht sehen darf. Eine Liste, die allein durch RLS eingegrenzt wird
   (dieselbe ungefilterte Liste, beobachtet von tausend verschiedenen angemeldeten Benutzern), bedeutet
-  bei jedem Schreibvorgang tausend Lesevorgänge in tausend Transaktionen.
+  bei jedem Schreibvorgang tausend Lesevorgänge, jeder unter seiner eigenen Identität.
 
 Der Vorfilter fragt wie bisher jede Liste auf der Tabelle an, sobald nicht sicher
 ausgeschlossen werden kann, dass eine Liste unberührt bleibt:
@@ -258,25 +261,31 @@ ausgeschlossen werden kann, dass eine Liste unberührt bleibt:
 - Er wertet `==` und `in` auf Text-, `varchar`-, UUID-, Enum-, Integer- und Boolean-Spalten
   aus. Andere Bedingungen (Bereiche, Muster, JSON-Pfade, Relationen, `or(...)`-Gruppen,
   Suche) bleiben außen vor, was die Treffermenge lediglich erweitert. Eine Liste,
-  die Relationen lädt (`include`), eine Tabelle mit einem `afterRead`-Hook und eine Spalte
+  die Relationen lädt (`include`), eine Tabelle mit einem eigenen `afterRead`-Hook und eine Spalte
   mit einem Hook auf Feldebene werden niemals vorgefiltert.
 - Er benötigt die Werte der Zeile vor und nach dem Schreibvorgang. Ein Schreibvorgang über die
-  API liefert diese bei einem Create sowie bei einem Update, das die Zeile zuvor gelesen hat
-  (jedes REST-Update tut dies). Eine aus dem WAL gelesene Änderung (`REALTIME_CDC=wal` oder
+  API liefert sie auf der Instanz, die ihn ausgeführt hat, ob er eine Zeile, viele oder einen
+  Filter nennt. Vier fragen jede Liste an: ein Bulk-Upsert von zwei oder mehr Zeilen; ein
+  Schreibvorgang, dessen Hook eigenes SQL auf dessen Transaktion ausführt; ein
+  endgültiges Löschen auf einer Tabelle, deren Zeilen direkt oder über eine andere Tabelle auf
+  ihre eigenen verweisen, es sei denn, das `onDelete` dieser Verknüpfung ist `restrict` oder
+  `no action` oder Änderungen werden erfasst; und ein Create, dessen Zeile der Schreibende nicht
+  lesen darf. Ohne Änderungserfassung erfährt jede andere Instanz nur den Schlüssel der Zeile
+  und fragt jede Liste an. Eine aus dem WAL gelesene Änderung (`REALTIME_CDC=wal` oder
   `auto`, sofern das WAL verfügbar ist) liefert die gesamte neue Zeile, die alte
   jedoch nur als Schlüssel, es sei denn, die Tabelle hat `REPLICA IDENTITY FULL` – ein
   externes `UPDATE` oder `DELETE` einer Nicht-Schlüsselspalte fragt daher jede Liste an. Der
   Erfassungs-Trigger (`REALTIME_CDC=trigger`) sendet ausschließlich den Schlüssel; er kann daher nur
-  Listen ausschließen, die nach dem Schlüssel gefiltert sind. Ein Löschvorgang über die API sowie ein Schlüssel,
-  der zu groß für eine Notification ist, fragen jede Liste an.
+  Listen ausschließen, die nach dem Schlüssel gefiltert sind. Ein Schlüssel,
+  der zu groß für eine Notification ist, fragt jede Liste an.
 
 Gemessen auf einem Laptop gegen PostgreSQL 18 in Docker mit einem Verbindungspool von 20 Verbindungen
 (`tooling/scripts/bench-realtime-fanout.mts`) bei einem Schreibvorgang auf eine Tabelle, deren
 Policy jedem Benutzer nur die eigenen Zeilen anzeigt:
 
-| Abonnenten auf der Tabelle | Transaktionen für den Schreibvorgang | Fan-out nach dem Schreibvorgang abgeschlossen |
+| Abonnenten auf der Tabelle | Lesevorgänge für den Schreibvorgang | Fan-out nach dem Schreibvorgang abgeschlossen |
 |----------------------------|--------------------------------------|-----------------------------------------------|
-| 5.000 Benutzer, jeweils `where owner == me`, Schreibvorgang über API | 1 | ~305 ms |
+| 5.000 Benutzer, jeweils `where owner == me`, eine über die API angelegte Zeile | 1 | ~305 ms |
 | 5.000 Benutzer, jeweils `where owner == me`, Raw-SQL aus WAL gelesen | 1 | ~307 ms |
 | 5.000 Sockets eines Benutzers, eine Liste | 1 | ~311 ms |
 | 1.000 Benutzer, dieselbe ungefilterte Liste | 1.000 | ~780 ms |
@@ -285,7 +294,8 @@ Policy jedem Benutzer nur die eigenen Zeilen anzeigt:
 300 ms entfallen jeweils auf das Debounce. Die letzten beiden Zeilen stellen das Limit dar, das einzuplanen ist:
 Eine Liste, die ausschließlich durch RLS eingeschränkt wird, kostet einen Lesevorgang pro eindeutigem Benutzer und Schreibvorgang. Die
 Refetches laufen über denselben Pool wie Ihr REST-Traffic, belegen jedoch maximal ein Viertel
-seiner Verbindungen gleichzeitig (5 der standardmäßigen 20, niemals weniger als 2); der Rest
+seiner Verbindungen gleichzeitig (5 der standardmäßigen 20, niemals weniger als 2; solange einer festhängt, dürfen
+andere Tabellen noch einmal halb so viele verwenden); der Rest
 wartet im Server, sodass der Fan-out eines Schreibvorgangs eher seine eigenen Frames verzögert
 als Ihre Anfragen. Bei einer Tabelle, in die mehrmals pro Sekunde geschrieben wird, während
 **Tausende verschiedener Benutzer** dieselbe ungefilterte Liste beobachten, geraten diese
@@ -425,7 +435,7 @@ Das Bereinigen (Pruning) erfolgt beim Eintreffen von Nachrichten, gedrosselt pro
 - **Geordnet (Ordered).** Sequenznummern werden pro Kanal vergeben, und die Zustellreihenfolge entspricht der Sequenzreihenfolge – auf einer Instanz sowie instanzübergreifend auf dem `postgres`-Bus, wo der Befehl zur Nummerierung einer Nachricht diese auch ankündigt. Somit erhalten alle Instanzen (inklusive der des Absenders) die Ankündigungen in Sequenzreihenfolge. Ein selbst bereitgestellter Bus liefert Frames in der Reihenfolge aus, in der er sie empfängt.
 - **Dauerhaft vor Zustellung (Durable before delivered).** Eine Nachricht, die nicht gespeichert werden kann, wird an niemanden zugestellt, und der Absender wird benachrichtigt. Eine Zustellung würde sie aktiven Abonnenten präsentieren, sie jedoch bei künftigen Replays auslassen, und keine spätere Nachricht könnte diese Lücke schließen.
 - **At-least-once beim Aufholen (Catch-up).** Ein Replay-Bereich kann sich mit Nachrichten überschneiden, die ein Client bereits empfangen hat; das SDK verwirft bereits zugestellte Nachrichten.
-- **Keine Lücken (No holes).** Eine aufbewahrte Nachricht erreicht jedes Mitglied: Dem Absender, der seine eigene Nachricht nie erhält, wird stattdessen `{"type":"broadcast_ack","channel","seq"}` zugestellt, sofern er `channel_seq` aktiviert hat. Eine Nachricht nach `lastSeq + 1` bedeutet folglich, dass eine Nachricht verpasst wurde; das SDK hält diese zurück, fordert die dazwischenliegende Historie an und stellt alle lückenlos in der richtigen Reihenfolge zu. Bei einem Server ohne `channel_seq` wird ein Sprung so zugestellt, wie er eintrifft.
+- **Keine Lücken (No holes).** Eine aufbewahrte Nachricht erreicht jedes Mitglied: Dem Absender, der seine eigene Nachricht nie erhält, wird stattdessen `{"type":"broadcast_ack","channel","seq"}` zugestellt, sofern er `channel_seq` aktiviert hat. Eine Nachricht nach `lastSeq + 1` bedeutet folglich, dass eine Nachricht verpasst wurde; das SDK hält diese zurück, fordert die dazwischenliegende Historie an und stellt alle lückenlos in der richtigen Reihenfolge zu. Kommt die Historie nicht rechtzeitig an, meldet das SDK `CHANNEL_HISTORY_GAP` mit dem fehlenden Bereich und macht weiter. Bei einem Server ohne `channel_seq` wird ein Sprung so zugestellt, wie er eintrifft.
 
 :::caution[Die Historie hat dasselbe Zugriffsmodell wie der Kanal]
 Ein Client, der einem Kanal beigetreten ist, kann dessen gespeicherte Nachrichten erneut abspielen – auch solche, die vor seinem Beitritt gesendet wurden. Die Mitgliedschaft ist die einzige Überprüfung, und der Beitritt steht jedem Client offen, der den Kanalnamen kennt. Da die Aufbewahrung pro Kanalmuster aktiviert wird, macht ihre Aktivierung die Historie des Kanals für jeden Besucher lesbar, der den Namen errät. Bei aufbewahrten Kanälen wird dies dauerhaft statt flüchtig; behandeln Sie die Inhalte eines aufbewahrten Kanals daher als öffentlich für Ihre Benutzer.
@@ -474,17 +484,17 @@ Sendet ein Client `presence_track`, fügt der Server ihn automatisch dem Kanal h
 }
 ```
 
-Veraltete Presences werden nach 30 Sekunden Inaktivität automatisch bereinigt.
+Veraltete Presences werden nach 30 Sekunden Inaktivität automatisch bereinigt. Im SDK endet `track()` mit der Sitzung: Rufen Sie es nach einer Abmeldung oder einer Anmeldung als jemand anderes erneut auf.
 
 ## Auto-Reconnect
 
 Das typisierte SDK stellt die Verbindung automatisch wieder her, wenn die WebSocket-Verbindung abbricht:
 
-- **Exponentielles Backoff** – Jeder Neuverbindungsversuch wartet ein Intervall ab, das bei 2 Sekunden beginnt und sich jedes Mal bis auf maximal 30 Sekunden verdoppelt. Die Verzögerung wird zufällig innerhalb dieses Intervalls gewählt (Jitter), beträgt jedoch nie weniger als eine Viertelsekunde. Dadurch bauen Clients, die durch ein Deployment gleichzeitig getrennt wurden, ihre Verbindungen zeitlich versetzt über das gesamte Intervall verteilt auf anstatt exakt im selben Moment.
+- **Exponentielles Backoff** – Jeder Neuverbindungsversuch wartet ein Intervall ab, das bei 2 Sekunden beginnt und sich jedes Mal bis auf maximal 30 Sekunden verdoppelt. Die Verzögerung wird zufällig innerhalb dieses Intervalls gewählt (Jitter), beträgt jedoch nie weniger als eine Viertelsekunde. Dadurch bauen Clients, die durch ein Deployment gleichzeitig getrennt wurden, ihre Verbindungen zeitlich versetzt über das gesamte Intervall verteilt auf anstatt exakt im selben Moment. Ein Versuch, der nicht innerhalb von 30 Sekunden beantwortet wird, gilt als fehlgeschlagen.
 - **Kein Aufgeben bei aktiven Abonnements** – Solange ein Abonnement oder ein beigetretener Kanal existiert, versucht der Client für die gesamte Dauer des Ausfalls im 30-Sekunden-Takt weiter, die Verbindung wiederherzustellen. Ist nichts registriert, bricht er nach 5 fehlgeschlagenen Versuchen ab; das nächste Abonnement stößt den Verbindungsaufbau erneut an. Im Browser führen das `online`-Event sowie das Wieder-Sichtbarwerden des Tabs zu einem sofortigen Wiederverbindungsversuch, anstatt das Backoff abzuwarten.
 - **Ausfälle werden einmalig gemeldet** – Sobald die Verbindung für 14 Sekunden unterbrochen war (unabhängig von der Anzahl der Versuche), erhält das `onError` jedes aktiven Abonnements und jedes beigetretenen Kanals genau einen `CorabaseApiError` mit dem Code `CONNECTION_LOST`. Das Abonnement bleibt **erhalten**: Der Fehler signalisiert lediglich, dass Daten aktuell nicht aktualisiert werden, nicht, dass das Abonnement beendet wurde.
 - **Automatische erneute Abonnements** – Nach erfolgreicher Wiederverbindung werden alle aktiven Abonnements erneut beim Server registriert, und das nächste `onUpdate` jedes Abonnements liefert alle Änderungen nach, die während der Abwesenheit des Clients geschrieben wurden. Dieses Update dient als Signal für die Wiederherstellung. Kein manuelles Eingreifen erforderlich.
-- **Anfragen sind At-most-once** – Eine Anfrage, die bei unterbrochenem Socket gestellt wird, wartet bis zu 30 Sekunden ab dem Aufruf auf die Wiederherstellung und schlägt dann mit `REQUEST_TIMEOUT` fehl, ohne jemals gesendet worden zu sein. Eine Anfrage, die beim Verbindungsabbruch bereits gesendet war, schlägt mit `CONNECTION_LOST` fehl und wird **nicht** erneut gesendet: Der Server könnte sie bereits ausgeführt haben oder nicht, und nur der Aufrufer weiß, ob eine wiederholte Ausführung sicher ist.
+- **Anfragen sind At-most-once** – Eine Anfrage, die bei unterbrochenem Socket gestellt wird, wartet bis zu 30 Sekunden ab dem Aufruf auf die Wiederherstellung und schlägt dann mit `REQUEST_TIMEOUT` fehl, ohne jemals gesendet worden zu sein. Sobald der Ausfall gemeldet wurde, lässt die Anfrage den Client stattdessen sofort neu wählen und schlägt mit `CONNECTION_LOST` fehl, wenn dieser Versuch scheitert, ebenfalls ohne gesendet worden zu sein. Eine Anfrage, die beim Verbindungsabbruch bereits gesendet war, schlägt mit `CONNECTION_LOST` fehl und wird **nicht** erneut gesendet: Der Server könnte sie bereits ausgeführt haben oder nicht, und nur der Aufrufer weiß, ob eine wiederholte Ausführung sicher ist.
 
 `client.ws.state` spiegelt den aktuellen Zustand der Verbindung wider, und `onStateChange` informiert über jede
 Änderung:
@@ -519,8 +529,8 @@ Das Corabase-Admin-Interface blendet ein eigenes Banner ein, während der Zustan
 WebSocket-Abonnements beachten automatisch Row-Level Security (RLS) Policies. Sobald der Client authentifiziert ist:
 
 1. Die WebSocket-Verbindung authentifiziert sich mit demselben JWT-Token wie die REST-API.
-2. Jedes Refetch eines Abonnements läuft innerhalb einer PostgreSQL-Transaktion mit `set_config('app.user_id', ...)` und `set_config('app.user_roles', ...)` ab – wodurch sichergestellt ist, dass RLS-Policies greifen.
-3. Die Identität wird während der gesamten Laufzeit des Sockets kontinuierlich überprüft, nicht nur beim Verbindungsaufbau. Vor jedem Frame prüft der Server analog zu einer HTTP-Anfrage: Ist das Token noch gültig, wurde die Sitzung abgemeldet oder widerrufen, existiert das Konto noch und welche Rollen hält es aktuell. Kanalframes werden maximal einmal pro Sekunde geprüft. Frames, die auf einem Socket eintreffen, während dessen Überprüfung noch läuft – etwa wenn ein Client nach einem Reconnect seine Abonnements gebündelt sendet –, teilen sich diese Prüfung, anstatt sie jeweils neu auszuführen; der nächste Frame nach Abschluss stößt eine frische Prüfung an. Ein Socket, der nur lauscht, wird mindestens alle 30 Sekunden geprüft, und ein Token wird ab dem Moment seines Ablaufs nicht mehr akzeptiert. Eine entzogene Rolle greift ab dem nächsten Frame (oder bei einem Frame, der eine bereits laufende Prüfung mitgenutzt hat, ab dem übernächsten) gleichermaßen für Lese-, Schreibvorgänge und offene Abonnements. Ein Socket, dessen Identität abgelaufen ist, erhält einen `AUTH_ERROR`-Frame und wird mit dem Code `4001` geschlossen. Bei der integrierten Authentifizierung gibt der Code des Frames den Grund analog zu den HTTP-Routen an: `SESSION_REVOKED` (abgemeldet, widerrufen oder Konto gelöscht), `ACCOUNT_DISABLED` oder `TOKEN_EXPIRED`; bei anderen Auth-Adaptern lautet er `SESSION_ENDED`. Ein `AUTHENTICATE` für eine widerrufene Sitzung oder ein deaktiviertes Konto wird mit `SESSION_REVOKED` oder `ACCOUNT_DISABLED` abgewiesen (ein ungültiges oder abgelaufenes Token mit `INVALID_TOKEN`). Das SDK sendet keine erneute Anfrage mit demselben Token und übergibt die Ablehnung samt Fehlercode an das `onError` der jeweiligen Operation. Das SDK authentifiziert seinen Socket bei jedem Token-Refresh neu; ein neues Token für dieselbe Identität (gleiche Benutzer-ID, Rollen, Gast-Flag und Claims) belässt die offenen Abonnements wie sie sind, während ein Token für eine andere Identität jedes davon in dessen Kontext neu abruft. Nach einem Fehler `4001` verbindet sich das SDK mit der dann vorliegenden Sitzung neu oder ohne Sitzung. Ein Client, der das Protokoll direkt anspricht, muss vor Ablauf des alten Tokens ein frisches Token via `AUTHENTICATE` senden.
+2. Jedes Refetch eines Abonnements wird mit `set_config('app.user_id', ...)` und `set_config('app.user_roles', ...)` gesendet, die nur für diese Abfrage gelten – wodurch sichergestellt ist, dass RLS-Policies greifen.
+3. Die Identität wird während der gesamten Laufzeit des Sockets kontinuierlich überprüft, nicht nur beim Verbindungsaufbau. Vor jedem Daten-Frame prüft der Server analog zu einer HTTP-Anfrage: Ist das Token noch gültig, wurde die Sitzung abgemeldet oder widerrufen, existiert das Konto noch und welche Rollen hält es aktuell. Kanalframes werden höchstens alle 5 Sekunden geprüft; solange der Auth-Speicher nicht antworten kann, gilt die letzte erfolgreiche Prüfung bis zu 60 Sekunden weiter. Frames, die auf einem Socket eintreffen, während dessen Überprüfung noch läuft – etwa wenn ein Client nach einem Reconnect seine Abonnements gebündelt sendet –, teilen sich diese Prüfung, anstatt sie jeweils neu auszuführen; der nächste Frame nach Abschluss stößt eine frische Prüfung an. Ein Socket, der nur lauscht, wird mindestens alle 30 Sekunden geprüft, und ein Token wird ab dem Moment seines Ablaufs nicht mehr akzeptiert. Eine entzogene Rolle oder ein einem API-Schlüssel entzogener Scope greift ab dem nächsten Daten-Frame (oder bei einem Frame, der eine bereits laufende Prüfung mitgenutzt hat, ab dem übernächsten) gleichermaßen für Lese-, Schreibvorgänge und offene Abonnements. Ein Socket, dessen Identität abgelaufen ist, erhält einen `AUTH_ERROR`-Frame und wird mit dem Code `4001` geschlossen. Bei der integrierten Authentifizierung gibt der Code des Frames den Grund analog zu den HTTP-Routen an: `SESSION_REVOKED` (abgemeldet, widerrufen oder Konto gelöscht), `ACCOUNT_DISABLED` oder `TOKEN_EXPIRED`; bei anderen Auth-Adaptern lautet er `SESSION_ENDED`. Ein `AUTHENTICATE` für eine widerrufene Sitzung oder ein deaktiviertes Konto wird mit `SESSION_REVOKED` oder `ACCOUNT_DISABLED` abgewiesen (ein ungültiges oder abgelaufenes Token mit `INVALID_TOKEN`). Das SDK sendet keine erneute Anfrage mit demselben Token und übergibt die Ablehnung samt Fehlercode an das `onError` der jeweiligen Operation. Das SDK authentifiziert seinen Socket bei jedem Token-Refresh neu; ein neues Token für dieselbe Identität (gleiche Benutzer-ID, Rollen, Gast-Flag und Claims) belässt die offenen Abonnements wie sie sind, während ein Token für eine andere Identität jedes davon in dessen Kontext neu abruft. Nach einem Fehler `4001` verbindet sich das SDK mit der dann vorliegenden Sitzung neu oder ohne Sitzung. Ein Client, der das Protokoll direkt anspricht, muss vor Ablauf des alten Tokens ein frisches Token via `AUTHENTICATE` senden.
 
 Dies stellt sicher, dass jeder Socket nur Aktualisierungen für Datensätze erhält, die seine authentifizierte Identität sehen darf.
 
@@ -570,11 +580,12 @@ channel.onError((error) => {
 
 | Code | Bedeutung |
 |------|-----------|
+| `INVALID_CHANNEL` | Der Name des Kanals ist leer, enthält ein NUL-Zeichen oder ist länger als 2.600 Bytes bei einem Kanal, der seine Nachrichten aufbewahrt. Der Beitritt wird abgelehnt |
 | `CHANNEL_FORBIDDEN` | Sie sind kein Mitglied des Kanals – treten Sie ihm bei, bevor Sie Nachrichten senden oder dessen Historie lesen |
 | `RATE_LIMITED` | Das Frame-Budget des Kanals wurde überschritten (7.200 Channel-Frames pro Minute pro Socket) oder, bei einer Historienabfrage, das [Daten-Ratenlimit](#kosten-eines-schreibvorgangs-und-limits) |
 | `CHANNEL_HISTORY_WRITE_FAILED` | Ein aufzubewahrender Broadcast konnte nicht persistent gespeichert werden und wurde verworfen |
 | `CHANNEL_HISTORY_READ_FAILED` | Eine Catch-up-Anfrage konnte nicht bedient werden |
-| `CHANNEL_HISTORY_GAP` | Vom Client ausgelöst: Beim Catch-up wurde festgestellt, dass der Server Nachrichten nicht mehr vorhält, die dieser Client nie empfangen hat. `details` liefert `{ from, to }` mit den verpassten Sequenznummern. Synchronisieren Sie den Status des Kanals anhand seiner Single Source of Truth neu |
+| `CHANNEL_HISTORY_GAP` | Vom Client ausgelöst: Beim Catch-up wurde festgestellt, dass der Server Nachrichten nicht mehr vorhält, die dieser Client nie empfangen hat, oder für den Kanal keine Historie führt, oder nicht rechtzeitig geantwortet hat. `details` liefert `{ from, to }` mit den verpassten Sequenznummern. Synchronisieren Sie den Status des Kanals anhand seiner Single Source of Truth neu |
 | `CHANNEL_BUS_PAYLOAD_TOO_LARGE` | Der Broadcast hat nur diese Instanz erreicht – siehe [Das 8-KB-Limit auf dem Postgres-Bus](/docs/backend/realtime-transports/#the-8-kb-limit-on-the-postgres-bus) |
 
 Ist kein Handler registriert, werden diese Ereignisse als Warnung geloggt. Früher wurden

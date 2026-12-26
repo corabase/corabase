@@ -404,10 +404,10 @@ if (only === "both" || only === "names") {
 
 if (only === "both" || only === "names") {
     console.log(`\n${YELLOW}━━━ Endpoint index ━━━${NC}`);
-    const { findings: bad, routes, modules, paramRows, reserved, endpointRows } = checkEndpointIndex(ROOT);
+    const { findings: bad, routes, modules, paramRows, reserved, endpointRows, undocumented } = checkEndpointIndex(ROOT);
     console.log(`${DIM}Extracted ${routes} route(s) from ${modules} router module(s); ${endpointRows} documented endpoint row(s); ${paramRows} declared query parameter(s) against ${reserved} reserved key(s).${NC}`);
     if (!bad.length) {
-        console.log(`${GREEN}\u2713 Every mounted route is in the endpoint index, every documented endpoint row resolves to one, and every documented query parameter is reserved.${NC}`);
+        console.log(`${GREEN}\u2713 Every mounted route is in the endpoint index but the ${undocumented} UNDOCUMENTED lists, every documented endpoint row resolves to one, and every documented query parameter is reserved.${NC}`);
     } else {
         findings += bad.length;
         console.log(`${RED}✗ ${bad.length} route(s) the index does not account for:${NC}`);

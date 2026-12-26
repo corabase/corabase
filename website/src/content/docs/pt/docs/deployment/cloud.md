@@ -1,5 +1,5 @@
 ---
-sourceHash: bc381737a21d93b9
+sourceHash: b57da66f0cf36e07
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: O Corabase Cloud é o mesmo Corabase, operado para você. O que é, como um projeto se conecta e faz deploy, e o que o beta privado ainda não inclui.
@@ -231,10 +231,7 @@ Um rollback anexa uma nova implantação em vez de retroceder o histórico, e ag
 
 ## Restaurar o banco de dados para um ponto no tempo
 
-Um banco de dados gerenciado pode ser recuperado para qualquer minuto dentro de sua janela de recuperação, em **Database → Backups** no console ou via CLI:
-`cora cloud db pitr status | restore --target <ISO> | cutover | discard`.
-O processo leva duas etapas. Primeiro, uma cópia recuperada é preparada ao lado do banco de dados ativo; seu app continua rodando no banco ativo, e o armazenamento da cópia é faturado até que você realize o cutover ou a descarte.
-Em seguida, assim que a cópia estiver pronta, realizar o cutover reaponta o app para ela e o reinicia. Qualquer coisa gravada após o horário-alvo não estará na cópia. O banco de dados original é mantido como caminho de volta e continua faturando o armazenamento; retornar a ele, removê-lo ou fazer uma segunda restauração requer contato com o suporte. Apenas um proprietário ou administrador pode preparar, fazer cutover ou descartar, e o console solicita o nome do projeto antes de realizar o cutover.
+Um banco de dados gerenciado pode ser recuperado para qualquer minuto dentro de sua janela de recuperação, em **Database → Backups** no console ou via CLI: `cora cloud db pitr status | restore --target <ISO> | cutover | discard`. O processo leva duas etapas. Primeiro, uma cópia recuperada é preparada ao lado do banco de dados ativo; seu app continua rodando no banco ativo até que você realize o cutover ou descarte a cópia. Em seguida, assim que a cópia estiver pronta, realizar o cutover reaponta o app para ela e o reinicia. Qualquer coisa gravada após o horário-alvo não estará na cópia. O banco de dados original é mantido como caminho de volta; retornar a ele, removê-lo ou fazer uma segunda restauração requer contato com o suporte. Apenas um proprietário ou administrador pode preparar, fazer cutover ou descartar, e o console solicita o nome do projeto antes de realizar o cutover.
 
 ## Proteja sua conta
 
@@ -254,7 +251,7 @@ Sua conta do console pode acessar bancos de dados de produção, segredos e fatu
 
 ## Acesso ao Cloud e os usuários do seu app
 
-Dois grupos separados de pessoas estão envolvidos, como no Firebase e no Supabase:
+Dois grupos separados de pessoas estão envolvidos:
 
 - **Acesso ao Cloud** define quem pode trabalhar no projeto no Corabase Cloud. Os proprietários e administradores de uma organização são `admin` em todos os projetos pertencentes a ela, e seus membros são `developer`. Um projeto também pode conceder a uma pessoa uma função própria, `admin`, `developer` ou `viewer`, por meio de um convite por e-mail, sem torná-la membro da organização. A função de maior privilégio prevalece. [`cora cloud access`](/docs/cli/cloud/#project-access) faz o gerenciamento disso.
 - **Os usuários do seu app** residem no próprio banco de dados do app, com seu próprio fluxo de cadastro e suas funções. O Cloud nunca os lista ou edita.

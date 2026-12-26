@@ -29,7 +29,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createServer } from "node:http";
 import pg from "pg";
 import { Hono } from "hono";
-import { col, defineTable, rel } from "@corabase/types";
+import { col, defineTable, rel, type AnyTableDef } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 
 import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
@@ -84,7 +84,7 @@ describe("a declared table the database does not protect is withheld (E2E)", () 
     const editor = { uid: "", token: "" };
     const originalProvision = process.env.CORABASE_PROVISION;
 
-    async function boot(provisionSchema: boolean, tables = TABLES) {
+    async function boot(provisionSchema: boolean, tables: AnyTableDef[] = TABLES) {
         const app = new Hono<HonoEnv>();
         const server = createServer();
         const connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
@@ -347,4 +347,39 @@ describe("a declared table the database does not protect is withheld (E2E)", () 
             await after.stop();
         }
     });
+
+    it("answers a table withheld for another of its SQL name with the refusal, and judges each by its own columns", async () => {
+        const RLS = [{ operations: ["select", "insert", "update", "delete"], access: "public" }] as const;
+        const depts = defineTable("depts", { schema: "hr", columns: { id: col.integer().primaryKey() }, rls: [...RLS] });
+        const people = defineTable("people", {
+            columns: { id: col.integer().primaryKey(), name: col.text(), taxId: col.text("tax_no").private() }, rls: [...RLS]
+        });
+        const hrPeople = defineTable("hr_people", {
+            schema: "hr", table: "people",
+            columns: { id: col.integer().primaryKey(), name: col.text(), ssn: col.text(), number: col.text("tax_no") },
+            relations: { dept: rel.belongsTo(() => depts) },
+            rls: [...RLS]
+        });
+        await (await boot(true, [depts, people, hrPeople])).stop();
+        await admin.query(`
+            ALTER TABLE public.people ADD COLUMN ssn text DEFAULT 'undeclared', ADD COLUMN dept_id integer DEFAULT 7;
+            INSERT INTO public.people (id, name, tax_no) VALUES (1, 'pub', 'private');
+            INSERT INTO hr.people (id, name, ssn, tax_no) VALUES (1, 'hr', 'own', 'open')`);
+        const hr = { id: 1, name: "hr", ssn: "own", number: "open", deptId: null };
+
+        // The table whose schema is asked for first is the one served.
+        for (const [tables, served, row, withheld] of [
+            [[people, hrPeople, depts], "/people", { id: 1, name: "pub" }, "/hr_people"],
+            [[depts, people, hrPeople], "/hr_people", hr, "/people"]
+        ] as const) {
+            const { get, stop } = await boot(false, [...tables]);
+            try {
+                expect((await get(served)).body.data).toEqual([row]);
+                expectWithheld(await get(withheld), withheld.slice(1));
+                expectWithheld(await get(withheld, SERVICE_KEY), withheld.slice(1));
+            } finally {
+                await stop();
+            }
+        }
+    }, 90_000);
 });

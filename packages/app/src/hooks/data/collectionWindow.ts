@@ -1,5 +1,5 @@
 import { MAX_LIST_LIMIT } from "@corabase/types";
-import type { FindParams } from "@corabase/types";
+import type { FindParams, PaginationMeta } from "@corabase/types";
 import type { TableAccessor, AdminRow } from "@corabase/cms-types";
 
 import { isConnectionLostError } from "../../util/realtime";
@@ -38,6 +38,12 @@ export interface CollectionWindowState<M extends Record<string, unknown> = Recor
     error: Error | undefined;
     /** A page came back short, so there is nothing past `rows`. */
     complete: boolean;
+    /**
+     * How many rows the query matches, as the subscription counted them beside
+     * its last answer, so nobody has to count them again. Absent where that
+     * answer held no count: no subscription, or a source that does not count.
+     */
+    total?: number;
 }
 
 export interface CollectionWindowOptions<M extends Record<string, unknown>> {
@@ -167,6 +173,8 @@ export class CollectionWindow<M extends Record<string, unknown>> {
     private head: AdminRow<M>[] | undefined;
     /** The first page came back full, so there may be more past it. */
     private headFull = false;
+    /** The count the last first page came with. See {@link countedTotal}. */
+    private total: number | undefined;
     /**
      * Rows past the first page: `slots[i]` is the row at offset
      * `pageSize + i`, `undefined` where it has not been read (a gap).
@@ -235,7 +243,7 @@ export class CollectionWindow<M extends Record<string, unknown>> {
             { ...this.query, limit: this.pageSize },
             (response) => {
                 this.liveAnswered = true;
-                void this.receiveHead(response.data);
+                void this.receiveHead(response.data, countedTotal(response));
             },
             (error) => this.receiveLiveError(error)
         );
@@ -360,7 +368,7 @@ export class CollectionWindow<M extends Record<string, unknown>> {
         this.emit();
     }
 
-    private async receiveHead(rows: AdminRow<M>[] | undefined): Promise<void> {
+    private async receiveHead(rows: AdminRow<M>[] | undefined, total?: number): Promise<void> {
         const sequence = ++this.headSequence;
         const raw = rows ?? [];
         let processed: AdminRow<M>[];
@@ -376,6 +384,7 @@ export class CollectionWindow<M extends Record<string, unknown>> {
         if (this.disposed || sequence !== this.headSequence) return;
         const first = this.head === undefined;
         this.head = processed;
+        this.total = total;
         this.headFull = raw.length >= this.pageSize;
         this.headError = undefined;
         if (!this.headFull) {
@@ -620,7 +629,8 @@ export class CollectionWindow<M extends Record<string, unknown>> {
             ...(sparse && { sparse }),
             loading: (this.head === undefined && !this.headError) || this.loadingMore || (!this.settled && !error),
             error,
-            complete: this.complete()
+            complete: this.complete(),
+            ...(this.total !== undefined && { total: this.total })
         });
     }
 
@@ -674,6 +684,19 @@ export class CollectionWindow<M extends Record<string, unknown>> {
             : offsets[offsets.length - 1] + 1 + (position - offsets.length);
         return { start: at(start), end: end > start ? at(end - 1) + 1 : at(start) };
     }
+}
+
+/**
+ * The total an answer was counted with, or `undefined` where it is none: a
+ * source that cannot count beside a subscription, and a client whose count
+ * failed, answer the number of rows in hand, and on a full page also say that
+ * more may follow. A counted total never says both.
+ */
+function countedTotal(response: { data: unknown[]; meta?: PaginationMeta }): number | undefined {
+    const { meta, data } = response;
+    if (typeof meta?.total !== "number") return undefined;
+    if (meta.hasMore && meta.total <= (meta.offset ?? 0) + (data?.length ?? 0)) return undefined;
+    return meta.total;
 }
 
 function normalizeTarget(target: number): number {

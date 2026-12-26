@@ -1,5 +1,5 @@
 ---
-sourceHash: e80ba805c4d3cf3f
+sourceHash: ebb9a0f53e2fa3fa
 title: Cron über Instanzen hinweg
 sidebar_label: Cron über Instanzen hinweg
 description: "Wie sich Cron-Jobs bei mehr als einem Serverprozess verhalten: ein Durchlauf pro Slot, Wiederherstellung von durch Neustarts verpassten Slots, Pause-Status für alle Replikate und sich niemals überschneidende Durchläufe."
@@ -36,11 +36,12 @@ export default defineCron({
 });
 ```
 
-Drei Dinge, die Sie wissen sollten:
+Vier Dinge, die Sie wissen sollten:
 
 - **Standardmäßig deaktiviert.** Ohne `catchUpWindowSeconds` bleibt das Verhalten unverändert.
 - **Nur der jüngste verpasste Slot wird ausgeführt.** Das Hochfahren nach einem sechsstündigen Ausfall holt einen stündlichen Job einmal nach, nicht sechsmal. Das Nachholen verhindert, dass ein Durchlauf verloren geht; es spielt nicht die Historie ab.
 - **Ein Claim-fähiger Speicher ist erforderlich.** Catch-up beansprucht den Slot über denselben `(job_id, slot)`-Schlüssel, den auch der reguläre Pfad verwendet. Dies ist das Einzige, was „dieser Slot lief nie“ von „dieser Slot lief bereits auf der Instanz, die ersetzt wird“ unterscheidet. Wenn kein Speicher angebunden ist, wird Catch-up übersprungen und eine Warnung protokolliert – andernfalls würde eine Instanz, die alle 30 Minuten recycelt wird, denselben stündlichen Job bei jedem Start erneut ausführen.
+- **Das Fenster deckt auch eine Datenbank ab, die nicht erreichbar ist.** Ein Slot, der dann fällig wird, wird zurückgehalten, bis die Datenbank antwortet, und läuft einmal. Ein Durchlauf, der fehlgeschlagen ist, weil die Datenbank währenddessen ausfiel, wird wiederholt; schreiben Sie den Handler also so, dass er von vorn beginnen kann. Läuft das Fenster vorher ab, wird der Slot als verpasst festgehalten, mit `success: false` und `result: { "skipped": true, "reason": "missed" }`.
 
 Im Regelfall – ein Neustart Minuten nachdem ein Slot normal ausgeführt wurde – ist der jüngste Slot bereits beansprucht, sodass Catch-up lediglich eine Claim-Prüfung pro Job beim Booten erfordert und nichts weiter unternimmt.
 
@@ -83,11 +84,11 @@ Slot beansprucht – eine Abfrage pro Auslösung –, sodass ein pausierter Job 
 auf einem Replikat fortgesetzter Job bei seinem nächsten Slot auf dem Replikat ausgeführt wird, welches ihn beansprucht.
 Auch Catch-up beim Systemstart liest diesen Status.
 
-Falls der Status nicht gelesen werden kann – weil die Tabelle fehlt oder die Datenbank kurzzeitig
-nicht erreichbar ist –, fällt der Scheduler auf das `enabled` in der Datei des Jobs zurück und
-protokolliert eine Warnung. Dies ist beabsichtigt: Ein geplanter Durchlauf schlägt „fail-open“ fehl, genau wie wenn
+Falls der Status nicht gelesen werden kann, fällt der Scheduler auf das `enabled` in der
+Datei des Jobs zurück und protokolliert eine Warnung. Dies ist beabsichtigt: Ein geplanter Durchlauf schlägt „fail-open“ fehl, genau wie wenn
 die Claims-Tabelle nicht antworten kann, da eine defekte Tabelle nicht stillschweigend
-jeden Job stoppen darf. Wenn die Änderung selbst nicht gespeichert werden kann, antwortet das `PUT` mit `503`, und kein
+jeden Job stoppen darf. Ein Job mit `catchUpWindowSeconds` wartet stattdessen, wenn die gesamte
+Datenbank nicht erreichbar ist. Wenn die Änderung selbst nicht gespeichert werden kann, antwortet das `PUT` mit `503`, und kein
 Prozess wird verändert.
 
 Mit `cronPersistence: false` gibt es

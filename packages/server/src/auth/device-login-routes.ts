@@ -43,8 +43,11 @@ import type { HonoEnv } from "../api/types";
 import { logger } from "../utils/logger";
 import type { ResolvedAuthHooks } from "./auth-hooks";
 import type { DeviceLoginRecord, DeviceLoginStore } from "./device-login-store";
+import type { AccessTokenPayload } from "./jwt";
 import { requestClientAddress, type AuthLimiters } from "./rate-limiter";
+import type { AccountProof } from "./reauthentication";
 import type { AuthModuleConfig, CreateSessionAndTokens } from "./routes";
+import { accessTokenRefusalError, judgeAccessToken, sessionsStillStand } from "./token-revocation";
 
 /** How long a pending device sign-in lives: RFC 8628's example, and long enough to sign in from scratch. */
 export const DEVICE_LOGIN_TTL_SECONDS = 10 * 60;
@@ -125,6 +128,7 @@ export function mountDeviceLoginRoutes(deps: {
     ops: ResolvedAuthHooks;
     parseBody: <T>(schema: z.ZodSchema<T>, body: unknown) => T;
     requireLiveSession: MiddlewareHandler<HonoEnv>;
+    proof: AccountProof;
     buildAuthResponse: (
         user: { id: string; email: string; displayName?: string | null; photoUrl?: string | null; emailVerified?: boolean; isAnonymous?: boolean; metadata?: Record<string, unknown> | null },
         roleIds: string[],
@@ -140,7 +144,7 @@ export function mountDeviceLoginRoutes(deps: {
         uid: string
     ) => Promise<AuthResponsePayload>;
 }): void {
-    const { router, config, deviceLogin, limiters, ops, parseBody, requireLiveSession, buildAuthResponse, createSessionAndTokens, applyTransformHook } = deps;
+    const { router, config, deviceLogin, limiters, ops, parseBody, requireLiveSession, proof, buildAuthResponse, createSessionAndTokens, applyTransformHook } = deps;
     const { authRepo } = config;
     const { store, verificationUrl } = deviceLogin;
     const pollLimiter = limiters.named(DEVICE_POLL_LIMIT);
@@ -255,6 +259,7 @@ export function mountDeviceLoginRoutes(deps: {
         const approved = await store.consume(deviceCode);
         if (!approved) throw refuse("invalid_grant", "This device sign-in has already been used.");
 
+        const signedOut = () => refuse("invalid_grant", "This device sign-in was approved before the account signed out everywhere. Start it again.");
         // An approval waiting to be collected is a credential like a session,
         // and ends with them: everything that ends every session — sign out
         // everywhere, a password change or reset, the owner's first proof of
@@ -264,13 +269,16 @@ export function mountDeviceLoginRoutes(deps: {
         // wait for the owner to prove it, and collect a fresh session. A
         // pending sign-in names no account until someone approves it, and
         // approving takes a session the watermark has not ended.
+        const untouched = await sessionsStillStand(authRepo, approved.uid);
         const validAfter = await authRepo.getTokensValidAfter?.(approved.uid) ?? null;
-        if (validAfter && approved.decidedAt.getTime() < validAfter.getTime()) {
+        // The same millisecond is before: `/device/approve` asks for a live
+        // session after it has dated the approval.
+        if (validAfter && approved.decidedAt.getTime() <= validAfter.getTime()) {
             logger.warn("[Security Audit] Device sign-in refused: approved before the account's sessions were ended", {
                 eventType: "auth.device.revoked_approval",
                 uid: approved.uid
             });
-            throw refuse("invalid_grant", "This device sign-in was approved before the account signed out everywhere. Start it again.");
+            throw signedOut();
         }
 
         const user = await authRepo.getUserById(approved.uid);
@@ -283,7 +291,14 @@ export function mountDeviceLoginRoutes(deps: {
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { method: "device", skipMfaGate: true, aal: approved.aal }
+            {
+                method: "device",
+                skipMfaGate: true,
+                aal: approved.aal,
+                stillAccepted: async () => {
+                    if (!(await untouched())) throw signedOut();
+                }
+            }
         );
 
         logger.info("[Security Audit] Device sign-in completed", { eventType: "auth.device.signed_in", uid: user.id });
@@ -311,21 +326,30 @@ export function mountDeviceLoginRoutes(deps: {
         return c.json(describe(record));
     });
 
-    /** POST /auth/device/approve — give the device a session for this account. */
-    router.post("/device/approve", limiters.strict, requireLiveSession, async (c) => {
+    /**
+     * POST /auth/device/approve { userCode, password? } — give the device a
+     * session for this account.
+     *
+     * That session outlives the one that approves it, so the person shows who
+     * they are: by the sign-in this page usually follows, or by the current
+     * password. A device's own session does not count as a sign-in, or one
+     * approval would lead to the next for as long as anyone liked.
+     */
+    router.post("/device/approve", limiters.strict, requireLiveSession, proof.require({
+        action: "approve this device",
+        recentSignInIsEnough: true
+    }), async (c) => {
         const caller = signedInCaller(c);
         const code = userCodeOf(parseBody(decideSchema, await c.req.json()).userCode);
         await requirePending(code);
 
-        if (caller.aal !== "aal2" && typeof authRepo.hasVerifiedMfaFactors === "function"
-            && await authRepo.hasVerifiedMfaFactors(caller.uid)) {
-            throw ApiError.forbidden(
-                "This account has two-factor authentication on. Sign in again with your second factor, then approve the device.",
-                "AAL2_REQUIRED"
-            );
-        }
+        // Dated before the session is asked about once more, so that whatever
+        // ends it from then on is later than the approval, which it voids.
+        const at = await store.now();
+        const verdict = await judgeAccessToken(authRepo, c.get("user") as AccessTokenPayload);
+        if (!verdict.live) throw accessTokenRefusalError(verdict.refusal);
 
-        if (!(await store.decide(code, { approve: true, uid: caller.uid, aal: caller.aal }))) {
+        if (!(await store.decide(code, { approve: true, uid: caller.uid, aal: caller.aal, at }))) {
             // Decided or expired between the check and the write.
             await requirePending(code);
             throw ApiError.conflict("This sign-in has already been decided.", "DEVICE_LOGIN_DECIDED");

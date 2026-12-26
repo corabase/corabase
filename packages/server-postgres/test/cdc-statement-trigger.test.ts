@@ -158,6 +158,56 @@ describe("statement-level change capture", () => {
         ]);
     });
 
+    // Postgres sends one of two equal notifications in a transaction. The app
+    // takes the first for the echo of its own write, whose values it knows, so
+    // a second one that never came left what the trigger wrote unseen.
+    it.each([
+        ["a table", "written_again", "CREATE TABLE public.written_again (id int PRIMARY KEY, status text)"],
+        ["a partitioned table", "written_part", `CREATE TABLE public.written_part (id int PRIMARY KEY, status text) PARTITION BY RANGE (id);
+            CREATE TABLE public.written_part_1 PARTITION OF public.written_part FOR VALUES FROM (0) TO (100)`]
+    ])("announces the row a trigger writes again beside the write it fired for, on %s", async (_name, table, ddl) => {
+        await db.exec(`${ddl};
+            INSERT INTO public.${table} VALUES (1, 'draft'), (2, 'draft');
+            CREATE FUNCTION public.${table}_publish() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                IF NEW.status = 'late' THEN UPDATE public.${table} SET status = 'published' WHERE id = NEW.id; END IF;
+                RETURN NULL;
+            END $$;
+            CREATE TRIGGER publish AFTER UPDATE ON public.${table} FOR EACH ROW EXECUTE FUNCTION public.${table}_publish();`);
+        await provisionTriggerCdc(run, [{ schema: "public", table, identityColumns: ["id"] }]);
+
+        const notes = await notificationsOf(`UPDATE public.${table} SET status = 'late' WHERE id = 1`);
+        expect(notes.flatMap(note => parseCdcPayload(note) ?? []).filter(event => event.table === table).map(event => event.row)).toEqual([{ id: 1 }, { id: 1 }]);
+        expect(notes.map(note => parsePreviousVersion(note)?.row)).toEqual([{ id: 1 }, { id: 1 }]);
+        expect(await notificationsOf(`UPDATE public.${table} SET status = 'x' WHERE id = 2`)).toHaveLength(1);
+    });
+
+    // The row trigger runs as its clone on the partition that holds the row, and
+    // a list is open on the partitioned table: named by the partition alone, a
+    // change reached nobody.
+    it("names the partitioned table beside the partition a row is in, however deep, and announces its TRUNCATE", async () => {
+        await db.exec(`CREATE TABLE public.logs (id int PRIMARY KEY, note text) PARTITION BY RANGE (id);
+            CREATE TABLE public.logs_1 PARTITION OF public.logs FOR VALUES FROM (0) TO (100);
+            CREATE TABLE public.logs_2 PARTITION OF public.logs FOR VALUES FROM (100) TO (300) PARTITION BY RANGE (id);
+            CREATE TABLE public.logs_2a PARTITION OF public.logs_2 FOR VALUES FROM (100) TO (200);`);
+        await provisionTriggerCdc(run, [{ schema: "public", table: "logs", identityColumns: ["id"] }]);
+        await db.exec("CREATE TABLE public.logs_3 PARTITION OF public.logs FOR VALUES FROM (300) TO (400)");
+
+        expect(named(await notificationsOf("INSERT INTO public.logs VALUES (1), (101)")))
+            .toEqual(["INSERT:logs:{\"id\":101}", "INSERT:logs:{\"id\":1}", "INSERT:logs_1:{\"id\":1}", "INSERT:logs_2a:{\"id\":101}"].sort());
+        expect(named(await notificationsOf("UPDATE public.logs_1 SET note = 'x'")))
+            .toEqual(["UPDATE:logs:{\"id\":1}", "UPDATE:logs_1:{\"id\":1}"]);
+        expect(named(await notificationsOf("INSERT INTO public.logs VALUES (301)"))).toContain("INSERT:logs:{\"id\":301}");
+        // An older instance on the same channel still reads it as it did.
+        expect((await notificationsOf("DELETE FROM public.logs WHERE id = 1")).map(parsePreviousVersion))
+            .toEqual([{ schema: "public", table: "logs_1", op: "DELETE", row: { id: 1 } }]);
+        expect(named(await notificationsOf("TRUNCATE public.logs"))).toEqual(["TRUNCATE:logs:{}"]);
+
+        // Nothing to attach again on the next boot.
+        const ddl: string[] = [];
+        await provisionTriggerCdc(async text => { ddl.push(text); return run(text); }, [{ schema: "public", table: "logs", identityColumns: ["id"] }]);
+        expect(ddl.filter(text => /CREATE TRIGGER/.test(text) && !/^\s*(WITH|SELECT)/.test(text))).toEqual([]);
+    });
+
     it("still names the rows, and never fails the write, once the `id` it was attached by is renamed", async () => {
         await db.exec(`CREATE TABLE public.renamed (id int PRIMARY KEY, status text);
             INSERT INTO public.renamed SELECT g, 'draft' FROM generate_series(1, 300) g;`);

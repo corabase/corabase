@@ -1,4 +1,5 @@
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
+import { resetDeprecationWarningsForTests } from "@corabase/common";
 import { storageObjectPath } from "@corabase/types";
 import { createStorage } from "../src/storage";
 import { Transport } from "../src/transport";
@@ -46,6 +47,29 @@ numericField: 123 }
                 body: expect.any(FormData)
             }));
             expect(result).toEqual({ key: "uploads/test.txt" });
+        });
+
+        it("names the column it is for by `table` and `column`, or by the old pair with one warning", async () => {
+            resetDeprecationWarningsForTests();
+            const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+            const storage = createStorage(mockTransport.transport);
+            const file = new File(["data"], "photo.jpg", { type: "image/jpeg" });
+            const sent: unknown[] = [];
+            mockTransport.request.mockImplementation(async (_path, init) => {
+                const body = init?.body;
+                if (body instanceof FormData) sent.push([body.get("collection"), body.get("property")]);
+                return { data: {} };
+            });
+
+            await storage.putObject({ file, context: { table: "users", column: "avatar" } });
+            await storage.putObject({ file, context: { table: "users", column: "avatar", collection: "users", property: "avatar" } });
+            expect(warn).not.toHaveBeenCalled();
+            await storage.putObject({ file, context: { collection: "users", property: "avatar" } });
+            await storage.putObject({ file, context: { collection: "users", property: "avatar" } });
+
+            expect(sent).toEqual(Array(4).fill(["users", "avatar"]));
+            expect(warn.mock.calls.map(call => String(call[0]))).toEqual([expect.stringContaining("{ table, column }")]);
+            warn.mockRestore();
         });
 
         it("appends all FormData fields correctly", async () => {
@@ -528,6 +552,13 @@ fileNotFound: true });
             await expect(storage.getObject("error.txt")).rejects.toMatchObject({
                 name: "CorabaseApiError", status: 500, code: "INTERNAL_ERROR"
             });
+        });
+
+        it("is a NETWORK_ERROR when the download breaks off", async () => {
+            const storage = createStorage(mockTransport.transport);
+            const broken = new ReadableStream({ start(controller) { controller.error(new TypeError("terminated")); } });
+            mockTransport.fetchFn.mockResolvedValueOnce(new Response(broken, { status: 200 }));
+            await expect(storage.getObject("big.bin")).rejects.toMatchObject({ name: "CorabaseApiError", status: 0, code: "NETWORK_ERROR" });
         });
 
         it("strips local:// prefix", async () => {

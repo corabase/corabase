@@ -240,9 +240,9 @@ describe("what a review rests on (E2E)", () => {
         expect([...moved.conflict?.fields ?? []].sort()).toEqual(["due", "price"]);
     });
 
-    it("names who proposed a change by their id where their session carries no email", async () => {
+    it("names who proposed a change by their email, which their token does not carry", async () => {
         const change = await propose({ collection: "docs", operation: "delete", recordId: DOC });
-        expect(change.actor_label).toBe(uid.agent);
+        expect(change.actor_label).toBe("agent@review.test");
     });
 
     describe("a field the snapshot used to miss", () => {

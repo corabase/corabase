@@ -77,6 +77,20 @@ describe("an explicit database", () => {
         expect(prepared.env).toEqual({});
     });
 
+    // `cora db push` on `DATABASE_URL=mydb` got as far as the driver, whose
+    // answer named neither the variable nor where it was set.
+    it("refuses a value that is no Postgres URL, naming where it stands and not repeating it", async () => {
+        writeEnvFile("DATABASE_URL=u:s3cret@localhost/mine\n");
+        await expect(prepareDatabaseEnv(root)).rejects.toMatchObject({
+            isRefusal: true,
+            message: expect.stringMatching(/^DATABASE_URL in \.env is not a PostgreSQL connection string(?!.*s3cret)/)
+        });
+
+        await expect(prepareDatabaseEnv(root, { flagUrl: "mysql://localhost/app" })).rejects.toThrow(/^--database-url is .*mysql:/);
+        process.env.DATABASE_URL = "mydb";
+        await expect(prepareDatabaseEnv(root)).rejects.toThrow(/^DATABASE_URL in the environment is /);
+    });
+
     it("lets --database-url outrank both", async () => {
         process.env.DATABASE_URL = "postgresql://u:pw@from-environment/app";
         writeEnvFile("DATABASE_URL=postgresql://u:pw@from-file/app\n");
@@ -175,6 +189,24 @@ describe("an explicit database", () => {
         const prepared = await prepareDatabaseEnv(root, { flagDocker: true });
 
         expect(prepared.database.kind).toBe("docker");
+    });
+});
+
+describe("--database-url with nothing in it", () => {
+    // `--database-url "$STAGING"` with the variable unset. Read as "no flag", a
+    // `cora db restore --clean --yes` meant for staging emptied the database
+    // `.env` names.
+    it.each(["", "  "])("is refused, never another database (%j)", async (flagUrl) => {
+        writeEnvFile("DATABASE_URL=postgresql://me@prod.example.com:5432/app\n");
+
+        expect(() => resolveProjectDatabase(root, { flagUrl })).toThrow(/--database-url is empty.*Nothing was run/);
+        await expect(prepareDatabaseEnv(root, { flagUrl })).rejects.toMatchObject({ isRefusal: true });
+    });
+
+    it("leaves a command given no flag alone", () => {
+        writeEnvFile("DATABASE_URL=postgresql://me@prod.example.com:5432/app\n");
+
+        expect(resolveProjectDatabase(root, { flagUrl: null })).toMatchObject({ source: "env-file" });
     });
 });
 

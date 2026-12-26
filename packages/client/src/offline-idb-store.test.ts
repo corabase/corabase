@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { jest } from "@jest/globals";
 import { IDBFactory } from "fake-indexeddb";
 import { IndexedDBOfflineStore, PendingMutation } from "./offline-store";
 import { OfflineManager } from "./offline";
@@ -83,6 +84,30 @@ describe("IndexedDBOfflineStore", () => {
         expect((await store.listQueue("t6|")).map((m) => m.id)).toEqual(["id-2"]);
     });
 
+    it("changes the queue in one step that another tab's cannot come between", async () => {
+        const [one, two] = [new IndexedDBOfflineStore(), new IndexedDBOfflineStore()];
+        await store.enqueue(queueKey("t6b", 1), mutation(1, { attempts: 0 }));
+        await store.enqueue(queueKey("t6b", 2), mutation(2));
+
+        await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 ? one : two).changeQueue("t6b|", undefined, ([first]) => ({
+            put: [{ key: queueKey("t6b", 1), mutation: { ...first, attempts: (first.attempts ?? 0) + 1 } }],
+            result: undefined
+        }))));
+
+        const only = await one.changeQueue("t6b|", [queueKey("t6b", 1), queueKey("t6b", 9)], (entries) => ({
+            remove: [queueKey("t6b", 2)],
+            result: entries.map((m) => m.attempts)
+        }));
+        expect(only).toEqual([20]);
+        expect((await store.listQueue("t6b|")).map((m) => m.id)).toEqual(["id-1"]);
+    });
+
+    it("leaves the queue as it was when a change to it fails", async () => {
+        await store.enqueue(queueKey("t6c", 1), mutation(1));
+        await expect(store.changeQueue("t6c|", undefined, () => { throw new Error("no"); })).rejects.toThrow("no");
+        expect(await store.listQueue("t6c|")).toHaveLength(1);
+    });
+
     it("clear() removes one prefix's cache and queue and nothing else", async () => {
         await store.setCache("t7a|find|posts|", { value: 1, cachedAt: 1 });
         await store.enqueue(queueKey("t7a", 1), mutation(1));
@@ -145,6 +170,41 @@ describe("row codec round-trip", () => {
 
         expect(Object.prototype.toString.call(back.at)).toBe("[object Date]");
         expect({ ...back, at: undefined }).toEqual({ ...row, at: undefined });
+    });
+});
+
+/**
+ * A browser closes a connection on its own when the user clears site data, or
+ * the storage fails. Every read and write after it threw `InvalidStateError`
+ * for the life of the page, so nothing could be queued again until a reload.
+ */
+describe("a connection the browser closed", () => {
+    /** Every connection the store opens while `run` runs. */
+    async function connections(run: () => Promise<unknown>): Promise<IDBDatabase[]> {
+        const opened: IDBDatabase[] = [];
+        const open = jest.spyOn(indexedDB, "open").mockImplementation((name, version) => {
+            const request = FDBFactoryOpen(name, version);
+            request.addEventListener("success", () => opened.push(request.result));
+            return request;
+        });
+        const FDBFactoryOpen = IDBFactory.prototype.open.bind(indexedDB);
+        await run();
+        open.mockRestore();
+        return opened;
+    }
+
+    it.each([
+        ["and said so", true],
+        ["whose `close` event has yet to arrive", false]
+    ])("%s is opened again", async (_name, announced) => {
+        const store = new IndexedDBOfflineStore();
+        const [db] = await connections(() => store.setCache("closed|a", { value: 1, cachedAt: 1 }));
+        db.close();
+        if (announced) db.onclose?.(new Event("close"));
+
+        await store.setCache("closed|b", { value: 2, cachedAt: 2 });
+        expect((await store.getCache("closed|a"))?.value).toBe(1);
+        expect((await store.getCache("closed|b"))?.value).toBe(2);
     });
 });
 

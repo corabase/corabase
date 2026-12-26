@@ -78,6 +78,18 @@ describe("pod contract", () => {
         });
     });
 
+    describe("the platform blueprints", () => {
+        // Each has one health check, and the platform restarts the service, or
+        // stops routing to it, when that fails: the liveness question.
+        const BLUEPRINTS = path.resolve(SRC, "../../../infra/blueprints");
+        const CHECK_PATH = /^\s*"?(?:healthCheckPath|healthcheckPath|http_path|path)"?\s*[:=]\s*"?(\/[^\s",]*)/gm;
+
+        it.each(fs.readdirSync(BLUEPRINTS).filter(name => name !== "README.md"))("%s checks /livez, not the database", (name) => {
+            const text = fs.readFileSync(path.join(BLUEPRINTS, name), "utf-8");
+            expect([...text.matchAll(CHECK_PATH)].map(match => match[1])).toEqual([RUNTIME_LIVENESS_PATH]);
+        });
+    });
+
     describe("every topology variable it lists is read by the runtime", () => {
         // The point of the list is that a deployer must neutralise these. One
         // that nothing reads does not need neutralising and should not be on
@@ -115,6 +127,26 @@ describe("pod contract", () => {
     });
 
     describe("the shutdown numbers leave room for the drain", () => {
+        const ROOT = path.resolve(SRC, "../../..");
+
+        // Docker sends SIGKILL 10 s after SIGTERM by default, inside the drain.
+        it.each([
+            ["infra/docker/docker-compose.selfhost.yml", 3],
+            ["packages/cli/templates/template/docker-compose.yml", 1],
+            ["packages/cli/templates/eject/docker-compose.custom.yml", 1]
+        ])("%s gives every service that runs the server time to drain", (file, services) => {
+            const text = fs.readFileSync(path.join(ROOT, file), "utf-8");
+            expect(text.match(/image: corabase\/server:|dockerfile: Dockerfile/g)).toHaveLength(services);
+            const graces = [...text.matchAll(/^[\s#]*stop_grace_period: (\d+)s$/gm)].map(match => Number(match[1]));
+            expect(graces).toEqual(Array(services).fill(RUNTIME_MIN_TERMINATION_GRACE_SECONDS));
+        });
+
+        // Fly's default is 5 s. Its settings outside a table come before the first one.
+        it("fly.toml gives the machine time to drain", () => {
+            const top = fs.readFileSync(path.join(ROOT, "infra/blueprints/fly.toml"), "utf-8").split(/^\[/m)[0];
+            expect(top).toMatch(new RegExp(`^kill_timeout = ${RUNTIME_MIN_TERMINATION_GRACE_SECONDS}$`, "m"));
+        });
+
         it("gives the pod longer to die than preStop plus the drain", () => {
             expect(RUNTIME_MIN_TERMINATION_GRACE_SECONDS)
                 .toBeGreaterThan(RUNTIME_PRESTOP_DRAIN_SECONDS);

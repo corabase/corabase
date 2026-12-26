@@ -32,15 +32,15 @@ It also serves the 24 Corabase agent skills (from `@corabase/agent-skills`) over
 
 The MCP server supports managing multiple Corabase projects simultaneously. This is ideal when working in an IDE with multiple open workspaces or when interacting with both local development servers and remote staging/production environments.
 
-- **Registry**: Project configurations are stored in `~/.rebase/projects.json`.
-- **Auto-Discovery**: If `cora dev` is running locally, the MCP server automatically discovers the active development port and service key from `.rebase/state.json` inside the project directory, giving you **zero-config local development**.
+- **Registry**: Project configurations are stored in `~/.corabase/projects.json`.
+- **Auto-Discovery**: If `cora dev` is running locally, the MCP server automatically discovers the active development port and service key from `.corabase/state.json` inside the project directory, giving you **zero-config local development**.
 
 ### Which project a run resolves to
 
 One precedence, in this order:
 
 1. **The environment block** — `CORABASE_PROJECT_DIR`, `CORABASE_BASE_URL`, `CORABASE_API_TOKEN`. If any of them is set, the `default` project is rebuilt from them on **every** start. The rebuild is whole-entry: a token registered against the old `projectDir` is dropped rather than carried into a directory it was never issued for.
-2. **The server's working directory**, when it holds a `corabase.json`. `~/.rebase/projects.json` is machine-wide, and a project you are standing in outranks a home-directory cache.
+2. **The server's working directory**, when it holds a `corabase.json`. `~/.corabase/projects.json` is machine-wide, and a project you are standing in outranks a home-directory cache.
 3. **The persisted `default`**, when neither of the first two says anything.
 
 A `default` derived from 1 or 2 is never written back to the registry: it is recomputed at every start, and persisting it would put one project's directory, backend URL and dev service key in the file every other project on the machine reads.
@@ -69,7 +69,7 @@ The server attempts to load `.env` from `$CORABASE_PROJECT_DIR/.env` or `$CORABA
 **Every tool that changes the target environment is refused unless that target is on the loopback interface.** The gate is a list of what is *not* gated, so a newly added tool is protected by default:
 
 - **Not gated — reads:** `corabase_schema_plan`, `corabase_doctor`, `corabase_db_branch_list`, `corabase_db_branch_info`, `corabase_db_branch_diff`, `list_documents`, `get_document`, `list_users`, `list_roles`, `storage_list_objects`, `storage_get_download_url`, `cron_list_jobs`, `cron_get_job`, `cron_get_job_logs`, `corabase_dev_logs`, and the Corabase Cloud reads `corabase_cloud_status`, `corabase_cloud_logs`, `corabase_cloud_env_list`, `corabase_cloud_deployments_list`.
-- **Not gated — Corabase Cloud writes:** `corabase_cloud_provision`, `corabase_cloud_deploy`, `corabase_cloud_env_set`, `corabase_cloud_rollback`. Provisioning creates a project and links this directory; the others change the linked cloud project, but they spawn `cora cloud`, which acts on the project `.rebase/cloud.json` links with the CLI's own credential and the control plane's own permission checks; they never use `baseUrl` or `DATABASE_URL`, which is all the gate can check.
+- **Not gated — Corabase Cloud writes:** `corabase_cloud_provision`, `corabase_cloud_deploy`, `corabase_cloud_env_set`, `corabase_cloud_rollback`. Provisioning creates a project and links this directory; the others change the linked cloud project, but they spawn `cora cloud`, which acts on the project `.corabase/cloud.json` links with the CLI's own credential and the control plane's own permission checks; they never use `baseUrl` or `DATABASE_URL`, which is all the gate can check.
 - **Not gated — local only:** `corabase_schema_introspect`, `corabase_db_branch_switch`, `corabase_schema_generate`, `corabase_db_generate`, `corabase_generate_sdk`, the dev-server tools, and the project-registry tools. These write local files or local state and have no remote target to check.
 - **Gated against `DATABASE_URL`:** every other CLI tool — `corabase_db_push`, `corabase_db_migrate`, `corabase_db_branch_create`, `corabase_db_branch_delete`.
 - **Gated against the project `baseUrl`:** every other SDK tool — `create_document`, `update_document`, `delete_document`, `create_user`, `update_user`, `delete_user`, `corabase_auth_reset_password`, `storage_delete_object`, `cron_trigger_job`, `cron_toggle_job`, `invoke_function`.

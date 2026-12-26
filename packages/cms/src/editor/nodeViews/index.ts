@@ -31,5 +31,10 @@ export const nodeViews = {
         ImageComponent,
         "span",
         "inline-block w-full"
+    ),
+    inline_image: createReactNodeView(
+        ImageComponent,
+        "span",
+        "inline-block align-middle"
     )
 };

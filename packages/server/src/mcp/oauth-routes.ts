@@ -27,12 +27,12 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { HonoEnv } from "../api/types.js";
 import { logger } from "../utils/logger.js";
-import { createRateLimiter } from "../auth/rate-limiter.js";
+import { createRateLimiter, type AuthLimiters } from "../auth/rate-limiter.js";
 import { randomHex, constantTimeEqual, sha256Hex } from "../utils/portable-crypto.js";
 import { processJwtService, type AccessTokenPayload, type JwtService } from "../auth/jwt.js";
 import type { AuthRepository } from "../auth/interfaces.js";
-import { isAccessTokenRevoked } from "../auth/token-revocation.js";
-import type { OAuthStore } from "./oauth-store.js";
+import { judgeAccessToken } from "../auth/token-revocation.js";
+import type { GrantSource, OAuthStore } from "./oauth-store.js";
 import { AUTHORIZATION_CODE_TTL_MS } from "./oauth-store.js";
 import {
     canonicalResourceUri,
@@ -71,6 +71,13 @@ const AUTHORIZE_REQUEST_TTL_SECONDS = 600;
  */
 const MAX_REGISTERED_CLIENTS = 5_000;
 
+/**
+ * How long a registration may wait to be approved before a full table takes it
+ * back. Longer than the consent screen it leads to can stay open
+ * (`AUTHORIZE_REQUEST_TTL_SECONDS`), so no sign-in under way loses its client.
+ */
+const UNUSED_CLIENT_GRACE_MS = 60 * 60 * 1000;
+
 export interface OAuthRoutesConfig {
     store: OAuthStore;
     /**
@@ -93,6 +100,8 @@ export interface OAuthRoutesConfig {
     authBasePath: string;
     /** Whether open registration is permitted. */
     allowDynamicRegistration: boolean;
+    /** The backend's auth limiters: these routes' own count where they do. The process default's when omitted. */
+    limiters?: Pick<AuthLimiters, "named">;
     /**
      * Who a grant's user is now. Absent when the auth adapter exposes no user
      * repository, and then a grant carries the roles it was consented with.
@@ -112,8 +121,13 @@ export interface OAuthRoutesConfig {
 export interface McpGrantIdentity {
     /** The account's roles as they are now, or null when it no longer exists. */
     currentRoles(uid: string): Promise<string[] | null>;
-    /** Where "sign out everywhere" and every password change leave their mark. */
-    revocation?: Pick<AuthRepository, "getTokensValidAfter">;
+    /**
+     * Where "sign out everywhere" and every password change leave their mark,
+     * and which of the account's sign-ins are still live.
+     */
+    revocation?: Pick<AuthRepository, "getTokensValidAfter" | "getAccountAccessState">;
+    /** Whether the account signs in with a second factor, which consenting then needs too. */
+    hasSecondFactor?(uid: string): Promise<boolean>;
 }
 
 /**
@@ -124,7 +138,7 @@ export interface McpGrantIdentity {
  * watermark from, so a grant is held to what a session is held to.
  */
 export function grantIdentityFromRepository(
-    repo: Partial<Pick<AuthRepository, "getUserById" | "getUserRoleIds" | "getTokensValidAfter">> | undefined
+    repo: Partial<Pick<AuthRepository, "getUserById" | "getUserRoleIds" | "getTokensValidAfter" | "getAccountAccessState" | "hasVerifiedMfaFactors">> | undefined
 ): McpGrantIdentity | undefined {
     const getUser = repo?.getUserById?.bind(repo);
     const getRoles = repo?.getUserRoleIds?.bind(repo);
@@ -135,7 +149,8 @@ export function grantIdentityFromRepository(
             const user = await getUser(uid);
             return user && !user.disabled ? getRoles(uid) : null;
         },
-        revocation: repo
+        revocation: repo,
+        hasSecondFactor: repo.hasVerifiedMfaFactors?.bind(repo)
     };
 }
 
@@ -172,6 +187,11 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
     // rest fail for a reason that has nothing to do with what they assert. A
     // limiter whose scope is wider than the thing it protects is a limiter that
     // will eventually refuse something nobody meant it to.
+    //
+    // Built as the auth routes' are, so they count in the backend's shared
+    // store when it has one and read a caller's address by its proxy rule.
+    const limiter = config.limiters?.named ?? createRateLimiter;
+
     /**
      * Registration is an unauthenticated write, so it gets the tightest limit here.
      *
@@ -182,7 +202,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * against one. Ten registrations in fifteen minutes is generous for the real
      * pattern, which is a person connecting an application once.
      */
-    const registrationLimiter = createRateLimiter({
+    const registrationLimiter = limiter({
+        name: "oauth-register",
         windowMs: 15 * 60 * 1000,
         limit: 10,
         message: "Too many client registrations from this address. Try again later."
@@ -198,7 +219,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * a code or a client secret pointless: both are 256 bits, so the limit is
      * belt-and-braces rather than the actual protection.
      */
-    const tokenLimiter = createRateLimiter({
+    const tokenLimiter = limiter({
+        name: "oauth-token",
         windowMs: 15 * 60 * 1000,
         limit: 120,
         message: "Too many token requests, please try again later."
@@ -212,7 +234,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * between the two because they are two halves of one flow and a limit that
      * only covers the cheap half is decorative.
      */
-    const authorizeLimiter = createRateLimiter({
+    const authorizeLimiter = limiter({
+        name: "oauth-authorize",
         windowMs: 15 * 60 * 1000,
         limit: 60,
         message: "Too many authorization requests, please try again later."
@@ -231,11 +254,15 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             }, 403);
         }
 
-        let body: Record<string, unknown>;
+        let body: Record<string, unknown> | null;
         try {
             body = await c.req.json();
         } catch {
             return c.json({ error: "invalid_client_metadata", error_description: "Body must be JSON." }, 400);
+        }
+        // `null` is JSON too.
+        if (body === null || typeof body !== "object") {
+            return c.json({ error: "invalid_client_metadata", error_description: "Body must be a JSON object." }, 400);
         }
 
         const redirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris.map(String) : [];
@@ -257,7 +284,10 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             }
         }
 
-        if (await store.countClients() >= MAX_REGISTERED_CLIENTS) {
+        // Anyone can register, so the cap alone was a way to close the door for
+        // good: what was never approved makes room for whoever comes next.
+        if (await store.countClients() >= MAX_REGISTERED_CLIENTS
+            && await store.reclaimUnusedClients(new Date(Date.now() - UNUSED_CLIENT_GRACE_MS)) === 0) {
             logger.error("[oauth] Registration refused: client cap reached", { cap: MAX_REGISTERED_CLIENTS });
             return c.json({
                 error: "invalid_client_metadata",
@@ -411,6 +441,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             mfaChallengeUrl: `${config.authBasePath}/mfa/challenge`,
             refreshUrl: `${config.authBasePath}/refresh`,
             mfaVerifyUrl: `${config.authBasePath}/mfa/challenge/verify`,
+            mfaFactorsUrl: `${config.authBasePath}/mfa/factors`,
             redirectUri,
             decisionUrl: `${c.req.path}/decision`,
             resource: canonicalResource(c),
@@ -423,7 +454,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * Allow. Mints the authorization code and sends it home.
      */
     router.post("/authorize/decision", authorizeLimiter, async (c) => {
-        const form = await c.req.parseBody();
+        // An unreadable form carries no request either: the page below says so.
+        const form = await readForm(c) ?? {};
         const requestToken = String(form.request_token ?? "");
         const sessionToken = String(form.session_token ?? "");
         const approved = String(form.decision ?? "") === "allow";
@@ -445,6 +477,10 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
                 302
             );
         }
+
+        // The code is dated from before the session is checked: a sign-out
+        // everywhere that lands after the check then still voids it.
+        const askedAt = (await store.now()).getTime();
 
         // Who is consenting is decided HERE, by the same checks `/api/data`
         // makes, and never by a form field naming a user.
@@ -469,6 +505,18 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             );
         }
 
+        // A grant works on after the session that made it is ended, so an
+        // account with a second factor makes one only by presenting it. The
+        // page asks for the code; this is what holds a request sent past it.
+        if (session.aal !== "aal2" && await config.identity?.hasSecondFactor?.(session.uid)) {
+            return c.redirect(
+                errorRedirect(request.redirectUri, "access_denied",
+                    "This account has two-factor authentication on. Sign in with the second factor to connect an application.",
+                    request.state, issuer(c)),
+                302
+            );
+        }
+
         const code = randomHex(32);
         await store.saveAuthorizationCode(code, {
             clientId: request.clientId,
@@ -479,7 +527,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             codeChallengeMethod: request.codeChallengeMethod,
             scope: request.scope,
             resource: request.resource
-        }, new Date(Date.now() + AUTHORIZATION_CODE_TTL_MS));
+        }, new Date(askedAt + AUTHORIZATION_CODE_TTL_MS));
 
         await store.recordConsent(session.uid, request.clientId, request.scope);
 
@@ -503,7 +551,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
     /* ── Token endpoint ───────────────────────────────────────────── */
 
     router.post("/token", tokenLimiter, async (c) => {
-        const form = await c.req.parseBody();
+        const form = await readForm(c);
+        if (!form) return unreadableForm(c);
         const grantType = String(form.grant_type ?? "");
 
         const clientId = String(form.client_id ?? "") || basicAuthClientId(c.req.header("authorization"));
@@ -583,6 +632,12 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             return c.json({ error: "invalid_target", error_description: "resource does not match the authorization request." }, 400);
         }
 
+        // "Sign out everywhere" ends a consent still on its way back to the
+        // application, as it ends one that has been answered.
+        const signedOut = await signedOutSince(c, record.uid, record.issuedAt);
+        if (signedOut instanceof Response) return signedOut;
+        if (signedOut) return grantRevoked(c, record, "Code");
+
         const roles = await rolesNow(c, record.uid, record.roles);
         if (roles instanceof Response) return roles;
         if (!roles) {
@@ -596,7 +651,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             scope: record.scope,
             resource: record.resource,
             family: randomHex(16)
-        });
+        }, { code }, record.issuedAt);
     }
 
     async function handleRefreshGrant(
@@ -609,9 +664,6 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             return c.json({ error: "invalid_request", error_description: "refresh_token is required." }, 400);
         }
 
-        const invalid = () =>
-            c.json({ error: "invalid_grant", error_description: "Refresh token is invalid, expired or revoked." }, 400);
-
         // Read, check, and only then spend — see `peekRefreshToken`. Every
         // refusal below is decided before the token is touched.
         const record = await store.peekRefreshToken(presented);
@@ -620,7 +672,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             // a replay. Spending it is what runs the replay response, a rule
             // the store owns; a token that is not live has nothing left to lose.
             await store.consumeRefreshToken(presented);
-            return invalid();
+            return invalidGrant(c);
         }
         if (record.clientId !== client.clientId) {
             await store.revokeFamily(record.family);
@@ -656,16 +708,11 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
         // "Sign out everywhere" and every password change stamp a watermark
         // on the account; a refresh token minted before it is void, as a
         // session's is. The whole family goes, not just this token.
-        const revocation = config.identity?.revocation;
-        if (revocation && await isAccessTokenRevoked(revocation, {
-            uid: record.uid,
-            iat: Math.floor(record.issuedAt.getTime() / 1000)
-        })) {
+        const signedOut = await signedOutSince(c, record.uid, record.issuedAt);
+        if (signedOut instanceof Response) return signedOut;
+        if (signedOut) {
             await store.revokeFamily(record.family);
-            logger.warn("[oauth] Refresh refused: the account revoked its sessions since this token was issued", {
-                uid: record.uid, clientId: record.clientId
-            });
-            return invalid();
+            return grantRevoked(c, record, "Refresh token");
         }
 
         const roles = await rolesNow(c, record.uid, record.roles);
@@ -675,13 +722,13 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             logger.warn("[oauth] Refresh refused: the account no longer exists", {
                 uid: record.uid, clientId: record.clientId
             });
-            return invalid();
+            return invalidGrant(c);
         }
 
         // Spent last, and still the single-use guarantee: a second refresh
         // racing this one between the read and here loses, and the store
         // treats the loser as the replay it is.
-        if (!await store.consumeRefreshToken(presented)) return invalid();
+        if (!await store.consumeRefreshToken(presented)) return invalidGrant(c);
 
         // The account's roles as they are now — see `rolesNow`. `/mcp`
         // re-reads them on every request too, so a demotion does not wait
@@ -693,7 +740,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             scope,
             resource: record.resource,
             family: record.family
-        });
+        }, { refreshToken: presented }, record.issuedAt);
     }
 
     /**
@@ -717,16 +764,53 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             return await config.identity.currentRoles(uid);
         } catch (error) {
             logger.error("[oauth] Could not read the account behind a grant", { uid, error });
-            return c.json({
-                error: "temporarily_unavailable",
-                error_description: "The account behind this grant could not be read. Try again."
-            }, 503);
+            return accountUnreadable(c);
+        }
+    }
+
+    function accountUnreadable(c: Context<HonoEnv>): Response {
+        return c.json({
+            error: "temporarily_unavailable",
+            error_description: "The account behind this grant could not be read. Try again."
+        }, 503);
+    }
+
+    function invalidGrant(c: Context<HonoEnv>, credential: "Code" | "Refresh token" = "Refresh token") {
+        return c.json({ error: "invalid_grant", error_description: `${credential} is invalid, expired or revoked.` }, 400);
+    }
+
+    function grantRevoked(c: Context<HonoEnv>, grant: { uid: string; clientId: string }, credential: "Code" | "Refresh token") {
+        logger.warn("[oauth] Grant refused: the account revoked its sessions since it was issued", {
+            uid: grant.uid, clientId: grant.clientId
+        });
+        return invalidGrant(c, credential);
+    }
+
+    /**
+     * Has the account signed out everywhere, or changed its password, since
+     * this moment? To the millisecond, which `isAccessTokenRevoked` cannot be
+     * (`iat` is whole seconds): in the same second as the sign-out, a code or
+     * a refresh token would have outlived it by months, not by an hour.
+     *
+     * A mark that cannot be read is a 503, as roles that cannot be are: what
+     * is about to be issued renews itself for months.
+     */
+    async function signedOutSince(c: Context<HonoEnv>, uid: string, moment: Date): Promise<boolean | Response> {
+        try {
+            const validAfter = await config.identity?.revocation?.getTokensValidAfter?.(uid);
+            return !!validAfter && moment <= validAfter;
+        } catch (error) {
+            logger.error("[oauth] Could not read the token revocation watermark", { uid, error });
+            return accountUnreadable(c);
         }
     }
 
     async function issueTokens(
         c: Context<HonoEnv>,
-        grant: { clientId: string; uid: string; roles: string[]; scope: string; resource: string; family: string }
+        grant: { clientId: string; uid: string; roles: string[]; scope: string; resource: string; family: string },
+        issuedFrom: GrantSource,
+        /** When what it was issued from was. */
+        since: Date
     ) {
         const accessToken = await jwt.generateMcpAccessToken({
             uid: grant.uid,
@@ -735,17 +819,29 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             clientId: grant.clientId,
             aud: grant.resource,
             iss: issuer(c)
-        }, ACCESS_TOKEN_TTL_SECONDS);
+            // Dated by the clock that dates a sign-out everywhere, which `/mcp`
+            // compares this with.
+        }, ACCESS_TOKEN_TTL_SECONDS, await store.now());
 
         const refreshToken = randomHex(32);
-        await store.saveRefreshToken(refreshToken, {
+        const stored = await store.saveRefreshToken(refreshToken, {
             clientId: grant.clientId,
             uid: grant.uid,
             roles: grant.roles,
             scope: grant.scope,
             resource: grant.resource,
             family: grant.family
-        }, new Date(Date.now() + REFRESH_TOKEN_TTL_MS));
+        }, new Date(Date.now() + REFRESH_TOKEN_TTL_MS), issuedFrom);
+        // Revoked while this was being answered: the access token above is not
+        // handed out either. A sign-out everywhere is asked about again, now
+        // that a later one finds the new token by its date.
+        const credential = "code" in issuedFrom ? "Code" : "Refresh token";
+        if (!stored) return invalidGrant(c, credential);
+        const signedOut = await signedOutSince(c, grant.uid, since);
+        if (signedOut) {
+            await store.revokeFamily(grant.family);
+            return signedOut instanceof Response ? signedOut : invalidGrant(c, credential);
+        }
 
         // `no-store` is RFC 6749 §5.1 and it is not boilerplate: this body is a
         // bearer credential, and a proxy that caches it hands it to the next
@@ -785,15 +881,16 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
 
     /**
      * An ordinary session token, verified as `/api/data` verifies one: the
-     * signature and expiry, then the account's revocation watermark. Without
-     * the second, a token "sign out everywhere" voided still consented here —
-     * minting a grant that outlives the session it was stolen from.
+     * signature and expiry, then what has happened to the account and to this
+     * sign-in since. Without the second, a token that signing out had voided
+     * still consented here — minting a grant that outlives the session it was
+     * stolen from.
      */
     async function verifiedSession(token: string): Promise<AccessTokenPayload | null> {
         const session = await jwt.verifyAccessToken(token);
         if (!session) return null;
         const revocation = config.identity?.revocation;
-        if (revocation && await isAccessTokenRevoked(revocation, session)) return null;
+        if (revocation && !(await judgeAccessToken(revocation, session)).live) return null;
         // And the account itself: a deleted one's watermark went with its row,
         // so the check above reads "nothing set" for it. Refresh already treats
         // a missing account as revoked; consent is the door that mints the grant.
@@ -845,7 +942,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * turn this endpoint into an oracle for which tokens exist.
      */
     router.post("/revoke", tokenLimiter, async (c) => {
-        const form = await c.req.parseBody();
+        const form = await readForm(c);
+        if (!form) return unreadableForm(c);
         const clientId = String(form.client_id ?? "") || basicAuthClientId(c.req.header("authorization"));
         const token = String(form.token ?? "");
 
@@ -875,6 +973,25 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
 /* ── helpers ──────────────────────────────────────────────────────── */
 
 /**
+ * A request's form fields, or null when its body is not the form its
+ * `Content-Type` says: multipart cut short, or with no boundary. The parser
+ * throws a `TypeError` for those, which reached the client as a 500.
+ */
+async function readForm(c: Context<HonoEnv>): Promise<Record<string, unknown> | null> {
+    try {
+        return await c.req.parseBody();
+    } catch (error) {
+        // By name: the runtime's own parser throws it, not always this realm's.
+        if (error && typeof error === "object" && "name" in error && error.name === "TypeError") return null;
+        throw error;
+    }
+}
+
+function unreadableForm(c: Context<HonoEnv>) {
+    return c.json({ error: "invalid_request", error_description: "The body could not be read as a form." }, 400);
+}
+
+/**
  * Why a redirect URI cannot be registered, or null if it can.
  *
  * Refusing at registration is cheaper than refusing at authorize time, and it
@@ -892,10 +1009,12 @@ export function redirectUriProblem(uri: string): string | null {
     // in whatever context follows it.
     if (url.protocol === "https:") return null;
     if (url.protocol === "http:") {
-        // Plaintext is permitted only for the loopback address a native client
-        // has to use (RFC 8252 §7.3). Anywhere else it puts the authorization
-        // code on the wire in the clear.
-        return (url.hostname === "127.0.0.1" || url.hostname === "[::1]" || url.hostname === "::1")
+        // Plaintext is permitted only for this computer, where a native client
+        // listens (RFC 8252 §7.3). Anywhere else it puts the authorization code
+        // on the wire in the clear. `localhost` by name as well as by address:
+        // §8.3 advises against it, and it is what Claude Code, Cursor and Gemini
+        // CLI register. Matching stays exact for it (`redirectUriAllowed`).
+        return (url.hostname === "127.0.0.1" || url.hostname === "[::1]" || url.hostname === "::1" || url.hostname === "localhost")
             ? null
             : "http is only allowed for loopback redirects";
     }
@@ -903,6 +1022,11 @@ export function redirectUriProblem(uri: string): string | null {
     // receives a redirect, and RFC 8252 §7.1 endorses it. It must be a reverse
     // domain name, which excludes `javascript:` and `data:`.
     if (/^[a-z][a-z0-9+.-]*:$/.test(url.protocol) && url.protocol.includes(".")) return null;
+    // Cursor's scheme is no reverse domain name, and Cursor registers it in one
+    // list with its other callbacks, so refusing it refused Cursor. Named here,
+    // to its MCP handler alone: the same scheme opens Cursor's install links,
+    // which no redirect of ours may reach.
+    if (url.protocol === "cursor:" && url.host === "anysphere.cursor-mcp") return null;
     return `scheme ${url.protocol} is not allowed`;
 }
 

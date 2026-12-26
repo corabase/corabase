@@ -745,6 +745,10 @@ describe("a write's statements (E2E)", () => {
 
         it("keeps the previous values of the changed fields only, and says so", async () => {
             const id = await newPost("first draft");
+            // `updatedAt` is served in milliseconds, and an entry compares what is
+            // served: an update begun in the create's own millisecond, as a fast
+            // machine sometimes does, has not changed it.
+            await new Promise(resolve => setTimeout(resolve, 2));
             const answer = await http("PATCH", `/posts/${id}`, { body: { title: "second draft" } });
             expect(answer.status).toBe(200);
 

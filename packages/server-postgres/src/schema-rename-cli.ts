@@ -13,8 +13,8 @@ import type arg from "arg";
 import chalk from "chalk";
 
 import { parseCommandFlags } from "./cli-flags";
-import { out, outError } from "./cli-output";
-import { promptConfirm } from "./cli-prompt";
+import { out, outError, outWarn } from "./cli-output";
+import { promptTypedYes } from "./cli-prompt";
 import { redactConnectionPasswords } from "./utils/connection-string";
 
 /** The flags of `cora db schema-rename`. Named `…FLAGS` so the docs verifier reads them. */
@@ -68,6 +68,7 @@ async function runSchemaRename(line: SchemaRenameLine): Promise<void> {
     const { withAppClient } = await import("./cli-helpers");
     const {
         assertLegacySchemaMovable,
+        FOREIGN_SCHEMA_NOTICE,
         LegacySchemaOwnerRequiredError,
         readCoraSchemaState,
         revertCoraSchema,
@@ -113,6 +114,11 @@ async function runSchemaRename(line: SchemaRenameLine): Promise<void> {
                     await syncCompatSchema(run);
                     // A database an earlier schema-rename moved without its role.
                     await moveRequestRole(run);
+                    if (facts.foreign) outWarn(chalk.yellow(`  ⚠️  ${FOREIGN_SCHEMA_NOTICE}`));
+                    return;
+                }
+                if (facts.foreign) {
+                    outWarn(chalk.yellow(`  ⚠️  Nothing was moved. ${FOREIGN_SCHEMA_NOTICE}`));
                     return;
                 }
                 out(chalk.green("  ✓ This database is already on the cora schema (or has none yet). Nothing to do."));
@@ -159,7 +165,7 @@ async function runSchemaRename(line: SchemaRenameLine): Promise<void> {
                 process.exitCode = 1;
                 return;
             }
-            if (!(await promptConfirm(chalk.yellow("  Type 'yes' to move this database back to rebase: ")))) {
+            if (!(await promptTypedYes(chalk.yellow("  Type 'yes' to move this database back to rebase: ")))) {
                 out(chalk.gray("  Aborted. No changes were made."));
                 return;
             }

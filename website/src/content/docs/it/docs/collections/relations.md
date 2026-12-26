@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef7d3cb95489b4e
+sourceHash: 2c5e92682ef61993
 title: Relazioni
 sidebar_label: Relazioni
 description: "Collega le tabelle con rel.belongsTo, hasOne, hasMany, manyToMany e via: chiavi esterne associate o derivate, tabelle di giunzione con colonne _pivot, regole di eliminazione, regole di denominazione e join multi-hop."
@@ -29,7 +29,7 @@ export const posts = defineTable("posts", {
 La destinazione è un thunk, `() => users`, in modo che due tabelle possano puntare l'una all'altra indipendentemente dall'ordine in cui vengono caricati i loro moduli. Nessuna delle due richiede un'annotazione di tipo: ciò che il thunk restituisce viene verificato durante la compilazione dello schema, e una relazione la cui destinazione non sia una tabella o una vista dello schema viene rifiutata in tale fase.
 
 :::note[Provieni dalle collections?]
-Le relazioni non sono più proprietà. La colonna di chiave esterna di un `belongsTo` viene derivata dalla relazione oppure associata a una colonna dichiarata dall'utente. La guida all'aggiornamento per questa release mostra la mappatura.
+Le relazioni non sono più proprietà. La colonna di chiave esterna di un `belongsTo` viene derivata dalla relazione oppure associata a una colonna dichiarata dall'utente. [Aggiornamento da 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) mostra la mappatura.
 :::
 
 ## I cinque tipi
@@ -124,7 +124,7 @@ export const authors = defineTable("authors", {
 `hasMany` accetta un parametro `orderBy`: l'ordinamento con cui vengono restituite le righe correlate quando il chiamante non ne specifica alcuno. Può essere una singola chiave di ordinamento o più chiavi, ciascuna nella forma `[column, "asc" | "desc", nulls?]`, che specificano le colonne della destinazione:
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 L'ordinamento dichiarato si applica a un'inclusione (`include`), alla lettura di una relazione con genitore singolo e a un elenco annidato (`/api/data/authors/1/posts`) ogni volta che il chiamante non specifica un ordine. Un eventuale `orderBy` specificato dal chiamante lo sostituisce anziché estenderlo. La chiave della destinazione in ordine crescente conclude sempre l'ordinamento, garantendo così pagine stabili. Un `limit` di inclusione per genitore mantiene le prime righe di tale ordinamento e un elenco annidato lo pagina tramite offset o cursore.
@@ -155,6 +155,10 @@ La colonna `sourceKey` deve essere univoca: un collegamento che indirizza più r
 ## manyToMany — tramite una giunzione
 
 `manyToMany` collega le righe tramite una tabella di giunzione creata da Corabase, dotata di una propria row-level security. La rimozione di un collegamento elimina la riga di giunzione, mai la destinazione.
+
+Un collegamento appartiene alla riga la cui relazione lo contiene. Aggiungerne uno, modificarne il `_pivot` o rimuoverlo, tramite `projects/1/members` o come parte di una `PATCH` del progetto, è un aggiornamento del progetto: richiede il diritto di aggiornarlo, ed esegue gli hook di salvataggio, i timbri di aggiornamento, il webhook e l'evento realtime del progetto. Un `beforeSave` che lancia un errore rifiuta il collegamento. Gli hook della destinazione vengono eseguiti solo quando la destinazione stessa viene creata o scritta, quindi rimuovere un collegamento non esegue mai i suoi hook di eliminazione.
+
+Un collegamento a una riga che non puoi vedere viene salvato; un id che non esiste viene rifiutato.
 
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
@@ -222,6 +226,8 @@ Un'operazione di scrittura imposta i collegamenti sotto forma di elenco, e un el
 
 Le colonne pivot accettano qualsiasi modificatore di colonna tranne `.primaryKey()`: la chiave della tabella di giunzione è costituita dalle sue due colonne di collegamento.
 
+Un collegamento è una riga della tabella di giunzione. Toglierlo dall'elenco elimina quella riga con tutto ciò che contiene e, se dichiari la tabella di giunzione come tabella a sé, gli hook di quella tabella non vengono eseguiti. Per una tabella con contenuto, come le righe di un ordine, dichiara un `hasMany` verso di essa e scrivi le sue righe.
+
 ### `_count`: conteggio delle righe correlate
 
 Un'inclusione di una relazione to-many (`hasMany`, `manyToMany`, un `via` di tipo to-many) può richiedere il totale unitamente a una pagina limitata di righe, restituito sotto la chiave `_count` della riga. Il conteggio viene effettuato nella stessa istruzione, applicando gli stessi filtri e la stessa row-level security. Consulta [Counting what a limit leaves out](/docs/sdk/relations#counting-what-a-limit-leaves-out).
@@ -249,14 +255,14 @@ export const members = defineTable("members", {
 });
 ```
 
-Ogni passaggio unisce `table`, con `from` che indica una colonna della tabella precedente (questa tabella, per il primo passaggio) e `to` una colonna di `table`. Un elenco di colonne su entrambi i lati effettua la join su una chiave composita: `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Un elenco di condizioni all'interno di `on` unisce una riga che soddisfa una qualsiasi di esse ed è di sola lettura.
+Ogni passaggio unisce `table`, con `from` che indica una colonna della tabella precedente (questa tabella, per il primo passaggio) e `to` una colonna di `table`. Un elenco di colonne su entrambi i lati effettua la join su una chiave composita: `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Un elenco di condizioni all'interno di `on` unisce una riga che soddisfa una qualsiasi di esse.
 
 `cardinality` è `"many"` a meno che non si specifichi `"one"`. È possibile eseguire scritture attraverso due tipi di catena, nello stesso modo in cui si scrive per il tipo che sostituiscono:
 
-- una catena **to-one** di **un solo passaggio**: la riga di destinazione contiene la chiave, come con `hasOne`;
-- una catena **to-many** di **due passaggi attraverso una tabella** intermedia tra gli estremi: tale tabella contiene i collegamenti, come con `manyToMany` (senza `_pivot`).
+- una catena **to-one** di **un solo passaggio** verso una colonna della destinazione diversa dalla sua chiave primaria: la riga di destinazione contiene la chiave, come con `hasOne`;
+- una catena **to-many** di **due passaggi attraverso una tabella che contiene solo collegamenti**, come con `manyToMany` (senza `_pivot`). Tale tabella deve essere dichiarata, contenere la chiave verso entrambi gli estremi e, oltre a queste, solo colonne che riempie il database, come un id o un timestamp con un valore predefinito. Una costante come valore predefinito non conta: una `quantity` con valore predefinito `1` può contenere ciò che qualcuno ha inserito, e la catena è allora di sola lettura.
 
-Tutte le altre catene sono di sola lettura. Un'operazione di creazione o aggiornamento che le specifichi viene rifiutata con `400 RELATION_NOT_WRITABLE`, così come qualsiasi operazione di scrittura annidata tramite `via`.
+Tutte le altre catene sono di sola lettura: scrivere i collegamenti elimina e inserisce righe della tabella intermedia, e ne porterebbe via il contenuto. Lo è anche una catena che unisce su una chiave composita o su un elenco di condizioni. Scrivi invece direttamente le righe della tabella intermedia. Un'operazione di creazione o aggiornamento che le specifichi viene rifiutata con `400 RELATION_NOT_WRITABLE`, così come qualsiasi operazione di scrittura annidata tramite `via`.
 
 Una catena può passare attraverso una tabella già presente nella lettura — un `via` da una tabella a se stessa, oppure nipoti raggiunti passando due volte per la stessa tabella: ogni passaggio viene unito con un proprio alias. I filtri sulle relazioni o l'ordinamento in base a un conteggio di elementi correlati non supportano `via` e generano un messaggio esplicito.
 
@@ -271,6 +277,8 @@ Una catena può passare attraverso una tabella già presente nella lettura — u
 | `"set default"` | Imposta la colonna della chiave esterna sul suo valore predefinito |
 
 Quando `onDelete` non è impostato, un `belongsTo` nullable azzera il puntatore (`set null`), uno `NOT NULL` rifiuta l'eliminazione (`restrict`), e un collegamento `manyToMany` viene eliminato insieme a una qualsiasi delle due righe (`cascade`). `NOT NULL` indica che una riga non può esistere senza il rispettivo genitore; non implica che l'eliminazione del genitore debba eliminare la riga. Specifica `"cascade"` se questo è l'effetto desiderato: è l'unico valore che rimuove righe non espressamente indicate.
+
+Postgres applica queste regole da sé, e Corabase non vede le righe che toccano. Non eseguono hook, non registrano cronologia e non inviano webhook. Elimina prima le righe tramite l'API quando questo conta.
 
 ## Nomi
 

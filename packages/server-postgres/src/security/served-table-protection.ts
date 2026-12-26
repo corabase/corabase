@@ -37,8 +37,10 @@
  *
  * A missing **permissive** policy only narrows access (Postgres ORs the
  * permissive policies), so the table is served and the boot log warns, naming
- * the policy. A policy the schema does not declare cannot be judged here — it
- * may be the database's own business — and is `cora doctor`'s to report.
+ * the policy. A policy Corabase wrote for a rule the schema no longer has is
+ * named too, the table served. Any other the schema does not declare cannot be
+ * judged here — it may be the database's own business — and is `cora doctor`'s
+ * to report.
  *
  * Withheld is what introspection does with a table that has RLS off: not
  * served, the statements that protect it in the log. A request for it is
@@ -46,14 +48,20 @@
  *
  * @module
  */
+import { getTableConfig } from "drizzle-orm/pg-core";
 import type { CompiledTable, TableDescriptor } from "@corabase/types";
 import { DEFAULT_DATA_SOURCE_KEY, declaredDatabaseRls } from "@corabase/types";
-import { viaJoinTableNames } from "@corabase/common";
+import { compileTableDescriptors, viaJoinTableNames } from "@corabase/common";
+import { toPostgresIdentifier } from "@corabase/utils";
 import { logger } from "@corabase/server";
-import { planTablePolicies, quoteSqlLiteral } from "../schema/generate-postgres-ddl-logic";
+import { planTablePolicies, quoteSqlLiteral, type TablePolicyPlan } from "../schema/generate-postgres-ddl-logic";
 import { planSchema } from "../schema/plan/plan-schema";
+import { schemaOfTable } from "../schema/catalogue-schema";
+import { LIVE_POLICY_HASH_SQL, policyStampStates } from "../schema/ensure-policies";
+import { isPolicyStamp, isWrittenByCorabase } from "./policy-drift";
 import type { PostgresTableRegistry } from "../model/PostgresTableRegistry";
-import type { RawSqlRunner } from "./rls-enforcement";
+import type { RuntimeTable } from "../model/runtime-table";
+import type { ManagedTable, RawSqlRunner } from "./rls-enforcement";
 
 /** A declared table the database does not protect, and how to protect it. */
 export interface UnprotectedServedTable {
@@ -70,6 +78,8 @@ export interface UnprotectedServedTable {
     remediationSql: string;
     /** The declared policies the database does not have as declared, by name. */
     missingPolicies: string[];
+    /** Row-level security is on there, with some policy: what reaches a row is still a policy's to say. */
+    guarded: boolean;
     /**
      * Set when the table is withheld for a table one of its relations reads
      * and writes through, not for itself: that table's `schema.table` — a
@@ -96,6 +106,8 @@ export interface NarrowedServedTable {
 /** What {@link findServedTableProtection} found: tables to withhold, and tables served narrower than declared. */
 export interface ServedTableProtection {
     unprotected: UnprotectedServedTable[];
+    /** The ones left out of {@link unprotected} because they are served already; see `serving`. */
+    kept: UnprotectedServedTable[];
     narrowed: NarrowedServedTable[];
     /**
      * Tables the database does not protect that are served anyway, because
@@ -103,6 +115,40 @@ export interface ServedTableProtection {
      * database's `rls: { required: false }`): what the boot names, not withholds.
      */
     servedUnprotected: UnprotectedServedTable[];
+    /**
+     * Policies Corabase wrote for a rule these tables no longer have, still in
+     * the database. A provisioning boot has dropped them by now; one that
+     * changes nothing serves whatever they grant, and names them.
+     */
+    superseded: SupersededPolicies[];
+    /**
+     * The tables and junctions the database does not protect, for themselves
+     * and not for what they read through, and whose declaration requires it:
+     * what the request role is not to be granted.
+     */
+    ungranted: ManagedTable[];
+    /**
+     * Policies there by name whose stamp does not vouch for what they say now.
+     * Only with `compareDefinitions`; empty otherwise.
+     */
+    unconfirmed: UnconfirmedPolicies[];
+}
+
+/** One table's {@link ServedTableProtection.unconfirmed} policies. */
+export interface UnconfirmedPolicies {
+    /** `schema.table`. */
+    qualified: string;
+    /** Stamped, and the policy or its rule has changed since. */
+    changed: string[];
+    /** Without a stamp of Corabase's. */
+    unstamped: string[];
+}
+
+/** One table's {@link ServedTableProtection.superseded} policies. */
+export interface SupersededPolicies {
+    /** `schema.table`. */
+    qualified: string;
+    policies: string[];
 }
 
 /**
@@ -122,6 +168,23 @@ export interface ServedTableProtectionOptions {
     adminRoleAvailable?: boolean;
     /** The admin request role exists: admin-only policies get their companion. */
     adminRequestRoleAvailable?: boolean;
+    /**
+     * The whole schema the tables are of, when `tables` is part of it: what
+     * their relations point at is planned from it.
+     */
+    schema?: readonly CompiledTable[];
+    /**
+     * Whether to read what each policy says too, for a boot that did not write
+     * them. One that did has compared them already.
+     */
+    compareDefinitions?: boolean;
+    /**
+     * The slugs of the tables a running server serves. A migration of the next
+     * version replaces policies under the servers of this one, and a table one
+     * of them serves goes on being served while the database guards it: with
+     * row-level security on and a policy. A boot has none.
+     */
+    serving?: ReadonlySet<string>;
 }
 
 /**
@@ -148,17 +211,20 @@ export async function findServedTableProtection(
     options: ServedTableProtectionOptions = {}
 ): Promise<ServedTableProtection> {
     const served = tables.filter(table => table.descriptor.kind === "table");
-    if (served.length === 0) return { unprotected: [], narrowed: [], servedUnprotected: [] };
+    if (served.length === 0) return { unprotected: [], kept: [], narrowed: [], servedUnprotected: [], superseded: [], ungranted: [], unconfirmed: [] };
     // The tables whose declaration does not require the database to protect
     // them: served whatever the catalogue says, and named.
     const optedOut = new Set(served.filter(({ descriptor }) => !rlsRequiredFor(descriptor)).map(({ descriptor }) => descriptor.slug));
-    const planned = planTablePolicies(served, options);
+    // Planned with everything a relation may point at: a view, and a table
+    // this check does not judge because the database does not have it.
+    const { schema = tables, compareDefinitions = false, serving = new Set<string>(), ...policyOptions } = options;
+    const planned = planTablePolicies(schema, policyOptions);
     const plans = new Map(planned.map(plan => [plan.qualified, plan]));
     // All planned junctions (including `"external"` and `"unmanaged"` ones that
     // `planTablePolicies` omits), so an `"external"` implicit junction is still
     // checked for `relrowsecurity = true` and an `"unmanaged"` one is recognised
     // as opted out.
-    const allJunctions = planSchema(served).tables.filter(t => t.kind === "junction");
+    const allJunctions = planSchema(schema).tables.filter(t => t.kind === "junction");
     const junctionByQualified = new Map(allJunctions.map(j => [j.qualified, j]));
     const wanted = served.map(({ descriptor }) => ({
         slug: descriptor.slug,
@@ -213,14 +279,30 @@ export async function findServedTableProtection(
     }
     const rows = await run(
         `SELECT w.slug, n.nspname AS schema, c.relname AS name, c.relrowsecurity AS rls,
-                (SELECT coalesce(jsonb_agg(jsonb_build_object('name', p.polname::text, 'permissive', p.polpermissive)), '[]'::jsonb)
+                (SELECT coalesce(jsonb_agg(jsonb_build_object('name', p.polname::text, 'permissive', p.polpermissive,
+                                                       'comment', obj_description(p.oid, 'pg_policy')${compareDefinitions ? `, 'live', ${LIVE_POLICY_HASH_SQL}` : ""})), '[]'::jsonb)
                    FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
            FROM jsonb_to_recordset(${quoteSqlLiteral(JSON.stringify(wanted))}::jsonb) AS w(slug text, schema text, name text)
            JOIN pg_namespace n ON n.nspname = w.schema
            JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = w.name AND c.relkind IN ('r', 'p')`
     );
+    const names = new Map<string, ManagedTable>(wanted.map(({ schema: of, name }) => [`${of}.${name}`, { schema: of, table: name }]));
     const unprotected: UnprotectedServedTable[] = [];
     const narrowed: NarrowedServedTable[] = [];
+    const superseded: SupersededPolicies[] = [];
+    const unconfirmed: UnconfirmedPolicies[] = [];
+    // Where the server-or-admin policies go follows from the login that wrote
+    // them, and one written for the other answer is what its rule makes too.
+    let elsewhere: Map<string, TablePolicyPlan> | undefined;
+    const otherPlan = (qualified: string): TablePolicyPlan | undefined => {
+        elsewhere ??= new Map(planTablePolicies(schema, { ...policyOptions, adminRoleAvailable: policyOptions.adminRoleAvailable === false })
+            .map(other => [other.qualified, other]));
+        return elsewhere.get(qualified);
+    };
+    // With the admin companions, whether or not this server would write them:
+    // one it finds is a boot's, not a leftover.
+    const made = new Map(planTablePolicies(schema, { ...policyOptions, adminRequestRoleAvailable: true })
+        .map(plan => [plan.qualified, new Set(plan.policies.map(policy => toPostgresIdentifier(policy.name)))]));
     for (const row of rows) {
         const qualified = `${String(row.schema)}.${String(row.name)}`;
         const plan = plans.get(qualified);
@@ -235,14 +317,33 @@ export async function findServedTableProtection(
                 qualified,
                 problem: "rls-off",
                 remediationSql: [enable, ...(plan?.policyStatements ?? [])].join("\n"),
-                missingPolicies: declared.map(policy => policy.name)
+                missingPolicies: declared.map(policy => policy.name),
+                guarded: false
             });
             continue;
         }
         if (declared.length === 0) continue;
-        const present = declared.filter(policy => existing.has(policy.name));
-        const restrictiveMissing = declared.filter(policy => policy.restrictive && existing.get(policy.name) !== false);
-        const permissiveMissing = declared.filter(policy => !policy.restrictive && !existing.has(policy.name));
+        const left = [...existing].filter(([name, { comment }]) => made.get(qualified)?.has(name) === false
+            && isWrittenByCorabase({ name, table: String(row.name), stamped: isPolicyStamp(comment) })).map(([name]) => name);
+        if (left.length > 0) superseded.push({ qualified, policies: left.sort() });
+        if (compareDefinitions && plan) {
+            const states = [...policyStampStates(plan, existing)];
+            const unstamped = states.filter(([, state]) => state === "unstamped").map(([name]) => name).sort();
+            let changed = states.filter(([, state]) => state === "stale").map(([name]) => name).sort();
+            const other = changed.length > 0 ? otherPlan(qualified) : undefined;
+            if (other) {
+                const there = policyStampStates(other, existing);
+                changed = changed.filter(name => there.get(name) !== "current");
+            }
+            if (changed.length + unstamped.length > 0) unconfirmed.push({ qualified, changed, unstamped });
+        }
+        // By the name Postgres stores: a long table name leaves a policy's cut.
+        const stored = (policy: { name: string }) => existing.get(toPostgresIdentifier(policy.name));
+        const present = declared.filter(policy => stored(policy) !== undefined);
+        const restrictiveMissing = declared.filter(policy => policy.restrictive && stored(policy)?.permissive !== false);
+        // The admin companions grant nothing the policy beside them does not:
+        // without one an administrator's read is slower, and refused nothing.
+        const permissiveMissing = declared.filter(policy => !policy.restrictive && !policy.adminRequestTarget && stored(policy) === undefined);
         if (present.length === 0 || restrictiveMissing.length > 0) {
             const missing = present.length === 0 ? declared : restrictiveMissing;
             unprotected.push({
@@ -250,7 +351,8 @@ export async function findServedTableProtection(
                 qualified,
                 problem: present.length === 0 ? "no-policies" : "restrictive-missing",
                 remediationSql: missing.flatMap(policy => policy.statements).join("\n"),
-                missingPolicies: missing.map(policy => policy.name)
+                missingPolicies: missing.map(policy => policy.name),
+                guarded: existing.size > 0
             });
             continue;
         }
@@ -278,15 +380,74 @@ export async function findServedTableProtection(
         ? optedOut.has(table.slug)
         : [...(usersOf.get(table.qualified) ?? [])].every(slug => optedOut.has(slug)) && (usersOf.get(table.qualified)?.size ?? 0) > 0;
     const failing = unprotected.filter(table => !isOptedOut(table));
-    const withheld = withViaOwners(failing, withJunctionOwners(failing, owners), viaSteps, tableOf);
+    // An owner that opted out is served even through a junction or a `via` that fails.
+    const heldBack = (found: readonly UnprotectedServedTable[]): UnprotectedServedTable[] =>
+        withViaOwners(found, withJunctionOwners(found, owners), viaSteps, tableOf).filter(table => !optedOut.has(table.slug));
+    // Apart, because a table is named with one reason: its own policies, which
+    // do not say that its junction is open.
+    const open = new Map(heldBack(failing.filter(table => !table.guarded)).map(table => [table.slug, table]));
+    const isKept = ({ slug }: UnprotectedServedTable): boolean => serving.has(slug) && !open.has(slug);
+    const withheld = heldBack(failing);
+    const kept = withheld.filter(isKept);
+    const keptSlugs = new Set(kept.map(table => table.slug));
+    /** Whether a table that fails is still reached through one that is kept: itself, or the owner of a junction. */
+    const reached = (table: UnprotectedServedTable): boolean => table.guarded
+        && (table.slug === "" ? [...usersOf.get(table.qualified) ?? []] : [table.slug]).some(slug => keptSlugs.has(slug));
     return {
-        // An owner that opted out is served even through a junction or a `via` that fails.
-        unprotected: withheld.filter(table => !optedOut.has(table.slug)),
+        unprotected: withheld.filter(table => !isKept(table)).map(table => serving.has(table.slug) ? open.get(table.slug) ?? table : table),
+        kept,
         narrowed: narrowed.filter(table => table.slug !== "" && !optedOut.has(table.slug)),
         // What the rule would have withheld, for the boot to name.
         servedUnprotected: withViaOwners(unprotected, withJunctionOwners(unprotected, owners), viaSteps, tableOf)
-            .filter(table => optedOut.has(table.slug))
+            .filter(table => optedOut.has(table.slug)),
+        superseded,
+        unconfirmed,
+        ungranted: failing.filter(table => !reached(table)).map(({ qualified }) => names.get(qualified)).filter(table => table !== undefined)
     };
+}
+
+/** The policies of each set of descriptors, `TO cora_admin` and `TO public`: a process asks about the same few sets. */
+const plansOf = new WeakMap<readonly TableDescriptor[], TablePolicyPlan[][]>();
+
+/**
+ * Whether the policies the database has on `table` are exactly those its rules
+ * make, so that the rules say what a caller reads. No for a policy somebody
+ * wrote, changed or dropped in SQL, for one without Corabase's stamp, and for a
+ * table that is not there. A table with row-level security off narrows nobody.
+ *
+ * Read from the catalogue at each call: a policy can be written at any time.
+ * `tables` is the schema the table is of.
+ */
+export async function holdsOnlyDeclaredPolicies(
+    run: RawSqlRunner,
+    table: TableDescriptor,
+    tables: readonly TableDescriptor[]
+): Promise<boolean> {
+    const [row] = await run(
+        `SELECT c.relrowsecurity AS rls,
+                (SELECT coalesce(jsonb_agg(jsonb_build_object('name', p.polname::text, 'permissive', p.polpermissive,
+                                                       'comment', obj_description(p.oid, 'pg_policy'), 'live', ${LIVE_POLICY_HASH_SQL})), '[]'::jsonb)
+                   FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = ${quoteSqlLiteral(table.schema)} AND c.relname = ${quoteSqlLiteral(table.table)} AND c.relkind IN ('r', 'p')`
+    );
+    if (!row) return false;
+    if (row.rls !== true) return true;
+    const existing = existingPolicies(row.policies);
+    if ([...existing.values()].some(({ comment }) => !isPolicyStamp(comment))) return false;
+    let variants = plansOf.get(tables);
+    if (!variants) {
+        const compiled = compileTableDescriptors(tables);
+        // Which of the two a boot wrote follows from its login.
+        variants = [true, false].map(adminRoleAvailable => planTablePolicies(compiled, { adminRoleAvailable, adminRequestRoleAvailable: true }));
+        plansOf.set(tables, variants);
+    }
+    const plans = variants.flatMap(plan => plan.filter(({ qualified }) => qualified === `${table.schema}.${table.table}`));
+    if (plans.length === 0) return false;
+    const current = new Set(plans.flatMap(plan =>
+        [...policyStampStates(plan, existing)].filter(([, state]) => state === "current").map(([name]) => name)));
+    return [...existing.keys()].every(name => current.has(name))
+        && plans[0].policies.every(policy => policy.adminRequestTarget || current.has(toPostgresIdentifier(policy.name)));
 }
 
 /** A table a `via` of `owner` passes through, by `schema.table`. */
@@ -359,16 +520,36 @@ function withJunctionOwners(found: readonly UnprotectedServedTable[], owners: Re
     return out;
 }
 
-/** The policies the catalogue read found on a table: name → permissive. */
-function existingPolicies(value: unknown): Map<string, boolean> {
-    const out = new Map<string, boolean>();
+/** The policies the catalogue read found on a table, by name. */
+interface ExistingPolicy {
+    permissive: boolean;
+    comment: string | null;
+    /** The hash of its definition, or empty when it was not read. */
+    live: string;
+}
+
+function existingPolicies(value: unknown): Map<string, ExistingPolicy> {
+    const out = new Map<string, ExistingPolicy>();
     const list: unknown = typeof value === "string" ? JSON.parse(value) : value;
     if (!Array.isArray(list)) return out;
     for (const entry of list) {
         if (typeof entry !== "object" || entry === null || !("name" in entry) || typeof entry.name !== "string") continue;
-        out.set(entry.name, !("permissive" in entry) || entry.permissive !== false);
+        out.set(entry.name, {
+            permissive: !("permissive" in entry) || entry.permissive !== false,
+            comment: "comment" in entry && typeof entry.comment === "string" ? entry.comment : null,
+            live: "live" in entry && typeof entry.live === "string" ? entry.live : ""
+        });
     }
     return out;
+}
+
+/** The warning for a table of {@link ServedTableProtection.kept}. */
+export function describeKept(table: UnprotectedServedTable): string {
+    const one = table.missingPolicies.length === 1;
+    return `🔐 [rls] ${table.missingPolicies.map(name => `"${name}"`).join(", ")}, which "${table.slug}" declares` +
+        `${table.junction === undefined ? "" : ` (through ${table.junction})`}, ${one ? "is" : "are"} no longer on ${table.qualified} as declared. ` +
+        "The table is still served, under the policies the database has now: this server is of the version before them. " +
+        "A server of this version that starts now does not serve it.";
 }
 
 /** What a caller asking for a withheld table is told: the reason, never the SQL. */
@@ -404,7 +585,7 @@ export function withholdUnprotectedTables(
     found: readonly UnprotectedServedTable[]
 ): void {
     for (const table of found) {
-        registry.withhold(table.slug, withheldTableMessage(table));
+        registry.withhold(table.slug, withheldTableMessage(table), table.problem === "rls-off" ? table.qualified : undefined);
         const what = table.problem === "rls-off"
             ? "row-level security is DISABLED on it in the database, so every request role would read and write every row"
             : table.problem === "restrictive-missing"
@@ -427,6 +608,33 @@ export function withholdUnprotectedTables(
 }
 
 /**
+ * Withhold each table the registry would answer from another schema's table of
+ * the same SQL name.
+ *
+ * The registry holds one catalogue table per SQL name, the first schema's that
+ * asked. A second table of that name would be read and written there: another
+ * table's rows, under this one's column rules and hooks.
+ *
+ * @returns the tables left to serve.
+ */
+export function withholdNamesakes(registry: PostgresTableRegistry, tables: readonly RuntimeTable[], defaultSchema: string): RuntimeTable[] {
+    return tables.filter(({ descriptor, pg }) => {
+        const schema = schemaOfTable(descriptor, defaultSchema);
+        const answering = pg && (getTableConfig(pg).schema ?? "public");
+        if (answering === undefined || answering === schema) return true;
+        registry.withhold(descriptor.slug, `The table "${descriptor.slug}" is not served: another table of this server has its SQL name, ` +
+            "in another schema, and a server tells the tables of one database apart by that name. The server's boot log names both.");
+        logger.error(
+            `[schema] Not serving "${descriptor.slug}" (${schema}.${descriptor.table}): ${answering}.${descriptor.table} has the same SQL ` +
+            "name and is served, and a server tells the tables of one database apart by that name, so requests for " +
+            `"${descriptor.slug}" would read and write ${answering}.${descriptor.table}. Its table and policies are in the database; ` +
+            "to serve it, give one of the two another SQL name (`table`)."
+        );
+        return false;
+    });
+}
+
+/**
  * Say, in one line, which tables are served although the database does not
  * protect them, because their declaration does not require it.
  */
@@ -438,6 +646,40 @@ export function warnServedUnprotectedTables(found: readonly UnprotectedServedTab
         `${slugs.join(", ")}. Their declaration says so (\`rls: "unmanaged"\`, \`rlsRequired: false\`, or their database's ` +
         "`rls: { required: false }`): who reads and writes their rows is the app's to enforce (hooks, scopes, who may sign in)."
     );
+}
+
+/** The warning a boot gives for one table's {@link ServedTableProtection.superseded} policies. */
+export function describeSuperseded(found: SupersededPolicies): string {
+    const one = found.policies.length === 1;
+    return `🔐 [rls] ${found.policies.map(name => `"${name}"`).join(", ")} on "${found.qualified}" ${one ? "is" : "are"} still in force, and no rule ` +
+        `of this server's schema makes ${one ? "it" : "them"} any more: ${one ? "it goes" : "they go"} on deciding who reaches the rows beside the declared ` +
+        "policies. This boot changes nothing in the database. Run `cora db migrate` or `cora db push`, which drop " +
+        `${one ? "it" : "them"}, as part of your change process.`;
+}
+
+/** How many policies {@link describeUnconfirmed} names of the ones without a stamp. */
+const UNSTAMPED_NAMED = 10;
+
+/**
+ * The warnings a boot that changes nothing gives for
+ * {@link ServedTableProtection.unconfirmed}: one for each table with a changed
+ * policy, and one for every policy without a stamp, which on a database another
+ * tool migrates may be all of them.
+ */
+export function describeUnconfirmed(found: readonly UnconfirmedPolicies[]): string[] {
+    const lines = found.filter(({ changed }) => changed.length > 0).map(({ qualified, changed }) =>
+        `🔐 [rls] ${changed.map(name => `"${name}"`).join(", ")} on "${qualified}" ${changed.length === 1 ? "is" : "are"} not as Corabase wrote ` +
+        `${changed.length === 1 ? "it" : "them"}: altered by hand, or ${changed.length === 1 ? "its rule has" : "their rules have"} changed since. ` +
+        "What the database has is what requests get, and this boot changes nothing in it. " +
+        "`cora doctor --policies` compares the two; `cora db push` or `cora db migrate` puts the rule in force.");
+    const unstamped = found.flatMap(({ qualified, unstamped: names }) => names.map(name => `"${name}" on "${qualified}"`));
+    if (unstamped.length > 0) {
+        const more = unstamped.length - UNSTAMPED_NAMED;
+        lines.push(`🔐 [rls] This boot cannot compare ${unstamped.length === 1 ? "a declared policy with its rule" : `${unstamped.length} declared policies with their rules`}, ` +
+            `since ${unstamped.length === 1 ? "it carries" : "they carry"} no stamp of Corabase's: ${unstamped.slice(0, UNSTAMPED_NAMED).join(", ")}` +
+            `${more > 0 ? ` and ${more} more` : ""}. \`cora doctor --policies\` compares them; \`cora db migrate\` and \`cora db push\` stamp them.`);
+    }
+    return lines;
 }
 
 /**
@@ -455,4 +697,21 @@ export function warnNarrowedTables(found: readonly NarrowedServedTable[]): void 
             table.remediationSql.split("\n").map(line => `      ${line}`).join("\n")
         );
     }
+}
+
+/**
+ * One value for the policies that decide which rows each role reads: every
+ * policy's reading half, and which tables have row-level security on. Another
+ * value says that a query may answer other rows. The same value does not say
+ * that it answers the same ones: what a policy reads or calls (a membership
+ * table, a function replaced under its name) is not in it, nor is a GRANT.
+ */
+export async function readPoliciesKey(run: RawSqlRunner): Promise<string> {
+    const [found] = await run(`
+        SELECT md5(concat(
+            (SELECT string_agg(concat_ws('|', p.polrelid, p.polname, p.polcmd, p.polpermissive, p.polroles::text, pg_get_expr(p.polqual, p.polrelid)), E'\\n' ORDER BY p.polrelid, p.polname)
+               FROM pg_policy p),
+            (SELECT string_agg(concat_ws('|', c.oid, c.relforcerowsecurity), E'\\n' ORDER BY c.oid) FROM pg_class c WHERE c.relrowsecurity)
+        )) AS key`);
+    return String(found?.key);
 }

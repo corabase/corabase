@@ -1,0 +1,43 @@
+---
+sourceHash: fb64b650cc1264db
+slug: de/docs/upgrading/0-40-to-0-41
+title: Upgrade von 0.40 auf 0.41
+sidebar_label: 0.40 → 0.41
+description: Die Breaking Changes, die 0.41 für eine App auf 0.40 mit sich bringt – die Nummer des Runtime-Vertrags beginnt wieder bei 1.
+---
+
+# Upgrade von 0.40 → 0.41
+
+Dies sind die `### Breaking`-Einträge, die 0.41 für eine App auf 0.40 mit sich bringt.
+
+---
+
+## 146. Die Nummer des Runtime-Vertrags beginnt wieder bei 1
+
+**Wen das betrifft:** ein selbst gehostetes Projekt, das sein Bundle auf dem Runtime-Image
+ausführt, und Code, der die Vertragsnummer liest: `RUNTIME_CONTRACT_VERSION` aus
+`@corabase/types`, `runtime.contract` im Manifest eines Bundles oder
+`GET /api/meta/contract`. Auf Corabase Cloud ist nichts zu tun: Die Plattform
+wählt eine Runtime, die zum Bundle passt.
+
+**Was sich geändert hat:** Der Vertrag ist derselbe, den 0.40.0 implementiert; nur seine
+Nummer hat sich geändert. Die Zählung von Corabase beginnt bei 1, also schreibt `cora build`
+`runtime.contract: 1`, und `RUNTIME_CONTRACT_VERSION` ist `1`. 0.40.0 nannte
+denselben Vertrag 3, daher liest die neue Runtime ein Bundle, das 3 angibt, als 1 und startet
+es. Ein Bundle, das 2 angibt (mit 0.39 oder älter gebaut), wird weiterhin abgelehnt, wie in
+0.40.0 ([Abschnitt 145](/docs/upgrading/0-39-to-0-40/)).
+
+**Das Symptom, das Sie sehen würden:** Ein mit 0.41 gebautes Bundle startet auf einem
+0.40.0-Image nicht. Die 0.40.0-Runtime kennt den Vertrag nur als 3 und lehnt
+ein Manifest, das 1 angibt, ab, bevor sie die Datenbank anfasst, mit der Meldung, das Bundle brauche
+eine neuere Runtime. Ein 0.40.0-Bundle startet auf dem neuen Image, und das Boot-Log meldet, dass
+Vertrag 3 als 1 gelesen wurde.
+
+**Was zu tun ist:** Aktualisieren Sie Runtime-Image und Bundle gemeinsam: Deployen Sie das neue
+Image und danach das Bundle, das Sie mit demselben Release gebaut haben. Code, der die
+Vertragsnummer mit 3 vergleicht, sollte sie mit `RUNTIME_CONTRACT_VERSION` vergleichen
+oder eine Nummer durch `normalizeRuntimeContract()` aus `@corabase/types` schicken,
+das für 1 und für 3 mit 1 antwortet und für jede andere Nummer mit nichts.
+
+Was der Vertrag umfasst, steht unter [Kompatibilität](/docs/compatibility/), der vollständige
+Eintrag im [Changelog](/docs/changelog/).

@@ -2,6 +2,8 @@
 
 2026-11-07. This is a plan; nothing in it is built yet.
 
+It quotes the code of that day. Of the names in it, `onEntityClick(entity)` is `onRowClick(row, id)` now, and `selectedEntityId` is `selectedRowId`.
+
 It answers one question: can the admin panel be rebuilt so that three groups of parts are the same parts?
 
 - the parts a developer composes

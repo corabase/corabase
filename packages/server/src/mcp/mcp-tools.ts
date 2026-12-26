@@ -2,7 +2,7 @@
  * The tools an authorized MCP client may call, and the identity they run as.
  *
  * The whole design is one sentence: **every database call in this file goes
- * through `scopeDataDriver(driver, { uid, roles })` first**, so the connection
+ * through `scopeOrRefuse(driver, { uid, roles })` first**, so the connection
  * runs as `cora_user` with `app.uid` set to the person who consented, and the
  * rows that come back are the rows that person's policies allow. The tools do
  * not filter. The database does. That is the difference between this and every
@@ -29,8 +29,11 @@
  */
 import type { AuthAdapter, CallerCredential, DataDriver, OrderBySpec, TableDescriptor, UiTablePreferences } from "@corabase/types";
 import { ALL_WHERE_FILTER_OPS, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, mergeUiTablePreferences, scopeGrants, scopeGrantsAny } from "@corabase/types";
-import { type FieldViewer, OrderBySpecError, canWriteColumn, canWriteRelation, columnByKey, isSoftDeleteRestore, relationOf, serializeOrderBy } from "@corabase/common";
-import { scopeDataDriver } from "../auth/rls-scope.js";
+import {
+    COMPOSITE_ID_SEPARATOR, type FieldViewer, OrderBySpecError, canWriteColumn, canWriteRelation, columnByKey,
+    isSoftDeleteRestore, relationOf, serializeOrderBy, splitCompositeId
+} from "@corabase/common";
+import { driverServing, scopeOrRefuse } from "../services/routed-driver.js";
 import { callerClaims } from "./mcp-caller-claims.js";
 import { ApiError } from "../api/errors.js";
 import { assertWriteRequestValid } from "../api/rest/write-validation.js";
@@ -47,7 +50,7 @@ import {
     createUserThroughAuthTable,
     createsUsers,
     deletingAuthTableUsers,
-    prepareAuthTableUpdates
+    updatingAuthTableUsers
 } from "../api/rest/auth-table-writes.js";
 import { logger } from "../utils/logger.js";
 import type { McpScope } from "./oauth-metadata.js";
@@ -317,6 +320,13 @@ function reaches(ctx: McpToolContext, scope: McpScope, slug: string): boolean {
  */
 const SCHEMA_SCOPE: McpScope = "data:read";
 
+/** The id of a row, as the tools that address one describe it. */
+const ROW_ID_ARG = {
+    type: "string",
+    description: "The row's primary key. A key of several columns is their values joined with `:::`, in the order "
+        + "of describe_table's `primaryKey`: `42:::sku-1`."
+};
+
 /** A tool that only reads. */
 const READS: McpToolAnnotations = { readOnlyHint: true, openWorldHint: false };
 /** A tool that adds a row and touches no other. */
@@ -334,20 +344,29 @@ export class McpToolError extends Error {}
  * data tool reads and writes through this instead, and a tool of an app's own
  * (`mcp.tools`, `mcp.extraTools`) should too, unless it means to act with the
  * backend's authority and checks `ctx.caller` itself first.
+ *
+ * With several databases, `table` picks the one it is in; without it, each
+ * operation goes where its own table is. One whose driver cannot run as a user
+ * is refused.
  */
-export async function mcpCallerDriver(ctx: McpToolContext): Promise<DataDriver> {
+export async function mcpCallerDriver(ctx: McpToolContext, table?: TableDescriptor): Promise<DataDriver> {
     // `isAnonymous` is deliberately false rather than absent. An MCP grant
     // always comes from a real sign-in and a consent screen — there is no
     // anonymous path to one — so a policy asking `cora.is_anonymous()` should
     // see an account.
     const claims = await callerClaims(ctx.caller);
-    return scopeDataDriver(ctx.driver, {
-        uid: ctx.caller.uid,
-        roles: ctx.caller.roles,
-        isAnonymous: false,
-        ...(claims ? { claims } : {}),
-        ...(ctx.caller.credential ? { credential: ctx.caller.credential } : {})
-    });
+    try {
+        return await scopeOrRefuse(table ? driverServing(ctx.driver, table.slug) : ctx.driver, {
+            uid: ctx.caller.uid,
+            roles: ctx.caller.roles,
+            isAnonymous: false,
+            ...(claims ? { claims } : {}),
+            ...(ctx.caller.credential ? { credential: ctx.caller.credential } : {})
+        });
+    } catch (error) {
+        if (error instanceof ApiError && error.code === "NOT_SUPPORTED") throw new McpToolError(error.message);
+        throw error;
+    }
 }
 
 /**
@@ -447,12 +466,13 @@ async function createUser(
         assertUserCreationBodyValid(adapter, served, body, viewerOf(ctx), undefined, relatedTablesOf(ctx));
         assertNoFieldOpsOnCreate(body, "A create", served.table);
     });
-    const driver = await mcpCallerDriver(ctx);
+    const driver = await mcpCallerDriver(ctx, served.table);
     const created = await createUserThroughAuthTable(adapter, served, body, viewerOf(ctx), values => driver.save({
         path: served.table.slug,
         values,
-        id: args.id ? String(args.id) : undefined,
-        status: "new"
+        id: newRowId(args.id),
+        status: "new",
+        returning: true
     }));
     // The delivery fields are the create response's, as on REST: with no
     // email service to send the invitation, the generated password is the
@@ -559,6 +579,31 @@ async function assertRowExists(
     const { served } = resolved;
     const existing = await driver.fetchOne({ path: served.table.slug, id, withDeleted });
     if (!existing) throw notFound(resolved, id);
+}
+
+/**
+ * The `id` argument of a tool that addresses one row. Anything else reads a
+ * row that is not there — "undefined", "[object Object]", one column of a key
+ * of two — and "no row with that id" does not tell the model what to send.
+ */
+function rowIdOf({ served }: ResolvedTable, raw: unknown): string {
+    const { slug, primaryKey } = served.table;
+    const address = primaryKey.map(key => `<${key}>`).join(COMPOSITE_ID_SEPARATOR);
+    const composite = primaryKey.length > 1
+        ? ` The key of "${slug}" is ${primaryKey.length} columns, joined in this order: \`${address}\`.`
+        : "";
+    if (raw === undefined || raw === null || raw === "") {
+        throw new McpToolError(`\`id\` is needed: which row of "${slug}" to use.${composite}`);
+    }
+    if (typeof raw !== "string" && typeof raw !== "number") throw new McpToolError(`\`id\` must be text.${composite}`);
+    const id = String(raw);
+    if (composite && !splitCompositeId(id, primaryKey.length)) throw new McpToolError(`"${id}" is not the id of a row.${composite}`);
+    return id;
+}
+
+/** The explicit id of a new row, if the call gives one. */
+function newRowId(raw: unknown): string | undefined {
+    return raw === undefined || raw === null || raw === "" ? undefined : String(raw);
 }
 
 function notFound(resolved: ResolvedTable, id: string): McpToolError {
@@ -671,7 +716,7 @@ async function readPage(
     ctx: McpToolContext
 ): Promise<{ data: unknown[]; meta: unknown }> {
     const options = readOptions(args, served.table, ctx);
-    const driver = await mcpCallerDriver(ctx);
+    const driver = await mcpCallerDriver(ctx, served.table);
     // REST's own listing, so a row here is the row `GET` serves — not
     // the admin panel's view model (`{ __type: "date" }`, a relation
     // as an embedded row), which no write door accepts back.
@@ -708,6 +753,27 @@ function narrowedSchema(schema: Record<string, unknown>, keep: (key: string) => 
 }
 
 /**
+ * `schema` without the names of the tables outside the grant: a relation to one
+ * is left out, as naming the table itself answers "unknown". The row's own
+ * foreign key stays, because it is written like any column, and no longer says
+ * where it points.
+ */
+function withoutUngrantedTargets(schema: Record<string, unknown>, table: TableDescriptor, ctx: McpToolContext): Record<string, unknown> {
+    const ungranted = table.relations.filter(relation => !reaches(ctx, SCHEMA_SCOPE, relation.target));
+    if (ungranted.length === 0) return schema;
+    const foreignKeys = new Set(ungranted.flatMap(relation => relation.kind === "belongsTo" ? [relation.localField] : []));
+    const named = new Set(ungranted.map(relation => relation.name));
+    const { properties, ...rest } = narrowedSchema(schema, key => foreignKeys.has(key) || !named.has(key));
+    return {
+        ...rest,
+        properties: Object.fromEntries(Object.entries(isRecord(properties) ? properties : {}).map(([key, property]) =>
+            [key, foreignKeys.has(key) && isRecord(property) && columnByKey(table, key)?.description === undefined
+                ? { ...property, description: "The id of a row of a table this connection was not granted." }
+                : property]))
+    };
+}
+
+/**
  * describe_table's answer for one served table.
  *
  * `row` and `create` are the JSON Schemas REST's OpenAPI document publishes
@@ -727,6 +793,7 @@ async function describeTable(resolved: ResolvedTable, ctx: McpToolContext): Prom
     const softDeleteField = served.table.softDelete?.field;
     const { policies: _policies, junctions: _junctions, ...rls } = descriptor.rls;
     const shown = presentationOf(descriptor, await composedPreferences(ctx, descriptor.slug));
+    const granted = (schema: Record<string, unknown>) => withoutUngrantedTargets(schema, served.table, ctx);
     return {
         name: descriptor.slug,
         ...(shown.title && { title: shown.title }),
@@ -734,16 +801,16 @@ async function describeTable(resolved: ResolvedTable, ctx: McpToolContext): Prom
         ...(descriptor.kind === "view" && { kind: "view" }),
         primaryKey: descriptor.primaryKey,
         // OpenAPI's schemas still build from the lowered table (REST's seam).
-        row: narrowedSchema(buildTableSchema(served.table, new Set(), lookupOf(ctx)), key => servedKeys.has(key)),
+        row: granted(narrowedSchema(buildTableSchema(served.table, new Set(), lookupOf(ctx)), key => servedKeys.has(key))),
         create: descriptor.kind === "view"
             ? null
-            : narrowedSchema(buildTableInputSchema(served.table, lookupOf(ctx)), key => {
+            : granted(narrowedSchema(buildTableInputSchema(served.table, lookupOf(ctx)), key => {
                 const column = columnByKey(served.table, key);
                 if (column !== undefined) return canWriteColumn(column, viewer);
                 // A link is writable exactly when its key column is.
                 const relation = relationOf(served.table, key);
                 return relation === undefined || canWriteRelation(served.table, relation, viewer);
-            }),
+            })),
         relations: descriptor.relations.map(relation => ({ name: relation.name, kind: relation.kind, target: relation.target })),
         rls,
         ...(softDeleteField && { softDeleteField }),
@@ -857,12 +924,12 @@ async function recordBlock(args: Record<string, unknown>, ctx: McpToolContext): 
     const resolved = resolveTable(ctx, args.table, "data:read");
     const { served } = resolved;
     const table = resolved.descriptor.slug;
-    const id = optionalString(args.id, "`id`");
+    const id = args.id === undefined || args.id === null ? undefined : rowIdOf(resolved, args.id);
     if (id !== undefined && args.values !== undefined) {
         throw new McpToolError("`values` start a new row; with `id`, show_record opens an existing one.");
     }
     if (id !== undefined) {
-        const driver = await mcpCallerDriver(ctx);
+        const driver = await mcpCallerDriver(ctx, served.table);
         const read = await RestApiGenerator.readRow(driver, ownRow(served), id, {});
         if (!read) throw notFound(resolved, id);
         return {
@@ -1096,7 +1163,7 @@ const TOOLS: McpToolDefinition[] = [
                     type: "table",
                     table: descriptor.slug,
                     ...(mode && { view: mode }),
-                    ...pick(readArgs, ["where", "orderBy", "searchString", "limit"])
+                    ...pick(readArgs, ["where", "orderBy", "searchString", "deleted", "limit"])
                 }
             };
             const { title } = presentationOf(descriptor, await composedPreferences(ctx, descriptor.slug));
@@ -1104,6 +1171,10 @@ const TOOLS: McpToolDefinition[] = [
                 table: descriptor.slug,
                 ...(title && { title }),
                 ...page,
+                // The admin panel pages from its first row, and has no place to open in the middle.
+                ...(Number(readArgs.offset) > 0 && {
+                    shown: `The view opens at the first row, not at offset ${Number(readArgs.offset)}: the user pages to these rows themselves.`
+                }),
                 view: await viewPayload(block, ctx, undefined, readAt)
             };
         }
@@ -1124,7 +1195,7 @@ const TOOLS: McpToolDefinition[] = [
             type: "object",
             properties: {
                 table: TABLE_ARG,
-                id: { type: "string", description: "The row to open. Omit it for a new row's form." },
+                id: { ...ROW_ID_ARG, description: `The row to open; omit it for a new row's form. ${ROW_ID_ARG.description}` },
                 values: { type: "object", description: "A new row's starting values, as create_row's `data`." }
             },
             required: ["table"],
@@ -1284,12 +1355,13 @@ const TOOLS: McpToolDefinition[] = [
             const app = await withApps(ctx, store => store.get(id, appViewerOf(ctx)));
             if (!app) throw new McpToolError(`No saved app with id "${id}" that you may open.`);
             const block = await appBlock({ tables: app.collections, code: app.code }, ctx);
+            const readAt = Date.now();
             const seeds = await appSeeds(block.resolved, ctx);
             return {
                 app: { id: app.id, title: app.title },
                 title: app.title,
                 ...block.summary,
-                view: { ...await viewPayload(block, ctx, app.title), ...(seeds.length > 0 && { seeds }) }
+                view: { ...await viewPayload(block, ctx, app.title, seeds.length > 0 ? readAt : undefined), ...(seeds.length > 0 && { seeds }) }
             };
         }
     },
@@ -1341,7 +1413,7 @@ const TOOLS: McpToolDefinition[] = [
         async run(args, ctx) {
             const { served } = resolveTable(ctx, args.table, "data:read");
             const options = readOptions(args, served.table, ctx);
-            const driver = await mcpCallerDriver(ctx);
+            const driver = await mcpCallerDriver(ctx, served.table);
             const count = await RestApiGenerator.countRawEntities(driver, served, options, searchStringOf(args));
             return { count };
         }
@@ -1405,7 +1477,7 @@ const TOOLS: McpToolDefinition[] = [
             if (!select) throw new McpToolError("`select` is required, e.g. [\"count()\"] or [\"sum(total)\"].");
             const groupBy = restList(args.groupBy, "`groupBy`");
             const options = readOptions(args, served.table, ctx);
-            const driver = await mcpCallerDriver(ctx);
+            const driver = await mcpCallerDriver(ctx, served.table);
             if (!driver.restFetchService?.aggregate) {
                 throw new McpToolError("Aggregates are not available on this project's database. "
                     + "Use count_rows to count, or query_table to read the rows.");
@@ -1431,15 +1503,15 @@ const TOOLS: McpToolDefinition[] = [
             type: "object",
             properties: {
                 table: TABLE_ARG,
-                id: { type: "string" }
+                id: ROW_ID_ARG
             },
             required: ["table", "id"],
             additionalProperties: false
         },
         async run(args, ctx) {
             const resolved = resolveTable(ctx, args.table, "data:read");
-            const id = String(args.id);
-            const driver = await mcpCallerDriver(ctx);
+            const id = rowIdOf(resolved, args.id);
+            const driver = await mcpCallerDriver(ctx, resolved.served.table);
             const read = await RestApiGenerator.readRow(driver, ownRow(resolved.served), id, {});
             if (!read) throw notFound(resolved, id);
             return read.row;
@@ -1473,12 +1545,14 @@ const TOOLS: McpToolDefinition[] = [
                 return user;
             }
             const values = writableValues(args.data, served.table, ctx, "new");
-            const driver = await mcpCallerDriver(ctx);
+            const driver = await mcpCallerDriver(ctx, served.table);
             const saved = await driver.save({
                 path: served.table.slug,
                 values,
-                id: args.id ? String(args.id) : undefined,
-                status: "new"
+                id: newRowId(args.id),
+                status: "new",
+                // The tool answers the row, so a refusal must not advise REST's `Prefer` header.
+                returning: true
             });
             logger.info("[mcp] Row created", {
                 table: descriptor.slug, uid: ctx.caller.uid, clientId: ctx.caller.clientId
@@ -1499,7 +1573,7 @@ const TOOLS: McpToolDefinition[] = [
             type: "object",
             properties: {
                 table: TABLE_ARG,
-                id: { type: "string" },
+                id: ROW_ID_ARG,
                 data: { type: "object", description: "Columns to change." }
             },
             required: ["table", "id", "data"],
@@ -1508,22 +1582,21 @@ const TOOLS: McpToolDefinition[] = [
         async run(args, ctx) {
             const resolved = resolveTable(ctx, args.table, "data:write");
             const { descriptor, served } = resolved;
-            const id = String(args.id);
+            const id = rowIdOf(resolved, args.id);
             const body = writableValues(args.data, served.table, ctx, "existing");
-            const driver = await mcpCallerDriver(ctx);
+            const driver = await mcpCallerDriver(ctx, served.table);
             await assertRowExists(driver, resolved, id, isSoftDeleteRestore(served.table, body) ? true : undefined);
             // On the auth table, the adapter's check and stored form: no
             // demoting the last administrator, the email as sign-in looks it up.
-            const [values] = await prepareAuthTableUpdates(ctx.authAdapter, served.table, [{
+            const saved = await updatingAuthTableUsers(ctx.authAdapter, served.table, [{
                 uid: id,
                 values: body
-            }]);
-            const saved = await driver.save({
+            }], ([values]) => driver.save({
                 path: served.table.slug,
                 values,
                 id,
                 status: "existing"
-            });
+            }));
             logger.info("[mcp] Row updated", {
                 table: descriptor.slug, id, uid: ctx.caller.uid, clientId: ctx.caller.clientId
             });
@@ -1544,7 +1617,7 @@ const TOOLS: McpToolDefinition[] = [
             type: "object",
             properties: {
                 table: TABLE_ARG,
-                id: { type: "string" }
+                id: ROW_ID_ARG
             },
             required: ["table", "id"],
             additionalProperties: false
@@ -1552,8 +1625,8 @@ const TOOLS: McpToolDefinition[] = [
         async run(args, ctx) {
             const resolved = resolveTable(ctx, args.table, "data:delete");
             const { descriptor, served } = resolved;
-            const id = String(args.id);
-            const driver = await mcpCallerDriver(ctx);
+            const id = rowIdOf(resolved, args.id);
+            const driver = await mcpCallerDriver(ctx, served.table);
             await assertRowExists(driver, resolved, id);
             // On the auth table: the last administrator stays, and
             // `beforeUserDelete` may veto; after, the sessions end and

@@ -15,7 +15,7 @@ import { LEGACY_CORABASE_USER_ROLE } from "@corabase/types";
 
 import { closestWord, parseCommandFlags } from "./cli-flags";
 import { out, outError, outWarn } from "./cli-output";
-import { promptConfirm } from "./cli-prompt";
+import { promptTypedYes } from "./cli-prompt";
 import { redactConnectionPasswords } from "./utils/connection-string";
 import { resolveRlsSettings, type RlsSettings } from "./security/rls-settings";
 import type { RequestRoleMigrationPlan } from "./security/request-role-migration";
@@ -288,7 +288,7 @@ async function confirmMigration(
         outError(chalk.gray("    Re-run with --yes, or with --dry-run to see the plan."));
         return false;
     }
-    const confirmed = await promptConfirm(chalk.yellow(prompt));
+    const confirmed = await promptTypedYes(chalk.yellow(prompt));
     if (!confirmed) out(chalk.gray("  Aborted. No changes were made."));
     return confirmed;
 }

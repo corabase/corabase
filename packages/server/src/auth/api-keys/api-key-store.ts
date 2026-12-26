@@ -203,6 +203,7 @@ export type ApiKeyFilter =
     | { kind: "service" }
     | { kind: "personal"; owner_uid: string };
 
+/** @outsidePromise The server's own store of API keys. */
 export interface ApiKeyStore {
     /** Ensure the `cora.api_keys` table exists. Called once on startup. */
     ensureTable(): Promise<void>;

@@ -169,7 +169,7 @@ collections: [podcasts] }).map(entry => entry.type))
                 collections
             });
             expect(result.map((entry) => entry.type)).toEqual(["collection", "entity", "collection", "entity"]);
-            expect(result.map((entry) => entry.type === "entity" ? entry.entityId : entry.path))
+            expect(result.map((entry) => entry.type === "entity" ? entry.rowId : entry.path))
                 .toEqual(["products", id, `products/${id}/variants`, id]);
             expect(result[3].path).toBe(`products/${id}/variants/${id}`);
         });

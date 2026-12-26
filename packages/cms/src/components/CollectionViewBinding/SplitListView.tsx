@@ -1,5 +1,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { joinDataPath } from "@corabase/common";
 import { CollectionSize, AdminTableController, AdminSelectionController, AdminCollection, AdminRow } from "@corabase/cms-types";
 import { EditViewBinding } from "../EditViewBinding";
 import { DetailViewBinding } from "../DetailViewBinding";
@@ -8,7 +9,7 @@ import {
     isKeyHandled,
     SplitView
 } from "@corabase/ui";
-import { UnsavedChangesDialog, useNavigationBlocker } from "@corabase/app";
+import { rowOfAdminRow, UnsavedChangesDialog, useNavigationBlocker, useTranslation } from "@corabase/app";
 import { useCollectionRegistryController } from "../../hooks/navigation/contexts/CollectionRegistryContext";
 import { useNavigate, useLocation } from "react-router";
 import { useUrlController } from "../../hooks/navigation/contexts/UrlContext";
@@ -20,11 +21,11 @@ import { adoptLegacyStoredValue } from "@corabase/utils";
 export type SplitListViewProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
     tableController: AdminTableController<M>;
-    onEntityClick?: (entity: AdminRow<M>) => void;
+    onRowClick?: (row: Record<string, unknown>, id: string) => void;
     onNewClick?: () => void;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
-    highlightedEntities?: AdminRow<M>[];
+    highlightedRows?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
     onScroll?: (props: {
         scrollDirection: "forward" | "backward";
@@ -34,13 +35,13 @@ export type SplitListViewProps<M extends Record<string, unknown> = Record<string
     initialScroll?: number;
     size?: CollectionSize;
     path: string;
-    parentCollectionSlugs?: string[], parentEntityIds?: string[];
+    parentCollectionSlugs?: string[], parentRowIds?: string[];
     /**
      * The entity ID to show in the detail panel.
-     * Comes from the URL path (e.g. /c/authors/14 → selectedEntityId = "14").
+     * Comes from the URL path (e.g. /c/authors/14 → selectedRowId = "14").
      * When undefined, no detail panel is shown.
      */
-    selectedEntityId?: string | number;
+    selectedRowId?: string | number;
     /**
      * When provided, the detail panel will open this tab (e.g. a subcollection slug).
      * Used by the router to pass the subcollection tab from the URL.
@@ -133,25 +134,25 @@ const MIN_LIST_WIDTH = 240;
  *
  * State management:
  * - The selected entity is driven by the URL path (e.g. /c/authors/14).
- *   `selectedEntityId` comes from props via CorabaseRoute, NOT from internal state.
- * - Clicking a entity navigates to /c/authors/{id} via the standard onEntityClick handler.
+ *   `selectedRowId` comes from props via CorabaseRoute, NOT from internal state.
+ * - Clicking a entity navigates to /c/authors/{id} via the standard onRowClick handler.
  * - Closing the detail navigates back to /c/authors.
  */
 export function SplitListView<M extends Record<string, unknown> = Record<string, unknown>>({
     collection,
     tableController,
-    onEntityClick: externalOnEntityClick,
+    onRowClick,
     onNewClick: externalOnNewClick,
     selectionController,
     selectionEnabled = true,
-    highlightedEntities,
+    highlightedRows,
     emptyComponent,
     onScroll,
     initialScroll,
     size = "m",
     path,
-    parentCollectionSlugs, parentEntityIds,
-    selectedEntityId,
+    parentCollectionSlugs, parentRowIds,
+    selectedRowId,
     selectedTab,
     toolbar,
     children
@@ -162,7 +163,10 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
     const navigate = useNavigate();
     const urlController = useUrlController();
 
-    const showDetail = selectedEntityId !== undefined;
+    const { t } = useTranslation();
+    // The name in bold, wherever the language puts it.
+    const [unsavedBefore, unsavedAfter] = t("unsaved_changes", { collectionName: "\u0000" }).split("\u0000");
+    const showDetail = selectedRowId !== undefined;
 
     // ── Unsaved changes ──
     // The detail form lives inside the split layout, so every way out of it
@@ -185,12 +189,12 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
     // the form says so from its first effect — which runs before this one, being
     // a child's. Clearing unconditionally overwrote that report with `false`,
     // and the way out of the split stopped asking about a live edit.
-    const previousEntityId = useRef(selectedEntityId);
+    const previousEntityId = useRef(selectedRowId);
     useEffect(() => {
-        if (previousEntityId.current === selectedEntityId) return;
-        previousEntityId.current = selectedEntityId;
+        if (previousEntityId.current === selectedRowId) return;
+        previousEntityId.current = selectedRowId;
         dirty.current = false;
-    }, [selectedEntityId]);
+    }, [selectedRowId]);
 
     const blocker = useNavigationBlocker(useCallback(({
         currentLocation,
@@ -203,7 +207,8 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
         const nextHash = nextLocation.hash;
         if (nextHash === "#side" || nextHash === "#new_side") return false;
         const currentHash = currentLocation.hash;
-        if (currentHash === "#side" || currentHash === "#new_side") return false;
+        // Except by leaving the page, which goes to no path of the app.
+        if (nextLocation.pathname && (currentHash === "#side" || currentHash === "#new_side")) return false;
         return true;
     }, []));
 
@@ -222,9 +227,9 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
 
     // ── Animation state ──
     // We track the "rendered" entity to keep the detail panel mounted during the exit animation.
-    const [renderedEntityId, setRenderedEntityId] = useState<string | number | undefined>(selectedEntityId);
+    const [renderedEntityId, setRenderedEntityId] = useState<string | number | undefined>(selectedRowId);
     const [animationPhase, setAnimationPhase] = useState<"idle" | "entering" | "entered" | "exiting">(
-        selectedEntityId !== undefined ? "entered" : "idle"
+        selectedRowId !== undefined ? "entered" : "idle"
     );
     const animationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -237,9 +242,9 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
             animationTimer.current = null;
         }
 
-        if (selectedEntityId !== undefined) {
+        if (selectedRowId !== undefined) {
             // Opening or switching entity
-            setRenderedEntityId(selectedEntityId);
+            setRenderedEntityId(selectedRowId);
             if (animationPhase === "idle" || animationPhase === "exiting") {
                 // Fresh open — trigger enter
                 setAnimationPhase("entering");
@@ -266,7 +271,7 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
         return () => {
             if (animationTimer.current) clearTimeout(animationTimer.current);
         };
-    }, [selectedEntityId]); // Intentionally only depend on selectedEntityId
+    }, [selectedRowId]); // Intentionally only depend on selectedRowId
 
     // Build a URL below this collection, carrying the list's whole URL state —
     // view mode, search, filters and sort — the way the record was opened.
@@ -289,6 +294,7 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
     );
 
     useEffect(() => {
+        const open = (entity: AdminRow<M>) => onRowClick?.(rowOfAdminRow(entity, collection), String(entity.id));
         const handleKeyDown = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement | null;
 
@@ -299,7 +305,7 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
             if (isKeyHandled(e)) return;
 
             if (e.key === "Escape") {
-                if (!selectedEntityId) return;
+                if (!selectedRowId) return;
                 // First Escape leaves the field (which may also be dismissing its
                 // own dropdown), a second one closes the panel. Closing straight
                 // from a focused field would discard an in-progress edit.
@@ -325,14 +331,14 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
                 e.preventDefault();
                 if (entityIds.length === 0) return;
 
-                if (selectedEntityId === undefined) {
+                if (selectedRowId === undefined) {
                     const firstEntity = tableController.data[0];
-                    if (firstEntity) externalOnEntityClick?.(firstEntity);
+                    if (firstEntity) open(firstEntity);
                 } else {
-                    const currentIndex = entityIds.indexOf(selectedEntityId);
+                    const currentIndex = entityIds.indexOf(selectedRowId);
                     if (currentIndex >= 0 && currentIndex < entityIds.length - 1) {
                         const nextEntity = tableController.data[currentIndex + 1];
-                        if (nextEntity) externalOnEntityClick?.(nextEntity);
+                        if (nextEntity) open(nextEntity);
                     }
                 }
                 return;
@@ -343,14 +349,14 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
                 e.preventDefault();
                 if (entityIds.length === 0) return;
 
-                if (selectedEntityId === undefined) {
+                if (selectedRowId === undefined) {
                     const lastEntity = tableController.data[tableController.data.length - 1];
-                    if (lastEntity) externalOnEntityClick?.(lastEntity);
+                    if (lastEntity) open(lastEntity);
                 } else {
-                    const currentIndex = entityIds.indexOf(selectedEntityId);
+                    const currentIndex = entityIds.indexOf(selectedRowId);
                     if (currentIndex > 0) {
                         const prevEntity = tableController.data[currentIndex - 1];
-                        if (prevEntity) externalOnEntityClick?.(prevEntity);
+                        if (prevEntity) open(prevEntity);
                     }
                 }
                 return;
@@ -366,10 +372,10 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [selectedEntityId, handleCloseDetail, externalOnEntityClick, externalOnNewClick, entityIds, tableController.data]);
+    }, [selectedRowId, handleCloseDetail, onRowClick, collection, externalOnNewClick, entityIds, tableController.data]);
 
     const usedParentCollectionIds = parentCollectionSlugs ?? collectionRegistryController.getParentCollectionSlugs(path);
-    const usedParentEntityIds = parentEntityIds ?? collectionRegistryController.getParentEntityIds(path);
+    const usedParentEntityIds = parentRowIds ?? collectionRegistryController.getParentEntityIds(path);
 
     const isDetailVisible = animationPhase !== "idle";
 
@@ -412,21 +418,21 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
                         key={String(renderedEntityId)}
                         path={path}
                         collection={collection as AdminCollection<Record<string, unknown>>}
-                        entityId={renderedEntityId}
+                        rowId={renderedEntityId}
                         parentCollectionSlugs={usedParentCollectionIds}
-                        parentEntityIds={usedParentEntityIds}
+                        parentRowIds={usedParentEntityIds}
                         selectedTab={selectedTab}
                         layout="split"
                         onCloseRequest={handleCloseDetail}
                         onEditClick={() => {
-                            navigate(buildUrl(`${path}/${renderedEntityId}/edit`));
+                            navigate(buildUrl(`${path}/${joinDataPath([renderedEntityId])}/edit`));
                         }}
                         onTabChange={(params) => {
                             const newSelectedTab = params.selectedTab;
                             navigate(buildUrl(
                                 newSelectedTab
-                                    ? `${path}/${renderedEntityId}/${newSelectedTab}`
-                                    : `${path}/${renderedEntityId}`
+                                    ? `${path}/${joinDataPath([renderedEntityId])}/${newSelectedTab}`
+                                    : `${path}/${joinDataPath([renderedEntityId])}`
                             ));
                         }}
                     />
@@ -434,9 +440,9 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
                         key={String(renderedEntityId)}
                         path={path}
                         collection={collection as AdminCollection<Record<string, unknown>>}
-                        entityId={renderedEntityId}
+                        rowId={renderedEntityId}
                         parentCollectionSlugs={usedParentCollectionIds}
-                        parentEntityIds={usedParentEntityIds}
+                        parentRowIds={usedParentEntityIds}
                         selectedTab={selectedTab}
                         layout="split"
                         // The ✕, and where "save and close" lands. A plain
@@ -445,19 +451,21 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
                         // exactly what Escape and the browser's Back ask.
                         onCloseRequest={handleCloseDetail}
                         onValuesModified={setDirty}
-                        onSaved={() => {
+                        onSaved={(params) => {
+                            // Typed during the save, and still to be saved here.
+                            if (params.unsavedChanges) return;
                             setDirty(false);
-                            navigate(buildUrl(`${path}/${renderedEntityId}`), { replace: true });
+                            navigate(buildUrl(`${path}/${joinDataPath([renderedEntityId])}`), { replace: true });
                         }}
                         navigateBack={() => {
-                            navigate(buildUrl(`${path}/${renderedEntityId}`));
+                            navigate(buildUrl(`${path}/${joinDataPath([renderedEntityId])}`));
                         }}
                         onTabChange={(params) => {
                             const newSelectedTab = params.selectedTab;
                             navigate(buildUrl(
                                 newSelectedTab
-                                    ? `${path}/${renderedEntityId}/${newSelectedTab}`
-                                    : `${path}/${renderedEntityId}`
+                                    ? `${path}/${joinDataPath([renderedEntityId])}/${newSelectedTab}`
+                                    : `${path}/${joinDataPath([renderedEntityId])}`
                             ));
                         }}
                     />
@@ -470,15 +478,15 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
     // entity pane's expand button used, so there is one way to give the record
     // the whole window and one way back out of it.
     const openFullScreen = useCallback(() => {
-        if (selectedEntityId === undefined) return;
+        if (selectedRowId === undefined) return;
         const suffix = isEditMode ? "/edit" : "";
-        navigate(`${buildUrl(`${path}/${selectedEntityId}${suffix}`)}#full`);
-    }, [navigate, buildUrl, path, selectedEntityId, isEditMode]);
+        navigate(`${buildUrl(`${path}/${joinDataPath([selectedRowId])}${suffix}`)}#full`);
+    }, [navigate, buildUrl, path, selectedRowId, isEditMode]);
 
     const splitViewController = useMemo(() => ({
-        detailOpen: selectedEntityId !== undefined,
+        detailOpen: selectedRowId !== undefined,
         openFullScreen
-    }), [selectedEntityId, openFullScreen]);
+    }), [selectedRowId, openFullScreen]);
 
     return (
         <SplitViewProvider value={splitViewController}>
@@ -498,7 +506,7 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
                     blocker?.proceed?.();
                 }}
                 handleCancel={() => blocker?.reset?.()}
-                body={<>You have unsaved changes in this <b>{collection.singularName ?? collection.name}</b>.</>}/>
+                body={<>{unsavedBefore}<b>{collection.singularName ?? collection.name}</b>{unsavedAfter}</>}/>
         </SplitViewProvider>
     );
 }

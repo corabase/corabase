@@ -34,7 +34,8 @@ const COPYABLE = [
     "row.preview",
     "row.side-panel",
     "shell.app-bar",
-    "shell.drawer"
+    "shell.drawer",
+    "studio.home"
 ];
 
 const ROOT = path.resolve(__dirname, "../../../..");

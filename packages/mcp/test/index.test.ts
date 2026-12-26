@@ -324,6 +324,16 @@ data: { title: "New Doc" } }
                 params: { name: "corabase_project_remove", arguments: { name: "default" } }
             });
             expect(result.content[0].text).toContain("Cannot remove");
+            expect(result.isError).toBe(true);
+        });
+
+        it.each(["corabase_project_switch", "corabase_project_remove"])("%s answers an error for a project it does not know", async (name) => {
+            const result = await toolCallHandler(server)({
+                method: "tools/call",
+                params: { name, arguments: { name: "no-such-project" } }
+            });
+            expect(result.content[0].text).toContain("\"no-such-project\" not found");
+            expect(result.isError).toBe(true);
         });
     });
 
@@ -1326,6 +1336,52 @@ describe("a child is not handed the startup .env as if it were the shell", () =>
         await started;
 
         expect(lastEnv().DATABASE_URL).toBeUndefined();
+    });
+
+    /** Run a call that waits on the clock, with the clock moved for it. */
+    async function settle<T>(started: Promise<T>): Promise<T> {
+        let settled = false;
+        const watched = started.finally(() => { settled = true; });
+        while (!settled) await vi.advanceTimersByTimeAsync(500);
+        return watched;
+    }
+
+    it("answers an error when the dev server exits at once, rather than a PID of undefined", async () => {
+        const { call } = await bootIn(projectWithEnv(""));
+        vi.useFakeTimers({ toFake: ["setTimeout"] });
+        mockSpawn.on.mockImplementation((event: string, callback: any) => {
+            if (event === "close") setTimeout(() => callback(1), 100);
+            return mockSpawn;
+        });
+
+        const result = await settle(call("corabase_dev_start"));
+
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).not.toContain("undefined");
+        expect(result.content[0].text).toContain("exited with code 1");
+    });
+
+    it("keeps the dev server it started when the one it stopped closes later", async () => {
+        const { call, spawned } = await bootIn(projectWithEnv(""));
+        vi.useFakeTimers({ toFake: ["setTimeout"] });
+        const closers: Array<(code: number) => void> = [];
+        const child = (pid: number): any => {
+            const proc = {
+                pid, killed: false, stdout: mockSpawn.stdout, stderr: mockSpawn.stderr,
+                on: (event: string, callback: any) => { if (event === "close") closers.push(callback); return proc; },
+                kill: () => { proc.killed = true; return true; }
+            };
+            return proc;
+        };
+        spawned.mockReturnValueOnce(child(11)).mockReturnValueOnce(child(12));
+
+        await settle(call("corabase_dev_start"));
+        await call("corabase_dev_stop");
+        const restarted = call("corabase_dev_start");
+        setTimeout(() => closers[0](0), 100);
+
+        expect((await settle(restarted)).content[0].text).toContain("Dev server started (PID 12)");
+        expect((await call("corabase_dev_start")).content[0].text).toContain("already running (PID 12)");
     });
 
     it("gates a switched-to project on its own .env, not on the one loaded at startup", async () => {

@@ -202,7 +202,9 @@ const env = loadEnv();
 const { db, connectionString } = createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL });
 
 const app = new Hono<HonoEnv>();
-const server = createServer(getRequestListener(app.fetch));
+// Room for a long URL, and idle connections kept longer than the proxy in front keeps
+// them (nginx: one minute, Caddy: two), or a request sent as one closes is lost.
+const server = createServer({ maxHeaderSize: 64 * 1024, keepAliveTimeout: 130_000 }, getRequestListener(app.fetch));
 
 // Each `type` carries its own required fields — `local` needs `basePath`,
 // `s3`/`gcs` need `bucket` and credentials — so branch on the env var rather
@@ -274,7 +276,9 @@ installUnhandledRejectionHandler();          // log a stray rejection instead of
 
 const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL });
 const app = new Hono<HonoEnv>();
-const server = createServer(getRequestListener(app.fetch));
+// Room for a long URL, and idle connections kept longer than the proxy in front keeps
+// them (nginx: one minute, Caddy: two), or a request sent as one closes is lost.
+const server = createServer({ maxHeaderSize: 64 * 1024, keepAliveTimeout: 130_000 }, getRequestListener(app.fetch));
 
 // Builds everything; mounts, starts and listens to nothing.
 const backend = await createCorabaseBackend({

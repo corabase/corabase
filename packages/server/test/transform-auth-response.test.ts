@@ -37,6 +37,7 @@ jest.mock("../src/auth/rate-limiter", () => {
     return {
         // The address a session records; a header fixture is all these need.
         requestClientAddress: () => "127.0.0.1",
+        recipientEmailTotalLimiter: () => passthrough,
         createRateLimiter: () => passthrough,
         defaultAuthLimiter: passthrough,
         strictAuthLimiter: passthrough
@@ -241,22 +242,17 @@ accessExpiresIn: "1h" });
     // ── Error handling ───────────────────────────────────────────────────
 
     describe("error handling", () => {
-        it("returns untransformed response when hook throws", async () => {
+        it("refuses the request when the hook throws, and ends the session it had stored", async () => {
             const transformHook = jest.fn<Promise<AuthResponsePayload>, [AuthResponsePayload, TransformAuthResponseContext]>(async () => {
                 throw new Error("External service down");
             });
             const app = createApp({ authHooks: { transformAuthResponse: transformHook } });
 
             const res = await app.request("/auth/register", json({ email: "new@test.com", password: "StrongPass1" }));
-            expect(res.status).toBe(201);
+            expect(res.status).toBe(500);
             const body = await res.json() as Record<string, unknown>;
-            const tokens = body.tokens as Record<string, unknown>;
-            const user = body.user as Record<string, unknown>;
-
-            // Response is still valid (untransformed fallback)
-            expect(tokens.accessToken).toBeTruthy();
-            expect(tokens.refreshToken).toBeTruthy();
-            expect(user.email).toBe("new@test.com");
+            expect(body).toEqual({ error: expect.objectContaining({ code: "INTERNAL_ERROR" }) });
+            expect(mockAuthRepo.deleteRefreshToken).toHaveBeenCalledWith(mockAuthRepo.createRefreshToken.mock.calls[0][1]);
 
             // Error was logged
             expect(logger.error).toHaveBeenCalledWith(

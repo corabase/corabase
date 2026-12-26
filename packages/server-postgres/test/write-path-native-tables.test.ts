@@ -7,7 +7,7 @@ import { buildTableRegistry } from "../src/model/build-registry";
 import { RealtimeService } from "../src/services/realtimeService";
 import { HistoryService } from "../src/history/HistoryService";
 import { logger } from "@corabase/server";
-import { unusedDb } from "./helpers/spg-c-db";
+import { openTransaction, unusedDb } from "./helpers/spg-c-db";
 
 /**
  * The write path's own decisions — stamps, defaults, key immutability and
@@ -94,7 +94,7 @@ describe("the write path over defineTable tables", () => {
     let saveSpy: jest.SpyInstance;
 
     const setup = (user?: User): PostgresBackendDriver => {
-        const db = unusedDb();
+        const db = openTransaction(unusedDb());
         const realtime = new RealtimeService(db, registry);
         jest.spyOn(realtime, "notifyUpdate").mockResolvedValue(undefined);
         const history = new HistoryService(db);

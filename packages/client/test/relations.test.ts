@@ -497,7 +497,7 @@ author_id: 5 });
 name: "A" });
         expect(mockRequest).toHaveBeenCalledWith("/data/posts", { method: "POST",
 body: JSON.stringify({ title: "New",
-author_id: 5 }) });
+author_id: 5 }) }, expect.anything());
     });
     it("create with explicit ID puts id in body", async () => {
         const c = createTableClient<PostModel>(transport, "posts");

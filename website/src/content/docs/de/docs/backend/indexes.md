@@ -1,5 +1,5 @@
 ---
-sourceHash: b628d9ed1ccdb689
+sourceHash: 385359af68cfd0cc
 title: Indizes
 sidebar_label: Indizes
 description: Deklarieren Sie gewöhnliche Postgres-Indizes für eine Tabelle – btree, GIN und BRIN, partiell, zusammengesetzt, abdeckend und eindeutig – und warum manuell erstellte früher verschwanden.
@@ -77,6 +77,19 @@ indexes: [{ columns: [{ column: "createdAt", direction: "desc", nulls: "last" }]
 
 Den Postgres-Standard explizit hinzuschreiben, ist kostenlos: Der abgeleitete Name hasht die *effektive* Reihenfolge, daher ist das Hinzufügen von `direction: "asc"` zu einer Spalte, die ohnehin aufsteigend war, keine Neudefinition und baut nichts neu auf.
 
+Jede Sortierung, die Corabase sendet, endet mit dem Primärschlüssel in absteigender Reihenfolge, damit Seiten keine Zeilen mit gleichem Wert wiederholen oder überspringen. Teilen sich viele Zeilen einen Wert (ein Status, eine Kategorie, ein Tag), muss Postgres mit einem Index nur auf dieser Spalte für eine einzige Seite alle Zeilen des ersten Werts lesen und sortieren. Nehmen Sie den Schlüssel in den Index auf:
+
+```ts
+indexes: [
+    // Absteigend: rückwärts gelesen laufen beide Spalten richtig.
+    { columns: ["status", "id"], reason: "sort by status, descending" },
+    // Aufsteigend: Der Schlüssel ist weiterhin absteigend.
+    { columns: ["status", { column: "id", direction: "desc" }], reason: "sort by status, ascending" },
+]
+```
+
+Bei 300.000 Zeilen mit vier Werten las die erste Seite mit 25 Zeilen 75.001 Zeilen (46 ms) mit einem Index auf der Spalte und 25 Zeilen (unter 0,1 ms) mit dem Schlüssel darin. Eine Spalte, deren Werte sich kaum wiederholen, etwa ein Erstellungszeitpunkt, braucht das nicht.
+
 Die Obergrenze liegt bei fünf Schlüsseln. Postgres erlaubt zweiunddreißig; ab vier sind die nachfolgenden Spalten bei jedem Schreibvorgang Ballast, und die Deklaration entspringt meist der Hoffnung, eine Abfrage durch bloßes Anhäufen schneller zu machen. Payload-Spalten, die nicht durchsucht werden, gehören in `include`, was nicht auf das Limit angerechnet wird.
 
 ### `where` ist strukturiert, kein SQL
@@ -152,7 +165,7 @@ Der Hash ist tragend. `CREATE INDEX IF NOT EXISTS` gleicht über den **Namen** a
 
 Zwei Konsequenzen, die erwähnenswert sind:
 
-- **Das Ändern einer Deklaration ist ein DROP und ein CREATE**, direkt ausgegeben – ohne `CONCURRENTLY` und mit einem Zeitfenster dazwischen, in dem kein Index existiert. Auf einer Entwicklungsdatenbank ist das in Ordnung; auf einer großen Produktivtabelle sollten Sie dies zu einem von Ihnen gewählten Zeitpunkt anwenden.
+- **Das Ändern einer Deklaration baut einen Index auf und löscht einen anderen.** `cora db push` baut zuerst den neuen mit `CONCURRENTLY` auf und löscht dann den alten. Ein `unique`-Index wird innerhalb der Push-Transaktion aufgebaut, und eine Migration aus `cora db generate` enthält beide Anweisungen ohne `CONCURRENTLY`, sodass Schreibvorgänge auf die Tabelle den Aufbau abwarten: Wenden Sie dies auf einer großen Produktivtabelle zu einem von Ihnen gewählten Zeitpunkt an.
 - Der Name ist [ein festgeschriebener abgeleiteter Name (frozen derived name)](/docs/architecture/schema-as-code). Er steht in `contracts/derived-names.txt` und kann sich über Releases hinweg nicht ändern.
 
 ## Wem ein Index gehört
@@ -231,6 +244,7 @@ Die Indizes sind neue Objekte auf Tabellen, die bereits Daten enthalten, und die
 
 - **Der Boot-Vorgang wartet nicht auf sie.** Auf einer Tabelle, die bereits existiert, lässt das Schema-Ensure die fehlenden Fremdschlüssel-Indizes beim Booten außen vor und baut sie nacheinander im Hintergrund auf, nachdem der Server bereits Anfragen bedient – mittels `CREATE INDEX CONCURRENTLY` auf einer eigenen Verbindung (das 30-Sekunden-`statement_timeout` des Pools gilt dafür nicht). Dies erfordert keine Sperren, auf die Lese- oder Schreibvorgänge warten müssten. Eine Tabelle, die von einer anderen Sitzung blockiert wird – der Build einer anderen Instanz, ein `ALTER TABLE` –, wird innerhalb des Sperr-Budgets des Boot-Vorgangs aufgegeben und beim nächsten Booten erneut versucht. Ein Index, der durch einen unterbrochenen Build als `INVALID` zurückgelassen wurde (ein Deployment, das den Prozess mitten im Build ersetzt hat, oder zwei Instanzen, die um denselben Namen konkurrieren), wird gelöscht und erneut gebaut. Jeder Index wird protokolliert, wenn er beginnt und abgeschlossen ist; ein Fehler ist eine Warnung, niemals ein Boot-Fehler. Eine Tabelle, die durch diesen Boot-Vorgang erstellt wird, erhält ihre Indizes zusammen mit der Tabelle, bevor irgendetwas darauf schreiben kann. Unter `CORABASE_PROVISION_ONLY` laufen die Builds, bevor der Prozess beendet wird, da danach nichts mehr da wäre, um sie auszuführen.
 - **`cora db push` baut sie auf, bevor es plant**, mit demselben Builder und zu denselben Bedingungen wie der Boot-Vorgang: `CREATE INDEX CONCURRENTLY`, nacheinander, sodass Lese- und Schreibvorgänge während der Ausführung fortgesetzt werden können (etwa 0,4 s bei 1 Mio. Zeilen und 6 s bei 10 Mio. Zeilen als einfacher Build auf einer Laptop-SSD, `maintenance_work_mem` 64 MB; ein nebenläufiger Build dauert länger, blockiert jedoch nichts). Atlas findet dann jeden Index an Ort und Stelle vor und plant nichts dafür. Ein Index, der nicht vorab gebaut werden konnte – weil eine Tabelle für das gesamte Sperr-Budget von einer anderen Sitzung gehalten wurde –, wird Atlas überlassen, das ihn innerhalb der Push-Transaktion aufbaut und somit Schreibvorgänge auf diese Tabelle für die Dauer des Builds blockiert; der Push gibt an, welche betroffen sind. Eine Fremdschlüsselspalte, die der Push selbst hinzufügt, erhält ihren Index von Atlas zusammen mit der Spalte, bevor irgendwelche Daten darin sind. `--dry-run` baut nichts: Es benennt die Indizes, die ein echter Push vorab bauen würde, und der ausgegebene Plan listet sie auf, da sie noch nicht existieren.
+  <span class="since-badge" data-since="0.44">Seit 0.44</span> Ein Index, den Sie für eine Tabelle mit vorhandenen Zeilen [deklarieren](#die-struktur), wird ebenso vorab aufgebaut, außer er ist `unique`: Diesen baut Atlas auf, damit doppelte Werte den gesamten Push rückgängig machen. Ein Index, den ein fehlgeschlagener Aufbau als `INVALID` hinterlassen hat, wird gelöscht und neu aufgebaut; `--dry-run` nennt ihn.
 
 ## Was abgelehnt wird und wann
 

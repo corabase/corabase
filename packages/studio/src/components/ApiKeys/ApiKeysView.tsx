@@ -43,6 +43,7 @@ import { groupKeyScopes, isPersonalKeysDisabled, readScopeListing, type ScopeGro
 import { everyTargetLabel, heldScopeLine, localizeScopes, planeHint, planeLabel, targetLabel, type Translate } from "./scope-words";
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { LoadFailureView } from "../load-failure-view";
+import { ListDetailPanels } from "../SidebarPanels";
 
 /* ═══════════════════════════════════════════════════════════════
    Helpers
@@ -274,10 +275,12 @@ function KeysPane({
                 header and the key's header start on the same line. */}
             <div className="flex flex-col h-full w-full overflow-hidden bg-surface-card">
                 {tabs}
-                <div className="flex flex-1 min-h-0 w-full overflow-hidden">
-                    {/* ── Key List ── */}
-                    <div className={cls("flex flex-col w-[320px] min-w-[260px] border-r h-full bg-surface-sheet", defaultBorderMixin)}>
-                        <div className={cls("flex items-center justify-between px-4 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
+                <ListDetailPanels
+                    listLabel={t("studio_tool_api_keys")}
+                    detailOpen={selectedKey !== undefined}
+                    onBack={() => setSelectedId(null)}
+                    list={<>
+                        <div className={cls("flex flex-wrap items-center justify-between px-4 min-h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                             <div className="flex items-center gap-2">
                                 <KeyRoundIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark"/>
                                 <Typography variant="subtitle2" className="font-semibold">{t("studio_tool_api_keys")}</Typography>
@@ -335,10 +338,8 @@ function KeysPane({
                                 </>
                             )}
                         </div>
-                    </div>
-
-                    {/* ── Detail Panel ── */}
-                    <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+                    </>}
+                    detail={<>
                         {!selectedKey ? (
                             <div className="flex items-center justify-center h-full">
                                 {!personalOff && (
@@ -353,8 +354,8 @@ function KeysPane({
                                 onRevoke={() => setConfirmRevoke(selectedKey)}
                             />
                         )}
-                    </div>
-                </div>
+                    </>}
+                />
             </div>
 
             {/* Revoke Confirmation Dialog */}
@@ -474,10 +475,12 @@ function KeyListItem({ apiKey, catalogue, selected, onClick }: {
     const { t } = useTranslation();
     const status = keyStatus(apiKey);
     return (
-        <div
+        <button
+            type="button"
+            aria-current={selected || undefined}
             onClick={onClick}
             className={cls(
-                "flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors duration-150",
+                "w-full text-left flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors duration-150",
                 selected
                     ? "bg-surface-active text-text-primary dark:text-text-primary-dark"
                     : "hover:bg-surface-hover"
@@ -499,7 +502,7 @@ function KeyListItem({ apiKey, catalogue, selected, onClick }: {
                     {scopeBrief(t, groupKeyScopes(apiKey.scopes, catalogue))}
                 </Typography>
             </div>
-        </div>
+        </button>
     );
 }
 
@@ -522,7 +525,7 @@ function KeyDetail({ apiKey, catalogue, revoking, onRevoke }: {
     return (
         <>
             {/* Header */}
-            <div className={cls("flex items-center justify-between px-5 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
+            <div className={cls("flex items-center justify-between px-5 min-h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                 <div className="flex items-center gap-2.5 min-w-0">
                     <KeyRoundIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
                     <div className="flex items-center gap-2 min-w-0">
@@ -739,7 +742,12 @@ function SecretDisplayDialog({ keyWithSecret, catalogue, onClose }: {
     };
 
     return (
-        <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} maxWidth="md">
+        // The key is shown this once, so Escape does not close it: "Done" does.
+        <Dialog
+            open
+            onOpenChange={(open) => { if (!open) onClose(); }}
+            onEscapeKeyDown={(event) => event.preventDefault()}
+            maxWidth="md">
             <DialogTitle>
                 <div className="flex items-center gap-2">
                     <CheckCircleIcon size={iconSize.small} className="text-emerald-500"/>

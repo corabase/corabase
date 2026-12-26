@@ -1,5 +1,5 @@
 ---
-sourceHash: 62206980f1ebf41f
+sourceHash: a8864fc9a6ab4dec
 slug: es/docs/upgrading/0-39-to-0-40
 title: Actualizar de 0.39 a 0.40
 sidebar_label: 0.39 → 0.40
@@ -51,13 +51,18 @@ nada— e imprime el SQL de abajo.
 
 **Qué hacer:**
 
-- **La mayoría de los proyectos: nada.** Una conexión que puede crear roles (la base de datos
-  generada por el scaffold, un superusuario, un rol con `CREATEROLE`) obtiene los roles nuevos
-  en el primer arranque. En Corabase Cloud, el plano de control los crea antes de que tu
-  proyecto reciba el runtime 0.40.
-- **Una base de datos autoalojada cuyo rol de conexión no puede crear roles:** pide a un
-  administrador que ejecute esto primero (sustituye `your_app_role` por el rol de tu cadena de
-  conexión) y después despliega:
+- **En Corabase Cloud, y para `cora dev` con su propia base de datos: nada.** El plano de
+  control crea los roles antes de que tu proyecto reciba el runtime 0.40, y la base de datos
+  de desarrollo los crea ella misma. Lo mismo vale para una conexión que puede crear roles:
+  un superusuario o un rol con `CREATEROLE`.
+- **Con el `docker-compose.yml` de un scaffold, y con cualquier otra base de datos cuyo rol de
+  conexión no puede crear roles: créalos antes.** El rol de aplicación del scaffold
+  (`rebase_app`) se crea con `NOCREATEROLE` a propósito, así que es el caso habitual cuando lo
+  alojas tú. Ejecuta esto como administrador de la base de datos, con `your_app_role`
+  sustituido por el rol de tu cadena de conexión, y después despliega. En el archivo compose
+  del scaffold el administrador es `postgres`, accesible desde dentro del contenedor:
+  `docker compose exec -T db psql -U postgres -d rebase < roles.sql`. La versión en marcha no
+  nota los roles nuevos:
 
   ```sql
   DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cora_user') THEN CREATE ROLE cora_user NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT; END IF; END $$;
@@ -78,6 +83,10 @@ nada— e imprime el SQL de abajo.
   Las opciones `WITH SET` / `WITH INHERIT` son sintaxis de PostgreSQL 16; antes de la 16
   escribe `GRANT cora_user TO your_app_role;` y omite los roles de administración. O conserva
   por ahora el rol de solicitud antiguo: `CORABASE_RLS_REQUEST_ROLE=rebase_user`.
+- **Si el log o el push dice que tu esquema `rebase` es de otra aplicación:** no contiene ninguna de
+  las tablas o funciones que Corabase creó allí, así que no se toca. Si es tuyo, ejecuta
+  `ALTER SCHEMA rebase RENAME TO cora;` y haz push de nuevo. Si ya existe un `cora` nuevo sin
+  usuarios, renombra antes ese: `ALTER SCHEMA cora RENAME TO cora_unused;`.
 - **Con `CORABASE_PROVISION=false`:** el proceso rechaza una base de datos que aún tiene que
   mudarse. Ejecuta una vez `cora db push` (o `cora db schema-rename`) contra ella.
 - **En tu código, cuando te convenga:** `schema: "rebase"` en una tabla —la tabla de usuarios
@@ -104,12 +113,25 @@ Los procesos de la 0.39 que siguen sirviendo mientras la 0.40 toma el relevo sig
 funcionando. Nombran `rebase.users` y las demás tablas, que ahora son vistas sobre `cora`;
 cambian a `rebase_user`, que conserva sus permisos; y desde PostgreSQL 16 sus solicitudes de
 administración pasan las políticas nuevas, porque `rebase_admin` y `rebase_admin_request`
-heredan de `cora_admin` y `cora_admin_request`. Lo que la 0.39 no puede hacer es **arrancar**:
-lee el sello de autenticación a través de `rebase.schema_meta`, encuentra 3 y se niega antes de
-crear nada.
+heredan de `cora_admin` y `cora_admin_request`.
+
+Dos cosas sí cambian para ellos, y las dos te cuestan capacidad si no las prevés:
+
+- **`/health` responde 503** en cada instancia en marcha de la 0.39 o anterior, hasta un
+  minuto después de que la base de datos se haya mudado, aunque siga sirviendo. Un balanceador
+  que comprueba `/health` las retira todas. Apunta la comprobación de las instancias antiguas a `/livez`
+  antes de la mudanza.
+- **No pueden arrancar.** Un proceso antiguo que se reinicia sobre la base de datos mudada se
+  niega a arrancar, así que detén el autoescalado y los reinicios programados hasta que las
+  instancias nuevas estén en marcha.
+
+[El orden que mantiene algo sirviendo](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production)
+tiene todos los pasos y los errores que imprime un proceso antiguo.
 
 Los roles pertenecen a todo el servidor, así que nada borra ni cambia los roles `rebase_*`: una
 preview u otra base de datos del mismo servidor puede seguir ejecutando la 0.39.
+
+<a id="rolling-back"></a>
 
 ### Volver atrás
 
@@ -124,6 +146,12 @@ dependa de uno de sus envoltorios lo detiene, y el error la nombra—, renombra 
 a `rebase`, baja el sello de autenticación a 2 y restaura los roles de solicitud que registró la
 0.39. Una sola transacción: una negativa no cambia nada. La 0.39 recompila entonces sus
 políticas al arrancar.
+Con el aprovisionamiento desactivado ningún arranque las escribe: ejecuta `db push` con la CLI
+de la versión antigua después de revertir, o los administradores verán menos de lo que deben
+hasta que lo hagas.
+
+En tu propia máquina también tiene que volver la carpeta de datos, o la versión antigua arranca
+con una base de datos vacía: [Revertir una versión](/docs/upgrading/#rolling-back-a-release).
 
 Una función propia cuyo cuerpo nombra `cora.` deja de funcionar tras volver atrás: un cuerpo es
 texto y nada lo renombra. Escribe esos cuerpos sin calificar, con

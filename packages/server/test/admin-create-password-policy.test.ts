@@ -146,6 +146,16 @@ describe("an administrator creating a user with a chosen password", () => {
             expect(saved).toHaveLength(0);
         });
 
+        it("refuses an email that is no address, and creates nobody", async () => {
+            const { post, created, saved } = harness();
+            const res = await post("admin-1", path, wrap({ email: "not-an-email", password: "Str0ng-Passw0rd" }));
+
+            expect(res.status).toBe(400);
+            expect((await errorOf(res)).message).toContain("Not an email address");
+            expect(created).toHaveLength(0);
+            expect(saved).toHaveLength(0);
+        });
+
         it("accepts a password the policy accepts", async () => {
             const { post } = harness();
             const res = await post("admin-1", path, wrap({ email: "new@example.com", password: STRONG }));

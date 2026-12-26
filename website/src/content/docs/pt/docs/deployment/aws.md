@@ -1,5 +1,5 @@
 ---
-sourceHash: 747b2d1892e8c6ce
+sourceHash: cd26d04e5091ff0a
 title: Implantando o Corabase na AWS
 description: Faça o deploy da sua instância do Corabase de forma segura na Amazon Web Services utilizando RDS e AWS App Runner com um forte foco europeu.
 sidebar_label: AWS
@@ -91,7 +91,7 @@ Portanto, uma operação ainda exige a CLI, executada a partir de uma cópia loc
 cora db push
 ```
 
-Qualquer alteração que não seja estritamente aditiva — uma coluna renomeada, um tipo restringido ou um campo removido.
+Qualquer alteração que não seja estritamente aditiva — um tipo restringido ou um campo removido. Uma coluna renomeada seria removida e adicionada de novo, sem os dados dela: [como renomear](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Se a instância for privada, execute o comando a partir de um ambiente de CI ou de um bastion host dentro da mesma VPC. A imagem de runtime não inclui a CLI, de modo que este comando nunca é executado dentro do contêiner do App Runner. Para migrações versionadas, versione os arquivos de migração com `cora db generate` e execute `cora db migrate` como uma etapa do processo de release.
 

@@ -130,6 +130,48 @@ describe("a relation picker still reading the records it holds", () => {
     });
 });
 
+describe("a relation picker of one record, whose value changes before it is read", () => {
+
+    const one: Relation = { kind: "belongsTo", target: () => companies };
+    const reading = () => screen.queryAllByText("Loading...").length > 0;
+    let hold: (id: string) => void = () => undefined;
+    function Field() {
+        const [value, setValue] = useState<RowRelation>(new RowRelation("1", "companies"));
+        hold = id => setValue(new RowRelation(id, "companies"));
+        return <RelationSelector relation={one} value={value} onValueChange={next => {
+            if (next && !Array.isArray(next)) setValue(next);
+        }}/>;
+    }
+
+    it("shows a record picked meanwhile, not a spinner", async () => {
+        list.items = [option("3")];
+        render(<Field/>);
+        expect(reading()).toBe(true);
+        openList();
+        // A single picker lists its records as previews, not by label.
+        const listed = document.querySelector("[cmdk-item]");
+        if (!listed) throw new Error("the list holds no record");
+        await act(async () => { fireEvent.click(listed); });
+        expect(reading()).toBe(false);
+        expect(shown()).toEqual(["3"]);
+
+        await act(async () => answer());
+        expect(shown()).toEqual(["3"]);
+    });
+
+    it("shows the record it had, when the change is undone meanwhile", async () => {
+        render(<Field/>);
+        await act(async () => answer());
+        expect(shown()).toEqual(["1"]);
+
+        await act(async () => hold("2"));
+        expect(reading()).toBe(true);
+        await act(async () => hold("1"));
+        expect(reading()).toBe(false);
+        expect(shown()).toEqual(["1"]);
+    });
+});
+
 describe("a relation picker whose list failed to load", () => {
 
     it("says so, instead of calling the collection empty", () => {

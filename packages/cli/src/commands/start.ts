@@ -17,10 +17,13 @@ import { invokedCorabaseCommand } from "../utils/invoked-command";
 import { parseCommandArgs, wantsHelp } from "../utils/args";
 import { detectPackageManager, getPMCommands, type PMCommands } from "../utils/package-manager";
 import { DEFAULT_BUNDLE_DIR } from "../bundle";
+import { findBackendApp, loadManifest } from "../manifest";
 import type { CorabaseBundleStatic } from "@corabase/types";
 import type { DevDatabase } from "../dev-db/resolve";
 import type { DaemonState } from "../dev-db/state";
 import { MANAGED_POOL_MAX } from "../dev-db/constraints";
+import { databaseUrlRefusal } from "../utils/database-url";
+import { Refusal } from "../utils/refusal";
 import { withLegacyEnvNames } from "../utils/legacy-env";
 
 import { ExitCode } from "../cli-contract";
@@ -202,6 +205,49 @@ export function managedDatabaseRuntimeEnv(
     return { CORABASE_DB_POOL_MAX: String(MANAGED_POOL_MAX) };
 }
 
+/** Whether the project runs its own server (`runtime: "custom"`, what `cora eject` writes). */
+function runsOwnServer(projectRoot: string): boolean {
+    try {
+        return findBackendApp(loadManifest(projectRoot).manifest)?.app.runtime === "custom";
+    } catch {
+        // A manifest `cora build` refuses. A bundle built before it broke still runs.
+        return false;
+    }
+}
+
+/** The backend workspace's own `start` script, if it has one. */
+function backendStartScript(projectRoot: string): string | undefined {
+    try {
+        const manifest: { scripts?: { start?: unknown } } = JSON.parse(
+            fs.readFileSync(path.join(projectRoot, "backend", "package.json"), "utf8")
+        );
+        return typeof manifest.scripts?.start === "string" ? manifest.scripts.start : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * What stops the backend's own `start` script from running, or `null`: there is
+ * none (a managed backend has no server of its own), or the file it names has
+ * not been built. The package manager says "Missing script" to the first and
+ * Node "Cannot find module" to the second.
+ */
+function unbuiltBackend(projectRoot: string, script: string | undefined, pm: PMCommands): string[] | null {
+    if (script === undefined) {
+        return [
+            chalk.red(`✗ There is nothing to run yet: no ${DEFAULT_BUNDLE_DIR}/, and backend/package.json has no "start" script.`),
+            `  Build first: ${chalk.cyan(pm.exec("cora", ["build"]).join(" "))}`
+        ];
+    }
+    const entry = /^node (?:\S+ )*?(\S+\.[cm]?js)\b/.exec(script)?.[1];
+    if (!entry || fs.existsSync(path.resolve(projectRoot, "backend", entry))) return null;
+    return [
+        chalk.red(`✗ The backend is not built: backend/${path.posix.normalize(entry)} does not exist.`),
+        `  Build first: ${chalk.cyan(pm.runWorkspace("backend", "build").join(" "))}`
+    ];
+}
+
 function readBundleStatic(bundleDir: string): CorabaseBundleStatic[] {
     try {
         const manifest = JSON.parse(fs.readFileSync(path.join(bundleDir, "manifest.json"), "utf8")) as { entry?: { static?: CorabaseBundleStatic[] } };
@@ -215,6 +261,13 @@ function printNonProductionWarning(projectRoot: string): void {
     const warning = nonProductionWarning(startNodeEnv(projectRoot));
     if (!warning) return;
     console.log(warning.join("\n") + "\n");
+}
+
+/** Stop on a DATABASE_URL that is no Postgres URL, saying whether the shell or `.env` set it. */
+function refuseMalformedDatabaseUrl(fromShell: string | undefined): void {
+    const url = process.env.DATABASE_URL?.trim();
+    const refusal = url ? databaseUrlRefusal(url, fromShell?.trim() ? "environment" : "env-file") : null;
+    if (refusal) throw new Refusal(refusal);
 }
 
 export async function startCommand(rawArgs: string[] = []): Promise<void> {
@@ -235,6 +288,7 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
         maxPositionals: 0
     });
 
+    const shellDatabaseUrl = process.env.DATABASE_URL;
     const detectedRoot = findProjectRoot();
     const zeroCodeFlag = Boolean(args["--zero-code"]);
 
@@ -253,6 +307,7 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
             console.error(chalk.gray("  Set DATABASE_URL in the environment or .env, or run `cora dev` to start a local managed PostgreSQL."));
             process.exit(ExitCode.Failure);
         }
+        refuseMalformedDatabaseUrl(shellDatabaseUrl);
         console.log(`${chalk.bold("Corabase")} — starting in zero-code BaaS mode (no project bundle)\n`);
         try {
             const { runFromBundle } = await import("@corabase/server");
@@ -279,8 +334,21 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
     // Before either path, and before the runtime's own boot logs bury it.
     printNonProductionWarning(projectRoot);
 
-    if (args["--workspace"] || !hasBundle) {
-        if (!args["--workspace"] && !hasBundle) {
+    // An ejected project's server is its own. A bundle beside it is from before
+    // the eject, so it runs only when it is named.
+    const ownServer = !args["--bundle"] && runsOwnServer(projectRoot);
+
+    if (args["--workspace"] || !hasBundle || ownServer) {
+        const unbuilt = unbuiltBackend(projectRoot, backendStartScript(projectRoot), getPMCommands(detectPackageManager(projectRoot)));
+        if (unbuilt) {
+            for (const line of unbuilt) console.error(line);
+            process.exit(ExitCode.Failure);
+        }
+        if (ownServer && hasBundle) {
+            console.log(chalk.dim(
+                `This project runs its own server (runtime: "custom"), so ${path.relative(projectRoot, bundleDir)}/ is not used.\n`
+            ));
+        } else if (!args["--workspace"] && !hasBundle) {
             console.log(chalk.dim(
                 `No bundle at ${path.relative(projectRoot, bundleDir)}/ — ` +
                 "starting the backend workspace instead.\n"
@@ -301,6 +369,8 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
         const dotenv = await import("dotenv");
         dotenv.config({ path: envFile, quiet: true });
     }
+
+    refuseMalformedDatabaseUrl(shellDatabaseUrl);
 
     // Before the runtime, which would refuse with a message written for a
     // deployment. See `missingDatabaseUrl`.

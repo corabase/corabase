@@ -1,5 +1,5 @@
 ---
-sourceHash: 1b81667703774b15
+sourceHash: e7c1e419f965650f
 title: Champs de téléversement de fichiers
 sidebar_label: Téléversements de fichiers
 description: "Comment le CMS affiche une colonne col.storage() sous la forme d'un champ de téléversement : les règles appliquées par le serveur à la colonne, les fonctions spécifiques au navigateur ajoutées par customizeTable, les champs pour fichier unique et fichiers multiples, et le cycle de vie des fichiers stockés."
@@ -99,16 +99,10 @@ de vider le champ.
 
 ## Ce que le serveur vérifie
 
-`accept` et `maxBytes` sont appliqués par le serveur en fonction de **l'emplacement de destination
-du fichier**. Le `path` d'une colonne correspond à l'endroit où vont ses fichiers, et c'est donc
-également là que ses limites s'appliquent : tout téléversement dont la clé est un fichier situé
-directement sous ce chemin doit les respecter, qu'il provienne du CMS, de `client.storage.putObject`,
-d'un téléversement avec reprise, du navigateur de stockage de Studio ou de `curl`, qu'il nomme
-la colonne ou non, sur le bucket propre à la colonne. Les espaces réservés correspondent à ce
-que le CMS remplirait : `{id}`, `{rand}`, `{file}` et autres représentent un segment de chemin,
-`{path}` un nombre quelconque. Le chemin d'une colonne avec `public: true` se trouve sous `public/`.
+`accept` et `maxBytes` sont appliqués par le serveur en fonction de **l'emplacement de destination du fichier**. Le `path` d'une colonne correspond à l'endroit où vont ses fichiers, et c'est donc également là que ses limites s'appliquent : tout téléversement dont la clé est un fichier situé directement sous ce chemin doit les respecter, qu'il provienne du CMS, de `client.storage.putObject`, d'un téléversement avec reprise, du navigateur de stockage de Studio ou de `curl`, qu'il nomme la colonne ou non, sur le bucket propre à la colonne. Les espaces réservés correspondent à ce que le CMS remplirait : `{id}`, `{rand}`, `{file}` et autres représentent un segment de chemin, `{path}` un nombre quelconque, et `{propertyKey}` la clé de la colonne elle-même. Le chemin d'une colonne avec `public: true` se trouve sous `public/`.
 
-- Plusieurs colonnes partageant un même chemin : un fichier accepté par l'une d'elles est accepté.
+- Plusieurs colonnes partageant un même chemin : un fichier accepté par l'une d'elles est accepté. Une colonne sans limites accepte tout fichier dans son chemin, sauf si le chemin d'une autre colonne nomme ce dossier plus précisément.
+- Quand une clé correspond à deux chemins, c'est celui qui en écrit la plus grande partie qui décide.
 - Un téléversement qui spécifie également sa colonne, comme le font les téléversements du CMS, est
   également soumis aux règles de cette colonne. Spécifier une colonne plus permissive ne débloque
   pas le chemin d'une colonne plus stricte.

@@ -368,7 +368,7 @@ describe("applying the plan", () => {
         const plan = await ensureTables(client, compileSet([posts]));
 
         expect(plan.actions.length).toBeGreaterThan(0);
-        expect(executed.some(s => s.includes("information_schema.columns"))).toBe(true);
+        expect(executed.some(s => s.includes("AS udt_name"))).toBe(true);
         expect(executed.some(s => s.includes("CREATE TABLE IF NOT EXISTS"))).toBe(true);
     });
 
@@ -386,7 +386,7 @@ describe("applying the plan", () => {
     it("does nothing when the database is already current", async () => {
         const client: Queryable = {
             async query<T>(sql: string): Promise<{ rows: T[] }> {
-                if (sql.includes("information_schema.columns")) {
+                if (sql.includes("AS udt_name")) {
                     return {
                         rows: ["id", "title", "views", "status"].map(c => ({
                             table_schema: "public",
@@ -424,7 +424,7 @@ describe("applying the plan", () => {
         // was rejected by a type that had never heard of it.
         const client: Queryable = {
             async query<T>(sql: string): Promise<{ rows: T[] }> {
-                if (sql.includes("information_schema.columns")) {
+                if (sql.includes("AS udt_name")) {
                     return {
                         rows: ["id", "title", "views", "status"].map(c => ({
                             table_schema: "public",
@@ -744,7 +744,7 @@ describe("a connection that turns out to be inside a transaction", () => {
         const client: Queryable = {
             async query<T>(sql: string): Promise<{ rows: T[] }> {
                 executed.push(sql);
-                if (sql.includes("information_schema.columns")) {
+                if (sql.includes("AS udt_name")) {
                     const rows = [...live().tables.get("public.posts")!].map(c => ({
                         table_schema: "public",
                         table_name: "posts",

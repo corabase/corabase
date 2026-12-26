@@ -43,9 +43,10 @@ import {
     Tooltip,
     Typography,
     VirtualTable,
-    VirtualTableColumn,
-    XIcon
+    VirtualTableColumn
 } from "@corabase/ui";
+import { ClosableTab } from "../ClosableTab";
+import { SidebarPanels } from "../SidebarPanels";
 
 import { useApiBase, useApiConfig, useCorabaseContext, useSnackbarController, ConfirmationDialog, ErrorView, useTranslation } from "@corabase/app";
 import { isArrayValue, isRecordValue, readStoredJson, readStoredString, writeStoredJson, writeStoredString } from "@corabase/utils";
@@ -56,9 +57,12 @@ import { buildExplainAnalyzeScript, buildExplainSql, formatSql, keepLatestColumn
 import { ExplainVisualizer } from "./ExplainVisualizer";
 import { SqlParamsPanel } from "./SqlParamsPanel";
 import { ResultChart } from "./ResultChart";
+import { SqlBlock } from "../TableEditor/SqlBlock";
 import { useSqlSnippets, type SqlSnippetRemote } from "./useSqlSnippets";
 import { explainResultOfRows } from "../../utils/explain_plan";
+import { describeSqlError } from "../../utils/sql_error";
 import { missingSqlParameters, sqlParameterNames, substituteSqlParameters, type SqlParameterValue } from "../../utils/sql_params";
+import { useLatestCallback } from "../../utils/use_latest_callback";
 
 import type { SQLEditorColumnInfo, TableInfo } from "./sql_editor_types";
 import type { SqlScriptNotice, SqlScriptResult } from "@corabase/types";
@@ -66,6 +70,7 @@ import type { SqlScriptNotice, SqlScriptResult } from "@corabase/types";
 export type { SQLEditorColumnInfo, TableInfo };
 
 const QueryLoadingView = () => {
+    const { t } = useTranslation();
     const [elapsed, setElapsed] = useState(0);
 
     useEffect(() => {
@@ -102,15 +107,20 @@ const QueryLoadingView = () => {
             <div className="text-center">
                 <CircularProgress size="medium"/>
                 <Typography variant="body2" className="mt-4 text-text-secondary dark:text-text-secondary-dark font-mono tracking-tight animate-pulse">
-                    EXECUTING QUERY...
+                    {t("studio_sql_executing_query")}
                 </Typography>
                 <div className="mt-2 text-xs font-mono text-text-disabled dark:text-text-disabled-dark">
-                    {(elapsed / 1000).toFixed(1)}s elapsed
+                    {t("studio_sql_elapsed", { seconds: (elapsed / 1000).toFixed(1) })}
                 </div>
             </div>
         </div>
     );
 };
+
+/** The SQL a new tab opens with. */
+const STARTER_SQL = "SELECT * FROM ";
+/** The most rows a plain SELECT returns while "Limit 1000" is on. */
+const AUTO_LIMIT = 1000;
 
 const STORAGE_KEY_TABS = "corabase_sql_tabs";
 const STORAGE_KEY_ACTIVE_TAB = "corabase_sql_active_tab";
@@ -178,6 +188,7 @@ const noRun = () => ({
     results: null,
     loading: false,
     error: null,
+    cancelled: false,
     execTime: null,
     lastExecutedSql: null,
     lastExecutedConnection: null,
@@ -185,6 +196,7 @@ const noRun = () => ({
     lastProvenance: null,
     notices: [],
     truncatedFrom: null,
+    autoLimited: false,
     resultSets: null,
     activeResultIndex: 0,
     planAnalyzed: false,
@@ -263,6 +275,8 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
         results: Record<string, unknown>[] | null,
         loading: boolean,
         error: string | null,
+        /** The last run was stopped by the person, which is not a failure of it. */
+        cancelled: boolean,
         execTime: number | null,
         lastExecutedSql: string | null,
         /**
@@ -294,6 +308,8 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
          * the rows on screen are all of them.
          */
         truncatedFrom: number | null,
+        /** The rows on screen stop where "Limit 1000" stopped them: there may be more. */
+        autoLimited: boolean,
         /**
          * Every statement's result, when the last run returned more than one;
          * the fields above are then the one at {@link activeResultIndex}.
@@ -323,8 +339,8 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
         if (restored.length > 0) return restored;
         return [{
             id: "1",
-            name: "Query 1",
-            sql: "SELECT * FROM ",
+            name: t("studio_sql_tab_name", { number: 1 }),
+            sql: STARTER_SQL,
             database: readStoredString(`corabase_sql_selected_db_${projectPrefixSync}`) || undefined,
             role: readStoredString(`corabase_sql_selected_role_${projectPrefixSync}`) || undefined,
             ...noRun()
@@ -340,11 +356,13 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
 
     const activeTab = tabs.find(t => t.id === activeTabId) || tabs[0];
 
-    // Helper to update active tab state
-    const updateActiveTab = useCallback((update: Partial<typeof activeTab>) => {
+    // Helper to update active tab state. Not memoised, as nothing below that
+    // reads the tab is: a memoised function keeps the render it was made in,
+    // with that render's rows — see `useLatestCallback`.
+    const updateActiveTab = (update: Partial<typeof activeTab>) => {
         setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t,
 ...update } : t));
-    }, [activeTabId]);
+    };
 
     const sql = activeTab.sql;
     const results = activeTab.results;
@@ -359,6 +377,7 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
     const resultSql = activeTab.lastExecutedSql ?? "";
 
     const setSql = (newSql: string) => updateActiveTab({ sql: newSql });
+    const [sidebarOpen, setSidebarOpen] = useState(false);
     const setResults = (newResults: Record<string, unknown>[] | null) => updateActiveTab({ results: newResults });
     const setLoading = (newLoading: boolean) => updateActiveTab({ loading: newLoading });
     const setError = (newError: string | null) => updateActiveTab({ error: newError });
@@ -465,28 +484,38 @@ database: db } : t));
 role } : t));
     };
 
-    const handleTabChange = useCallback((newTabId: string) => {
-        setActiveTabId(newTabId);
-        const newTab = tabs.find(t => t.id === newTabId);
-        if (newTab) {
-            if (newTab.database && newTab.database !== selectedDatabase) {
-                setSelectedDatabase(newTab.database);
-                writeStoredString(`corabase_sql_selected_db_${projectPrefix}`, newTab.database);
-                schemaFetchedRef.current = false;
-            } else if (!newTab.database && selectedDatabase) {
-                setTabs(prev => prev.map(t => t.id === newTabId ? { ...t,
-database: selectedDatabase } : t));
-            }
+    /** The connection selected now, for a callback made in an earlier render (a closed tab's Undo). */
+    const selectionRef = useRef({ database: selectedDatabase, role: selectedRole });
+    selectionRef.current = { database: selectedDatabase, role: selectedRole };
 
-            if (newTab.role && newTab.role !== selectedRole) {
-                setSelectedRole(newTab.role);
-                writeStoredString(`corabase_sql_selected_role_${projectPrefix}`, newTab.role);
-            } else if (!newTab.role && selectedRole) {
-                setTabs(prev => prev.map(t => t.id === newTabId ? { ...t,
-role: selectedRole } : t));
-            }
+    /**
+     * Put `tab` in front, on its own database and role: what is selected is
+     * what the editor runs on, so a tab left on another tab's connection runs
+     * its query there.
+     */
+    const showTab = useCallback((tab: Pick<StoredTab, "id" | "database" | "role">) => {
+        const { database, role } = selectionRef.current;
+        setActiveTabId(tab.id);
+        if (tab.database && tab.database !== database) {
+            setSelectedDatabase(tab.database);
+            writeStoredString(`corabase_sql_selected_db_${projectPrefix}`, tab.database);
+            schemaFetchedRef.current = false;
+        } else if (!tab.database && database) {
+            setTabs(prev => prev.map(t => t.id === tab.id ? { ...t, database } : t));
         }
-    }, [tabs, selectedDatabase, selectedRole, projectPrefix]);
+
+        if (tab.role && tab.role !== role) {
+            setSelectedRole(tab.role);
+            writeStoredString(`corabase_sql_selected_role_${projectPrefix}`, tab.role);
+        } else if (!tab.role && role) {
+            setTabs(prev => prev.map(t => t.id === tab.id ? { ...t, role } : t));
+        }
+    }, [projectPrefix]);
+
+    const handleTabChange = useCallback((newTabId: string) => {
+        const newTab = tabs.find(t => t.id === newTabId);
+        if (newTab) showTab(newTab);
+    }, [tabs, showTab]);
 
     /**
      * The latest schema read asked for. Only its answer is shown: a read of
@@ -572,8 +601,8 @@ role: selectedRole } : t));
     }, [fetchSchema, isLoadingConfig, selectedDatabase]);
 
     const [autoLimit, setAutoLimit] = useState(true);
-    const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
-    const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+    /** A destructive run waiting for its answer: the statement, and the run of it. */
+    const [pendingRun, setPendingRun] = useState<{ statement: string, run: () => void } | null>(null);
 
     // Inline editing state
     /**
@@ -789,19 +818,16 @@ role: connection.role });
         setFavorite(snippet.id, !snippet.isFavorite).catch(reportSnippetFailure);
     };
 
-    const handleAddTab = useCallback((initialSql = "SELECT * FROM ") => {
+    const handleAddTab = useLatestCallback((initialSql: string = STARTER_SQL) => {
         const newId = Math.random().toString(36).substring(2, 9);
 
         // Find the next available query number
-        let maxNumber = 0;
+        let number = 1;
         tabs.forEach(tab => {
-            const match = tab.name.match(/^Query (\d+)$/);
-            if (match) {
-                const num = parseInt(match[1], 10);
-                if (num > maxNumber) maxNumber = num;
-            }
+            const written = Number(/\d+/.exec(tab.name)?.[0]);
+            if (written >= number && tab.name === t("studio_sql_tab_name", { number: written })) number = written + 1;
         });
-        const name = `Query ${maxNumber + 1}`;
+        const name = t("studio_sql_tab_name", { number });
         setTabs(prev => [...prev, {
             id: newId,
             name,
@@ -811,7 +837,28 @@ role: connection.role });
             ...noRun()
         }]);
         setActiveTabId(newId);
-    }, [tabs, selectedDatabase, selectedRole]);
+    });
+
+    /**
+     * SQL picked in the sidebar: a table's statement, a snippet, a query of
+     * the history. It fills the tab when nothing in it would be lost — the
+     * starter text, or a text that is still in the sidebar or was itself
+     * picked there — and opens beside it otherwise.
+     */
+    const pickedRef = useRef(new Set<string>([STARTER_SQL.trim(), ""]));
+    const isRecoverable = (text: string) => {
+        const held = text.trim();
+        return pickedRef.current.has(held)
+            || history.some(entry => entry.trim() === held)
+            || snippets.some(snippet => snippet.sql.trim() === held);
+    };
+    const pickSql = (newSql: string) => {
+        const recoverable = isRecoverable(currentEditorText());
+        pickedRef.current.add(newSql.trim());
+        if (recoverable) setSql(newSql);
+        else handleAddTab(newSql);
+        setSidebarOpen(false);
+    };
 
     // SQL another view sent: a tab of its own, then out of the URL. Once per
     // draft — the effect runs twice in development, and a draft read twice
@@ -828,19 +875,35 @@ role: connection.role });
         onDraftConsumed?.();
     }, [incomingDraft, onDraftConsumed, handleAddTab]);
 
-    const handleCloseTab = (id: string, e: React.MouseEvent) => {
-        e.stopPropagation();
+    const handleCloseTab = (id: string) => {
         if (tabs.length === 1) return;
 
-        const tabIndex = tabs.findIndex(t => t.id === id);
-        const newTabs = tabs.filter(t => t.id !== id);
+        const tabIndex = tabs.findIndex(tab => tab.id === id);
+        const newTabs = tabs.filter(tab => tab.id !== id);
+        const closed = { ...tabs[tabIndex], sql: id === activeTabId ? currentEditorText() : tabs[tabIndex].sql };
         setTabs(newTabs);
+        // Text written here and kept nowhere else can be brought back.
+        if (!isRecoverable(closed.sql)) {
+            snackbarController.open({
+                type: "info",
+                message: t("studio_tab_closed", { name: closed.name }),
+                action: {
+                    label: t("undo"),
+                    onClick: () => {
+                        // Its run may have ended meanwhile, with no tab to say so to.
+                        const ended = closed.loading && !tabsRunningRef.current.has(closed.id);
+                        setTabs(prev => [...prev.slice(0, tabIndex), ended ? { ...closed, loading: false } : closed, ...prev.slice(tabIndex)]);
+                        showTab(closed);
+                    }
+                }
+            });
+        }
 
         if (activeTabId === id) {
             // Find a new active tab: the one at the same index, or the last one if we closed the last
             const nextIndex = Math.min(tabIndex, newTabs.length - 1);
             if (newTabs[nextIndex]) {
-                setActiveTabId(newTabs[nextIndex].id);
+                showTab(newTabs[nextIndex]);
             }
         }
     };
@@ -862,10 +925,7 @@ role: connection.role });
      * Run, an Explain or a Format right after a paste acted on the text from
      * before it. The tab's text stands in only until the editor has mounted.
      */
-    const currentEditorText = useCallback(
-        () => editorHandle.current?.getValue() ?? activeTab.sql,
-        [activeTab.sql]
-    );
+    const currentEditorText = () => editorHandle.current?.getValue() ?? activeTab.sql;
 
     const handlePrettify = () => {
         setSql(formatSql(currentEditorText()));
@@ -913,7 +973,7 @@ role: connection.role });
      * no value.
      */
     const paramValues = activeTab.paramValues;
-    const withParameters = useCallback((text: string): string | null => {
+    const withParameters = (text: string): string | null => {
         const missing = missingSqlParameters(text, paramValues);
         setMissingParams(missing);
         if (missing.length > 0) {
@@ -924,7 +984,7 @@ role: connection.role });
             return null;
         }
         return substituteSqlParameters(text, paramValues);
-    }, [paramValues, updateActiveTab, t]);
+    };
 
     const handleExplain = async (analyze = false) => {
         // The selected statement when there is one, as Cmd+Enter runs it.
@@ -945,6 +1005,7 @@ error: t("studio_sql_explain_single_statement") });
     const planStarted = {
         loading: true,
         error: null,
+        cancelled: false,
         results: null,
         lastExecutedSql: null,
         lastExecutedConnection: null,
@@ -952,6 +1013,7 @@ error: t("studio_sql_explain_single_statement") });
         lastProvenance: null,
         notices: [],
         truncatedFrom: null,
+        autoLimited: false,
         resultSets: null,
         activeResultIndex: 0
     };
@@ -1004,7 +1066,7 @@ execTime: Math.round(performance.now() - start) });
             });
         } catch (e: unknown) {
             const message = e instanceof Error ? e.message : String(e);
-            updateActiveTab({ error: abort.signal.aborted ? t("studio_sql_run_cancelled") : message || t("studio_sql_error_explaining") });
+            updateActiveTab(abort.signal.aborted ? { cancelled: true } : { error: message || t("studio_sql_error_explaining") });
         } finally {
             if (runAbortRef.current.get(tabId) === abort) {
                 runAbortRef.current.delete(tabId);
@@ -1016,16 +1078,20 @@ execTime: Math.round(performance.now() - start) });
 
     /**
      * Run `statement` — exactly the text the person ran, the selection or the
-     * whole of `buffer` — and keep `buffer` in the history.
+     * whole of `buffer`, `typed` with its placeholders filled in — and keep
+     * `buffer` in the history.
      */
-    const executeRun = useCallback((statement: string, buffer: string) => runOnce(activeTab.id, async () => {
-        const sqlToRun = (autoLimit ? withAutoLimit(statement, 1000) : null) ?? statement;
+    const executeRun = (statement: string, buffer: string, typed: string) => runOnce(activeTab.id, async () => {
+        const limited = autoLimit ? withAutoLimit(statement, AUTO_LIMIT) : null;
+        const sqlToRun = limited ?? statement;
 
         updateActiveTab({ loading: true,
 error: null,
+cancelled: false,
 results: null,
 notices: [],
 truncatedFrom: null,
+autoLimited: false,
 resultSets: null,
 activeResultIndex: 0,
 planAnalyzed: false });
@@ -1060,7 +1126,8 @@ planAnalyzed: false });
                         ? { columns: run.columns, tables: run.tables }
                         : { columns: Object.keys(rows[0] ?? {}).map(name => ({ name })), tables: [] },
                     notices: run?.notices ?? [],
-                    truncatedFrom: run?.truncated ? run.rowCount ?? null : null
+                    truncatedFrom: run?.truncated ? run.rowCount ?? null : null,
+                    autoLimited: limited !== null && rows.length >= AUTO_LIMIT
                 });
                 // A server that ran the script as someone other than the role
                 // picked runs every statement that way: the picker is moot.
@@ -1075,8 +1142,9 @@ planAnalyzed: false });
                 updateActiveTab({ error: t("studio_sql_execution_not_supported") });
             }
         } catch (e: unknown) {
-            const message = e instanceof Error ? e.message : String(e);
-            updateActiveTab({ error: abort?.signal.aborted ? t("studio_sql_run_cancelled") : message || t("studio_sql_error_executing") });
+            updateActiveTab(abort?.signal.aborted
+                ? { cancelled: true }
+                : { error: describeSqlError(e, statement, buffer, line => t("studio_sql_error_line", { line }), typed) || t("studio_sql_error_executing") });
         } finally {
             if (abort && runAbortRef.current.get(tabId) === abort) {
                 runAbortRef.current.delete(tabId);
@@ -1084,9 +1152,7 @@ planAnalyzed: false });
             }
             updateActiveTab({ loading: false });
         }
-        // `runOnce` reads only a ref.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }), [activeTab.id, autoLimit, databaseAdmin, history, updateActiveTab, selectedDatabase, selectedRole]);
+    });
 
     /**
      * Run what the editor holds at the moment of the click or the keypress:
@@ -1094,7 +1160,7 @@ planAnalyzed: false });
      * text, and accepting it runs that text — not whatever the buffer holds
      * by then.
      */
-    const handleRun = useCallback(async (selectedText?: string) => {
+    const handleRun = useLatestCallback(async (selectedText?: string) => {
         const buffer = currentEditorText();
         const typed = selectedText || buffer;
         if (!typed.trim()) return;
@@ -1104,13 +1170,12 @@ planAnalyzed: false });
         if (statement === null) return;
 
         if (needsDestructiveConfirmation(statement)) {
-            setPendingAction(() => () => executeRun(statement, buffer));
-            setIsConfirmDialogOpen(true);
+            setPendingRun({ statement, run: () => executeRun(statement, buffer, typed) });
             return;
         }
 
-        executeRun(statement, buffer);
-    }, [currentEditorText, executeRun, withParameters]);
+        executeRun(statement, buffer, typed);
+    });
 
     // Global keybindings
     useEffect(() => {
@@ -1408,6 +1473,7 @@ id: String(ra.entityId) })}
         if (isEditing) {
             return (
                 <FixedEditorOverlay
+                    column={column.key}
                     displayValue={displayValue}
                     onSave={(val) => handleCellSave(val, rowData ?? {}, column.key, rowIndex)}
                     onCancel={() => setEditingCell(null)}
@@ -1455,20 +1521,16 @@ id: String(ra.entityId) })}
 
     const renderResults = () => {
         if (loading) {
-            return (
-                <div className="flex-grow flex items-center justify-center">
-                    <div className="text-center">
-                        <CircularProgress size="medium"/>
-                        <Typography variant="body2" className="mt-4 text-text-secondary dark:text-text-secondary-dark font-mono tracking-tight animate-pulse">{t("studio_sql_executing_query")}</Typography>
-                    </div>
-                </div>
-            );
+            return <QueryLoadingView/>;
         }
 
         if (error) {
             return (
                 <div className="flex-grow flex items-center justify-center p-6 overflow-auto">
-                    <ErrorView title={t("studio_sql_query_error")} error={error}/>
+                    <ErrorView
+                        title={t("studio_sql_query_error")}
+                        error={<span className="block font-mono text-xs whitespace-pre-wrap break-words">{error}</span>}
+                    />
                 </div>
             );
         }
@@ -1478,7 +1540,7 @@ id: String(ra.entityId) })}
                 <div className="flex-grow flex items-center justify-center text-text-disabled dark:text-text-disabled-dark">
                     <div className="text-center">
                         <DatabaseIcon size={48} strokeWidth={1} className="mx-auto mb-4 opacity-50 stroke-keep"/>
-                        <Typography variant="body2">{t("studio_sql_run_query_placeholder")}</Typography>
+                        <Typography variant="body2">{activeTab.cancelled ? t("studio_sql_run_cancelled") : t("studio_sql_run_query_placeholder")}</Typography>
                     </div>
                 </div>
             );
@@ -1526,7 +1588,7 @@ id: String(ra.entityId) })}
                         </Tooltip>
                         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                             {actionableCollections.map(mc => (
-                                <Tooltip key={mc.tableName} title={`Table "${mc.tableName}" → ${mc.collection.name} (PK: ${mc.pkColumn})`}>
+                                <Tooltip key={mc.tableName} title={t("studio_sql_editable_table", { table: mc.tableName, collection: mc.collection.name, key: mc.pkColumn })}>
                                     <Chip size="smallest"
                                           className="whitespace-nowrap"
                                           icon={"icon" in mc.collection && typeof mc.collection.icon === "string"
@@ -1646,18 +1708,19 @@ id: String(ra.entityId) })}
 
     return (
         <div className="flex h-full w-full bg-surface-card overflow-hidden text-text-primary dark:text-text-primary-dark">
-            <ResizablePanels
-                dividerAriaLabel={t("resize_sidebar")}
-                orientation="horizontal"
-                panelSizePercent={sidebarSize}
-                onPanelSizeChange={setSidebarSize}
-                minPanelSizePx={220}
-                firstPanel={
+            <SidebarPanels
+                sidebarLabel={t("studio_sql_sidebar_schema")}
+                sidebarOpen={sidebarOpen}
+                onSidebarOpenChange={setSidebarOpen}
+                sizePercent={sidebarSize}
+                onSizeChange={setSidebarSize}
+                minSizePx={220}
+                sidebar={
                     <SQLEditorSidebar
                         snippets={snippets}
                         history={history}
-                        onSelectSnippet={setSql}
-                        onTableClick={setSql}
+                        onSelectSnippet={pickSql}
+                        onTableClick={pickSql}
                         onDeleteSnippet={handleDeleteSnippet}
                         onToggleFavorite={handleToggleFavorite}
                         schemas={schemas}
@@ -1666,40 +1729,25 @@ id: String(ra.entityId) })}
                         onRetrySchema={fetchSchema}
                     />
                 }
-                secondPanel={
+                content={
                     <div className="flex-grow flex flex-col min-w-0 h-full w-full">
                         {/* Toolbar */}
-                        <div className={cls("flex items-center justify-between pl-2 pr-2 border-b bg-surface-sheet shrink-0", defaultBorderMixin)}>
-                            <div className="flex items-center flex-grow overflow-hidden mr-4">
+                        <div className={cls("flex flex-wrap items-center justify-between pl-2 pr-2 border-b bg-surface-sheet shrink-0", defaultBorderMixin)}>
+                            {/* The tabs give way down to one tab's width; narrower than that, the
+                                controls take a row of their own, so Run is never pushed out of sight. */}
+                            <div className="flex items-center flex-1 basis-40 min-w-0 overflow-hidden mr-4">
                                 <div className="flex items-center no-scrollbar overflow-x-auto min-w-0">
                                     <Tabs value={activeTabId} onValueChange={handleTabChange} variant="boxy" className="w-[unset] flex-shrink-0">
                                         {tabs.map(tab => (
-                                            <Tab key={tab.id} value={tab.id} className="flex items-center justify-between group max-w-[200px]">
-                                                <TerminalIcon size={iconSize.smallest} className="text-blue-500 mr-1.5 flex-shrink-0"/>
-                                                <span className="truncate">{tab.name}</span>
-                                                {tabs.length > 1 && (
-                                                    // A span, not an `IconButton`: `Tab` is a Radix
-                                                    // `TabsTrigger`, which is itself a `<button>`, and
-                                                    // React refuses the nesting — "`<button>` cannot be
-                                                    // a descendant of `<button>`. This will cause a
-                                                    // hydration error" on every second tab opened.
-                                                    //
-                                                    // `tabIndex={-1}` keeps the tab strip at one stop
-                                                    // per tab rather than two; the label is here so the
-                                                    // control is at least named, which the icon-only
-                                                    // button never was.
-                                                    <span
-                                                        role="button"
-                                                        tabIndex={-1}
-                                                        aria-label={t("studio_sql_close_tab")}
-                                                        title={t("studio_sql_close_tab")}
-                                                        onClick={(e) => handleCloseTab(tab.id, e)}
-                                                        className="ml-1 p-0.5 rounded inline-flex items-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100 hover:text-red-500 transition-opacity cursor-pointer"
-                                                    >
-                                                        <XIcon size={iconSize.smallest}/>
-                                                    </span>
-                                                )}
-                                            </Tab>
+                                            <ClosableTab
+                                                key={tab.id}
+                                                value={tab.id}
+                                                active={tab.id === activeTabId}
+                                                icon={<TerminalIcon size={iconSize.smallest} className="text-blue-500 mr-1.5 flex-shrink-0"/>}
+                                                name={tab.name}
+                                                closeLabel={t("studio_sql_close_tab")}
+                                                onClose={tabs.length > 1 ? () => handleCloseTab(tab.id) : undefined}
+                                            />
                                         ))}
                                     </Tabs>
                                     <IconButton
@@ -1713,7 +1761,7 @@ id: String(ra.entityId) })}
                                     </IconButton>
                                 </div>
                             </div>
-                            <div className="flex shrink-0 items-center justify-end pr-2 gap-1.5">
+                            <div className="flex flex-wrap items-center justify-end ml-auto max-w-full pr-2 py-1 gap-1.5">
                                 <Tooltip title={t("studio_sql_format_sql")}>
                                     <IconButton size="small" onClick={handlePrettify} aria-label={t("studio_sql_format_sql")}>
                                         <MenuIcon size={iconSize.smallest}/>
@@ -1757,9 +1805,10 @@ id: String(ra.entityId) })}
                                     setAutoLimit(!autoLimit);
                                     e.stopPropagation();
                                 }}>
-                                    <Typography variant="caption" className="text-xs text-text-secondary cursor-pointer select-none">{t("studio_sql_limit_1000")}</Typography>
+                                    <Typography variant="caption" className="text-xs text-text-secondary dark:text-text-secondary-dark cursor-pointer select-none">{t("studio_sql_limit_1000")}</Typography>
                                     <div onClick={(e) => e.stopPropagation()}>
                                         <Checkbox
+                                            aria-label={t("studio_sql_limit_1000")}
                                             checked={autoLimit}
                                             onCheckedChange={setAutoLimit}
                                             size="smallest"
@@ -1829,7 +1878,7 @@ id: String(ra.entityId) })}
                                         ) : (
                                             <>
                                                 {availableDatabases.map(db => (
-                                                    <MenuItem key={db} dense onClick={() => handleDatabaseChange(db)} className={cls("text-xs", selectedDatabase === db && "text-primary dark:text-primary-dark")}>
+                                                    <MenuItem key={db} dense onClick={() => handleDatabaseChange(db)} className={cls("text-xs", selectedDatabase === db && "text-primary")}>
                                                         {db}
                                                     </MenuItem>
                                                 ))}
@@ -1843,7 +1892,7 @@ id: String(ra.entityId) })}
                                                     </div>
                                                 )}
                                                 {availableRoles.map(role => (
-                                                    <MenuItem key={role} dense disabled={connectionOwner !== null} onClick={() => handleRoleChange(role)} className={cls("text-xs", selectedRole === role && "text-primary dark:text-primary-dark")}>
+                                                    <MenuItem key={role} dense disabled={connectionOwner !== null} onClick={() => handleRoleChange(role)} className={cls("text-xs", selectedRole === role && "text-primary")}>
                                                         {role}{role === "postgres" ? " " + t("studio_sql_admin") : ""}
                                                     </MenuItem>
                                                 ))}
@@ -1951,6 +2000,13 @@ id: String(ra.entityId) })}
                                             </Alert>
                                         </div>
                                     )}
+                                    {!loading && results && activeTab.autoLimited && activeTab.truncatedFrom === null && (
+                                        <div className="px-4 pt-2 shrink-0">
+                                            <Alert color="info" size="small">
+                                                {t("studio_sql_auto_limited", { shown: results.length.toLocaleString() })}
+                                            </Alert>
+                                        </div>
+                                    )}
                                     {!loading && activeTab.notices.length > 0 && (
                                         <div className="px-4 pt-2 flex flex-col gap-1 shrink-0">
                                             {activeTab.notices.map((notice, index) => (
@@ -1982,7 +2038,7 @@ id: String(ra.entityId) })}
                             value={newSnippetName}
                             onChange={(e) => setNewSnippetName(e.target.value)}
                             onKeyDown={(e) => {
-                                if (e.key === "Enter") {
+                                if (e.key === "Enter" && !isKeyHandled(e.nativeEvent)) {
                                     e.preventDefault();
                                     handleSaveSnippet();
                                 }
@@ -2006,13 +2062,22 @@ id: String(ra.entityId) })}
             </Dialog>
             {/* Confirmation Dialog */}
             <ConfirmationDialog
-                open={isConfirmDialogOpen}
-                onCancel={() => setIsConfirmDialogOpen(false)}
+                open={pendingRun !== null}
+                onCancel={() => setPendingRun(null)}
                 title={t("studio_sql_dangerous_operation")}
-                body={t("studio_sql_dangerous_operation_body")}
+                body={
+                    <div className="flex flex-col gap-3">
+                        <Typography variant="body2">{t("studio_sql_dangerous_operation_body")}</Typography>
+                        <SqlBlock sql={pendingRun?.statement ?? ""} maxHeight="max-h-48"/>
+                        {selectedDatabase && (
+                            <Typography variant="caption" color="secondary">{t("studio_sql_database")}: {selectedDatabase}</Typography>
+                        )}
+                    </div>
+                }
+                acceptLabel={t("studio_sql_run_query")}
                 onAccept={() => {
-                    if (pendingAction) pendingAction();
-                    setIsConfirmDialogOpen(false);
+                    pendingRun?.run();
+                    setPendingRun(null);
                 }}
             />
         </div>

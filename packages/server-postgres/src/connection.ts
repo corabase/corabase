@@ -1,9 +1,12 @@
-import { Pool, PoolConfig } from "pg";
+import { Pool, PoolConfig, type ClientBase, type PoolClient, type QueryConfig } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { uncodedConnectionFailure } from "@corabase/common";
 import { logger } from "@corabase/server";
 
 import { reportPoolError } from "./pool-disconnects";
 import { serverKeyOf, trackConnectionDemand } from "./connection-budget";
+import { connectionLossOf, writeNotServed } from "./lost-connection";
+import { returnClientsOfTransactions } from "./transaction-clients";
 
 /**
  * Configuration for the Postgres connection pool.
@@ -138,12 +141,133 @@ export interface PooledTransactionSettings {
 const pooledPools = new WeakMap<object, PooledTransactionSettings>();
 
 /**
+ * The settings that decide how Postgres spells a value, as the text every
+ * value is read from needs them: a database or a role may set others. A
+ * `DateStyle` of `ISO` alone keeps the session's order of day and month,
+ * which decides how `03/02/2026` is read, not how a day is spelled.
+ */
+export const VALUE_FORMATS: readonly (readonly [setting: string, value: string])[] = [
+    ["DateStyle", "ISO"],
+    ["IntervalStyle", "postgres"],
+    ["bytea_output", "hex"],
+    ["extra_float_digits", "1"]
+];
+
+/**
+ * The schema a session's temporary tables are in. Postgres looks there before
+ * the whole `search_path` unless the path names it, so one left on a pooled
+ * connection stood in for the served table of its name.
+ */
+const TEMPORARY = "pg_temp";
+
+/** Drops them all. Runs inside a transaction too, unlike `DISCARD ALL`. */
+export const DROP_TEMPORARY = "DISCARD TEMP";
+
+/** The `search_path` as it is, with {@link TEMPORARY} last. */
+const TEMPORARY_LAST = `CASE WHEN current_setting('search_path') ~ '\\m${TEMPORARY}\\M' THEN current_setting('search_path') ` +
+    `ELSE concat_ws(', ', NULLIF(current_setting('search_path'), ''), '${TEMPORARY}') END`;
+
+/**
+ * {@link VALUE_FORMATS} for the rest of a session, and temporary tables looked
+ * up last. Not startup parameters: those are applied before the database's own
+ * settings, whose order of day and month is then lost.
+ */
+export const VALUE_FORMATS_STATEMENT = valueFormatsStatement(false);
+
+/** {@link VALUE_FORMATS} for one transaction. */
+export const VALUE_FORMATS_LOCAL = valueFormatsStatement(true);
+
+function valueFormatsStatement(local: boolean): string {
+    return `SELECT ${VALUE_FORMATS.map(([setting, value]) => `set_config('${setting}', '${value}', ${local})`).join(", ")}, ` +
+        `set_config('search_path', ${TEMPORARY_LAST}, ${local})`;
+}
+
+/**
+ * Send {@link VALUE_FORMATS_STATEMENT} on a connection nobody has used yet: one
+ * round trip per connection, not per statement. It is part of connecting, so
+ * it may take as long as that, and a connection lost under it is a database
+ * that could not be reached: nothing of the caller's was sent.
+ */
+async function setValueFormats(client: Pick<ClientBase, "query">, connectionTimeoutMillis: number | undefined): Promise<void> {
+    const statement: QueryConfig & { query_timeout: number } = {
+        text: VALUE_FORMATS_STATEMENT,
+        query_timeout: connectionTimeoutMillis || DEFAULT_POOL.connectionTimeoutMillis
+    };
+    try {
+        await client.query(statement);
+    } catch (error) {
+        throw connectionLossOf(error) ? writeNotServed(error) : error;
+    }
+}
+
+type OnConnect = NonNullable<PoolConfig["onConnect"]>;
+const settingHooks = new WeakSet<OnConnect>();
+
+/**
+ * The `onConnect` of a pool this package opens, with the `pg` it depends on.
+ * pg-pool waits for it before it hands the connection out, though its type does
+ * not say so, and closes a connection it fails on.
+ */
+export function valueFormatsOnConnect(connectionTimeoutMillis: number | undefined): OnConnect {
+    const hook: OnConnect = (client) => setValueFormats(client, connectionTimeoutMillis);
+    settingHooks.add(hook);
+    return hook;
+}
+
+const spelledPools = new WeakSet<object>();
+
+/**
+ * Have the connections of a pool the application made spell values as the
+ * ones of this package's pools do: each is told when it is next taken, the ones
+ * it had already opened included. By its `connect`, which its `query` calls
+ * too: a pg-pool before 3.13 (`pg` 8.20) ignores `onConnect` without a word.
+ * Not behind a transaction-mode pooler, whose sessions other programs get next.
+ */
+export function setValueFormatsOnPool(pool: Pool): void {
+    if (!isPoolEmitter(pool) || !pool.options || typeof pool.connect !== "function" || isPooledPool(pool) || spelledPools.has(pool)) return;
+    if (pool.options.onConnect && settingHooks.has(pool.options.onConnect)) return;
+    spelledPools.add(pool);
+    const told = new WeakSet<PoolClient>();
+    const own: () => Promise<PoolClient> = pool.connect.bind(pool);
+    const take = async (): Promise<PoolClient> => {
+        const client = await own();
+        if (told.has(client)) return client;
+        try {
+            await setValueFormats(client, pool.options.connectionTimeoutMillis);
+        } catch (error) {
+            client.release(true);
+            throw error;
+        }
+        told.add(client);
+        return client;
+    };
+    const connect = (callback?: (error: Error | undefined, client: PoolClient | undefined, done: (release?: Error | boolean) => void) => void) => {
+        if (!callback) return take();
+        void take().then(
+            (client) => callback(undefined, client, (release) => client.release(release)),
+            (error: Error) => callback(error, undefined, () => undefined)
+        );
+        return undefined;
+    };
+    Object.defineProperty(pool, "connect", { value: connect, configurable: true, writable: true });
+}
+
+/**
  * The settings a transaction on `pool` must `SET LOCAL` for itself, or
  * `undefined` when the pool talks to the database directly and sent them at
  * connect.
  */
 export function pooledTransactionSettings(pool: unknown): PooledTransactionSettings | undefined {
     return pool !== null && typeof pool === "object" ? pooledPools.get(pool) : undefined;
+}
+
+/**
+ * Note that a pool the application made reaches its database through a
+ * transaction-mode pooler. Its `search_path` and `statement_timeout` stay what
+ * the application gave it.
+ */
+export function servePooled(pool: object): void {
+    if (!isPooledPool(pool)) pooledPools.set(pool, { searchPath: false, statementTimeoutMs: 0 });
 }
 
 /** Whether `pool` reaches its database through a transaction-mode pooler. */
@@ -161,11 +285,12 @@ export function transactionSettingsStatements(settings: PooledTransactionSetting
     if (!settings) return [];
     const statements: string[] = [];
     if (settings.searchPath !== false) {
-        statements.push(`SET LOCAL search_path TO ${searchPathList(settings.searchPath)}`);
+        statements.push(`SET LOCAL search_path TO ${searchPathList(`${settings.searchPath},${TEMPORARY}`)}`);
     }
     if (settings.statementTimeoutMs > 0) {
         statements.push(`SET LOCAL statement_timeout = ${Math.floor(settings.statementTimeoutMs)}`);
     }
+    for (const [setting, value] of VALUE_FORMATS) statements.push(`SET LOCAL ${setting} = '${value}'`);
     return statements;
 }
 
@@ -177,8 +302,9 @@ export function transactionSettingsStatements(settings: PooledTransactionSetting
 export function transactionSettingsConfig(settings: PooledTransactionSettings | undefined): [string, string][] {
     if (!settings) return [];
     const config: [string, string][] = [];
-    if (settings.searchPath !== false) config.push(["search_path", searchPathList(settings.searchPath)]);
+    if (settings.searchPath !== false) config.push(["search_path", searchPathList(`${settings.searchPath},${TEMPORARY}`)]);
     if (settings.statementTimeoutMs > 0) config.push(["statement_timeout", String(Math.floor(settings.statementTimeoutMs))]);
+    for (const [setting, value] of VALUE_FORMATS) config.push([setting, value]);
     return config;
 }
 
@@ -212,7 +338,7 @@ function poolOptions(
         idleTimeoutMillis: opts.idleTimeoutMillis,
         connectionTimeoutMillis: opts.connectionTimeoutMillis,
         query_timeout: opts.queryTimeout,
-        ...(opts.pooled ? {} : { statement_timeout: opts.statementTimeout }),
+        ...(opts.pooled ? {} : { statement_timeout: opts.statementTimeout, onConnect: valueFormatsOnConnect(opts.connectionTimeoutMillis) }),
         keepAlive: opts.keepAlive,
         keepAliveInitialDelayMillis: 0
     };
@@ -313,6 +439,18 @@ function isClientSet(value: unknown): value is { add(c: object): unknown; has(c:
 }
 
 /**
+ * Have `pool` close `client`, which it is being given back, instead of keeping
+ * it. Whether it will: pg-pool keeps expired clients in a WeakSet of its own
+ * (a plain object works too if upstream ever changes it — duck-type on add/has).
+ */
+function expire(pool: object, client: unknown): boolean {
+    const expired: unknown = Reflect.get(pool, "_expired");
+    if (!isClientSet(expired) || !client || typeof client !== "object") return false;
+    expired.add(client);
+    return true;
+}
+
+/**
  * Destroy pool clients that are released while still inside a transaction.
  *
  * pg-pool returns a client to the idle list whenever `release()` is called
@@ -338,11 +476,7 @@ export function guardPoolAgainstDirtyRelease(pool: Pool, label: string): void {
         const txStatus = (client as { _txStatus?: string | null })?._txStatus;
         if (typeof txStatus !== "string" || txStatus === TX_IDLE) return;
 
-        // pg-pool keeps expired clients in a WeakSet (a plain object works too
-        // if upstream ever changes it — duck-type on add/has).
-        const expired: unknown = Reflect.get(pool, "_expired");
-        if (isClientSet(expired) && client && typeof client === "object") {
-            expired.add(client);
+        if (expire(pool, client)) {
             logger.error(
                 `[${label}] Client released back to the pool while still in a transaction ` +
                 `(status '${txStatus}') — destroying it so the open transaction and its ` +
@@ -356,6 +490,148 @@ export function guardPoolAgainstDirtyRelease(pool: Pool, label: string): void {
             );
         }
     });
+}
+
+/** Pools {@link keepPoolThroughLostConnections} already listens to. */
+const keptPools = new WeakSet<object>();
+
+/** A pg-pool of any copy of the library: an application may bring its own. */
+function isPoolEmitter(value: unknown): value is Pick<Pool, "on" | "listenerCount"> {
+    return typeof value === "object" && value !== null && "totalCount" in value
+        && "on" in value && typeof value.on === "function"
+        && "listenerCount" in value && typeof value.listenerCount === "function";
+}
+
+/**
+ * SQLSTATEs Postgres ends the session with, for a server whose messages are
+ * translated and whose severity then is too: the shutdowns, and the timeouts
+ * on an idle session, an idle transaction and a whole transaction.
+ */
+const SESSION_ENDED_SQLSTATES = new Set(["57P01", "57P02", "57P03", "57P05", "25P03", "25P04"]);
+
+/** Whether this error is the last thing the server says on its connection. */
+function endsSession(error: { severity?: string; code?: string }): boolean {
+    return error.severity === "FATAL" || error.severity === "PANIC"
+        || (error.code !== undefined && SESSION_ENDED_SQLSTATES.has(error.code));
+}
+
+/** A statement that submits itself: pg's `Query`, a cursor, a batch of ours. */
+function isSubmittable(statement: unknown): statement is { submit: unknown; callback?: unknown } {
+    return typeof statement === "object" && statement !== null && typeof Reflect.get(statement, "submit") === "function";
+}
+
+/** Whether pg stopped waiting for the answer to a statement it had sent. */
+function wasGivenUp(error: unknown): boolean {
+    const failure = uncodedConnectionFailure(error instanceof Error ? error.message : undefined);
+    return failure?.sent === true && !failure.lost;
+}
+
+/** The statement whose answer each client still waits for though its caller was told that none came. */
+const givenUp = new WeakMap<object, unknown>();
+
+/** The statement whose answer `client` reads next: private to pg. */
+const activeQueryOf = (client: object): unknown => Reflect.get(client, "_activeQuery");
+
+/**
+ * Whether nobody else may be handed `client`: its connection is closed, which
+ * pg notices only when the socket says so, or the next statement would wait
+ * behind one that was given up.
+ */
+function isSpent(client: PoolClient): boolean {
+    const active = activeQueryOf(client);
+    return client.connection?.stream?.destroyed === true || (Boolean(active) && givenUp.get(client) === active);
+}
+
+/**
+ * Close `client`'s connection with the first of its statements that the pool's
+ * read timeout gives up. pg keeps it open, and sends nothing more on it until
+ * the answer comes: every statement after, the `ROLLBACK` included, waits out
+ * a read timeout of its own behind one that is not coming.
+ *
+ * A statement with a `query_timeout` of its own is only slower than its caller
+ * would wait. The connection and its transaction stay the caller's, and it is
+ * noted, so that nobody else is handed the client before the answer is in.
+ */
+function closeWhenUnanswered(client: PoolClient): void {
+    // Looked up at each call: tracing and monitoring libraries patch the
+    // prototype, and may do so after this client was first taken.
+    const own = Object.hasOwn(client, "query") ? client.query : undefined;
+    const query = (args: unknown[]): unknown => {
+        const current: (...args: unknown[]) => unknown = own ?? Reflect.get(Object.getPrototypeOf(client), "query", client);
+        return Reflect.apply(current, client, args);
+    };
+    const watched = (...args: unknown[]): unknown => {
+        const [statement] = args;
+        const limited = typeof statement === "object" && statement !== null && Boolean(Reflect.get(statement, "query_timeout"));
+        const failed = (error: unknown) => {
+            if (!wasGivenUp(error)) return;
+            if (limited) givenUp.set(client, activeQueryOf(client));
+            else client.connection?.stream?.destroy();
+        };
+        /** `callback`, the failure seen before it is told: it may release the client. */
+        const told = (callback: unknown) => function (this: unknown, ...answer: unknown[]): unknown {
+            if (answer[0]) failed(answer[0]);
+            return typeof callback === "function" ? Reflect.apply(callback, this, answer) : undefined;
+        };
+        const at = args.findIndex((arg) => typeof arg === "function");
+        if (at > 0) args[at] = told(args[at]);
+        // One that submits itself, as a batch of ours, is sent once: it is ours to change.
+        else if (isSubmittable(statement) && statement.callback) statement.callback = told(statement.callback);
+        const result = query(args);
+        if (!(result instanceof Promise)) return result;
+        return result.catch((error: unknown) => {
+            failed(error);
+            throw error;
+        });
+    };
+    Object.defineProperty(client, "query", { value: watched, configurable: true, writable: true });
+}
+
+/**
+ * Keep the process alive, and its requests answered, when a connection drops
+ * while a request holds it.
+ *
+ * pg-pool takes its own `error` listener off a client it hands out, and a
+ * client whose connection drops between two statements emits `error`. With
+ * nobody listening that is an uncaught exception, so a database restart ended
+ * the server. Heard here, the client is marked unusable by pg: whoever holds
+ * it gets the error from its next query, and pg-pool drops it on release.
+ *
+ * When the server says it is ending the session, the socket is closed at once
+ * rather than when its close arrives: the holder's `ROLLBACK` is otherwise
+ * queued behind an answer that will never come, and a close that is late or
+ * lost holds the request, and the connection, with it.
+ *
+ * One listener per client for as long as it lives, whoever checks it out: this
+ * package, drizzle's own transactions, or code that was given the pool. On
+ * `acquire`, which also reaches the clients a pool opened before it came here.
+ *
+ * One that is given back closed, or still waiting for an answer nobody expects
+ * any more, leaves the pool.
+ *
+ * A pool with no `error` listener of its own ends the process the same way
+ * when an idle connection drops, so an application's gets one.
+ */
+export function keepPoolThroughLostConnections(pool: unknown, label = "pg-pool"): void {
+    if (!isPoolEmitter(pool) || keptPools.has(pool)) return;
+    keptPools.add(pool);
+    const heard = new WeakSet<object>();
+    pool.on("acquire", (client) => {
+        if (heard.has(client)) return;
+        heard.add(client);
+        // A mock or a serverless driver may hand out clients that tell nothing.
+        if (typeof client.on !== "function") return;
+        client.on("error", (err) => logger.debug(`[${label}] A connection was lost`, { detail: err.message }));
+        // After pg's own listener, which hands the error to the query it answers.
+        client.connection?.on?.("errorMessage", (error: { severity?: string; code?: string }) => {
+            if (endsSession(error)) client.connection?.stream?.destroy();
+        });
+        closeWhenUnanswered(client);
+    });
+    // Whoever releases it, and however: in the same turn it is handed to the
+    // next that waits, whose write would fail as one that may be stored.
+    pool.on("release", (_error, client) => { if (client && isSpent(client)) expire(pool, client); });
+    if (pool.listenerCount("error") === 0) pool.on("error", (err) => reportPoolError(label, err));
 }
 
 /** What {@link createPostgresDatabaseConnection} opens. */
@@ -374,6 +650,19 @@ export interface PostgresConnectionOptions {
 }
 
 /**
+ * Refuse a connection string where the options go, which is how these
+ * functions were called before 0.43. Its options all read as undefined, and
+ * `pg` answers no connection string with its defaults: localhost.
+ */
+function assertConnectionOptions(factory: string, options: unknown): void {
+    if (typeof options !== "string") return;
+    throw new TypeError(
+        `${factory} takes an options object, not a connection string: ` +
+        `${factory}({ connectionString, schema, poolConfig }).`
+    );
+}
+
+/**
  * Create a Drizzle-backed Postgres connection with a production-grade
  * connection pool.
  *
@@ -382,6 +671,7 @@ export interface PostgresConnectionOptions {
  *          pool metrics.
  */
 export function createPostgresDatabaseConnection(options: PostgresConnectionOptions) {
+    assertConnectionOptions("createPostgresDatabaseConnection", options);
     const { schema, poolConfig, env = process.env } = options;
     let connectionString = options.connectionString;
     const opts = { ...DEFAULT_POOL,
@@ -406,9 +696,11 @@ export function createPostgresDatabaseConnection(options: PostgresConnectionOpti
         }
     });
     guardPoolAgainstDirtyRelease(pool, "pg-pool");
+    keepPoolThroughLostConnections(pool, "pg-pool");
 
     // Create drizzle instance — pass schema when available to enable db.query relational API
     const db = schema ? drizzle(pool, { schema }) : drizzle(pool);
+    returnClientsOfTransactions(db);
 
     return { db,
 pool,
@@ -442,6 +734,7 @@ export type PostgresSecondaryConnectionOptions = Omit<PostgresConnectionOptions,
  * Uses a smaller pool since this is only for specific use cases.
  */
 export function createDirectDatabaseConnection(options: PostgresSecondaryConnectionOptions) {
+    assertConnectionOptions("createDirectDatabaseConnection", options);
     const { schema, poolConfig } = options;
     let connectionString = options.connectionString;
     const opts = {
@@ -458,8 +751,10 @@ export function createDirectDatabaseConnection(options: PostgresSecondaryConnect
 
     pool.on("error", (err) => reportPoolError("pg-direct-pool", err));
     guardPoolAgainstDirtyRelease(pool, "pg-direct-pool");
+    keepPoolThroughLostConnections(pool, "pg-direct-pool");
 
     const db = schema ? drizzle(pool, { schema }) : drizzle(pool);
+    returnClientsOfTransactions(db);
 
     return { db,
 pool,
@@ -471,6 +766,7 @@ connectionString };
  * Uses a moderate pool size since reads are distributed across replicas.
  */
 export function createReadReplicaConnection(options: PostgresSecondaryConnectionOptions) {
+    assertConnectionOptions("createReadReplicaConnection", options);
     const { schema, poolConfig } = options;
     let connectionString = options.connectionString;
     const opts = {
@@ -487,8 +783,10 @@ export function createReadReplicaConnection(options: PostgresSecondaryConnection
 
     pool.on("error", (err) => reportPoolError("pg-replica-pool", err));
     guardPoolAgainstDirtyRelease(pool, "pg-replica-pool");
+    keepPoolThroughLostConnections(pool, "pg-replica-pool");
 
     const db = schema ? drizzle(pool, { schema }) : drizzle(pool);
+    returnClientsOfTransactions(db);
 
     return { db,
 pool,

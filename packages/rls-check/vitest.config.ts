@@ -2,7 +2,8 @@ import { defineConfig } from "vitest/config";
 
 /**
  * Unit tests only: every check is a pure function of a snapshot, so the whole
- * catalog is testable without a database. The Docker-backed introspection suite
+ * catalog is testable without a server; the suites that compare a verdict with
+ * Postgres use the in-process one. The Docker-backed introspection suite
  * lives under `test/e2e` with its own config, and must not be picked up here —
  * `pnpm test` has to stay runnable with nothing installed but node_modules.
  */
@@ -13,6 +14,10 @@ export default defineConfig({
         maxWorkers: 4,
         include: ["src/**/*.test.ts"],
         exclude: ["**/node_modules/**", "dist/**", "test/e2e/**"],
-        environment: "node"
+        environment: "node",
+        // Some suites ask an in-process Postgres (PGlite), which takes seconds to
+        // start on a busy machine.
+        testTimeout: 60_000,
+        hookTimeout: 60_000
     }
 });

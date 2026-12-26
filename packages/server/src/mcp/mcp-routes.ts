@@ -41,6 +41,7 @@ import { scopeGrantsAny } from "@corabase/types";
 import { untrustedEnvelope } from "@corabase/common";
 import type { HonoEnv } from "../api/types.js";
 import { describeDataException } from "../api/data-exception.js";
+import { receiveBody } from "../api/receive-body.js";
 import { declaredErrorAnswer, extractDbError, isDataException } from "../api/errors.js";
 import { logger } from "../utils/logger.js";
 import { processJwtService, type JwtService } from "../auth/jwt.js";
@@ -578,7 +579,11 @@ export function createMcpRoutes(config: McpRoutesConfig): Hono<HonoEnv> {
                 { "WWW-Authenticate": bearerChallenge(origin(c), config.mcpPath, defaultScope) }
             );
             const revocation = config.identity.revocation;
-            if (revocation && await isAccessTokenRevoked(revocation, { uid: payload.uid, iat: payload.iat })) {
+            // `iat` is whole seconds, so a token of the very second its owner
+            // signed out in counts as older: a stolen grant renewed all the
+            // time always holds one. A new grant caught by this refreshes.
+            const judged = payload.iat === undefined ? undefined : payload.iat - 1;
+            if (revocation && await isAccessTokenRevoked(revocation, { uid: payload.uid, iat: judged })) {
                 return refused();
             }
             let current: string[] | null;
@@ -630,6 +635,7 @@ export function createMcpRoutes(config: McpRoutesConfig): Hono<HonoEnv> {
      * addresses: one busy session would spend everyone's allowance.
      */
     const authenticated = createMiddleware<McpCallerEnv>(async (c, next) => {
+        await receiveBody(c);
         const caller = config.authenticate ? await authenticateWith(config.authenticate, c) : await authenticate(c);
         if (caller instanceof Response) return caller;
         c.set("mcpCaller", caller);
@@ -894,7 +900,7 @@ error });
         caller: McpCaller
     ): Promise<Record<string, unknown>> {
         const name = typeof params?.name === "string" ? params.name : "";
-        const args = (params?.arguments ?? {}) as Record<string, unknown>;
+        const sent = params?.arguments ?? {};
 
         const tool = (await offeredTools(caller.scopes)).find(candidate => candidate.name === name);
         if (!tool) {
@@ -914,6 +920,18 @@ error });
             }
             return rpcError(id, METHOD_NOT_FOUND, `Unknown tool: ${name}`);
         }
+        // The model's to correct, so a result it reads and not a protocol error.
+        if (typeof sent !== "object" || Array.isArray(sent)) {
+            return rpcResult(id, {
+                content: [{
+                    type: "text",
+                    text: `The arguments of ${name} must be a JSON object, by the names in its schema; this call sent `
+                        + `${Array.isArray(sent) ? "a list" : `a ${typeof sent}`}. Send the object itself, not its text.`
+                }],
+                isError: true
+            });
+        }
+        const args = sent as Record<string, unknown>;
 
         const driver = config.getDriver();
         if (!driver) {

@@ -138,7 +138,7 @@ export function McpSessionDemo() {
                                     className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-left font-mono text-[12.5px] transition-all duration-200 ${
                                         g.on
                                             ? "bg-primary/[0.07] text-tone-200 ring-1 ring-inset ring-primary/25"
-                                            : "text-tone-600 ring-1 ring-inset ring-tone-800 hover:text-tone-400"
+                                            : "text-tone-500 ring-1 ring-inset ring-tone-800 hover:text-tone-300"
                                     }`}>
                                     <span className={g.on ? "" : "line-through decoration-tone-700"}>
                                         data<span className="text-tone-500">:</span>{g.op}<span className="text-tone-500">:</span>{g.collection}
@@ -158,8 +158,8 @@ export function McpSessionDemo() {
                         aria-pressed={admin}
                         className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-left font-mono text-[12.5px] transition-all duration-200 ${
                             admin
-                                ? "bg-amber-500/[0.08] text-amber-200 ring-1 ring-inset ring-amber-500/30"
-                                : "text-tone-600 ring-1 ring-inset ring-tone-800 hover:text-tone-400"
+                                ? "bg-amber-500/[0.08] text-amber-800 dark:text-amber-200 ring-1 ring-inset ring-amber-500/30"
+                                : "text-tone-500 ring-1 ring-inset ring-tone-800 hover:text-tone-300"
                         }`}>
                         <span>roles: [{admin ? "\"service\", \"admin\"" : "\"service\""}]</span>
                         <Switch on={admin} tone="amber"/>
@@ -180,7 +180,7 @@ export function McpSessionDemo() {
                         <span className={`rounded-md px-2 py-0.5 text-[11px] transition-colors duration-300 ${
                             denied === 0
                                 ? "bg-primary/10 text-primary ring-1 ring-inset ring-primary/20"
-                                : "bg-rose-500/10 text-rose-300 ring-1 ring-inset ring-rose-500/25"
+                                : "bg-rose-500/10 text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-500/25"
                         }`}>
                             {denied === 0 ? "4 of 4 allowed" : `${denied} of 4 refused`}
                         </span>
@@ -213,7 +213,7 @@ export function McpSessionDemo() {
                                     </div>
 
                                     <p className={`mt-2.5 font-mono text-[11.5px] leading-relaxed ${
-                                        pass ? "text-emerald-300/90" : "text-rose-300/90"
+                                        pass ? "text-emerald-700 dark:text-emerald-300/90" : "text-rose-700 dark:text-rose-300/90"
                                     }`}>
                                         {pass
                                             ? `200  ${call.ok}`
@@ -255,8 +255,8 @@ function Gate({ label, pass }: { label: string; pass: boolean }) {
     return (
         <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] transition-colors duration-300 ${
             pass
-                ? "bg-emerald-500/[0.08] text-emerald-300/90 ring-1 ring-inset ring-emerald-500/20"
-                : "bg-rose-500/[0.08] text-rose-300/90 ring-1 ring-inset ring-rose-500/25"
+                ? "bg-emerald-500/[0.08] text-emerald-800 dark:text-emerald-300/90 ring-1 ring-inset ring-emerald-500/20"
+                : "bg-rose-500/[0.08] text-rose-700 dark:text-rose-300/90 ring-1 ring-inset ring-rose-500/25"
         }`}>
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">

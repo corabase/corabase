@@ -160,18 +160,48 @@ function missingExtensionHint(error: unknown): string | undefined {
         `write \`${written}${extension}\` in the source, or build with \`cora build\`, which adds it.`;
 }
 
-async function importOrThrow(importModule: SchemaModuleImporter, file: string, role: string): Promise<Record<string, unknown>> {
+/**
+ * Where in the schema directory an import failed: the first frame of the stack
+ * that lies in it. The failing import is usually the index's, and the mistake
+ * is in a module it re-exports. Undefined when the stack names none, as for a
+ * syntax error, whose message carries its own place.
+ */
+function failedAt(error: unknown, dir: string): { file: string; line: string } | undefined {
+    if (!(error instanceof Error) || !error.stack) return undefined;
+    const real = fs.existsSync(dir) ? fs.realpathSync(dir) : dir;
+    const lines = error.stack.split("\n");
+    // An import of a name its module does not export has no frame: Node writes
+    // the importing file and line above the error instead.
+    const places = [/^(\S.*?):(\d+)$/.exec(lines[0])];
+    // Past the message, which may quote a path of its own.
+    for (const frame of lines.filter(line => /^\s+at /.test(line))) {
+        places.push(/(?:\(|at (?:async )?)([^()]+?):(\d+):\d+\)?$/.exec(frame));
+    }
+    for (const match of places) {
+        if (!match) continue;
+        const named = match[1].replace(/\?.*$/, "");
+        const file = named.startsWith("file:") ? fileURLToPath(named) : named;
+        const root = [dir, real].find(candidate => file.startsWith(candidate + path.sep));
+        if (root) return { file: path.join(dir, path.relative(root, file)), line: match[2] };
+    }
+    return undefined;
+}
+
+async function importOrThrow(importModule: SchemaModuleImporter, dir: string, file: string, role: string): Promise<Record<string, unknown>> {
     try {
         return await importModule(file);
     } catch (error) {
         const hint = missingExtensionHint(error);
+        const at = failedAt(error, dir);
+        // `_schema.col.txt`: a loader that compiles to CommonJS names its import first.
+        const message = (error instanceof Error ? error.message : String(error)).replace(/^_\w+\.(?=\w)/, "");
         throw new SchemaLoadError(
-            `Could not import ${file} (${role}).\n\n` +
-            `${error instanceof Error ? error.message : String(error)}\n\n` +
+            `Could not import ${at ? `${at.file}, line ${at.line}` : `${file} (${role})`}.\n\n` +
+            `${message}\n\n` +
             (hint !== undefined ? `${hint}\n\n` : "") +
             "Every module in backend/schema must import cleanly: a table that cannot be read is a route " +
             "without policies, or policies without a route. Fix the file, or delete it.",
-            file,
+            at?.file ?? file,
             { cause: error }
         );
     }
@@ -293,7 +323,7 @@ export async function loadBackendSchema(dir: string, options: LoadBackendSchemaO
     const rpc: AnyRpcDef[] = [];
     let defaultRls: DefaultRls | undefined;
     if (indexFile) {
-        const mod = await importOrThrow(importModule, indexFile, "the schema index");
+        const mod = await importOrThrow(importModule, resolved, indexFile, "the schema index");
         for (const [name, value] of Object.entries(mod)) {
             if (isTableDef(value) || isViewDef(value)) {
                 if (!defs.includes(value)) defs.push(value);
@@ -328,7 +358,7 @@ export async function loadBackendSchema(dir: string, options: LoadBackendSchemaO
     const exportedNames = new Set([...defs, ...rpc].map(def => `${def.brand}:${def.name}`));
     const problems: SchemaDefinitionProblem[] = rpcNameProblems(rpc);
     for (const file of siblingModules(resolved)) {
-        const mod = await importOrThrow(importModule, file, "a schema module");
+        const mod = await importOrThrow(importModule, resolved, file, "a schema module");
         const relative = path.relative(resolved, file);
         for (const [name, value] of Object.entries(mod)) {
             if (isLegacyCollection(value)) {

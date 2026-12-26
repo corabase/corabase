@@ -24,6 +24,9 @@
  * and dropping the whole statement would silently throw away a migration the
  * project asked for. The removal is therefore per *clause*.
  *
+ * The CHECK of a declared rule is the same case: `checks.sql` adds it, so the
+ * diff drops it, and added again it is no longer validated.
+ *
  * Fail-safe throughout: a statement that mentions a carved-out object but does
  * not match a shape this understands is left exactly as it is and reported as
  * `unhandled`, so the caller can say so out loud. A spurious drop the developer
@@ -38,6 +41,7 @@ const QUALIFIED = `${IDENT}(?:\\s*\\.\\s*${IDENT})*`;
 
 const ALTER_TABLE_RE = new RegExp(`^ALTER\\s+TABLE\\s+(?:ONLY\\s+)?(${QUALIFIED})\\s+([\\s\\S]+)$`, "i");
 const DROP_COLUMN_RE = new RegExp(`^DROP\\s+(?:COLUMN\\s+)?(?:IF\\s+EXISTS\\s+)?(${IDENT})$`, "i");
+const DROP_CONSTRAINT_RE = new RegExp(`^DROP\\s+CONSTRAINT\\s+(?:IF\\s+EXISTS\\s+)?(${IDENT})$`, "i");
 const DROP_INDEX_RE = new RegExp(`^DROP\\s+INDEX\\s+(?:CONCURRENTLY\\s+)?(?:IF\\s+EXISTS\\s+)?(${QUALIFIED})$`, "i");
 
 /**
@@ -351,10 +355,10 @@ export function stripCarvedOutStatements(migrationSql: string, patterns: string[
         let removedHere = 0;
         let unhandledHere = false;
         for (const clause of clauses) {
-            const drop = DROP_COLUMN_RE.exec(clause);
-            const column = drop ? unquoteIdentifier(drop[1]) : undefined;
-            const isCarved = column !== undefined && carved.some((c) =>
-                c.object === column &&
+            const drop = DROP_COLUMN_RE.exec(clause) ?? DROP_CONSTRAINT_RE.exec(clause);
+            const dropped = drop ? unquoteIdentifier(drop[1]) : undefined;
+            const isCarved = dropped !== undefined && carved.some((c) =>
+                c.object === dropped &&
                 c.table === table &&
                 (schema === undefined || c.schema === schema));
             if (isCarved) {

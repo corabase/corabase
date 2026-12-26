@@ -57,7 +57,9 @@ import {
 
 import { getTableColumns, relations, sql, type Relation, type Relations } from "drizzle-orm";
 import { toWireKey } from "@corabase/utils";
+import { serializeBytes } from "../data-transformer";
 import { patchPgArrayNullSafety } from "../utils/pg-array-null-patch";
+import { patchPgBigintExact } from "../utils/pg-bigint-exact-patch";
 
 import type { TableColumn, TableMeta } from "./introspect-db-logic";
 
@@ -73,10 +75,14 @@ export type ColumnKeyResolver = (tableName: string, columnName: string) => strin
 
 const columnNameAsKey: ColumnKeyResolver = (_table, column) => column;
 
-/** drizzle ships no bytea builder; binary must round-trip as a Buffer. */
-const bytea = customType<{ data: Buffer; driverData: Buffer }>({
-    dataType: () => "bytea"
-});
+/**
+ * drizzle ships no bytea builder; binary must round-trip as a Buffer. A value
+ * a filter compares with is the base64 a read served.
+ */
+const bytea = (name: string) => customType<{ data: Buffer; driverData: Buffer }>({
+    dataType: () => "bytea",
+    toDriver: value => serializeBytes(value, `'${name}'`)
+})(name);
 
 /**
  * A full-text search column, declared with its real SQL type.
@@ -303,6 +309,7 @@ export function buildDrizzleTablesFromSchema(
     // Drizzle's array mapping turns a null item into `0` / `"NULL"` and fails
     // on a null array; every table the runtime reads through is built here.
     patchPgArrayNullSafety(tables);
+    patchPgBigintExact(tables);
     return tables;
 }
 

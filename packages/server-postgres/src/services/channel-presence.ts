@@ -11,9 +11,11 @@
  * So presence gets one row per tracked client, in Postgres, readable by every
  * instance. Three consequences worth stating:
  *
- *  - **The table is the roster; the in-process map is a cache of our own
- *    clients.** Reads answer from the table when this store is active, so the
- *    answer is the same whichever instance is asked.
+ *  - **The table is the roster of everyone elsewhere; the in-process map is
+ *    that of our own clients.** A read puts the two together, so the answer is
+ *    the same whichever instance is asked. An instance tells the others of a
+ *    change once the table has it: a roster read before that is followed by
+ *    the news, and one read after it has the change.
  *
  *  - **`last_seen` is the liveness signal, and it is already there.** The client
  *    heartbeats presence every ~20 s against a 30 s window; the sweep that has
@@ -28,6 +30,7 @@
 
 import { sql } from "drizzle-orm";
 import { revokeInternalTableSql } from "@corabase/common";
+import { leavesUnanswered } from "@corabase/server";
 import { drizzleDdlBootstrapper } from "../schema/drizzle-ddl";
 import type { PgSqlDatabase } from "../interfaces";
 
@@ -40,6 +43,11 @@ export interface PresenceRow {
 
 export class ChannelPresenceStore {
     private tablesReady = false;
+    /**
+     * Whether the last {@link ensureTables} failed for want of an answer, so
+     * that its `false` says nothing about the table and it is worth another try.
+     */
+    unanswered = false;
 
     constructor(
         private readonly db: PgSqlDatabase<Record<string, unknown>>,
@@ -65,7 +73,9 @@ export class ChannelPresenceStore {
     async ensureTables(options: { provision?: boolean } = {}): Promise<boolean> {
         if (this.tablesReady) return true;
 
-        const ddl = drizzleDdlBootstrapper(this.db, "channel-presence");
+        this.unanswered = false;
+        const noteFailure = (error: unknown) => { if (leavesUnanswered(error)) this.unanswered = true; };
+        const ddl = drizzleDdlBootstrapper(this.db, "channel-presence", noteFailure);
 
         // A backend that changes nothing in its database uses the roster table
         // if an earlier provisioning run made it, and neither creates it nor
@@ -121,23 +131,29 @@ export class ChannelPresenceStore {
         // come off whether this instance created the table or found it.
         if (await ddl.isReadable("cora.channel_presence")) {
             await ddl.step("channel_presence revoke", () =>
-                this.db.execute(sql.raw(revokeInternalTableSql("cora", "channel_presence")))
+                this.db.execute(sql.raw(revokeInternalTableSql("cora", "channel_presence"))).catch((error: unknown) => {
+                    noteFailure(error);
+                    throw error;
+                })
             );
-            this.tablesReady = true;
+            // Readable is not enough while the revoke has not been answered.
+            this.tablesReady = !this.unanswered;
         }
         return this.tablesReady;
     }
 
-    /** Record (or refresh) a client's presence. */
-    async track(channel: string, clientId: string, state: Record<string, unknown>): Promise<void> {
-        await this.db.execute(sql`
+    /** Record (or refresh) a client's presence. `true` when it was not in the table. */
+    async track(channel: string, clientId: string, state: Record<string, unknown>): Promise<boolean> {
+        const result = await this.db.execute(sql`
             INSERT INTO cora.channel_presence (channel, client_id, instance_id, state, last_seen)
             VALUES (${channel}, ${clientId}, ${this.instanceId}, ${JSON.stringify(state ?? {})}::jsonb, NOW())
             ON CONFLICT (channel, client_id) DO UPDATE
             SET state = EXCLUDED.state,
                 instance_id = EXCLUDED.instance_id,
                 last_seen = NOW()
+            RETURNING (xmax = 0) AS inserted
         `);
+        return result.rows[0]?.inserted === true;
     }
 
     /** Drop one client's presence in one channel. */
@@ -155,10 +171,14 @@ export class ChannelPresenceStore {
         `);
     }
 
-    /** The global roster for a channel. */
-    async roster(channel: string): Promise<Record<string, Record<string, unknown>>> {
+    /**
+     * The global roster for a channel, or the part of it that is `elsewhere`:
+     * an instance knows its own clients sooner than the table does.
+     */
+    async roster(channel: string, options: { elsewhere?: boolean } = {}): Promise<Record<string, Record<string, unknown>>> {
         const result = await this.db.execute(sql`
-            SELECT client_id, state FROM cora.channel_presence WHERE channel = ${channel}
+            SELECT client_id, state FROM cora.channel_presence
+            WHERE channel = ${channel}${options.elsewhere ? sql` AND instance_id <> ${this.instanceId}` : sql``}
         `);
 
         const presences: Record<string, Record<string, unknown>> = {};

@@ -18,12 +18,14 @@ import { HonoEnv } from "../src/api/types";
 import { errorHandler } from "../src/api/errors";
 import { LocalStorageController } from "../src/storage/LocalStorageController";
 import { createStorageRoutes } from "../src/storage/routes";
+import { fakeStorageController } from "./helpers/server-b-g1-storage";
 import { configureJwt } from "../src/auth/jwt";
 import * as imageTransform from "../src/storage/image-transform";
 import {
     parseTransformOptions,
     InvalidTransformOptionsError,
     TransformQueue,
+    transformsAtOnce,
     TransformOverloadedError,
     transformQueue,
     transformImage,
@@ -95,6 +97,12 @@ describe("TransformQueue", () => {
         expect(peak).toBe(2);
     });
 
+    it.each([
+        [8, 4, 3], [4, 4, 3], [2, 4, 2], [1, 4, 1], [16, 16, 4], [4, 1, 1], [4, 2, 1]
+    ])("with %i cores and %i threads runs %i, so that a sign-in finds a thread", (cores, threads, atOnce) => {
+        expect(transformsAtOnce(cores, threads)).toBe(atOnce);
+    });
+
     it("refuses rather than accepting work it will not get to", async () => {
         const queue = new TransformQueue(1, 1);
         const gate = deferred();
@@ -134,6 +142,29 @@ describe("transformImage", () => {
 
         expect(result.contentType).toBe("image/webp");
         expect((await sharp(result.data).metadata()).width).toBe(32);
+    });
+
+    /**
+     * A phone stores a portrait photo as a landscape bitmap and an EXIF note
+     * to turn it. Re-encoding drops the note, so the pixels must be turned.
+     */
+    it("turns a photo upright as its EXIF orientation says", async () => {
+        const sharp = (await import("sharp")).default;
+        // 400x300, red on the left: shown turned a quarter clockwise, it is
+        // 300x400 with the red on top.
+        const photo = await sharp({ create: { width: 400, height: 300, channels: 3, background: "blue" } })
+            .composite([{ input: { create: { width: 200, height: 300, channels: 3, background: "red" } }, left: 0, top: 0 }])
+            .withMetadata({ orientation: 6 })
+            .jpeg()
+            .toBuffer();
+
+        for (const options of [{ width: 150, format: "png" }, { format: "png" }] as const) {
+            const { data } = await transformImage(photo, options);
+            const { width, height } = await sharp(data).metadata();
+            expect(height! / width!).toBeCloseTo(4 / 3, 2);
+            const top = await sharp(data).extract({ left: 0, top: 0, width: width!, height: 10 }).png().toBuffer();
+            expect((await sharp(top).stats()).dominant).toMatchObject({ r: 248, b: 8 });
+        }
     });
 
     /**
@@ -243,6 +274,48 @@ describe("GET /file/* transforms", () => {
 
         expect(res.status).toBe(400);
         expect(await res.json()).toMatchObject({ error: { code: "INVALID_TRANSFORM_OPTIONS" } });
+    });
+
+    it("415s a file that cannot be decoded, saying so, and never as this server's fault", async () => {
+        const sharp = (await import("sharp")).default;
+        const solid = (width: number, height: number) =>
+            sharp({ create: { width, height, channels: 3, background: { r: 1, g: 2, b: 3 } } });
+        const jpeg = await solid(400, 300).jpeg().toBuffer();
+        const png = await solid(400, 300).png().toBuffer();
+        const files: Record<string, Buffer> = {
+            garbage: Buffer.from("not an image"),
+            empty: Buffer.alloc(0),
+            "truncated-jpeg": jpeg.subarray(0, jpeg.length - 200),
+            "truncated-png": png.subarray(0, png.length - 100),
+            "over-the-pixel-cap": await solid(9000, 7000).jpeg().toBuffer(),
+            // WebP holds 16,383 pixels a side.
+            "too-wide-for-webp": await solid(20_000, 10).png().toBuffer()
+        };
+        const controller = new LocalStorageController({ type: "local", basePath: tempDir });
+        const logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+        for (const [name, bytes] of Object.entries(files)) {
+            await controller.putObject({ file: new File([new Uint8Array(bytes)], name, { type: "image/png" }), key: `bad/${name}` });
+            const query = name === "too-wide-for-webp" ? "format=webp" : "width=100";
+            const res = await app.request(`/api/storage/file/bad/${name}?${query}`);
+            expect([name, res.status]).toEqual([name, 415]);
+            expect(await res.json()).toMatchObject({ error: { code: "UNSUPPORTED_MEDIA_TYPE" } });
+        }
+        expect(logged).not.toHaveBeenCalled();
+    }, 60_000);
+
+    it("500s when the source cannot be read, which is not the file's fault", async () => {
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const broken = fakeStorageController({
+            getType: () => "s3",
+            statObject: async () => ({ size: 10, lastModified: 1, contentType: "image/png" }),
+            getObjectStream: async () => { throw new Error("connection reset"); }
+        });
+        const failing = new Hono<HonoEnv>();
+        failing.onError(errorHandler);
+        failing.route("/api/storage", createStorageRoutes({ controller: broken, requireAuth: false }));
+
+        expect((await failing.request("/api/storage/file/a.png?width=100")).status).toBe(500);
     });
 
     it("collapses concurrent misses on one variant into a single transform", async () => {

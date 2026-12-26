@@ -43,6 +43,18 @@ describe("defineTable", () => {
         })).toThrow(/has both a column and a relation named "author"/);
     });
 
+    it("refuses a key every object has, whose function a write stored as text, and names the way out", () => {
+        for (const key of ["constructor", "toString", "valueOf"]) {
+            expect(() => defineTable("t", { columns: { id: id(), [key]: col.text() }, rls: "admin-only" }))
+                .toThrow(`Give it another key and name the column in its builder: \`${key}Value: col.text("${key}")\`.`);
+        }
+        const users = defineTable("users", { columns: { id: id() }, rls: "admin-only" });
+        expect(() => defineTable("t", { columns: { id: id() }, relations: { constructor: rel.belongsTo(() => users) }, rls: "admin-only" }))
+            .toThrow("Relation \"constructor\" of table \"t\" has the name of something every JavaScript object has.");
+        expect(() => defineTable("t", { columns: { id: id(), constructorValue: col.text("constructor") }, rls: "admin-only" })).not.toThrow();
+        expect(() => defineView("v", { columns: { id: id(), constructor: col.text() }, query: "SELECT 1" })).not.toThrow();
+    });
+
     it("refuses a `schema` or `table` that is not a plain SQL identifier", () => {
         expect(() => defineTable("t", { schema: "my schema", columns: { id: id() }, rls: "admin-only" }))
             .toThrow("`schema` of table \"t\" must be a plain SQL identifier, got \"my schema\".");

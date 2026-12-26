@@ -1,9 +1,11 @@
 import {
     DEFAULT_LIST_LIMIT,
     MAX_LIST_LIMIT,
+    describeJsonShape,
     isNumericColumnType,
     isTemporalColumnType,
     isTextColumnType,
+    type AnyRpcDef,
     type ColumnAccess,
     type ColumnDescriptor,
     type ColumnStorage,
@@ -16,7 +18,9 @@ import {
 import { boundKeyColumn, columnAccess, relationJoinColumns, tenantOf, textMaxLength, validationPattern } from "@corabase/common";
 import { labelFromIdentifier, singularLabel } from "@corabase/utils";
 import { DELETED_QUERY_PARAM, HARD_DELETE_QUERY_PARAM } from "./rest/soft-delete-params";
+import { HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT } from "../history/history-routes";
 import type { TableLookup } from "./rest/served-table";
+import { shareAcrossOperations } from "./openapi-shared";
 
 /**
  * OpenAPI 3.0.3 specification generator.
@@ -43,6 +47,8 @@ export interface OpenApiGeneratorOptions {
      * predicted.
      */
     listLimits?: { defaultLimit?: number; maxLimit?: number };
+    /** The declared RPCs to describe: those the document's reader may call. */
+    rpc?: readonly AnyRpcDef[];
 }
 
 /**
@@ -105,7 +111,7 @@ export function generateOpenApiSpec(
      * unreachable from a generated client on nested routes, and `or`/`and` were
      * undocumented on both.
      */
-    const listQueryParameters = () => [
+    const listQueryParameters = [
         { name: "limit", in: "query", schema: { type: "integer", default: defaultLimit, minimum: 1, maximum: maxLimit },
             description: `Maximum number of records to return. Must be a whole number between 1 and ${maxLimit}; a larger one is rejected with 400 INVALID_LIMIT rather than trimmed, so a short page always means a short table. Page past the ceiling with \`offset\`.` },
         { name: "offset", in: "query", schema: { type: "integer", default: 0 },
@@ -269,6 +275,9 @@ export function generateOpenApiSpec(
         }
     ];
 
+    /** What every operation may refuse with. */
+    const refusals = errorResponses(requireAuth);
+
     const spec: Record<string, unknown> = {
         openapi: "3.0.3",
         info: {
@@ -372,7 +381,7 @@ description: "Whether more records exist beyond this page" },
     // `deleted` too: the parser reads it as the soft-delete parameter on every
     // collection (a value other than `include`/`only` is a 400), so a filter
     // on a column of that name never runs either.
-    const reservedParameterNames = new Set([...listQueryParameters().map(p => p.name), DELETED_QUERY_PARAM]);
+    const reservedParameterNames = new Set([...listQueryParameters.map(p => p.name), DELETED_QUERY_PARAM]);
 
     /**
      * `?deleted=` on the reads of a `softDelete` collection. A delete there
@@ -529,6 +538,7 @@ description: "Whether more records exist beyond this page" },
                     }
                 },
                 responses: {
+                    ...refusals,
                     200: {
                         description:
                             "One entry per operation, in order: the written row for a create, update or " +
@@ -547,24 +557,17 @@ description: "Whether more records exist beyond this page" },
                     },
                     400: {
                         description:
-                            "Malformed body, an unknown table or field, an illegal field operation " +
+                            "Malformed body, an unknown field, an illegal field operation " +
                             "or conflict target, a forward `$ref`, or more operations than the limit. " +
                             "Nothing was written",
                         content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
                     },
                     404: {
-                        description: "An `update` or `delete` names a row that does not exist; nothing was written",
+                        description: "An operation names a table that is not served, or an `update` or `delete` a row that does not exist; nothing was written",
                         content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
                     },
-                    409: {
-                        description: "A request with the same Idempotency-Key is still in flight",
-                        content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-                    },
-                    422: {
-                        description: "The Idempotency-Key was already used for a different request",
-                        content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-                    },
-                    ...errorResponses(requireAuth)
+                    ...WRITE_REFUSALS,
+                    ...BODY_REFUSALS
                 }
             }
         };
@@ -621,6 +624,50 @@ description: "Whether more records exist beyond this page" },
         };
     }
 
+    // A count's parameters are the listing's that narrow the rows — the filters,
+    // the logical groups, the search and the vector search, all of which
+    // the route reads (`countRawEntities`) — and not the ones that page or
+    // shape them. The vector search and the groups were read and not
+    // described, which left a generated client unable to count what its
+    // own `find()` had asked for.
+    const countNarrowing = new Set([
+        "where", "or", "and", "not", "searchString",
+        "vectorSearch", "vector", "vectorDistance", "vectorThreshold"
+    ]);
+    const countListParameters = listQueryParameters
+        .filter(p => countNarrowing.has(p.name))
+        .map(p => p.name === "vectorThreshold"
+            ? { ...p, description: "Count only the rows within this distance of `vector`." }
+            : p);
+
+    const idempotencyHeader = {
+        name: "Idempotency-Key",
+        in: "header",
+        required: false,
+        schema: { type: "string" },
+        description:
+            "Names this write so a retry is recognised instead of repeated. Without it a " +
+            "client that lost the response cannot distinguish a replay from a second " +
+            "genuine batch, and the whole batch is written twice. A key names one request: " +
+            "re-send the identical request to replay its answer, and use a new key for a " +
+            "different one."
+    };
+
+    const bulkErrors = {
+        ...refusals,
+        400: {
+            description: "Malformed body, an unknown field, or more rows than the per-batch limit",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        },
+        ...WRITE_REFUSALS,
+        ...BODY_REFUSALS
+    };
+
+    /** A column's filter by what it says, so two tables' `status` is one object. */
+    const filterParameters = new Map<string, Record<string, unknown>>();
+    /** What `POST …/query` makes of a parameter. */
+    const bodyProperties = new Map<Record<string, unknown>, Record<string, unknown>>();
+
     // ── Collection routes ────────────────────────────────────────────────
     for (const collection of (collections || [])) {
         const schemaName = schemaNameFor(collection);
@@ -643,6 +690,8 @@ description: "Whether more records exist beyond this page" },
 
         const dataPath = `/data/${slug}`;
         const softDeleteNote = softDeleteBehaviour(collection);
+        const deleted = deletedParameters(collection);
+        const narrowing = [...deleted, ...buildFilterParameters(collection.table, reservedParameterNames, filterParameters)];
 
         // ── GET /data/{slug}/count — How many rows match ──────────────
         //
@@ -654,25 +703,9 @@ description: "Whether more records exist beyond this page" },
         //
         // Registered before the list path so its literal segment cannot be read
         // as an `{id}`, which is the same ordering the router uses.
-        //
-        // Its parameters are the listing's that narrow the rows — the filters,
-        // the logical groups, the search and the vector search, all of which
-        // the route reads (`countRawEntities`) — and not the ones that page or
-        // shape them. The vector search and the groups were read and not
-        // described, which left a generated client unable to count what its
-        // own `find()` had asked for.
-        const countNarrowing = new Set([
-            "where", "or", "and", "not", "searchString",
-            "vectorSearch", "vector", "vectorDistance", "vectorThreshold"
-        ]);
         const countParameters = [
-            ...listQueryParameters()
-                .filter(p => countNarrowing.has(p.name))
-                .map(p => p.name === "vectorThreshold"
-                    ? { ...p, description: "Count only the rows within this distance of `vector`." }
-                    : p),
-            ...deletedParameters(collection),
-            ...buildFilterParameters(collection.table, reservedParameterNames)
+            ...countListParameters,
+            ...narrowing
         ];
         const countResponses = {
             200: {
@@ -689,7 +722,7 @@ description: "Whether more records exist beyond this page" },
                     }
                 }
             },
-            ...errorResponses(requireAuth)
+            ...refusals
         };
         paths[`${dataPath}/count`] = {
             get: {
@@ -717,7 +750,8 @@ description: "Whether more records exist beyond this page" },
                 operationId: `count${schemaName}Query`,
                 parameters: countParameters,
                 responses: countResponses,
-                reserved: reservedParameterNames
+                reserved: reservedParameterNames,
+                bodyProperties
             })
         };
 
@@ -755,7 +789,7 @@ description: "Whether more records exist beyond this page" },
                     },
                     // `limit`, `offset` and `page` bound and page the groups,
                     // exactly as they do a listing's rows.
-                    ...listQueryParameters().filter(p =>
+                    ...listQueryParameters.filter(p =>
                         p.name === "searchString" || p.name === "limit" || p.name === "offset" || p.name === "page"),
                     {
                         name: "orderBy",
@@ -770,8 +804,7 @@ description: "Whether more records exist beyond this page" },
                         schema: { type: "string" },
                         example: "count:desc"
                     },
-                    ...deletedParameters(collection),
-                    ...buildFilterParameters(collection.table, reservedParameterNames)
+                    ...narrowing
                 ],
                 responses: {
                     200: {
@@ -801,16 +834,15 @@ description: "Whether more records exist beyond this page" },
                         }
                     },
                     501: { description: "This backend's data driver does not implement aggregates" },
-                    ...errorResponses(requireAuth)
+                    ...refusals
                 }
             }
         };
 
         // ── GET /data/{slug} — List entities ──────────────────────────
         const listParameters = [
-            ...listQueryParameters(),
-            ...deletedParameters(collection),
-            ...buildFilterParameters(collection.table, reservedParameterNames)
+            ...listQueryParameters,
+            ...narrowing
         ];
         const listResponses = {
             200: {
@@ -830,7 +862,7 @@ description: "Whether more records exist beyond this page" },
                     }
                 }
             },
-            ...errorResponses(requireAuth)
+            ...refusals
         };
 
         // ── POST /data/{slug}/query — the same listing, parameters in the body
@@ -844,7 +876,8 @@ description: "Whether more records exist beyond this page" },
                 operationId: `query${schemaName}`,
                 parameters: listParameters,
                 responses: listResponses,
-                reserved: reservedParameterNames
+                reserved: reservedParameterNames,
+                bodyProperties
             })
         };
 
@@ -876,6 +909,8 @@ description: "Whether more records exist beyond this page" },
                             "the users: create them with a plain POST and change them with PATCH.",
                         example: "sku"
                     },
+                    // A user's creation is never replayed: its answer can carry a password shown once.
+                    ...(collection.table.auth ? [] : [idempotencyHeader]),
                     preferHeader
                 ],
                 requestBody: {
@@ -896,7 +931,9 @@ description: "Whether more records exist beyond this page" },
                         }
                     },
                     ...minimalResponse,
-                    ...errorResponses(requireAuth)
+                    ...WRITE_REFUSALS,
+                    ...BODY_REFUSALS,
+                    ...refusals
                 }
             }
         };
@@ -906,36 +943,6 @@ description: "Whether more records exist beyond this page" },
         // These went undocumented while they existed, which is the same defect
         // the update verb had: an endpoint the server serves and the spec does
         // not mention cannot be reached by a generated client at all.
-        const idempotencyHeader = {
-            name: "Idempotency-Key",
-            in: "header",
-            required: false,
-            schema: { type: "string" },
-            description:
-                "Names this write so a retry is recognised instead of repeated. Without it a " +
-                "client that lost the response cannot distinguish a replay from a second " +
-                "genuine batch, and the whole batch is written twice. A key names one request: " +
-                "re-send the identical request to replay its answer, and use a new key for a " +
-                "different one."
-        };
-
-        const bulkErrors = {
-            400: {
-                description: "Malformed body, an unknown field, or more rows than the per-batch limit",
-                content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-            },
-            409: {
-                description:
-                    "A request with the same Idempotency-Key is still in flight. Retry it: the " +
-                    "first attempt's result is replayed once it lands",
-                content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-            },
-            422: {
-                description: "The Idempotency-Key was already used for a different request",
-                content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-            },
-            ...errorResponses(requireAuth)
-        };
 
         paths[`/data/${slug}/bulk`] = {
             post: {
@@ -1156,7 +1163,7 @@ description: "Entity ID" },
                             + "always survives and `excludeFromApi` columns stay hidden.",
                         example: "id,title"
                     },
-                    ...deletedParameters(collection)
+                    ...deleted
                 ],
                 responses: {
                     200: {
@@ -1177,10 +1184,10 @@ description: "Entity ID" },
                     },
                     404: { description: "Entity not found",
 content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } } },
-                    ...errorResponses(requireAuth)
+                    ...refusals
                 }
             },
-            patch: updateOperation(collection, schemaName, requireAuth, {
+            patch: updateOperation(collection, schemaName, refusals, {
                 ifMatchHeader,
                 preferHeader,
                 preconditionFailed,
@@ -1218,20 +1225,18 @@ description: "Entity ID" },
                     },
                     404: { description: "Entity not found",
 content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } } },
-                    409: {
-                        description: "A request with the same Idempotency-Key is still in flight",
-                        content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-                    },
-                    422: {
-                        description: "The Idempotency-Key was already used for a different request",
-                        content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-                    },
+                    ...WRITE_REFUSALS,
                     ...preconditionFailed,
-                    ...errorResponses(requireAuth)
+                    ...refusals
                 }
             }
         };
 
+        // The entries of a table in another database are not kept (`recordsHistory`).
+        if (collection.table.history && !collection.table.database) {
+            schemas["History.Entry"] ??= HISTORY_ENTRY;
+            Object.assign(paths, historyPaths(collection, schemaName, refusals));
+        }
     }
 
     // ── Subcollection routes ─────────────────────────────────────────────
@@ -1271,7 +1276,7 @@ description: `${collection.singularName || collection.name} ID` },
                 // `parseQueryOptions` and the same fetch as the root
                 // one, so it honours the same parameters. It documented
                 // four of them.
-                ...listQueryParameters()
+                ...listQueryParameters
             ];
             const nestedResponses = {
                 200: {
@@ -1293,7 +1298,7 @@ description: `${collection.singularName || collection.name} ID` },
                         }
                     }
                 },
-                ...errorResponses(requireAuth)
+                ...refusals
             };
 
             // Only add if the schema exists (target collection is also registered)
@@ -1313,12 +1318,20 @@ description: `${collection.singularName || collection.name} ID` },
                     operationId: `query${schemaName}${toPascalCase(relationName)}`,
                     parameters: nestedParameters,
                     responses: nestedResponses,
-                    reserved: reservedParameterNames
+                    reserved: reservedParameterNames,
+                    bodyProperties
                 })
             };
         }
     }
 
+    // ── Declared SQL functions ───────────────────────────────────────────
+    if (options.rpc?.length) tags.push({ name: RPC_TAG, description: "SQL functions declared with `defineRpc`" });
+    for (const def of options.rpc ?? []) {
+        paths[`/rpc/${def.name}`] = { post: rpcOperation(def, refusals, requireAuth) };
+    }
+
+    shareAcrossOperations(paths, spec.components as Record<string, unknown>);
     return spec;
 }
 
@@ -1385,7 +1398,9 @@ function accessDescription(access: ColumnAccess | undefined): string | undefined
     if (!access) return undefined;
     const parts: string[] = [];
     const phrase = (roles: readonly string[]) =>
-        roles.length === 0 ? "nobody through the API" : roles.map(r => `\`${r}\``).join(", ") + " (and `admin`)";
+        roles.length === 0
+            ? "nobody through the API"
+            : roles.map(r => `\`${r}\``).join(", ") + (roles.includes("admin") ? "" : " (and `admin`)");
     if (access.read !== undefined) parts.push(`readable by ${phrase(access.read)}`);
     if (access.write !== undefined) parts.push(`writable by ${phrase(access.write)}`);
     if (parts.length === 0) return undefined;
@@ -1463,6 +1478,9 @@ function isImplicitIdColumn(table: TableDescriptor, column: ColumnDescriptor): b
  * open object when it is not — a dangling pointer makes Swagger UI render an
  * empty model and makes a strict generator abort, which is worse than a vague
  * one.
+ *
+ * A to-one may be null, a required link's too: the row it points at may be
+ * hidden from the caller by its policies, or soft-deleted.
  */
 function includedRelationSchema(
     relation: RelationDescriptor,
@@ -1472,7 +1490,9 @@ function includedRelationSchema(
     const item: Record<string, unknown> = registeredSchemas.has(targetSchema)
         ? { $ref: `#/components/schemas/${targetSchema}` }
         : { type: "object" };
-    return relation.cardinality === "many" ? { type: "array", items: item } : item;
+    if (relation.cardinality === "many") return { type: "array", items: item };
+    // OpenAPI 3.0 ignores whatever stands beside a `$ref`, `nullable` too.
+    return "$ref" in item ? { type: "object", nullable: true, allOf: [item] } : { ...item, nullable: true };
 }
 
 /**
@@ -1500,14 +1520,15 @@ function emitRelationProperties(
         const fieldKey = relation.localField;
         if (emitted.has(fieldKey)) continue;
 
-        const foreignKey = idSchemaFor(lookup(relation.target));
+        const column = table.columns.find(candidate => candidate.key === fieldKey);
+        const key = idSchemaFor(lookup(relation.target));
+        const foreignKey = column?.nullable ? orNull(key) : key;
         const shadowedByInclude = relation.name === fieldKey;
         properties[fieldKey] = shadowedByInclude
             ? { oneOf: [foreignKey, includedRelationSchema(relation, registeredSchemas)] }
             : { ...foreignKey, description: `Foreign key into \`${relation.target}\`` };
         emitted.add(fieldKey);
 
-        const column = table.columns.find(candidate => candidate.key === fieldKey);
         if (column && !column.nullable && !shadowedByInclude) required.push(fieldKey);
     }
 
@@ -1573,7 +1594,7 @@ export function buildTableSchema(
         properties[column.key] = columnSchema(column);
         emitted.add(column.key);
 
-        if (!column.nullable && !column.primaryKey) required.push(column.key);
+        if (column !== keyColumn && (!column.nullable || column.primaryKey)) required.push(column.key);
     }
 
     emitRelationProperties(table, properties, required, emitted, registeredSchemas, lookup);
@@ -1619,6 +1640,170 @@ function annotateTenantField(
     };
 }
 
+/** A table's tag is title-cased, so this is never one of them. */
+const RPC_TAG = "SQL functions";
+
+/** The call of one declared RPC. */
+function rpcOperation(def: AnyRpcDef, refusals: Record<string, unknown>, requireAuth: boolean): Record<string, unknown> {
+    const args = Object.entries(def.config.args ?? {}).map(([name, field]) => [name, describeJsonShape(field.shape)] as const);
+    const required = args.filter(([, shape]) => shape.required).map(([name]) => name);
+    const about = def.config.description?.trim();
+    return {
+        tags: [RPC_TAG],
+        summary: `Call ${def.name}`,
+        description: (about ? `${about}\n\n` : "") +
+            "Runs the SQL function as the caller, with the named arguments of the body. An argument the " +
+            "function does not declare is a 400." + (def.config.write ? "" : " It runs read-only."),
+        // A table's operations have no `_` in their ids, so this is never one of them.
+        operationId: `rpc_${def.name}`,
+        ...(requireAuth && def.config.access === "public" ? { security: [{ bearerAuth: [] }, {}] } : {}),
+        parameters: [],
+        requestBody: {
+            required: required.length > 0,
+            content: {
+                "application/json": {
+                    schema: {
+                        type: "object",
+                        properties: Object.fromEntries(args.map(([name, shape]) => [name, jsonNodeSchema(shape)])),
+                        ...(required.length > 0 ? { required } : {}),
+                        additionalProperties: false
+                    }
+                }
+            }
+        },
+        responses: {
+            200: {
+                description: "The function's result: an array for a set-returning function, else its row or value",
+                content: { "application/json": { schema: {} } }
+            },
+            ...(def.config.write
+                ? {
+                    409: { description: "The function broke a uniqueness or foreign-key rule", content: ERROR_CONTENT },
+                    504: WRITE_REFUSALS[504]
+                }
+                : {}),
+            ...BODY_REFUSALS,
+            ...refusals
+        }
+    };
+}
+
+/** One recorded change: `RowHistoryEntry`, as `GET …/{id}/history` answers it. */
+const HISTORY_ENTRY = {
+    type: "object",
+    required: ["id", "table_name", "entity_id", "action", "changed_fields", "values", "previous_values", "updated_by", "updated_at"],
+    properties: {
+        id: { type: "string" },
+        table_name: { type: "string", description: "The table the row belongs to" },
+        entity_id: { type: "string", description: "The row's id, as a string whatever its type" },
+        action: { type: "string", enum: ["create", "update", "delete"] },
+        changed_fields: { type: "array", items: { type: "string" }, nullable: true, description: "Which fields changed. `null` for a create and a delete" },
+        values: { type: "object", additionalProperties: true, nullable: true, description: "The row after the change; for a delete, the row that was deleted" },
+        previous_values: {
+            type: "object",
+            additionalProperties: true,
+            nullable: true,
+            description: "On an update, what the row held before: every field, or with `format: 2` the changed ones only. `null` otherwise"
+        },
+        format: { type: "integer", enum: [1, 2], description: "Which of the two `previous_values` holds. Absent: `1`, every field" },
+        updated_by: { type: "string", nullable: true, description: "The uid of who made the change" },
+        updated_at: { type: "string", format: "date-time" }
+    }
+};
+
+/** The two history routes of a table with `history: true`. */
+function historyPaths(collection: DocumentedTable, schemaName: string, refusals: Record<string, unknown>): Record<string, unknown> {
+    const path = `/data/${collection.slug}/{id}/history`;
+    const id = { name: "id", in: "path", required: true, schema: { type: "string" }, description: "Entity ID" };
+    return {
+        [path]: {
+            get: {
+                tags: [collection.name],
+                summary: `List the changes of ${withIndefiniteArticle(collection.singularName)}`,
+                description:
+                    "The row's recorded changes, newest first. Only for a caller who may read the row, and " +
+                    "without the columns they may not read.",
+                operationId: `list${schemaName}History`,
+                parameters: [
+                    id,
+                    {
+                        name: "limit",
+                        in: "query",
+                        schema: { type: "integer", default: HISTORY_DEFAULT_LIMIT, minimum: 1, maximum: HISTORY_MAX_LIMIT },
+                        description: "Maximum number of entries to return; a larger one is a 400 INVALID_LIMIT."
+                    },
+                    { name: "offset", in: "query", schema: { type: "integer", default: 0 }, description: "Number of entries to skip" }
+                ],
+                responses: {
+                    200: {
+                        description: "The entries, newest first",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    required: ["data", "meta"],
+                                    properties: {
+                                        data: { type: "array", items: { $ref: "#/components/schemas/History.Entry" } },
+                                        meta: { $ref: "#/components/schemas/PaginationMeta" }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { description: "Entity not found", content: ERROR_CONTENT },
+                    ...refusals
+                }
+            }
+        },
+        [`${path}/{historyId}/revert`]: {
+            post: {
+                tags: [collection.name],
+                summary: `Restore ${withIndefiniteArticle(collection.singularName)} to a recorded version`,
+                description:
+                    "Writes the values of the entry back to the row, as an ordinary update: hooks, rules and " +
+                    "row-level security apply, and the restore is an entry of its own.",
+                operationId: `revert${schemaName}`,
+                parameters: [
+                    id,
+                    { name: "historyId", in: "path", required: true, schema: { type: "string" }, description: "The `id` of the entry to restore" }
+                ],
+                responses: {
+                    200: {
+                        description: "The row as it now is",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    required: ["data", "meta"],
+                                    properties: {
+                                        data: { $ref: `#/components/schemas/${schemaName}` },
+                                        meta: {
+                                            type: "object",
+                                            required: ["reverted_from"],
+                                            properties: {
+                                                reverted_from: { type: "string", description: "The entry restored" },
+                                                dropped_fields: {
+                                                    type: "array",
+                                                    items: { type: "string" },
+                                                    description: "Fields of the entry that were not written: read-only ones that have changed since, and ones the table no longer has"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { description: "The row, or the entry, was not found", content: ERROR_CONTENT },
+                    409: { description: "The restored values conflict with what is stored: a value of a unique column is taken", content: ERROR_CONTENT },
+                    504: WRITE_REFUSALS[504],
+                    ...refusals
+                }
+            }
+        }
+    };
+}
+
 /**
  * The PATCH/PUT operation for `/data/{slug}/{id}`.
  *
@@ -1633,7 +1818,7 @@ function annotateTenantField(
 function updateOperation(
     collection: DocumentedTable,
     schemaName: string,
-    requireAuth: boolean,
+    refusals: Record<string, unknown>,
     shared: {
         ifMatchHeader: Record<string, unknown>;
         preferHeader: Record<string, unknown>;
@@ -1701,17 +1886,11 @@ function updateOperation(
                 description: "Entity not found",
                 content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
             },
-            409: {
-                description: "A request with the same Idempotency-Key is still in flight",
-                content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-            },
-            422: {
-                description: "The Idempotency-Key was already used for a different request",
-                content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-            },
+            ...WRITE_REFUSALS,
+            ...BODY_REFUSALS,
             ...shared.preconditionFailed,
             ...shared.minimalResponse,
-            ...errorResponses(requireAuth)
+            ...refusals
         }
     };
 }
@@ -1728,10 +1907,10 @@ function buildTableUpdateSchema(table: TableDescriptor, lookup: TableLookup): Re
     return rest;
 }
 
-/** Whether the database (or the server) fills a column a create leaves out: a non-literal default, or generation. */
-function databaseFills(column: ColumnDescriptor): boolean {
-    const fill = column.default?.kind;
-    return fill === "database" || fill === "server" || fill === "sql" || fill === "random-uuid" || fill === "identity" || column.generated !== undefined;
+/** Whether the database or the server fills a column a create leaves out, as the SDK's `Insert` reads it: any default, a stamp, a sequence, or generation. */
+function filledWhenAbsent({ type, ...column }: ColumnDescriptor): boolean {
+    return column.default !== undefined || column.stamp !== undefined || column.generated !== undefined
+        || type.kind === "smallserial" || type.kind === "serial" || type.kind === "bigserial";
 }
 
 /**
@@ -1763,8 +1942,9 @@ export function buildTableInputSchema(table: TableDescriptor, lookup: TableLooku
         properties[column.key] = columnSchema(column);
         emitted.add(column.key);
 
-        // A column the database fills may be left out of a create.
-        if (!column.nullable && !column.primaryKey && !databaseFills(column)) {
+        // A column something else fills may be left out of a create. A key
+        // nothing fills may not, nor any part of a key of several columns.
+        if ((!column.nullable || column.primaryKey) && !filledWhenAbsent(column)) {
             required.push(column.key);
         }
     }
@@ -1819,10 +1999,11 @@ function emitWritableRelations(
         properties[key] = schema;
         emitted.add(key);
     };
-    const belongsTo = (relation: RelationDescriptor): Record<string, unknown> => ({
-        ...idSchemaFor(lookup(relation.target)),
-        description: `The \`${relation.target}\` row this belongs to.`
-    });
+    const belongsTo = (relation: Extract<RelationDescriptor, { kind: "belongsTo" }>): Record<string, unknown> => {
+        const key = idSchemaFor(lookup(relation.target));
+        const optional = table.columns.find(column => column.key === relation.localField)?.nullable;
+        return { ...(optional ? orNull(key) : key), description: `The \`${relation.target}\` row this belongs to.` };
+    };
 
     for (const relation of table.relations) {
         if (relation.kind === "belongsTo") emit(relation.localField, belongsTo(relation));
@@ -1862,10 +2043,20 @@ function emitWritableRelations(
 }
 
 /**
+ * A schema that also takes `null`, as OpenAPI 3.0 spells it. An enum lists it
+ * among its values; a schema that states no type takes it as it is.
+ */
+function orNull(schema: Record<string, unknown>): Record<string, unknown> {
+    if (schema.type === undefined && schema.oneOf === undefined) return schema;
+    return { ...schema, nullable: true, ...(Array.isArray(schema.enum) && { enum: [...schema.enum, null] }) };
+}
+
+/**
  * A column as an OpenAPI 3.0 schema object, with its access rules annotated.
  */
 function columnSchema(column: ColumnDescriptor): Record<string, unknown> {
-    const schema = columnTypeSchema(column);
+    const typed = columnTypeSchema(column);
+    const schema = column.nullable && !column.primaryKey ? orNull(typed) : typed;
     const access = documentedAccess(column);
     const annotation = accessAnnotation(access);
     if (!annotation) return schema;
@@ -2139,7 +2330,8 @@ function columnTypeSchema(column: ColumnDescriptor): Record<string, unknown> {
  */
 function buildFilterParameters(
     table: TableDescriptor,
-    reservedNames: ReadonlySet<string> = new Set()
+    reservedNames: ReadonlySet<string>,
+    made: Map<string, Record<string, unknown>>
 ): Array<Record<string, unknown>> {
     const params: Array<Record<string, unknown>> = [];
 
@@ -2153,7 +2345,9 @@ function buildFilterParameters(
         if (reservedNames.has(column.key)) continue;
 
         const text = isTextColumnType(column.type) || kind === "uuid" || kind === "enum" || kind === "other";
-        params.push({
+        const example = text ? "eq.active" : isNumericColumnType(column.type) ? "gte.100" : undefined;
+        const said = `${example} ${column.key}`;
+        const parameter = made.get(said) ?? {
             name: column.key,
             in: "query",
             required: false,
@@ -2164,8 +2358,10 @@ function buildFilterParameters(
                 "`in.(a,b,c)`, `nin.(a,b,c)`, `cs.value` (array-contains), `csa.(a,b)` (array-contains-any), " +
                 "`csall.(a,b)` (array-contains-all), `cd.(a,b)` (array-contained-by). " +
                 "Plain values imply equality.",
-            example: text ? "eq.active" : isNumericColumnType(column.type) ? "gte.100" : undefined
-        });
+            example
+        };
+        made.set(said, parameter);
+        params.push(parameter);
     }
 
     return params;
@@ -2191,6 +2387,8 @@ function queryOperation(operation: {
     responses: Record<string, unknown>;
     /** The listing's own parameter names; every other query parameter is a per-field filter. */
     reserved: ReadonlySet<string>;
+    /** The properties made so far, by parameter: every table's listing takes the same ones. */
+    bodyProperties: Map<Record<string, unknown>, Record<string, unknown>>;
 }): Record<string, unknown> {
     const jsonValued: Record<string, Record<string, unknown>> = {
         where: { oneOf: [{ type: "object", additionalProperties: true }, { type: "string" }] },
@@ -2202,13 +2400,20 @@ function queryOperation(operation: {
     for (const parameter of operation.parameters) {
         if (parameter.in !== "query") continue;
         const name = String(parameter.name);
+        const made = operation.bodyProperties.get(parameter);
+        if (made) {
+            properties[name] = made;
+            continue;
+        }
         const schema = parameter.schema as Record<string, unknown>;
         const isFilter = !operation.reserved.has(name);
-        properties[name] = {
+        const property = {
             ...(jsonValued[name]
                 ?? (isFilter ? { oneOf: [schema, { type: "array", items: schema }] } : schema)),
             ...(parameter.description ? { description: parameter.description } : {})
         };
+        operation.bodyProperties.set(parameter, property);
+        properties[name] = property;
     }
     return {
         tags: operation.tags,
@@ -2230,9 +2435,41 @@ function queryOperation(operation: {
                 }
             }
         },
-        responses: operation.responses
+        responses: { ...operation.responses, ...BODY_REFUSALS }
     };
 }
+
+const RETRY_AFTER = {
+    "Retry-After": { schema: { type: "integer" }, description: "Seconds to wait before trying again" }
+};
+
+const ERROR_CONTENT = { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } };
+
+/** What a request with a body can be refused with besides. */
+const BODY_REFUSALS = {
+    413: { description: "The body is over the server's size limit", content: ERROR_CONTENT }
+};
+
+/** What a write can be answered with besides. */
+const WRITE_REFUSALS = {
+    409: {
+        description:
+            "The write conflicts with what is stored: a value of a unique column is taken, or another " +
+            "row still references this one. Or a request with the same Idempotency-Key is still in " +
+            "flight: retry that one, and the first attempt's result is replayed once it lands",
+        content: ERROR_CONTENT
+    },
+    422: {
+        description: "The Idempotency-Key was already used for a different request",
+        content: ERROR_CONTENT
+    },
+    504: {
+        description:
+            "The connection to the database was lost while the write was being committed, so it may have " +
+            "been stored. With an Idempotency-Key, send it again: it is done once",
+        content: ERROR_CONTENT
+    }
+};
 
 /**
  * Standard error responses included on every endpoint.
@@ -2243,8 +2480,18 @@ function errorResponses(requireAuth: boolean): Record<string, unknown> {
             description: "Bad request",
             content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
         },
+        429: {
+            description: "Too many requests from this caller. Wait the seconds in `Retry-After`",
+            headers: RETRY_AFTER,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        },
         500: {
             description: "Internal server error",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        },
+        503: {
+            description: "The database cannot be reached, is too busy or undid the request. Retry after the seconds in `Retry-After`, when it is sent",
+            headers: RETRY_AFTER,
             content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
         }
     };

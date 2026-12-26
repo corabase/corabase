@@ -1,5 +1,5 @@
 ---
-sourceHash: fa8fff56493a8ab9
+sourceHash: 9cc4edd8314e7122
 title: Dati server-side tipizzati
 sidebar_label: Dati server-side tipizzati
 description: "Registra il tipo Database generato una sola volta, e context.data, corabase.dataAsAdmin e l'istanza di corabase ricevuta da una funzione o un cron saranno tipizzati a partire da esso: righe, filtri, ordinamenti, include e input di scrittura."
@@ -164,6 +164,7 @@ sulla registrazione. Usalo per tipizzare un singolo file, o per provare i dati t
 di effettuare la registrazione:
 
 ```ts
+import { defineFunction } from "@corabase/server/functions";
 import type { Database } from "../../generated/sdk/database.types";
 
 export default defineFunction<Database>((app, { corabase }) => {

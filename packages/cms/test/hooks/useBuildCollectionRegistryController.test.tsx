@@ -196,6 +196,59 @@ describe("useBuildCollectionRegistryController", () => {
         expect(result.current.getCollection("/")).toBeUndefined();
     });
 
+    // Each call built a new object of equal content, so a record's view, whose
+    // read depends on its collection, subscribed, unsubscribed and subscribed
+    // again on opening, and every relation cell of a table built its own copy.
+    it("answers the same collection with the same object until something about it changes", () => {
+        let width = 100;
+        const persistence = () => fakeUserConfigPersistence({
+            getTablePreferences: () => ({ fields: { title: { columnWidth: width } } })
+        });
+        const { result, rerender } = renderHook(
+            (props: Parameters<typeof useBuildCollectionRegistryController>[0]) => useBuildCollectionRegistryController(props),
+            { initialProps: { userConfigPersistence: persistence() } });
+        act(() => {
+            result.current.collectionRegistryRef.current.registerMultiple([jobs, companies]);
+        });
+
+        const plain = result.current.getCollection("jobs");
+        const own = result.current.getCollection("jobs", true);
+        expect(result.current.getCollection("jobs/abc123")).toBe(plain);
+        expect(result.current.getCollection("jobs/abc123", true)).toBe(own);
+        expect(own).not.toBe(plain);
+        expect(plain?.properties.title.admin?.columnWidth).toBeUndefined();
+
+        // Another write of the same preferences changes nothing.
+        rerender({ userConfigPersistence: persistence() });
+        expect(result.current.getCollection("jobs", true)).toBe(own);
+
+        width = 200;
+        rerender({ userConfigPersistence: persistence() });
+        expect(result.current.getCollection("jobs", true)?.properties.title.admin?.columnWidth).toBe(200);
+        expect(result.current.getCollection("jobs")).toBe(plain);
+
+        // Declared anew, it is another collection.
+        act(() => {
+            result.current.collectionRegistryRef.current.registerMultiple([{ ...jobs, name: "Positions" }, companies]);
+        });
+        expect(result.current.getCollection("jobs")?.name).toBe("Positions");
+        expect(result.current.getCollection("jobs", true)?.name).toBe("Positions");
+    });
+
+    it("is the same controller on a render that changed nothing", () => {
+        const { result, rerender } = renderWithCollections();
+        const before = result.current;
+        rerender();
+        expect(result.current).toBe(before);
+
+        act(() => {
+            result.current.collectionRegistryRef.current.registerMultiple([jobs]);
+        });
+        rerender();
+        expect(result.current).not.toBe(before);
+        expect(result.current.collections?.map(collection => collection.slug)).not.toContain("companies");
+    });
+
     it("applies a user override only when it is asked for", () => {
         const userConfigPersistence = fakeUserConfigPersistence({
             getTablePreferences: () => ({ name: "My Jobs" })

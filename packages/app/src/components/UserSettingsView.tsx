@@ -18,7 +18,8 @@ import {
     Typography
 } from "@corabase/ui";
 import { useAuthController, useTranslation } from "../hooks";
-import { emailChangeErrorMessage } from "./email-change-message";
+import { ConfirmationDialog } from "./ConfirmationDialog";
+import { emailChangeErrorMessage, reauthenticationNeeded } from "./email-change-message";
 
 interface SessionInfo {
     id: string;
@@ -29,10 +30,10 @@ interface SessionInfo {
 }
 
 interface ExtendedAuthController {
-    user: { displayName?: string | null; photoURL?: string | null; email?: string | null; pendingEmail?: string | null } | null;
-    updateProfile?: (displayName: string, photoURL: string) => Promise<void>;
+    user: { displayName?: string | null; photoURL?: string | null; email?: string | null; pendingEmail?: string | null; providerId?: string } | null;
+    updateProfile?: (displayName: string, photoURL?: string) => Promise<void>;
     changePassword?: (oldPassword: string, newPassword: string) => Promise<void>;
-    changeEmail?: (newEmail: string) => Promise<{ pendingEmail: string; expiresAt: string }>;
+    changeEmail?: (newEmail: string, options?: { password?: string }) => Promise<{ pendingEmail: string; expiresAt: string }>;
     fetchSessions?: () => Promise<SessionInfo[]>;
     revokeSession?: (id: string) => Promise<void>;
     revokeAllSessions?: () => Promise<void>;
@@ -40,6 +41,14 @@ interface ExtendedAuthController {
 }
 
 type ActiveTab = "profile" | "security" | "sessions";
+
+function isUrl(text: string): boolean {
+    try {
+        return Boolean(new URL(text));
+    } catch {
+        return false;
+    }
+}
 
 export function UserSettingsView() {
     const authController = useAuthController() as ExtendedAuthController;
@@ -54,6 +63,7 @@ export function UserSettingsView() {
     const [photoURL, setPhotoURL] = useState(user?.photoURL || "");
     const [savingProfile, setSavingProfile] = useState(false);
     const [profileError, setProfileError] = useState<string | null>(null);
+    const [profileSaved, setProfileSaved] = useState(false);
 
     // Email change state. The address waiting for its link, as the server last
     // said — on load from the user, then from the request just made.
@@ -61,6 +71,11 @@ export function UserSettingsView() {
     const [pendingEmail, setPendingEmail] = useState<string | null>(user?.pendingEmail ?? null);
     const [changingEmail, setChangingEmail] = useState(false);
     const [emailError, setEmailError] = useState<string | null>(null);
+    const [emailPassword, setEmailPassword] = useState("");
+    // What the server asked for first. Someone who signed in through a
+    // provider may have a password too, and only the server knows.
+    const [emailNeeds, setEmailNeeds] = useState<"password" | "recent_sign_in" | undefined>();
+    const asksEmailPassword = user?.providerId === "password" || emailNeeds === "password";
 
     // Password change state
     const [currentPassword, setCurrentPassword] = useState("");
@@ -78,23 +93,36 @@ export function UserSettingsView() {
     // so a second revoke can start before the first has finished.
     const [revokingSessionIds, setRevokingSessionIds] = useState<ReadonlySet<string>>(new Set());
     const [revokingAll, setRevokingAll] = useState(false);
+    const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
+
+    // Each field follows its own value on the account, and nothing else: a tab
+    // opened and left again, or a renewed session, must not take what is typed.
+    useEffect(() => setDisplayName(user?.displayName || ""), [user?.displayName]);
+    useEffect(() => setPhotoURL(user?.photoURL || ""), [user?.photoURL]);
+    useEffect(() => setNewEmail(user?.email || ""), [user?.email]);
+    useEffect(() => setPendingEmail(user?.pendingEmail ?? null), [user?.pendingEmail]);
 
     useEffect(() => {
-        setDisplayName(user?.displayName || "");
-        setPhotoURL(user?.photoURL || "");
-        setNewEmail(user?.email || "");
-        setPendingEmail(user?.pendingEmail ?? null);
         if (activeTab === "sessions") {
             loadSessions();
         }
     }, [activeTab, user]);
 
     const handleSaveProfile = async () => {
-        setSavingProfile(true);
         setProfileError(null);
+        setProfileSaved(false);
+        // The server refuses it too, in its own words.
+        if (photoURL && !isUrl(photoURL)) {
+            setProfileError(t("validation_url", { field: t("photo_url") }));
+            return;
+        }
+        setSavingProfile(true);
         try {
             if (authController.updateProfile) {
-                await authController.updateProfile(displayName, photoURL);
+                // Omitted when there is none and there was none, which every
+                // server accepts; empty removes the photo there was.
+                await authController.updateProfile(displayName, photoURL || (user?.photoURL ? "" : undefined));
+                setProfileSaved(true);
             } else {
                 throw new Error("updateProfile not implemented in this auth controller.");
             }
@@ -110,9 +138,12 @@ export function UserSettingsView() {
         setChangingEmail(true);
         setEmailError(null);
         try {
-            const { pendingEmail: waiting } = await authController.changeEmail(newEmail.trim());
+            const { pendingEmail: waiting } = await authController.changeEmail(newEmail.trim(), { password: emailPassword || undefined });
             setPendingEmail(waiting);
+            setEmailPassword("");
+            setEmailNeeds(undefined);
         } catch (e: unknown) {
+            setEmailNeeds(previous => reauthenticationNeeded(e) ?? previous);
             setEmailError(emailChangeErrorMessage(e, t));
         } finally {
             setChangingEmail(false);
@@ -230,7 +261,7 @@ export function UserSettingsView() {
                 <div className="flex flex-col gap-5 max-w-xl">
                     <div className="flex items-center gap-4 mb-1">
                         <Avatar src={photoURL || undefined} className="w-16 h-16 text-xl">
-                            {displayName ? displayName[0].toUpperCase() : (user.email ? user.email[0].toUpperCase() : "A")}
+                            {displayName ? Array.from(displayName)[0].toUpperCase() : (user.email ? Array.from(user.email)[0].toUpperCase() : "A")}
                         </Avatar>
                         <div className="min-w-0">
                             {displayName && <Typography variant="subtitle1" className="font-medium truncate">{displayName}</Typography>}
@@ -240,14 +271,21 @@ export function UserSettingsView() {
                     <TextField
                         label={t("display_name")}
                         value={displayName}
-                        onChange={(e) => setDisplayName(e.target.value)}
+                        onChange={(e) => {
+                            setDisplayName(e.target.value);
+                            setProfileSaved(false);
+                        }}
                     />
                     <TextField
                         label={t("photo_url")}
                         value={photoURL}
-                        onChange={(e) => setPhotoURL(e.target.value)}
+                        onChange={(e) => {
+                            setPhotoURL(e.target.value);
+                            setProfileSaved(false);
+                        }}
                     />
                     {profileError && <Typography color="error">{profileError}</Typography>}
+                    {profileSaved && <Alert color="success">{t("saved_correctly")}</Alert>}
                     <div className="mt-2">
                         <Button variant="filled" color="primary" onClick={handleSaveProfile} disabled={savingProfile}>
                             {savingProfile ? t("saving") : t("save_profile")}
@@ -270,18 +308,35 @@ export function UserSettingsView() {
                                     setEmailError(null);
                                 }}
                             />
+                            {asksEmailPassword && (
+                                <TextField
+                                    label={t("current_password")}
+                                    type="password"
+                                    autoComplete="current-password"
+                                    value={emailPassword}
+                                    onChange={(e) => {
+                                        setEmailPassword(e.target.value);
+                                        setEmailError(null);
+                                    }}
+                                />
+                            )}
                             {pendingEmail && (
                                 <Alert color="info">
                                     {t("email_change_pending", { email: pendingEmail })}
                                 </Alert>
                             )}
                             {emailError && <Typography color="error">{emailError}</Typography>}
-                            <div>
+                            <div className="flex gap-2">
+                                {emailNeeds === "recent_sign_in" && (
+                                    <Button variant="outlined" onClick={() => authController.signOut()}>
+                                        {t("auth_mfa_sign_in_again")}
+                                    </Button>
+                                )}
                                 <LoadingButton
                                     variant="filled"
                                     onClick={handleChangeEmail}
                                     loading={changingEmail}
-                                    disabled={changingEmail || !newEmail.trim() || newEmail.trim().toLowerCase() === (user.email ?? "").toLowerCase()}
+                                    disabled={changingEmail || !newEmail.trim() || (asksEmailPassword && !emailPassword) || newEmail.trim().toLowerCase() === (user.email ?? "").toLowerCase()}
                                 >
                                     {t("email_change_button")}
                                 </LoadingButton>
@@ -351,7 +406,7 @@ export function UserSettingsView() {
                                 <Button
                                     variant="text"
                                     color="error"
-                                    onClick={handleRevokeAll}
+                                    onClick={() => setConfirmRevokeAll(true)}
                                     disabled={revokingAll}
                                 >
                                     {revokingAll ? t("revoking") : t("revoke_all_sessions")}
@@ -365,7 +420,7 @@ export function UserSettingsView() {
                                                 {session.userAgent || t("unknown_device")}
                                             </Typography>
                                             {session.isCurrentSession && (
-                                                <Chip colorScheme="blue" size="small">
+                                                <Chip colorScheme="blue" size="small" className="shrink-0">
                                                     {t("current")}
                                                 </Chip>
                                             )}
@@ -392,6 +447,17 @@ export function UserSettingsView() {
                     )}
                 </div>
             )}
+            <ConfirmationDialog
+                open={confirmRevokeAll}
+                onAccept={() => {
+                    setConfirmRevokeAll(false);
+                    void handleRevokeAll();
+                }}
+                acceptLabel={t("revoke_all_sessions")}
+                onCancel={() => setConfirmRevokeAll(false)}
+                title={t("revoke_all_sessions_title")}
+                body={t("revoke_all_sessions_body")}
+            />
         </Container>
     );
 }

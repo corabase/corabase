@@ -16,14 +16,14 @@
  * server-postgres). This holds the route to its half: it asks, and when the
  * answer is `false` it mints nothing and says the session was revoked.
  */
-import { describe, it, expect, beforeAll, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, it, expect, beforeAll, jest } from "@jest/globals";
 import { Hono } from "hono";
 import type { HonoEnv } from "../src/api/types";
 import { errorHandler } from "../src/api/errors";
 import { createAuthRoutes } from "../src/auth/routes";
 import type { AuthHooks } from "../src/auth/auth-hooks";
 import type { AuthRepository, RefreshTokenSession } from "../src/auth/interfaces";
-import { configureJwt } from "../src/auth/jwt";
+import { configureJwt, hashRefreshToken } from "../src/auth/jwt";
 import { MemoryAuthStore } from "./helpers/memory-auth-store";
 
 jest.mock("../src/utils/logger", () => ({
@@ -123,5 +123,85 @@ describe("POST /auth/refresh racing a sign-out", () => {
         const reg = await (await post("/auth/register", { email: "older@example.test", password: "Str0ng-Passw0rd!" })).json();
 
         expect((await post("/auth/refresh", { refreshToken: reg.tokens.refreshToken })).status).toBe(200);
+    });
+});
+
+/**
+ * A sign-out that took so long to arrive that another tab renewed the session,
+ * twice: the row of its token is gone, and with it which session it was. It
+ * answered 200 all the same, and the session stayed open on the server.
+ */
+describe("POST /auth/logout with a token another tab has replaced", () => {
+    afterEach(() => { jest.useRealTimers(); });
+
+    async function world() {
+        const store = new MemoryAuthStore();
+        const app = new Hono<HonoEnv>();
+        app.onError(errorHandler);
+        app.route("/auth", createAuthRoutes({ authRepo: store.repo(), authHooks: HOOKS, allowRegistration: true }));
+        const post = async (path: string, body: unknown, accessToken?: string) => {
+            const res = await app.request(path, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+                body: JSON.stringify(body)
+            });
+            return { status: res.status, body: await res.json(), headers: [...res.headers] };
+        };
+        const signUp = async (email: string): Promise<{ uid: string; accessToken: string; refreshToken: string }> => {
+            const { body } = await post("/auth/register", { email, password: "Str0ng-Passw0rd!" });
+            return { uid: body.user.uid, accessToken: body.tokens.accessToken, refreshToken: body.tokens.refreshToken };
+        };
+        const open = (uid: string) => store.refreshTokens.filter(row => row.uid === uid && !row.revoked).length > 0;
+        /** Signed in, and renewed twice by another tab since: what this one holds has no row. */
+        const replaced = async (email: string) => {
+            const session = await signUp(email);
+            let { refreshToken } = session;
+            for (let i = 0; i < 2; i++) {
+                refreshToken = (await post("/auth/refresh", { refreshToken })).body.tokens.refreshToken;
+                jest.setSystemTime(Date.now() + 11_000);
+            }
+            const hashes = store.refreshTokens.map(row => row.tokenHash);
+            expect(hashes).not.toContain(await hashRefreshToken(session.refreshToken));
+            expect(open(session.uid)).toBe(true);
+            return session;
+        };
+        return { post, signUp, replaced, open };
+    }
+    beforeEach(() => {
+        jest.useFakeTimers({ doNotFake: ["nextTick", "queueMicrotask", "setImmediate", "clearImmediate", "setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance", "hrtime"] });
+    });
+
+    it("ends the session the access token beside it names", async () => {
+        const w = await world();
+        const late = await w.replaced("late@example.test");
+        expect(await w.post("/auth/logout", { refreshToken: late.refreshToken }, late.accessToken)).toMatchObject({ status: 200, body: { success: true } });
+        expect(w.open(late.uid)).toBe(false);
+    });
+
+    it("ends nobody's session by that token alone, or with an access token that has expired", async () => {
+        const w = await world();
+        const late = await w.replaced("late@example.test");
+        await w.post("/auth/logout", { refreshToken: late.refreshToken });
+        expect(w.open(late.uid)).toBe(true);
+        jest.setSystemTime(Date.now() + 3_600_000);
+        await w.post("/auth/logout", { refreshToken: late.refreshToken }, late.accessToken);
+        expect(w.open(late.uid)).toBe(true);
+    });
+
+    it("tells a stranger who has the token nothing, and leaves the session alone", async () => {
+        const w = await world();
+        const late = await w.replaced("late@example.test");
+        const [one, two] = [await w.signUp("one@example.test"), await w.signUp("two@example.test")];
+        const once = await w.post("/auth/logout", { refreshToken: late.refreshToken }, one.accessToken);
+        const never = await w.post("/auth/logout", { refreshToken: "0".repeat(80) }, two.accessToken);
+        expect(once).toEqual(never);
+        expect([w.open(late.uid), w.open(one.uid), w.open(two.uid)]).toEqual([true, false, false]);
+    });
+
+    it("ends the one session where the token still has its row", async () => {
+        const w = await world();
+        const [here, there] = [await w.signUp("here@example.test"), await w.signUp("there@example.test")];
+        await w.post("/auth/logout", { refreshToken: here.refreshToken }, there.accessToken);
+        expect([w.open(here.uid), w.open(there.uid)]).toEqual([false, true]);
     });
 });

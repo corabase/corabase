@@ -1,4 +1,4 @@
-import { Properties } from "@corabase/cms-types";
+import { Properties, Property } from "@corabase/cms-types";
 
 /**
  * The column an import uses as the row id before the user touches the mapping.
@@ -24,9 +24,17 @@ export function guessIdColumn(headers: string[],
 
     const mappedKey = headersMapping[firstKey];
     const mappedProperty = mappedKey ? properties?.[mappedKey] : undefined;
-    if (mappedProperty && "isId" in mappedProperty && mappedProperty.isId) return firstKey;
+    if (mappedProperty && isKey(mappedProperty)) {
+        // One of several key columns is a value of the row, not its id.
+        const keys = Object.values(properties ?? {}).filter(isKey);
+        return keys.length === 1 ? firstKey : undefined;
+    }
 
     return undefined;
+}
+
+function isKey(property: Property): boolean {
+    return "isId" in property && Boolean(property.isId);
 }
 
 /**

@@ -1,8 +1,10 @@
-import { INCLUDE_COUNT_KEY, JUNCTION_PIVOT_KEY, type ColumnDescriptor } from "@corabase/types";
+import { INCLUDE_COUNT_KEY, JUNCTION_PIVOT_KEY, type ColumnDescriptor, type ColumnType } from "@corabase/types";
 import { arrayElementType, canReadRelation as canReadRelationFor, hasColumnAccessRules, restrictedKeys, restCodecOf, type RelatedTables, type RestCodec } from "@corabase/common";
+import { base64Of } from "@corabase/server";
 import { masksOf, putBackMasked } from "./column-masks";
 import type { RelationDescriptor, TableDescriptor } from "@corabase/types";
 import { currentFieldViewer } from "./field-viewer";
+import { certainDate, int8AsNumber, rfc3339Instant } from "../utils/result-rows";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
 
@@ -11,7 +13,7 @@ import type { RuntimeTable } from "../model/runtime-table";
  *
  * REST, every socket frame, the in-process SDK and the driver's own read SPI
  * serve this row: columns under their own names, a foreign key as a key,
- * temporal columns as RFC 3339, numeric ones as numbers, and a relation only
+ * temporal columns as RFC 3339, numeric ones as numbers, bytes as base64, and a relation only
  * when an `include` names it, as the target's own row. The admin panel's view
  * model (dates as `Date`, relations as `RowRelation`) is built in the
  * browser from this row and the table descriptor; nothing here produces a
@@ -67,8 +69,8 @@ function unwrapJunctionRow(
 /**
  * Give back the number a numeric column holds.
  *
- * Postgres returns `numeric` and `bigint` as text and drizzle keeps it that
- * way, since either can hold more precision than a double. But the column is
+ * Postgres returns `numeric` as text and drizzle keeps it that way, since it
+ * can hold more precision than a double. But the column is
  * numeric and the OpenAPI spec this server publishes says `type: number`, so
  * serving `"9.99"` breaks its own contract — and breaks it asymmetrically,
  * because a create answers with the number and the read that follows answers
@@ -76,11 +78,15 @@ function unwrapJunctionRow(
  * refresh.
  *
  * Serving a numeric column as a number accepts double precision — that is what
- * the admin has always parsed it to. Columns the table does not declare are
- * left exactly as the database returned them (see `restCodecOf`).
+ * the admin has always parsed it to. A `bigint` is the exception, because it
+ * is what keys are made of: see {@link restTypeStep}. Columns the table does
+ * not declare are left exactly as the database returned them (see `restCodecOf`).
  */
 function coerceDeclaredNumber(value: unknown): unknown {
     if (typeof value !== "string") return value;
+    // The number `NaN`, not `null`: JSON writes both the same, and `cursorFor`
+    // has to know the row holds one, since the two sort apart.
+    if (value === "NaN") return NaN;
     const parsed = parseFloat(value);
     return isNaN(parsed) ? null : parsed;
 }
@@ -95,18 +101,19 @@ function coerceDeclaredNumber(value: unknown): unknown {
  * `new Date()` does not have to, and the spec never promised it. A column whose
  * documented type only parses in some browsers is not a contract.
  *
- * A `date` column (`format: "date"` in the spec) is already RFC 3339 as
- * `YYYY-MM-DD` and is left alone — widening it to a timestamp would
- * invent a time of day and a timezone the column does not have.
  */
-function toRestDate(value: unknown): unknown {
+function toRestInstant(value: unknown): unknown {
     if (value instanceof Date) return isNaN(value.getTime()) ? null : value.toISOString();
-    if (typeof value !== "string" && typeof value !== "number") return value;
-    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-    const date = new Date(value);
-    // Unparseable is left exactly as it arrived: inventing `null` would erase a
-    // value the database holds, and this is a rendering, not a validator.
-    return isNaN(date.getTime()) ? value : date.toISOString();
+    return rfc3339Instant(typeof value === "number" ? new Date(value) : value);
+}
+
+/**
+ * A `date` column (`format: "date"` in the spec) or a `time` one, as Postgres
+ * writes it: widening it to a timestamp would invent a time of day and a
+ * timezone the column does not have, and move the day with it.
+ */
+function toRestDay(value: unknown): unknown {
+    return typeof value === "string" ? certainDate(value) : toRestInstant(value);
 }
 
 /**
@@ -141,11 +148,21 @@ function restRowPlan(table: TableDescriptor): RestRowPlan {
 function restCodecStep(codec: RestCodec): ((value: unknown) => unknown) | null {
     switch (codec) {
         case "number": return coerceDeclaredNumber;
-        case "timestamp":
+        case "timestamp": return toRestInstant;
         case "date":
-        case "time": return toRestDate;
+        case "time": return toRestDay;
         case "passthrough": return null;
     }
+}
+
+/**
+ * {@link restCodecStep} by a column's type. A `bigint` past 2^53 keeps its
+ * digits: rounded, a key a client read here addresses another row. A `bytea`
+ * is base64 text, which a write takes back.
+ */
+function restTypeStep(type: ColumnType, codec: RestCodec): ((value: unknown) => unknown) | null {
+    if (type.kind === "bytea") return base64Of;
+    return codec === "number" && (type.kind === "bigint" || type.kind === "bigserial") ? int8AsNumber : restCodecStep(codec);
 }
 
 /**
@@ -173,10 +190,10 @@ function restScalarStep(column: ColumnDescriptor | undefined): ((value: unknown)
     if (!column) return null;
     const element = arrayElementType(column.type);
     if (element) {
-        const item = restCodecStep(restCodecOf({ type: element }));
+        const item = restTypeStep(element, restCodecOf({ type: element }));
         return item ? (value: unknown) => restArrayItems(value, item) : null;
     }
-    return restCodecStep(restCodecOf(column));
+    return restTypeStep(column.type, restCodecOf(column));
 }
 
 function restKeyStep(table: RuntimeTable, key: string): RestKeyStep {
@@ -344,9 +361,9 @@ function renderTarget(targetRow: Record<string, unknown>, target: RuntimeTable):
  *
  * Values are the ones the database returned, except where that contradicts the
  * column's type: a numeric column is served as a number (see
- * {@link coerceDeclaredNumber}) and a temporal one as RFC 3339, which is what
+ * {@link coerceDeclaredNumber}, and {@link restTypeStep} for a `bigint`) and a temporal one as RFC 3339, which is what
  * this server's own OpenAPI document says such a column is (see
- * {@link toRestDate}).
+ * {@link toRestInstant}).
  *
  * Keyed by the row rather than by the relation list — a REST fetch only loads
  * the relations `include` asked for, so the row is the authority on which are

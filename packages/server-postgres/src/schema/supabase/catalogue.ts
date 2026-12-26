@@ -220,6 +220,11 @@ function triggerArgs(hex: string): string[] {
  */
 export async function readSupabaseCatalogue(client: QueryableClient): Promise<SupabaseCatalogue> {
     const all = async <R>(sql: string): Promise<R[]> => (await client.query<R>(sql)).rows;
+    // A default or a policy is read in the session's spelling, and `'03.02.2026'`
+    // is another day in the database it is written to. Loaded here: this entry
+    // needs no driver otherwise.
+    const { VALUE_FORMATS_LOCAL } = await import("../../connection");
+    await all(VALUE_FORMATS_LOCAL);
 
     const namespaces = await all<{ name: string }>(`
         SELECT n.nspname::text AS name

@@ -1,3 +1,4 @@
+import zlib from "node:zlib";
 import type { Context, MiddlewareHandler } from "hono";
 import { compress, COMPRESSIBLE_CONTENT_TYPE_REGEX } from "hono/compress";
 
@@ -6,6 +7,13 @@ import { compress, COMPRESSIBLE_CONTENT_TYPE_REGEX } from "hono/compress";
  * header, trailer and CPU cost more than it saves on a small body.
  */
 const COMPRESSION_THRESHOLD = 1024;
+
+/**
+ * Up to this many bytes a whole body is gzipped on the spot, in some 60 µs. A
+ * larger one goes to the threads that also hash passwords, and waits behind
+ * every sign-in under way: 20 at once held a page of 20 rows for 150 ms.
+ */
+const GZIP_ON_THE_SPOT = 16 * 1024;
 
 /**
  * Response compression (gzip/deflate), negotiated from `Accept-Encoding`.
@@ -22,7 +30,7 @@ const COMPRESSION_THRESHOLD = 1024;
  *   threshold but reads it from `Content-Length`, which `c.json()` never sets,
  *   so every row, every 401 and every `{ ok: true }` went through
  *   `CompressionStream` — 4.7× the CPU of the request itself, and a 37-byte
- *   body came out at 57. {@link measureSmallBody} supplies the length.
+ *   body came out at 57. {@link measureBody} supplies the length.
  *
  * No brotli: `CompressionStream` has no "br", so a br-only client would fall
  * back to identity — every real client sends gzip too.
@@ -54,7 +62,7 @@ export function responseCompression(): MiddlewareHandler {
             return;
         }
 
-        await measureSmallBody(c);
+        await measureBody(c);
 
         // The response is already built, so `compress` only needs to inspect and
         // re-wrap it — hence the no-op continuation.
@@ -63,8 +71,28 @@ export function responseCompression(): MiddlewareHandler {
 }
 
 /**
+ * Whether `compress` would answer with gzip, for the headers every browser and
+ * HTTP client sends: `gzip` named without a weight, and nothing that forbids
+ * transforming the body. Anything else is left to `compress` to decide.
+ */
+function plainlyGzip(c: Context, res: Response): boolean {
+    return /(?:^|,)\s*gzip\s*(?:,|$)/i.test(c.req.header("Accept-Encoding") ?? "")
+        && !/no-transform/i.test(res.headers.get("Cache-Control") ?? "");
+}
+
+/** Put `body` in the place of the response's, whose status and headers it keeps. */
+function replaceBody(c: Context, body: Uint8Array<ArrayBuffer>, res: Response): void {
+    const replaced = new Response(body, res);
+    // Assigned over a response, Hono opens the new body as a stream to copy
+    // it and sets the old headers again. They are already there.
+    c.res = undefined;
+    c.res = replaced;
+}
+
+/**
  * Give a body that would be compressed, and turns out smaller than the
- * threshold, the `Content-Length` that lets `compress` see it is small.
+ * threshold, the `Content-Length` that lets `compress` see it is small; and
+ * gzip a whole one up to {@link GZIP_ON_THE_SPOT} here.
  *
  * Only where compression would otherwise happen: the client accepts gzip or
  * deflate, the type is one `compress` compresses, and nothing has set a length
@@ -75,7 +103,7 @@ export function responseCompression(): MiddlewareHandler {
  * before. Waiting for the first kilobyte delays nothing a client could see:
  * the gzip stream it would otherwise get buffers far more than that.
  */
-async function measureSmallBody(c: Context): Promise<void> {
+async function measureBody(c: Context): Promise<void> {
     const res = c.res;
     if (!res.body || c.req.method === "HEAD") return;
     if (res.headers.has("Content-Length") || res.headers.has("Content-Encoding") || res.headers.has("Transfer-Encoding")) return;
@@ -99,7 +127,14 @@ async function measureSmallBody(c: Context): Promise<void> {
                     offset += part.byteLength;
                 }
             }
-            c.res = new Response(bytes, res);
+            if (size >= COMPRESSION_THRESHOLD && size <= GZIP_ON_THE_SPOT && plainlyGzip(c, res)) {
+                replaceBody(c, zlib.gzipSync(bytes), res);
+                c.res.headers.set("Content-Encoding", "gzip");
+                const etag = c.res.headers.get("ETag");
+                if (etag && !etag.startsWith("W/")) c.res.headers.set("ETag", `W/${etag}`);
+                return;
+            }
+            replaceBody(c, bytes, res);
             c.res.headers.set("Content-Length", String(size));
             return;
         }

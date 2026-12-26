@@ -90,7 +90,7 @@ export interface RpcConfig<A extends RpcArgsShape = RpcArgsShape> {
  * @group Schema
  */
 export interface RpcDef<N extends string = string, A extends RpcArgsShape = RpcArgsShape> {
-    readonly brand: typeof RPC_BRAND;
+    readonly brand: typeof RPC_BRAND | "corabase.rpc";
     /** The SQL function's name, which is also its URL segment. */
     readonly name: N;
     /** What it was defined with, as written. */
@@ -103,7 +103,7 @@ export interface RpcDef<N extends string = string, A extends RpcArgsShape = RpcA
  * @group Schema
  */
 export interface AnyRpcDef {
-    readonly brand: typeof RPC_BRAND;
+    readonly brand: typeof RPC_BRAND | "corabase.rpc";
     readonly name: string;
     readonly config: RpcConfig<RpcArgsShape>;
 }

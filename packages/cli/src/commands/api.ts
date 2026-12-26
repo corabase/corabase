@@ -37,9 +37,9 @@ export const API_FLAGS = {
     "--method": String,
     "-X": "--method",
     "--field": [String],
-    "-f": "--field",
+    "-F": "--field",
     "--raw-field": [String],
-    "-F": "--raw-field",
+    "-f": "--raw-field",
     "--input": String,
     "--header": [String],
     "-H": "--header",
@@ -112,6 +112,58 @@ export function typedFieldValue(raw: string): unknown {
     return raw;
 }
 
+/** Whether a method's fields go into the query string rather than a JSON body. */
+function fieldsGoInQuery(method: string): boolean {
+    return method === "GET" || method === "HEAD" || method === "DELETE";
+}
+
+/** What a typed value is, as the note names it. The value itself may be a secret and is not repeated. */
+function describeTyped(value: string): string {
+    if (value.startsWith("@")) return value === "@-" ? "the text of stdin" : "the text of a file";
+    const typed = typedFieldValue(value);
+    if (typeof typed === "number") return "a number";
+    return typed !== null && typeof typed === "object" ? "JSON" : String(typed);
+}
+
+/**
+ * One line for each `--field` or `--raw-field` of `rawArgs` whose value the
+ * other flag would have sent differently.
+ *
+ * Up to 0.43 the two long names meant the reverse of what they mean here and
+ * in `gh api`, and a script that kept the old one would write the string "3"
+ * where it wrote 3 with nothing to tell. The letters `-f` and `-F` never
+ * changed, so they are not mentioned, and neither is a value that is the same
+ * request either way.
+ */
+export function fieldSpellingNotes(rawArgs: readonly string[], method: string): string[] {
+    const notes: string[] = [];
+    const end = rawArgs.indexOf("--");
+    const line = end === -1 ? rawArgs : rawArgs.slice(0, end);
+    line.forEach((word, index) => {
+        const spelled = /^--(raw-)?field(?:=([\s\S]*))?$/.exec(word);
+        const raw = spelled?.[2] ?? line[index + 1];
+        if (!spelled || raw === undefined) return;
+        const [key, value] = splitField(raw, word);
+        // `@file` is not read here: a stdin could not be read twice.
+        if (!value.startsWith("@")) {
+            const typed = typedFieldValue(value);
+            if (typed === value || (fieldsGoInQuery(method) && JSON.stringify(typed) === value)) return;
+        }
+        notes.push(spelled[1]
+            ? `--raw-field sends "${key}" as a string. For ${describeTyped(value)}, use -F or --field.`
+            : `--field sends "${key}" as ${describeTyped(value)}. For a string, use -f or --raw-field.`);
+    });
+    return notes;
+}
+
+/**
+ * Print {@link fieldSpellingNotes} on stderr. In JSON mode too: a script is
+ * where a changed type would otherwise go unseen.
+ */
+export function printFieldSpellingNotes(rawArgs: readonly string[], method: string): void {
+    for (const line of fieldSpellingNotes(rawArgs, method)) process.stderr.write(chalk.yellow(`! ${line}\n`));
+}
+
 /**
  * Resolve a line into the request it describes. Exported for its tests.
  *
@@ -150,7 +202,9 @@ export interface ApiRequestParts {
     method?: string;
     /** The path, `/api/…` already resolved, optionally with a query string. */
     path: string;
+    /** `-F`/`--field`: typed, read by {@link typedFieldValue}. */
     fields?: readonly string[];
+    /** `-f`/`--raw-field`: the string as written. */
     rawFields?: readonly string[];
     input?: string;
     headers?: readonly string[];
@@ -169,9 +223,9 @@ export function buildApiPlan(parts: ApiRequestParts): ApiRequestPlan {
     if (method && !METHODS.has(method)) throw new UsageError(`--method ${method} is not an HTTP method.`);
 
     const fields: Array<[string, unknown]> = [
-        ...(parts.fields ?? []).map((raw): [string, unknown] => splitField(raw, "--field")),
-        ...(parts.rawFields ?? []).map((raw): [string, unknown] => {
-            const [key, value] = splitField(raw, "--raw-field");
+        ...(parts.rawFields ?? []).map((raw): [string, unknown] => splitField(raw, "-f/--raw-field")),
+        ...(parts.fields ?? []).map((raw): [string, unknown] => {
+            const [key, value] = splitField(raw, "-F/--field");
             return [key, typedFieldValue(value)];
         })
     ];
@@ -191,7 +245,7 @@ export function buildApiPlan(parts: ApiRequestParts): ApiRequestPlan {
     // into creating a row. A write is named (`POST`, `-X PATCH`) or carries a
     // whole body (`--input`).
     const resolvedMethod = method ?? (input !== undefined ? "POST" : "GET");
-    const inQuery = resolvedMethod === "GET" || resolvedMethod === "HEAD" || resolvedMethod === "DELETE";
+    const inQuery = fieldsGoInQuery(resolvedMethod);
     if (input !== undefined && fields.length > 0 && !inQuery) {
         throw new UsageError("--input is the whole body; fields cannot be added to it. Give one or the other.");
     }
@@ -253,6 +307,7 @@ export async function apiCommand(rawArgs: string[]): Promise<void> {
         return;
     }
     const { plan, flags } = parsedLine(() => resolveApiRequest(rawArgs));
+    printFieldSpellingNotes(rawArgs, plan.method);
     const target = await projectTarget(flags, { command: "api" });
     await sendApiPlan(target, plan, { include: flags["--include"] === true, silent: flags["--silent"] === true });
 }
@@ -315,8 +370,8 @@ function printApiHelp(): void {
                 description: "data/posts is /api/data/posts; a path starting with / is sent as written",
                 flags: [
                     ["--method, -X <method>", "The HTTP method (else GET; POST with --input — a field alone never writes)"],
-                    ["--field, -f <key=value>", "A string field: query string on GET/HEAD/DELETE, JSON body otherwise"],
-                    ["--raw-field, -F <key=value>", "A typed field: true/false/null, numbers, JSON, @file"],
+                    ["--raw-field, -f <key=value>", "A string field: query string on GET/HEAD/DELETE, JSON body otherwise"],
+                    ["--field, -F <key=value>", "A typed field: true/false/null, numbers, JSON, @file"],
                     ["--input <file|->", "The whole request body, from a file or stdin"],
                     ["--header, -H <\"Name: value\">", "An extra request header (never Authorization: use --token)"],
                     ["--include, -i", "Print the status line and response headers first"],

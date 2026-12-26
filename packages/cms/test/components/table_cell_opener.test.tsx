@@ -105,7 +105,7 @@ function renderCell(property: Property, value: unknown) {
                 property={property}
                 height={48}
                 width={200}
-                entity={entity}
+                adminRow={entity}
                 path={"posts"}
                 disabled={false}/>
         </SelectableTableContext.Provider>
@@ -258,5 +258,18 @@ describe("the opener", () => {
             label={"Edit Status"} onToggle={onToggle}/>);
         fireEvent.click(opener);
         expect(onToggle).toHaveBeenLastCalledWith(false);
+    });
+});
+
+describe("the stop a cell is for the Tab key", () => {
+
+    // An empty cell was a `div` with nothing to read out: twenty of them in a
+    // row said nothing twenty times.
+    it.each([
+        ["an empty one", null],
+        ["one with a value", ["a"]]
+    ])("is named after its column: %s", (_kind, value) => {
+        renderCell({ type: "array", name: "Tags", of: { type: "string", name: "Tag" } }, value);
+        expect(screen.getByRole("group", { name: "Tags" }).tabIndex).toBe(0);
     });
 });

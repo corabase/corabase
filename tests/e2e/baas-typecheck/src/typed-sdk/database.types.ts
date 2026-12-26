@@ -12,8 +12,8 @@ export interface Database {
       computed?: string | null;
       createdAt?: string | null;
       posts?: Array<Database["posts"]["Row"]>;
-      profile?: Database["profiles"]["Row"];
-      profileVia?: Database["profiles"]["Row"];
+      profile?: Database["profiles"]["Row"] | null;
+      profileVia?: Database["profiles"]["Row"] | null;
     };
     Insert: {
       id?: number;
@@ -45,8 +45,8 @@ export interface Database {
       body: string;
       reviewerId?: number | null;
       postId: string;
-      post?: Database["posts"]["Row"];
-      reviewer?: Database["authors"]["Row"];
+      post?: Database["posts"]["Row"] | null;
+      reviewer?: Database["authors"]["Row"] | null;
       postTags?: Array<Database["tags"]["Row"]>;
     };
     Insert: {
@@ -111,8 +111,10 @@ export interface Database {
       embedding?: number[] | null;
       publishedAt?: string | null;
       authorId?: number | null;
-      author?: Database["authors"]["Row"];
+      author?: Database["authors"]["Row"] | null;
       tags?: Array<Database["tags"]["Row"] & { _pivot?: { position?: number | null; } }>;
+      topics?: Array<Database["tags"]["Row"]>;
+      topicsVia?: Array<Database["tags"]["Row"]>;
       tagsVia?: Array<Database["tags"]["Row"]>;
     };
     Insert: {
@@ -127,7 +129,8 @@ export interface Database {
       authorId?: number | null;
       author?: number | null;
       tags?: Array<string | { id: string; _pivot?: { position?: number | null; } }>;
-      tagsVia?: Array<string | { id: string }>;
+      topics?: Array<string | { id: string }>;
+      topicsVia?: Array<string | { id: string }>;
     };
     Update: {
       title?: string;
@@ -140,11 +143,14 @@ export interface Database {
       authorId?: number | null;
       author?: number | null;
       tags?: Array<string | { id: string; _pivot?: { position?: number | null; } }>;
-      tagsVia?: Array<string | { id: string }>;
+      topics?: Array<string | { id: string }>;
+      topicsVia?: Array<string | { id: string }>;
     };
     Relations: {
       author: "authors";
       tags: "tags";
+      topics: "tags";
+      topicsVia: "tags";
       tagsVia: "tags";
     };
     Slug: "posts";
@@ -247,9 +253,9 @@ type IncludedKeys<A extends TableName, I> =
  * relation made **required**.
  *
  * `Row` types a relation as optional because it is absent from every read
- * that did not name it. Once a read has named it, it is there — and having
- * to write `row.author?.name` after asking for the author is the type
- * describing a possibility the query already ruled out.
+ * that did not name it. Once a read has named it, it is there. A relation to
+ * one row may still be `null`: nothing is linked, or the row it points at is
+ * hidden from the caller or deleted — a required link's too.
  */
 export type RowWith<A extends TableName, I> =
   Database[A]["Row"] & Required<Pick<Database[A]["Row"], IncludedKeys<A, I> & keyof Database[A]["Row"]>>;

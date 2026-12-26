@@ -35,6 +35,13 @@
  * so the documented loop was "run the whole suite again". An instruction nothing
  * checks is one that stops being true, so the gate checks it.
  *
+ * ## And the gates' own tests
+ *
+ * `test:gates` names its files one by one, so a test file nobody added to it is
+ * the same silence again: `drizzle-sweep.test.mjs`, 46 tests, ran in no
+ * pipeline from the day it was written. Every `*.test.mjs` under
+ * `tooling/scripts/test` has to be in the script.
+ *
  *     pnpm check:test-scripts
  */
 import fs from "node:fs";
@@ -76,10 +83,18 @@ for (const entry of fs.readdirSync(PACKAGES, { withFileTypes: true })) {
     if (hasScript && !pkg.scripts["test:watch"]) missingWatch.push(entry.name);
 }
 
-if (missing.length === 0 && missingWatch.length === 0 && fixed.length === 0) {
+const GATE_TESTS = "tooling/scripts/test";
+const gateScript = new Set(JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts["test:gates"].split(/\s+/));
+const gateTests = fs.readdirSync(path.join(ROOT, GATE_TESTS), { recursive: true })
+    .map(file => `${GATE_TESTS}/${file.split(path.sep).join("/")}`)
+    .filter(file => /\.test\.[cm]?[jt]s$/.test(file) && !file.startsWith(`${GATE_TESTS}/fixtures/`));
+if (gateTests.length === 0) throw new Error(`no test file under ${GATE_TESTS}: this check is reading the wrong place.`);
+const leftOut = gateTests.filter(file => !gateScript.has(file));
+
+if (missing.length === 0 && missingWatch.length === 0 && fixed.length === 0 && leftOut.length === 0) {
     const excused = Object.keys(KNOWN_WITHOUT_TESTS).length;
     console.log(green(
-        `✓ every package declares \`test\` and \`test:watch\`${excused > 0 ? `, apart from ${excused} recorded` : ""}.`
+        `✓ every package declares \`test\` and \`test:watch\`${excused > 0 ? `, apart from ${excused} recorded` : ""}, and \`test:gates\` runs all ${gateTests.length} files of ${GATE_TESTS}.`
     ));
     process.exit(0);
 }
@@ -92,6 +107,12 @@ if (missing.length > 0) {
         "  show up as a skipped suite — it does not show up at all. If the package has\n" +
         "  test files, they have never run.\n"
     ));
+}
+
+if (leftOut.length > 0) {
+    console.error(red(`\n✗ ${leftOut.length} test file(s) that \`test:gates\` does not run.\n`));
+    for (const file of leftOut) console.error(`  ${bold(file)}`);
+    console.error(dim("\n  Add each to `test:gates` in package.json. Until then nothing runs it.\n"));
 }
 
 if (missingWatch.length > 0) {

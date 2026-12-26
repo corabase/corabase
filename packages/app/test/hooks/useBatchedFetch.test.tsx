@@ -54,6 +54,11 @@ function Cell({ id }: { id: number }) {
     return <span data-testid={`cell-${id}`}>{dataLoading ? "…" : String(e?.values.name ?? "missing")}</span>;
 }
 
+function ExactCell({ id }: { id: string }) {
+    useBatchedFetch({ path: "authors", entityId: id, collection });
+    return null;
+}
+
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
 beforeEach(() => {
@@ -118,5 +123,11 @@ describe("references shown together", () => {
         expect(calls.find).toBe(1);
         expect(calls.findById).toBe(0);
         expect(view.getByTestId("cell-3").textContent).toBe("Author 3");
+    });
+
+    it("asks for a key past 2^53 by its digits, so the neighbour's row is not asked for", async () => {
+        render(<ExactCell id="9007199254740993"/>);
+        await flush();
+        expect(calls.listen[0].where).toEqual({ id: ["in", ["9007199254740993"]] });
     });
 });

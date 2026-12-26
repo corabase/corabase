@@ -34,7 +34,8 @@ import {
     XIcon,
     type CellRendererParams,
     type VirtualTableColumn,
-    type VirtualTableSortKey
+    type VirtualTableSortKey,
+    isKeyHandled
 } from "@corabase/ui";
 import { ConfirmationDialog, UserSelectPopover, useSnackbarController, useTranslation, type SelectableUser } from "@corabase/app";
 import { impersonationHeaders } from "@corabase/types";
@@ -159,7 +160,8 @@ export function DataTab({ table }: DataTabProps) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<Error | null>(null);
     const [selected, setSelected] = useState<Set<string>>(new Set());
-    const [editingCell, setEditingCell] = useState<{ rowIndex: number; column: string; initialValue: string } | null>(null);
+    /** The cell being edited. `row` is the row it was opened on: a reload can put another one at `rowIndex` meanwhile. */
+    const [editingCell, setEditingCell] = useState<{ rowIndex: number; row: TableRow; column: string; initialValue: string } | null>(null);
     const [viewing, setViewing] = useState<{ column: string; value: string } | null>(null);
     const [rowDialog, setRowDialog] = useState<{ mode: "insert" } | { mode: "edit"; row: TableRow } | null>(null);
     const [confirmDelete, setConfirmDelete] = useState<TableRow[] | null>(null);
@@ -256,24 +258,23 @@ export function DataTab({ table }: DataTabProps) {
         navigate(tablesLink(`${fk.toSchema}.${fk.toTable}`, "data", [{ column: fk.toColumns[0], op: "eq", value }]));
     }, [navigate]);
 
-    const saveCell = useCallback(async (text: string, row: TableRow, column: CatalogColumn, rowIndex: number) => {
+    const saveCell = useCallback(async (text: string, column: CatalogColumn) => {
         const editing = editingCell;
         setEditingCell(null);
         if (!editing || text === editing.initialValue) return;
+        const { row } = editing;
         // An emptied box stores NULL where the column allows it.
         const value = text === "" && !column.notNull ? null : text;
         try {
-            const saved = await requestJson(`/admin/db/tables/${encodeURIComponent(table.name)}/rows`, {
+            const answer = await requestJson(`/admin/db/tables/${encodeURIComponent(table.name)}/rows`, {
                 method: "PATCH",
                 body: { schema: table.schema, key: rowKey(row, primaryKey), values: { [column.name]: value } }
             });
-            const savedRow = isRecord(saved) && isRecord(saved.row) ? parseRowsPage({ rows: [saved.row] }).rows[0] : null;
+            const savedRow = isRecord(answer) && isRecord(answer.row) ? parseRowsPage({ rows: [answer.row] }).rows[0] : null;
             setPage(prev => {
                 if (!prev || !savedRow) return prev;
-                const nextRows = [...prev.rows];
-                if (rowKeyString(nextRows[rowIndex] ?? {}, primaryKey) !== rowKeyString(row, primaryKey)) return prev;
-                nextRows[rowIndex] = savedRow;
-                return { ...prev, rows: nextRows };
+                const savedKey = rowKeyString(row, primaryKey);
+                return { ...prev, rows: prev.rows.map(other => rowKeyString(other, primaryKey) === savedKey ? savedRow : other) };
             });
             snackbar.open({ type: "success", message: t("studio_tables_row_updated") });
         } catch (err: unknown) {
@@ -350,6 +351,7 @@ export function DataTab({ table }: DataTabProps) {
                 <div className="h-full flex items-center justify-center">
                     <Checkbox
                         size="smallest"
+                        aria-label={t("select_row", { id: primaryKey.map(column => String(rowData[column])).join(", ") })}
                         checked={selected.has(key)}
                         onCheckedChange={(checked) => setSelected(prev => {
                             const next = new Set(prev);
@@ -387,8 +389,9 @@ export function DataTab({ table }: DataTabProps) {
         if (editingCell && editingCell.rowIndex === rowIndex && editingCell.column === column.key && catalogColumn) {
             return (
                 <FixedEditorOverlay
+                    column={column.key}
                     displayValue={editingCell.initialValue}
-                    onSave={(text) => void saveCell(text, rowData, catalogColumn, rowIndex)}
+                    onSave={(text) => void saveCell(text, catalogColumn)}
                     onCancel={() => setEditingCell(null)}
                 />
             );
@@ -402,7 +405,7 @@ export function DataTab({ table }: DataTabProps) {
                 title={value ?? "NULL"}
                 onDoubleClick={() => {
                     if (!editable) return;
-                    setEditingCell({ rowIndex, column: column.key, initialValue: value ?? "" });
+                    setEditingCell({ rowIndex, row: rowData, column: column.key, initialValue: value ?? "" });
                 }}
             >
                 <div className="min-w-0 flex-1 truncate">
@@ -452,7 +455,7 @@ export function DataTab({ table }: DataTabProps) {
                         <Typography variant="caption" color="secondary">{t("studio_tables_view_as_hint")}</Typography>
                     )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
                     {table.served && (
                         <div className="flex items-center gap-2">
                             <ToggleButtonGroup
@@ -550,6 +553,7 @@ export function DataTab({ table }: DataTabProps) {
                     {writable && (
                         <Checkbox
                             size="smallest"
+                            aria-label={t("select_all")}
                             checked={allSelected}
                             indeterminate={!allSelected && selectedRows.length > 0}
                             onCheckedChange={(checked) => setSelected(checked ? new Set(pageKeys) : new Set())}
@@ -562,6 +566,7 @@ export function DataTab({ table }: DataTabProps) {
                 <div className="flex items-center gap-1.5">
                     <Select
                         size="small"
+                        aria-label={t("studio_tables_page_size", { count: pageSize })}
                         value={String(pageSize)}
                         onValueChange={(value) => setPageSize(Number(value))}
                         renderValue={(value) => t("studio_tables_page_size", { count: Number(value) })}
@@ -625,6 +630,7 @@ export function DataTab({ table }: DataTabProps) {
                 open={confirmDelete !== null}
                 loading={deleting}
                 onAccept={() => void deleteRows()}
+                acceptLabel={t("delete")}
                 onCancel={() => setConfirmDelete(null)}
                 title={t("studio_tables_delete_rows_title", { count: confirmDelete?.length ?? 0 })}
                 body={t("studio_tables_delete_rows_body", { count: confirmDelete?.length ?? 0, name: table.name })}
@@ -720,7 +726,7 @@ function FilterBar({ columns, filters, onChange }: {
                                 value={value}
                                 onChange={(event) => setValue(event.target.value)}
                                 onKeyDown={(event) => {
-                                    if (event.key === "Enter") {
+                                    if (event.key === "Enter" && !isKeyHandled(event.nativeEvent)) {
                                         event.preventDefault();
                                         add();
                                     }
@@ -876,7 +882,9 @@ function ImportDialog({ table, columns, onClose, onImported }: {
     const readFile = async (file: File) => {
         setFailure(null);
         setFileName(file.name);
-        setParsed(parseCsvWithHeader(await file.text()));
+        const { problem, ...read } = parseCsvWithHeader(await file.text());
+        setParsed(problem ? null : read);
+        if (problem) setFailure(t(problem.key, problem.vars));
     };
 
     const run = async () => {

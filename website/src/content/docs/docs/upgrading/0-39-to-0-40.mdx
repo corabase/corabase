@@ -50,13 +50,18 @@ prints the SQL below.
 
 **What to do:**
 
-- **Most projects: nothing.** A connection that may create roles (the scaffolded
-  database, a superuser, a role with `CREATEROLE`) gets the new roles on the first boot.
-  On Corabase Cloud the control plane creates them before your project gets the 0.40
-  runtime.
-- **A self-hosted database whose connection role cannot create roles:** have an
-  administrator run this first (replace `your_app_role` with the role in your connection
-  string), then deploy:
+- **On Corabase Cloud, and for `cora dev` on its own database: nothing.** The control
+  plane creates the roles before your project gets the 0.40 runtime, and the development
+  database creates them itself. The same goes for a connection that may create roles: a
+  superuser, or a role with `CREATEROLE`.
+- **With the `docker-compose.yml` of a scaffold, and any other database whose
+  connection role cannot create roles: create them first.** The scaffold's app role
+  (`rebase_app`) is created with `NOCREATEROLE` on purpose, so this is the usual case
+  when you host it yourself. Run this as a database administrator,
+  with `your_app_role` replaced by the role in your connection string, then deploy.
+  In the scaffold's compose file the administrator is `postgres`, reached from inside
+  the container: `docker compose exec -T db psql -U postgres -d rebase < roles.sql`.
+  The release that is running does not notice the new roles:
 
   ```sql
   DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cora_user') THEN CREATE ROLE cora_user NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT; END IF; END $$;
@@ -77,6 +82,10 @@ prints the SQL below.
   The `WITH SET` / `WITH INHERIT` options are PostgreSQL 16 syntax; before 16 write
   `GRANT cora_user TO your_app_role;` and leave out the admin roles. Or keep the old
   request role for now: `CORABASE_RLS_REQUEST_ROLE=rebase_user`.
+- **If the log or the push says that your `rebase` schema is another application's:** it holds
+  none of the tables or functions Corabase made there, so it is left alone. If it is yours, run
+  `ALTER SCHEMA rebase RENAME TO cora;` and push again. If a new `cora` without users is already
+  there, rename that one first: `ALTER SCHEMA cora RENAME TO cora_unused;`.
 - **With `CORABASE_PROVISION=false`:** the process refuses a database that still has
   to move. Run `cora db push` (or `cora db schema-rename`) once against it.
 - **In your code, when it suits you:** `schema: "rebase"` on a table — every scaffold's
@@ -101,9 +110,19 @@ Processes of 0.39 still serving while 0.40 takes over keep working. They name
 `rebase.users` and the other tables, which are views onto `cora` now; they switch to
 `rebase_user`, which still holds its grants; and from PostgreSQL 16 their admin requests
 pass the new policies, because `rebase_admin` and `rebase_admin_request` inherit
-`cora_admin` and `cora_admin_request`. What 0.39 cannot do is **boot**: it reads the
-auth stamp through `rebase.schema_meta`, finds 3, and refuses before it creates
-anything.
+`cora_admin` and `cora_admin_request`.
+
+Two things do change for them, and both cost you capacity if you do not plan for them:
+
+- **`/health` answers 503** on every running instance of 0.39 or older, up to a minute
+  after the database has moved, although it goes on serving. A load balancer that checks
+  `/health` drops them all. Point the check of the old instances at `/livez`
+  before the move.
+- **They cannot boot.** An old process that restarts on the moved database refuses to
+  start, so stop autoscaling and planned restarts until the new instances are up.
+
+[The order that keeps something serving](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production)
+has every step, and the errors an old process prints.
 
 Roles belong to the whole server, so nothing drops or changes the `rebase_*` roles: a
 preview, or another database on the same server, may still run 0.39.
@@ -120,6 +139,11 @@ It drops the compatibility schema object by object with `RESTRICT` — anything 
 that depends on one of its wrappers stops it, named in the error — renames `cora` back
 to `rebase`, lowers the auth stamp to 2 and puts back the request roles 0.39 recorded.
 One transaction: a refusal changes nothing. 0.39 then recompiles its policies at boot.
+With provisioning off no boot writes them: run `db push` with the old release's CLI
+after the revert, or administrators see less than they should until you do.
+
+On your own machine the data folder has to move back too, or the old release starts
+with an empty database: [Rolling back a release](/docs/upgrading/#rolling-back-a-release).
 
 A function of your own whose body names `cora.` stops working after the revert: a body is
 text, and nothing renames it. Write such bodies unqualified, with

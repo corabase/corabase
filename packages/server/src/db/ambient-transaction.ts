@@ -1,3 +1,5 @@
+import type { DataDriver } from "@corabase/types";
+
 /**
  * The write transaction the current code is running inside, when there is one.
  *
@@ -37,6 +39,11 @@ export interface AmbientTransaction {
     exec(sqlText: string, params?: unknown[]): Promise<Record<string, unknown>[]>;
     /** Run `fn` after the transaction commits. Never runs if it rolls back. */
     afterCommit(fn: () => void): void;
+    /**
+     * The driver whose database it is open on. A statement about a table of
+     * another database cannot ride it. Absent from a driver older than 0.44.
+     */
+    readonly driver?: DataDriver;
 }
 
 /** Frozen — see above. `server-postgres/src/services/write-transaction-scope.ts` writes it. */

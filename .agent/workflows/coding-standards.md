@@ -58,7 +58,7 @@ When contributing to the Corabase monorepo, you MUST adhere strictly to the foll
 
 ## 9. Localization (i18n)
 - **All user-facing strings must use the `t()` hook**: Import `useTranslation` from `@corabase/app` and use the `t()` function it returns for all visible text (labels, messages, tooltips, placeholders). It takes i18next interpolation variables: `t("add_to_field", { fieldName: "Tags" })`.
-- **Never hardcode English strings in UI components**: If a translation key is missing, add it to `packages/app/src/locales/en.ts` first, then use `t("your_key")`.
+- **Never hardcode English strings in UI components**: If a translation key is missing, add it to `packages/app/src/locales/en_start.ts` first (`en_studio.ts` for a `studio_…` text only a Studio tool shows), then use `t("your_key")`.
 - **Locale files are the single source of truth**: All translation strings live in the locale files under `packages/app/src/locales/`.
 
 ## 10. No Process or Legacy Comments

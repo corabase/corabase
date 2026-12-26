@@ -1,5 +1,5 @@
 ---
-sourceHash: a60230da71af5511
+sourceHash: 749e4a208faf4af7
 title: Consultando Dados
 sidebar_label: Consultando Dados
 description: Operações CRUD, construtor de consultas fluente, operadores de filtro, ordenação, seleção de colunas e agregações com o SDK tipado do Corabase.
@@ -71,6 +71,8 @@ const maybe = await client.data.products.findById(42);
 // Row | undefined
 ```
 
+`undefined` significa que a linha não está lá. Uma tabela que o servidor não serve lança `TABLE_NOT_FOUND`.
+
 `findById` recebe as relações a serem carregadas, assim como `find`:
 `findById(1, { include: ["tags"] })`.
 
@@ -123,7 +125,7 @@ const { data } = await client.data.products
 | `.fields(...columns)` | Retorna [apenas estas colunas](#retornando-menos-colunas) | `.fields("id", "title")` |
 | `.distinct()` | Agrupa linhas idênticas nessas colunas | `.fields("status").distinct()` |
 | `.search(text)` | Busca textual — consulte [Search](/docs/backend/search) | `.search("laptop")` |
-| `.vectorSearch(prop, vector, opts?)` | Busca de vizinhos mais próximos em uma propriedade `vector` | `.vectorSearch("embedding", vec)` |
+| `.vectorSearch(prop, vector, opts?)` | Busca de vizinhos mais próximos em uma coluna `vector` | `.vectorSearch("embedding", vec)` |
 | `.include(...relations)` | [Carrega linhas relacionadas](/docs/sdk/relations#loading-related-rows) | `.include("author", "tags")` |
 | `.find()` | Executa a consulta | Retorna `FindResult<M>` |
 | `.aggregate(params)` | [Reduz em vez de retornar linhas](#agregações) | `.aggregate({ select: [{ fn: "count" }] })` |
@@ -210,7 +212,7 @@ await client.data.products.find({
         featured: ["==", true],
         price: [">=", 100],
         category: ["in", ["electronics", "gadgets"]],
-        deleted_at: ["!=", null]
+        deletedAt: ["!=", null]
     }
 });
 
@@ -320,7 +322,7 @@ escritas incorretamente em query strings manuais:
 
 | Condição | Formato de rede | Nota |
 |----------|-----------------|------|
-| `cond("deleted_at", "==", null)` | `deleted_at.isnull.null` | `eq.null` é uma busca pela string de quatro caracteres `null` |
+| `cond("deletedAt", "==", null)` | `deletedAt.isnull.null` | `eq.null` é uma busca pela string de quatro caracteres `null` |
 | `cond("id", "in", [])` | `id.in.(\)` | `in.()` é uma lista contendo uma string vazia, o que representa uma consulta diferente |
 | `cond("author.name", "==", "bob")` | `author.name.eq.bob` | um [caminho de relação](/docs/sdk/relations#querying-through-a-relation) mantém seu ponto |
 
@@ -447,7 +449,7 @@ Duas regras sempre se aplicam, independentemente do que você especificar:
   endereçada não pode ser atualizada, excluída ou paginada — e o
   `meta.nextCursor` é derivado dela, portanto uma projeção sem ela desativaria
   silenciosamente a busca por cursor.
-- **Colunas `excludeFromApi` permanecem ocultas.** Nomear uma delas não a torna
+- **Colunas `.private()` permanecem ocultas.** Nomear uma delas não a torna
   visível.
 
 Uma coluna desconhecida resulta em um 400 `UNKNOWN_FIELD`. Se fosse interpretado

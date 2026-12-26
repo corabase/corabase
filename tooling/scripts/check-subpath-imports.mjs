@@ -16,6 +16,12 @@
  * recommendation in a comment or a README is unchecked by anything until
  * somebody tries it. This is that check.
  *
+ * The same goes for a name that the package exports and its published
+ * declarations leave out: under `stripInternal` an `@internal` export is there
+ * for `pnpm typecheck`, which reads the source, and gone for the build, which
+ * reads the `.d.ts`. So every name our packages and apps import from one another
+ * is looked up as well; `published-names.mjs` says how.
+ *
  *     pnpm check:subpath-imports
  */
 import fs from "node:fs";
@@ -23,6 +29,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { workspacePackages } from "./publishable-packages.mjs";
+import { importsOfMissingNames } from "./published-names.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -145,8 +152,32 @@ const targets = [
     }
 }
 
+// `saas/` is another repository, in the workspace only where it is checked out.
+const members = workspacePackages(ROOT)
+    .filter((member) => member.dir !== "." && !/^saas(\/|$)/.test(member.dir))
+    .map((member) => ({ name: member.name, dir: path.join(ROOT, member.dir) }));
+const { findings: unpublished, read } = importsOfMissingNames(members);
+// A reader that finds no import has checked nothing.
+if (read === 0) throw new Error("No package was found to import another: the scan no longer matches the code.");
+
+if (unpublished.length > 0) {
+    console.error(red(`\n✗ ${unpublished.length} import(s) of a name that the package's published types do not have:\n`));
+    for (const { file, line, name, specifier, cause } of unpublished) {
+        console.error(`  ${bold(`${path.relative(ROOT, file)}:${line}`)}`);
+        console.error(`    ${name} from ${specifier}`);
+        const what = cause.type ? `${name} is typed with ${cause.type}, which` : "it";
+        console.error(dim(`    ${what} is @internal at ${path.relative(ROOT, cause.file)}:${cause.line}`));
+    }
+    console.error(dim(
+        "\n  The package is built with `stripInternal`, so the importing package\n" +
+        "  does not build. Say in plain words that the name is not for apps\n" +
+        "  and take `@internal` away, or stop importing it.\n"
+    ));
+}
+
 if (findings.length === 0) {
-    console.log(green(`✓ subpath imports: every @corabase/*/… reference resolves against its package's exports.`));
+    if (unpublished.length > 0) process.exit(1);
+    console.log(green(`✓ subpath imports: every @corabase/*/… reference resolves against its package's exports, and every name our packages import from one another is in its published types (${read} files).`));
     process.exit(0);
 }
 

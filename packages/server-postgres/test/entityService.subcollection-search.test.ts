@@ -371,8 +371,14 @@ title: "Mental Health B" }
             // The cursor is applied by re-issuing a *wider* `where`, so the scope
             // and the search have to be carried into it as well — dropping them
             // there is how a paged nested listing leaks the rest of the table
-            // from page two onwards.
+            // from page two onwards. Two reads: the rows after the cursor
+            // whose title is not NULL, and, as those do not fill the page, all.
             expect(whereOf(listingsOf("posts")[0])).toEqual({
+                sql: '("posts"."tag_id" = $1 and ("posts"."title" ilike $2 or "posts"."content" ilike $3) and ' +
+                    '("posts"."title" >= $4 and ("posts"."title" > $5 or "posts"."id" < $6)))',
+                params: [19, "%mental%", "%mental%", "Mental Health B", "Mental Health B", 5]
+            });
+            expect(whereOf(listingsOf("posts")[1])).toEqual({
                 // `is null` and the `id <` tie-breaker: see the keyset
                 // comparison in `row-persist-composite-keys.test.ts` for why
                 // the id runs opposite to the key it breaks ties for, and why

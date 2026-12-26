@@ -10,6 +10,7 @@
  *  - `createWebhooksStore()`, `createRolesStore()`, and `createCronJobsStore()` persist and validate cleanly
  */
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { Hono } from "hono";
 import { PGlite } from "@electric-sql/pglite";
@@ -18,6 +19,7 @@ import type { HonoEnv } from "../../server/src/api/types";
 import {
     createZeroCodeBundle,
     initializeCorabaseBackend,
+    WEBHOOK_DELIVERY_TASK,
     WebhookDispatcher,
     _resetCorabaseMock
 } from "@corabase/server";
@@ -643,6 +645,111 @@ describe("Zero-code BaaS foundation (PGlite)", () => {
             await e2eDb.close();
             if (prevJwtSecret === undefined) delete process.env.JWT_SECRET;
             else process.env.JWT_SECRET = prevJwtSecret;
+        }
+    });
+
+    it("delivers a webhook on every table and every event, but cora's own tables only to a webhook that names one", async () => {
+        const hookDb = new PGlite();
+        await hookDb.waitReady;
+        await hookDb.exec(`
+            CREATE TABLE "public"."orders" ("id" text PRIMARY KEY, "total" int);
+            ALTER TABLE "public"."orders" ENABLE ROW LEVEL SECURITY;
+            CREATE POLICY "orders_all" ON "public"."orders" FOR ALL USING (true) WITH CHECK (true);
+        `);
+        const app = new Hono<HonoEnv>();
+        // The job queue holds the deliveries as rows, so nothing is sent.
+        const backend = await initializeCorabaseBackend({
+            app,
+            server: createServer(),
+            database: createPostgresAdapter({ connection: pgliteNodePg(hookDb), rls: { grants: "managed" } }),
+            auth: { allowRegistration: true, jwtSecret: "webhook-wildcard-test-jwt-secret-32ch!!" },
+            jobs: { enabled: true }
+        });
+        try {
+            const registered = await app.request("/api/auth/register", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: "founder@corabase.dev", password: "StrongPassword123!", displayName: "Founder" })
+            });
+            expect(registered.status).toBe(201);
+            const account = await registered.json() as { tokens: { accessToken: string }; user: { uid: string } };
+            const send = (method: string, path: string, body?: unknown) => app.request(path, {
+                method,
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.tokens.accessToken}` },
+                ...(body === undefined ? {} : { body: JSON.stringify(body) })
+            });
+            for (const [name, table, events] of [
+                ["everything", "*", ["*"]],
+                ["accounts", "users", ["*"]]
+            ] as const) {
+                const created = await send("POST", "/api/admin/webhooks", { name, table, events, url: "https://example.com/hook" });
+                expect(created.status).toBe(201);
+            }
+
+            expect((await send("POST", "/api/data/orders", { id: "o1", total: 1 })).status).toBe(201);
+            expect((await send("PATCH", "/api/data/orders/o1", { total: 2 })).status).toBe(200);
+            expect((await send("DELETE", "/api/data/orders/o1")).status).toBeLessThan(300);
+            expect((await send("PATCH", `/api/data/users/${account.user.uid}`, { displayName: "Renamed" })).status).toBe(200);
+            // The deliveries are queued after the commit, without holding the answer.
+            await new Promise(resolve => setTimeout(resolve, 100));
+
+            const { rows } = await hookDb.query<{ name: string; event: string; table: string }>(`
+                SELECT w.name, j.payload->>'event' AS event, j.payload->'payload'->>'table' AS "table"
+                  FROM cora.jobs j JOIN cora.webhooks w ON w.id::text = j.payload->>'webhookId'
+                 ORDER BY j.payload->'payload'->>'timestamp'`);
+            expect(rows).toEqual([
+                { name: "everything", event: "INSERT", table: "orders" },
+                { name: "everything", event: "UPDATE", table: "orders" },
+                { name: "everything", event: "DELETE", table: "orders" },
+                { name: "accounts", event: "UPDATE", table: "users" }
+            ]);
+        } finally {
+            await backend.shutdown(1_000);
+            _resetCorabaseMock();
+            await hookDb.close();
+        }
+    });
+
+    it("attempts a queued delivery for a webhook this process has not loaded yet at once, and never calls one sent whose webhook is off or gone", async () => {
+        const hookDb = new PGlite();
+        await hookDb.waitReady;
+        const backend = await initializeCorabaseBackend({
+            app: new Hono<HonoEnv>(),
+            server: createServer(),
+            database: createPostgresAdapter({ connection: pgliteNodePg(hookDb), rls: { grants: "managed" } }),
+            auth: { jwtSecret: "webhook-unloaded-test-jwt-secret-32ch!!" },
+            jobs: { enabled: true }
+        });
+        try {
+            // Another process made both, and queued a delivery for each, before
+            // word of them reached this one.
+            const made = randomUUID();
+            const disabled = randomUUID();
+            // A loopback address is refused before anything is sent, which is
+            // how the attempt shows here.
+            await hookDb.query(`INSERT INTO cora.webhooks (id, name, table_slug, events, url, enabled)
+                VALUES ($1, 'made', '*', '{*}', 'http://127.0.0.1:9/', true), ($2, 'off', '*', '{*}', 'http://127.0.0.1:9/', false)`, [made, disabled]);
+            const queue = backend.jobQueue;
+            if (!queue) throw new Error("Expected a job queue");
+            const outcomes: Record<string, unknown> = {};
+            for (const [name, webhookId] of [["made", made], ["disabled", disabled], ["deleted", randomUUID()]]) {
+                await queue.enqueue(WEBHOOK_DELIVERY_TASK, { webhookId, event: "INSERT", payload: {} });
+                await queue.runOnce();
+                const { rows } = await hookDb.query<{ status: string; attempts: number; last_error: string }>(
+                    "SELECT status, attempts, last_error FROM cora.jobs WHERE payload->>'webhookId' = $1", [webhookId]);
+                outcomes[name] = rows[0];
+            }
+            expect(outcomes).toEqual({
+                // On the first attempt: this process read the webhooks again.
+                made: { status: "failed", attempts: 1, last_error: expect.stringContaining("failed permanently") },
+                disabled: { status: "failed", attempts: 1, last_error: expect.stringContaining("is disabled") },
+                // Another process may still know it, so it is asked about again.
+                deleted: { status: "pending", attempts: 1, last_error: expect.stringContaining("No webhook") }
+            });
+        } finally {
+            await backend.shutdown(1_000);
+            _resetCorabaseMock();
+            await hookDb.close();
         }
     });
 

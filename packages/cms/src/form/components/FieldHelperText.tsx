@@ -44,12 +44,15 @@ function normalizeError(error: unknown): string | undefined {
  * as well as the error message if any.
  */
 export function FieldHelperText<T>({
+    id,
     error,
     showError,
     property,
     includeDescription = true,
     disabled
 }: {
+    /** The id of the error, for its control's `aria-describedby`. */
+    id?: string,
     error?: string,
     showError?: boolean,
     property: Property | Property,
@@ -66,6 +69,7 @@ export function FieldHelperText<T>({
 
     if (showError && displayError) {
         return <Typography variant={"caption"}
+            id={id}
             className={"ml-3.5 text-red-500 dark:text-red-500"}>
             {displayError}
         </Typography>

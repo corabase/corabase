@@ -10,7 +10,7 @@ import type { AdminCollection, AdminRow } from "@corabase/cms-types";
  * render.
  *
  * `useDataOrder` rebuilt its result on each call whenever
- * `entitiesDisplayedFirst` was set, so the controller built around it was a new
+ * `rowsDisplayedFirst` was set, so the controller built around it was a new
  * object every render too, and everything below it re-rendered and deep-compared
  * every row: the dialog's table re-rendered on each keystroke in its search box.
  */
@@ -49,7 +49,7 @@ describe("useDataOrder", () => {
         const data = [tag("a"), tag("b"), tag("c")];
         const pinned = [tag("c")];
         const { result, rerender } = renderHook(
-            (props: { data: AdminRow<Tag>[]; pinned: AdminRow<Tag>[] }) => useDataOrder({ data: props.data, entitiesDisplayedFirst: props.pinned }),
+            (props: { data: AdminRow<Tag>[]; pinned: AdminRow<Tag>[] }) => useDataOrder({ data: props.data, rowsDisplayedFirst: props.pinned }),
             { initialProps: { data, pinned } });
         const first = result.current;
         expect(first.map(e => e.id)).toEqual(["c", "a", "b"]);
@@ -66,7 +66,7 @@ describe("useDataOrder", () => {
         mockFind.mockResolvedValue({ data: [tag("a"), tag("b")] });
         const pinned = [tag("b")];
         const { result, rerender } = renderHook(() =>
-            useDataTableController<Tag>({ path: "tags", collection, entitiesDisplayedFirst: pinned }));
+            useDataTableController<Tag>({ path: "tags", collection, rowsDisplayedFirst: pinned }));
         await waitFor(() => expect(result.current.data.map(e => e.id)).toEqual(["b", "a"]));
 
         const controller = result.current;

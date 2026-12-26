@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import {
     Alert,
     Button,
@@ -108,12 +108,17 @@ export function useConfirmSql(): [React.ReactNode, (request: ConfirmSqlRequest) 
     const [error, setError] = useState<string | null>(null);
     const [running, setRunning] = useState(false);
 
+    /** The latest request asked about: a slow preview of an earlier one is not this one's SQL. */
+    const latest = useRef<ConfirmSqlRequest | null>(null);
     const ask = useCallback((next: ConfirmSqlRequest) => {
+        latest.current = next;
         setRequest(next);
         setStatements(null);
         setError(null);
-        next.preview().then(setStatements, (err: unknown) => {
-            setError(err instanceof Error ? err.message : String(err));
+        next.preview().then(previewed => {
+            if (latest.current === next) setStatements(previewed);
+        }, (err: unknown) => {
+            if (latest.current === next) setError(err instanceof Error ? err.message : String(err));
         });
     }, []);
 

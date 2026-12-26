@@ -33,7 +33,7 @@ jest.mock("@corabase/ui", () => {
 });
 
 import { SettingsTab } from "../src/components/TableEditor/tabs/SettingsTab";
-import { parseTablesResponse } from "../src/components/TableEditor/tableModel";
+import { notServedReasonKey, parseTablesResponse } from "../src/components/TableEditor/tableModel";
 
 function show(declared: boolean) {
     const [table] = parseTablesResponse({ tables: [{
@@ -52,6 +52,19 @@ describe("the Settings tab", () => {
             expect(box(`studio_tables_${setting}_label`).disabled).toBe(true);
         }
         expect(screen.getByText("studio_tables_settings_declared")).toBeTruthy();
+        expect(screen.queryByText("studio_tables_save_settings")).toBeNull();
+    });
+
+    it("says a table the code leaves out is not served, and does not offer to save its settings", () => {
+        const [, scratch] = parseTablesResponse({ tables: [
+            { schema: "public", name: "notes", served: true, exposed: true, declared: true },
+            { schema: "public", name: "scratch", served: false, exposed: false, declared: false, rlsEnabled: false, meta: null }
+        ] });
+        expect(notServedReasonKey(scratch)).toBe("studio_tables_not_served_not_declared");
+        render(<SettingsTab table={scratch} onChanged={() => undefined} onTableReplaced={() => undefined}/>);
+        expect(box("studio_tables_expose_label").disabled).toBe(true);
+        expect(box("studio_tables_expose_label").checked).toBe(false);
+        expect(screen.getByText("studio_tables_settings_undeclared")).toBeTruthy();
         expect(screen.queryByText("studio_tables_save_settings")).toBeNull();
     });
 

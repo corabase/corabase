@@ -2,9 +2,8 @@
 import { getPropertyInPath } from "../../util";
 import { Properties, Property } from "@corabase/cms-types";
 import {
-    BooleanSwitchWithLabel,
+    cls,
     ChevronRightIcon,
-    DateTimeField,
     ExpandablePanel,
     Select,
     SelectItem,
@@ -13,12 +12,12 @@ import {
     TableCell,
     TableHeader,
     TableRow,
-    TextField,
     Typography
 } from "@corabase/ui";
 import { getIn, setIn } from "@corabase/forms";
 import { useTranslation } from "@corabase/app";
 import { ImportConfig } from "../types";
+import { DefaultValuesField } from "./DefaultValuesField";
 
 export interface DataPropertyMappingProps {
     importConfig: ImportConfig;
@@ -30,6 +29,12 @@ export interface DataPropertyMappingProps {
         importKey: string
     }) => any;
 }
+
+// The columns share the dialog's width. A phone gives the names more of it, and
+// does without the arrow: the picker beside them ran out of the dialog.
+const COLUMN_NAME = "w-2/5 sm:w-1/5 break-words";
+const COLUMN_ARROW = "hidden sm:table-cell";
+const COLUMN_VALUE = "w-3/5 sm:w-3/4";
 
 export function DataNewPropertiesMapping({
     importConfig,
@@ -52,17 +57,17 @@ export function DataNewPropertiesMapping({
 
             <div className={"h-4"}/>
 
-            <Table style={{
+            <Table className={"w-full"} style={{
                 tableLayout: "fixed"
             }}>
                 <TableHeader>
-                    <TableCell header={true} style={{ width: "20%" }}>
-                        Column in file
+                    <TableCell header={true} className={COLUMN_NAME}>
+                        {t("column_in_file")}
                     </TableCell>
-                    <TableCell header={true}>
+                    <TableCell header={true} className={COLUMN_ARROW}>
                     </TableCell>
-                    <TableCell header={true} style={{ width: "75%" }}>
-                        Map to Property
+                    <TableCell header={true} className={COLUMN_VALUE}>
+                        {t("map_to_property")}
                     </TableCell>
                 </TableHeader>
                 <TableBody>
@@ -79,18 +84,17 @@ export function DataNewPropertiesMapping({
                                     : originProperty.type)
                                 : undefined;
                             return <TableRow key={importKey} style={{ height: "90px" }}>
-                                <TableCell style={{ width: "20%" }}>
+                                <TableCell className={COLUMN_NAME}>
                                     <Typography variant={"body2"}>{importKey}</Typography>
                                     {originProperty && <Typography
                                         variant={"caption"}
                                         color={"secondary"}
                                     >{origintype}</Typography>}
                                 </TableCell>
-                                <TableCell>
+                                <TableCell className={COLUMN_ARROW}>
                                     <ChevronRightIcon/>
                                 </TableCell>
-                                <TableCell className={importKey === idColumn ? "text-center" : undefined}
-                                    style={{ width: "75%" }}>
+                                <TableCell className={cls(COLUMN_VALUE, importKey === idColumn && "text-center")}>
                                     {buildPropertyView?.({
                                         isIdColumn: importKey === idColumn,
                                         property,
@@ -104,21 +108,21 @@ export function DataNewPropertiesMapping({
                 </TableBody>
             </Table>
 
-            <ExpandablePanel title="Default values" initiallyExpanded={false} innerClassName={"p-4 mt-4"}>
+            <ExpandablePanel title={t("default_values")} initiallyExpanded={false} innerClassName={"p-4 mt-4"}>
 
                 <div className={"text-sm text-surface-accent-500 dark:text-surface-accent-300 font-medium ml-3.5 mb-1"}>
-                    You can select a default value for unmapped columns and empty values:
+                    {t("default_values_description")}
                 </div>
-                <Table style={{
+                <Table className={"w-full"} style={{
                     tableLayout: "fixed"
                 }}>
                     <TableHeader>
-                        <TableCell header={true} style={{ width: "30%" }}>
-                            Property
+                        <TableCell header={true} className={COLUMN_NAME}>
+                            {t("property")}
                         </TableCell>
-                        <TableCell header={true}>
+                        <TableCell header={true} className={COLUMN_ARROW}>
                         </TableCell>
-                        <TableCell header={true} style={{ width: "65%" }}>
+                        <TableCell header={true} className={COLUMN_VALUE}>
                             {t("default_value")}
                         </TableCell>
                     </TableHeader>
@@ -133,14 +137,13 @@ export function DataNewPropertiesMapping({
                                     return null;
                                 }
                                 return <TableRow key={key} style={{ height: "70px" }}>
-                                    <TableCell style={{ width: "20%" }}>
+                                    <TableCell className={COLUMN_NAME}>
                                         <Typography variant={"body2"}>{key}</Typography>
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell className={COLUMN_ARROW}>
                                         <ChevronRightIcon/>
                                     </TableCell>
-                                    <TableCell className={key === idColumn ? "text-center" : undefined}
-                                        style={{ width: "75%" }}>
+                                    <TableCell className={cls(COLUMN_VALUE, key === idColumn && "text-center")}>
                                         <DefaultValuesField property={property}
                                             defaultValue={getIn(importConfig.defaultValues, key)}
                                             onValueChange={(value) => {
@@ -178,6 +181,7 @@ function IdSelectField({
     headersMapping: Record<string, string | null>;
     onChange: (value: string | null) => void
 }) {
+    const { t } = useTranslation();
     return <div>
         <Select
             size={"medium"}
@@ -187,75 +191,17 @@ function IdSelectField({
                 const value = event.target.value;
                 onChange(value === "__none__" ? null : value);
             }}
-            placeholder={"Autogenerate ID"}
+            placeholder={t("autogenerate_id")}
             renderValue={(value) => {
                 return <Typography variant={"body2"}>
-                    {value !== "__none__" ? value : "Autogenerate ID"}
+                    {value !== "__none__" ? value : t("autogenerate_id")}
                 </Typography>;
             }}
-            label={"Column that will be used as ID for each document"}>
-            <SelectItem value={"__none__"}>Autogenerate ID</SelectItem>
+            label={t("id_column_description")}>
+            <SelectItem value={"__none__"}>{t("autogenerate_id")}</SelectItem>
             {Object.entries(headersMapping).map(([key, value]) => {
                 return <SelectItem key={key} value={key}>{key}</SelectItem>;
             })}
         </Select>
     </div>;
-}
-
-function DefaultValuesField({
-    property,
-    onValueChange,
-    defaultValue
-}: { property: Property, onValueChange: (value: any) => void, defaultValue?: any }) {
-    const { t } = useTranslation();
-    const defaultValueLabel = t("default_value");
-    // Named fields stay distinguishable from each other — several of these sit
-    // in one table, and an aria-label repeated verbatim tells a screen reader
-    // nothing about which row it is on.
-    //
-    // Composed with a separator rather than a phrase: there is no key for the
-    // possessive form, and `t` returns the key itself for one that does not
-    // exist, so inventing `default_value_for` here would read out the literal
-    // string "default_value_for" in every locale, English included.
-    const ariaLabel = property.name
-        ? `${defaultValueLabel}: ${property.name}`
-        : defaultValueLabel;
-    if (property.type === "string") {
-        return <TextField size={"medium"}
-            aria-label={ariaLabel}
-            placeholder={defaultValueLabel}
-            value={defaultValue ?? ""}
-            onChange={(event) => onValueChange(event.target.value)}/>;
-    } else if (property.type === "number") {
-        return <TextField size={"medium"}
-            type={"number"}
-            aria-label={ariaLabel}
-            value={defaultValue ?? ""}
-            placeholder={defaultValueLabel}
-            onChange={(event) => onValueChange(event.target.value)}/>;
-    } else if (property.type === "boolean") {
-        return <BooleanSwitchWithLabel
-            value={defaultValue ?? null}
-            allowIndeterminate={true}
-            size={"small"}
-            onValueChange={(v: boolean | null) => onValueChange(v === null ? undefined : v)}
-            label={defaultValue === undefined
-                ? "Do not set value"
-                : defaultValue === true
-                    ? "Set value to true"
-                    : "Set value to false"}
-        />
-    } else if (property.type === "date") {
-        return <DateTimeField
-            mode={property.mode ?? "date"}
-            size={"medium"}
-            value={defaultValue ?? undefined}
-            onChange={(dateValue: Date | null) => {
-                onValueChange(dateValue);
-            }}
-            clearable={true}
-        />
-    }
-
-    return null;
 }

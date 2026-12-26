@@ -24,10 +24,16 @@ if (typeof window !== "undefined") {
     });
 }
 
+/** The words an English reader sees. */
+function mockEnglish(key: string, vars: Record<string, string | number> = {}): string {
+    const { en } = jest.requireActual<{ en: Record<string, string | undefined> }>("../../src/locales/en");
+    return (en[key] ?? key).replace(/\{\{(\w+)\}\}/g, (gap, name: string) => String(vars[name] ?? gap));
+}
+
 // Mock react-i18next globally
 jest.mock("react-i18next", () => ({
     useTranslation: () => ({
-        t: (key: string) => key,
+        t: mockEnglish,
         i18n: {
             language: "en",
             changeLanguage: jest.fn().mockResolvedValue(undefined)
@@ -41,7 +47,7 @@ jest.mock("../../src/hooks", () => {
     return {
         ...original,
         useTranslation: () => ({
-            t: (key: string) => key,
+            t: mockEnglish,
             i18n: {
                 language: "en",
                 changeLanguage: jest.fn().mockResolvedValue(undefined)
@@ -78,6 +84,26 @@ describe("LoginView Component", () => {
         };
     });
 
+    describe("what a screen reader is told", () => {
+        it("hears that a sign-in was refused", () => {
+            // The focus stays in the password, so nothing said the form was back with an error over it.
+            const refused = Object.assign(new Error("Invalid email or password"), { code: "INVALID_CREDENTIALS" });
+            const { rerender } = render(<LoginView authController={mockAuthController}/>);
+            expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+            rerender(<LoginView authController={{ ...mockAuthController, authProviderError: refused }}/>);
+            expect(screen.getByRole("alert")).toHaveTextContent(/password/i);
+        });
+
+        it("hears that the reset link was sent, whose form is gone with its focus", async () => {
+            render(<LoginView authController={mockAuthController}/>);
+            fireEvent.click(screen.getByText("Forgot password?"));
+            await screen.findByText("Reset password");
+            fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ada@example.com" } });
+            await act(async () => { fireEvent.submit(screen.getByLabelText("Email")); });
+            expect(screen.getByRole("status")).toHaveTextContent("Check your email");
+        });
+    });
+
     describe("email and password as the only way in", () => {
         // A self-hosted backend with no OAuth provider and no platform sign-in
         // showed one "Sign in with email" button that had to be clicked before
@@ -87,17 +113,17 @@ describe("LoginView Component", () => {
             render(<LoginView authController={mockAuthController} />);
 
             expect(screen.queryByRole("button", { name: /Sign in with email/i })).not.toBeInTheDocument();
-            expect(screen.getByLabelText("Email")).toHaveAttribute("type", "email");
+            expect(screen.getByLabelText("Email")).toHaveAttribute("inputmode", "email");
             expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
             // The form is the screen's home: nothing to go back to.
-            expect(screen.queryByRole("button", { name: "back" })).not.toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
         });
 
         it("keeps the two choices when the platform also signs owners in", () => {
             mockAuthController.platformSignIn = { url: "https://app.corabase.dev/projects/p1?open=admin" };
             render(<LoginView authController={mockAuthController} />);
 
-            expect(screen.getByRole("link", { name: "auth_continue_with_platform" })).toBeInTheDocument();
+            expect(screen.getByRole("link", { name: "Continue with Corabase Cloud" })).toBeInTheDocument();
             expect(screen.getByRole("button", { name: /Sign in with email/i })).toBeInTheDocument();
             expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
         });
@@ -170,7 +196,7 @@ describe("LoginView Component", () => {
         it("names the sign-in fields Email and Password", async () => {
             render(<LoginView authController={mockAuthController} />);
 
-            expect(await screen.findByLabelText("Email")).toHaveAttribute("type", "email");
+            expect(await screen.findByLabelText("Email")).toHaveAttribute("inputmode", "email");
             expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
             expect(screen.getByRole("textbox", { name: "Email" })).toBeInTheDocument();
         });
@@ -189,7 +215,7 @@ describe("LoginView Component", () => {
             fireEvent.click(await screen.findByRole("button", { name: /Forgot/i }));
 
             expect(await screen.findByText("Reset password")).toBeInTheDocument();
-            expect(screen.getByLabelText("Email")).toHaveAttribute("type", "email");
+            expect(screen.getByLabelText("Email")).toHaveAttribute("inputmode", "email");
         });
     });
 
@@ -197,22 +223,22 @@ describe("LoginView Component", () => {
         it("offers Continue with Corabase Cloud, going to the console", () => {
             mockAuthController.platformSignIn = { url: "https://app.corabase.dev/projects/p1?open=admin" };
             render(<LoginView authController={mockAuthController}/>);
-            const link = screen.getByRole("link", { name: "auth_continue_with_platform" });
+            const link = screen.getByRole("link", { name: "Continue with Corabase Cloud" });
             expect(link).toHaveAttribute("href", "https://app.corabase.dev/projects/p1?open=admin");
-            expect(screen.getByText("auth_platform_signin_hint")).toBeInTheDocument();
+            expect(screen.getByText("This project runs on Corabase Cloud. Its owners sign in from the project's page in the console, with no password to set.")).toBeInTheDocument();
         });
 
         it("shows only the explanation when the platform gave no address", () => {
             mockAuthController.platformSignIn = {};
             render(<LoginView authController={mockAuthController}/>);
-            expect(screen.queryByRole("link", { name: "auth_continue_with_platform" })).not.toBeInTheDocument();
-            expect(screen.getByText("auth_platform_signin_hint")).toBeInTheDocument();
+            expect(screen.queryByRole("link", { name: "Continue with Corabase Cloud" })).not.toBeInTheDocument();
+            expect(screen.getByText("This project runs on Corabase Cloud. Its owners sign in from the project's page in the console, with no password to set.")).toBeInTheDocument();
         });
 
         it("shows neither on a self-hosted backend", () => {
             render(<LoginView authController={mockAuthController}/>);
-            expect(screen.queryByRole("link", { name: "auth_continue_with_platform" })).not.toBeInTheDocument();
-            expect(screen.queryByText("auth_platform_signin_hint")).not.toBeInTheDocument();
+            expect(screen.queryByRole("link", { name: "Continue with Corabase Cloud" })).not.toBeInTheDocument();
+            expect(screen.queryByText("This project runs on Corabase Cloud. Its owners sign in from the project's page in the console, with no password to set.")).not.toBeInTheDocument();
         });
     });
 
@@ -378,7 +404,7 @@ enabledProviders: ["github"] }
      * is still read after a sign-in that happens on screen two.
      */
     describe("newsletter opt-in", () => {
-        const optIn = () => screen.getByText("join_newsletter").closest("label")!
+        const optIn = () => screen.getByText("Join the newsletter, no spam").closest("label")!
             .querySelector("button")!;
 
         // A second way in, so there is a provider screen in front of the form.
@@ -389,17 +415,17 @@ enabledProviders: ["github"] }
         it("is offered on the provider screen, not on the credentials form", async () => {
             render(<LoginView authController={mockAuthController} onNewsletterOptIn={jest.fn()}/>);
 
-            expect(screen.getByText("join_newsletter")).toBeInTheDocument();
+            expect(screen.getByText("Join the newsletter, no spam")).toBeInTheDocument();
 
             fireEvent.click(screen.getByRole("button", { name: /Sign in with email/i }));
             await screen.findByPlaceholderText("you@example.com");
 
-            expect(screen.queryByText("join_newsletter")).not.toBeInTheDocument();
+            expect(screen.queryByText("Join the newsletter, no spam")).not.toBeInTheDocument();
         });
 
         it("is not offered at all when the host wires no callback", () => {
             render(<LoginView authController={mockAuthController}/>);
-            expect(screen.queryByText("join_newsletter")).not.toBeInTheDocument();
+            expect(screen.queryByText("Join the newsletter, no spam")).not.toBeInTheDocument();
         });
 
         it("subscribes the address that signed in, with a tick made a screen earlier", async () => {
@@ -464,7 +490,7 @@ enabledProviders: ["github"] }
             );
 
             expect(screen.getByPlaceholderText("Jane Doe (optional)")).toBeInTheDocument();
-            expect(screen.getByText("join_newsletter")).toBeInTheDocument();
+            expect(screen.getByText("Join the newsletter, no spam")).toBeInTheDocument();
         });
     });
 
@@ -528,7 +554,7 @@ enabledProviders: ["github"] }
             });
             renderWithGoogle();
 
-            expect(screen.getByText("auth_account_exists_sign_in_with_password")).toBeInTheDocument();
+            expect(screen.getByText("An account with this email already exists. Sign in with your email and password instead.")).toBeInTheDocument();
             expect(screen.queryByText(/auth\/link/)).not.toBeInTheDocument();
         });
 
@@ -540,7 +566,7 @@ enabledProviders: ["github"] }
                 mockAuthController.authProviderError = apiError("EMAIL_NOT_VERIFIED", LINK_INSTRUCTIONS, details);
                 const { unmount } = renderWithGoogle();
 
-                expect(screen.getByText("auth_account_exists_with_different_credential")).toBeInTheDocument();
+                expect(screen.getByText("An account with this email already exists. Sign in the way you did before.")).toBeInTheDocument();
                 expect(screen.queryByText(/auth\/link/)).not.toBeInTheDocument();
                 unmount();
             }
@@ -613,8 +639,8 @@ enabledProviders: ["github"] }
         }
 
         async function fillNewPassword(password: string, confirmation: string) {
-            fireEvent.change(await screen.findByLabelText("new_password"), { target: { value: password } });
-            fireEvent.change(screen.getByLabelText("confirm_password"), { target: { value: confirmation } });
+            fireEvent.change(await screen.findByLabelText("New Password"), { target: { value: password } });
+            fireEvent.change(screen.getByLabelText("Confirm New Password"), { target: { value: confirmation } });
         }
 
         it("sets a new password with the token from a reset link", async () => {
@@ -624,11 +650,11 @@ enabledProviders: ["github"] }
             render(<LoginView authController={mockAuthController}/>);
             await fillNewPassword("N3wPassword!", "N3wPassword!");
             await act(async () => {
-                fireEvent.click(screen.getByRole("button", { name: "auth_set_password" }));
+                fireEvent.click(screen.getByRole("button", { name: "Set password" }));
             });
 
             expect(mockAuthController.resetPassword).toHaveBeenCalledWith("reset-token-1", "N3wPassword!");
-            expect(await screen.findByText("auth_password_changed_title")).toBeInTheDocument();
+            expect(await screen.findByText("Password changed")).toBeInTheDocument();
         });
 
         it("finds the link under a base path", async () => {
@@ -637,7 +663,7 @@ enabledProviders: ["github"] }
 
             render(<LoginView authController={mockAuthController}/>);
 
-            expect(await screen.findByLabelText("new_password")).toBeInTheDocument();
+            expect(await screen.findByLabelText("New Password")).toBeInTheDocument();
         });
 
         it("does not submit two passwords that differ", async () => {
@@ -647,11 +673,11 @@ enabledProviders: ["github"] }
             render(<LoginView authController={mockAuthController}/>);
             await fillNewPassword("N3wPassword!", "N3wPassword?");
             await act(async () => {
-                fireEvent.click(screen.getByRole("button", { name: "auth_set_password" }));
+                fireEvent.click(screen.getByRole("button", { name: "Set password" }));
             });
 
             expect(mockAuthController.resetPassword).not.toHaveBeenCalled();
-            expect(screen.getByText("passwords_dont_match")).toBeInTheDocument();
+            expect(screen.getByText("Passwords don't match")).toBeInTheDocument();
         });
 
         it("says so when the link has expired, and keeps the form", async () => {
@@ -662,11 +688,11 @@ enabledProviders: ["github"] }
             render(<LoginView authController={mockAuthController}/>);
             await fillNewPassword("N3wPassword!", "N3wPassword!");
             await act(async () => {
-                fireEvent.click(screen.getByRole("button", { name: "auth_set_password" }));
+                fireEvent.click(screen.getByRole("button", { name: "Set password" }));
             });
 
-            expect(screen.getByText("auth_link_invalid_or_expired")).toBeInTheDocument();
-            expect(screen.getByLabelText("new_password")).toBeInTheDocument();
+            expect(screen.getByText("This link is invalid or has expired. Request a new one from the sign-in screen.")).toBeInTheDocument();
+            expect(screen.getByLabelText("New Password")).toBeInTheDocument();
         });
 
         it("confirms the address from a verification link", async () => {
@@ -675,7 +701,7 @@ enabledProviders: ["github"] }
 
             render(<LoginView authController={mockAuthController}/>);
 
-            expect(await screen.findByText("auth_email_verified_title")).toBeInTheDocument();
+            expect(await screen.findByText("Email confirmed")).toBeInTheDocument();
             expect(mockAuthController.verifyEmail).toHaveBeenCalledTimes(1);
             expect(mockAuthController.verifyEmail).toHaveBeenCalledWith("verify-token-1", undefined);
         });
@@ -689,9 +715,9 @@ enabledProviders: ["github"] }
 
             render(<LoginView authController={mockAuthController}/>);
 
-            expect(await screen.findByText("auth_verify_email_proof_title")).toBeInTheDocument();
-            fireEvent.click(screen.getByText("auth_verify_email_without_password"));
-            expect(await screen.findByText("auth_email_verified_title")).toBeInTheDocument();
+            expect(await screen.findByText("Confirm it is your account")).toBeInTheDocument();
+            fireEvent.click(screen.getByText("I didn't set a password"));
+            expect(await screen.findByText("Email confirmed")).toBeInTheDocument();
             expect(mockAuthController.verifyEmail).toHaveBeenLastCalledWith("verify-token-2", { removeUnproven: true });
         });
 
@@ -701,10 +727,10 @@ enabledProviders: ["github"] }
 
             render(<LoginView authController={mockAuthController}/>);
 
-            expect(await screen.findByText("auth_email_change_confirmed_title")).toBeInTheDocument();
+            expect(await screen.findByText("Email address changed")).toBeInTheDocument();
             expect(mockAuthController.confirmEmailChange).toHaveBeenCalledTimes(1);
             expect(mockAuthController.confirmEmailChange).toHaveBeenCalledWith("change-token-1");
-            expect(screen.getByText("auth_email_change_providers_removed")).toBeInTheDocument();
+            expect(screen.getByText("Signing in with google was removed, because it was linked to your old address.")).toBeInTheDocument();
         });
 
         it("says why an address-change link moved nothing", async () => {
@@ -714,8 +740,8 @@ enabledProviders: ["github"] }
 
             render(<LoginView authController={mockAuthController}/>);
 
-            expect(await screen.findByText("auth_email_change_failed_title")).toBeInTheDocument();
-            expect(screen.getByText("email_change_taken")).toBeInTheDocument();
+            expect(await screen.findByText("Email address not changed")).toBeInTheDocument();
+            expect(screen.getByText("Another account already uses that address.")).toBeInTheDocument();
         });
 
         it("signs in with the token from a magic link", async () => {
@@ -724,7 +750,7 @@ enabledProviders: ["github"] }
 
             render(<LoginView authController={mockAuthController}/>);
 
-            expect(await screen.findByText("auth_signing_in_with_link")).toBeInTheDocument();
+            expect(await screen.findByText("Signing you in…")).toBeInTheDocument();
             expect(mockAuthController.magicLinkLogin).toHaveBeenCalledTimes(1);
             expect(mockAuthController.magicLinkLogin).toHaveBeenCalledWith("magic-token-1");
         });
@@ -736,9 +762,9 @@ enabledProviders: ["github"] }
 
             render(<LoginView authController={mockAuthController}/>);
 
-            expect(await screen.findByText("auth_magic_link_failed_title")).toBeInTheDocument();
-            expect(screen.getByText("auth_link_invalid_or_expired")).toBeInTheDocument();
-            expect(screen.getByRole("button", { name: "auth_continue_to_sign_in" })).toBeInTheDocument();
+            expect(await screen.findByText("Sign-in link not accepted")).toBeInTheDocument();
+            expect(screen.getByText("This link is invalid or has expired. Request a new one from the sign-in screen.")).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "Continue to sign in" })).toBeInTheDocument();
         });
 
         it("spends no magic link for a visitor already signed in", async () => {
@@ -853,9 +879,9 @@ enabledProviders: ["github"] }
         }
 
         async function enterCode(code: string) {
-            fireEvent.change(await screen.findByLabelText("auth_mfa_code_label"), { target: { value: code } });
+            fireEvent.change(await screen.findByLabelText("Verification code"), { target: { value: code } });
             await act(async () => {
-                fireEvent.click(screen.getByRole("button", { name: "auth_mfa_verify" }));
+                fireEvent.click(screen.getByRole("button", { name: "Verify" }));
             });
         }
 
@@ -871,7 +897,7 @@ enabledProviders: ["github"] }
 
             await signInWithPassword();
 
-            const codeField = await screen.findByLabelText("auth_mfa_code_label");
+            const codeField = await screen.findByLabelText("Verification code");
             expect(codeField).toHaveAttribute("autocomplete", "one-time-code");
             // The refusal is the step's cue, not an error to show.
             expect(screen.queryByText(/Multi-factor authentication is required/)).not.toBeInTheDocument();
@@ -898,7 +924,7 @@ enabledProviders: ["github"] }
 
             render(<LoginView authController={mockAuthController}/>);
 
-            expect(screen.getByLabelText("auth_mfa_code_label")).toBeInTheDocument();
+            expect(screen.getByLabelText("Verification code")).toBeInTheDocument();
             expect(screen.queryByRole("button", { name: /Sign in with email/i })).not.toBeInTheDocument();
         });
 
@@ -909,8 +935,8 @@ enabledProviders: ["github"] }
 
             await enterCode("000000");
 
-            expect(screen.getByText("auth_mfa_code_invalid")).toBeInTheDocument();
-            expect(screen.getByLabelText("auth_mfa_code_label")).toHaveValue("");
+            expect(screen.getByText("That code is not right. Try the current code from your authenticator app, or a recovery code.")).toBeInTheDocument();
+            expect(screen.getByLabelText("Verification code")).toHaveValue("");
 
             await enterCode("418293");
 
@@ -929,7 +955,7 @@ enabledProviders: ["github"] }
 
             await enterCode("000000");
 
-            expect(screen.getByText("auth_mfa_challenge_exhausted")).toBeInTheDocument();
+            expect(screen.getByText("Too many wrong codes. Enter a new code from your authenticator app to try again.")).toBeInTheDocument();
 
             await enterCode("418293");
 
@@ -944,24 +970,24 @@ enabledProviders: ["github"] }
 
             await enterCode("418293");
 
-            expect(screen.getByText("auth_mfa_expired")).toBeInTheDocument();
+            expect(screen.getByText("This sign-in has expired. Sign in again to continue.")).toBeInTheDocument();
             expect(verify).not.toHaveBeenCalled();
 
-            fireEvent.click(screen.getByRole("button", { name: "auth_mfa_sign_in_again" }));
+            fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
 
             expect(await screen.findByLabelText("Password")).toBeInTheDocument();
-            expect(screen.queryByLabelText("auth_mfa_code_label")).not.toBeInTheDocument();
+            expect(screen.queryByLabelText("Verification code")).not.toBeInTheDocument();
         });
 
         it("goes back to the sign-in it came from, without the refusal as an error", async () => {
             render(<Harness controller={mockAuthController} refusalOnSignIn={mfaRequired()} verify={verify}/>);
             await signInWithPassword();
-            await screen.findByLabelText("auth_mfa_code_label");
+            await screen.findByLabelText("Verification code");
 
-            fireEvent.click(screen.getByRole("button", { name: "back" }));
+            fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
             expect(await screen.findByPlaceholderText("you@example.com")).toBeInTheDocument();
-            expect(screen.queryByLabelText("auth_mfa_code_label")).not.toBeInTheDocument();
+            expect(screen.queryByLabelText("Verification code")).not.toBeInTheDocument();
             expect(screen.queryByText(/Multi-factor authentication is required/)).not.toBeInTheDocument();
         });
 
@@ -973,13 +999,13 @@ enabledProviders: ["github"] }
             ]);
             const { unmount } = render(<LoginView authController={mockAuthController}/>);
 
-            expect(screen.getByRole("combobox", { name: "auth_mfa_factor_label" })).toHaveTextContent("Phone");
+            expect(screen.getByRole("combobox", { name: "Verify with" })).toHaveTextContent("Phone");
             unmount();
 
             mockAuthController.authProviderError = mfaRequired();
             render(<LoginView authController={mockAuthController}/>);
 
-            expect(screen.queryByRole("combobox", { name: "auth_mfa_factor_label" })).not.toBeInTheDocument();
+            expect(screen.queryByRole("combobox", { name: "Verify with" })).not.toBeInTheDocument();
         });
 
         it("shows the refusal as before when the controller cannot take a second step", () => {
@@ -988,7 +1014,7 @@ enabledProviders: ["github"] }
 
             render(<LoginView authController={mockAuthController}/>);
 
-            expect(screen.queryByLabelText("auth_mfa_code_label")).not.toBeInTheDocument();
+            expect(screen.queryByLabelText("Verification code")).not.toBeInTheDocument();
             expect(screen.getByText(/Multi-factor authentication is required/)).toBeInTheDocument();
         });
     });
@@ -1002,7 +1028,7 @@ enabledProviders: ["github"] }
             expect(screen.getByPlaceholderText("you@example.com")).toBeInTheDocument();
             expect(screen.getByLabelText("Password")).toBeInTheDocument();
             expect(screen.queryByRole("button", { name: /Sign in with email/i })).not.toBeInTheDocument();
-            expect(screen.queryByRole("button", { name: "back" })).not.toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
         });
 
         it("signs in with email straight from the home screen", async () => {
@@ -1017,25 +1043,53 @@ enabledProviders: ["github"] }
             expect(mockAuthController.emailPasswordLogin).toHaveBeenCalledWith("test@corabase.dev", "password123");
         });
 
+        it("says once that a sign-in was refused", () => {
+            mockAuthController.authProviderError = new Error("Registration is disabled");
+            render(<LoginView authController={mockAuthController} layout="form-first"/>);
+            expect(screen.getAllByText("Registration is disabled")).toHaveLength(1);
+        });
+
+        it("names its fields for a password manager, saved or new", async () => {
+            render(<LoginView authController={mockAuthController} layout="form-first"/>);
+            expect(screen.getByPlaceholderText("you@example.com")).toHaveAttribute("autocomplete", "username");
+            expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "current-password");
+
+            fireEvent.click(screen.getByRole("button", { name: /Create one/i }));
+            await screen.findByRole("button", { name: /Create account/i });
+            expect(screen.getByPlaceholderText("you@example.com")).toHaveAttribute("autocomplete", "username");
+            expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "new-password");
+        });
+
+        it("lets a browser send an address with an accent to sign in, and checks a new one", async () => {
+            render(<LoginView authController={mockAuthController} layout="form-first"/>);
+            const address = screen.getByPlaceholderText("you@example.com");
+            expect(address).toHaveAttribute("type", "text");
+            expect(address).toHaveAttribute("inputmode", "email");
+
+            fireEvent.click(screen.getByRole("button", { name: /Create one/i }));
+            await screen.findByRole("button", { name: /Create account/i });
+            expect(screen.getByPlaceholderText("you@example.com")).toHaveAttribute("type", "email");
+        });
+
         it("puts the providers in a row under the form, by name", () => {
             mockAuthController.capabilities.enabledProviders = ["google"];
             render(<LoginView authController={mockAuthController} layout="form-first" googleClientId={GOOGLE_ID}/>);
 
-            expect(screen.getByText("or_continue_with")).toBeInTheDocument();
+            expect(screen.getByText("Or continue with")).toBeInTheDocument();
             expect(screen.getByRole("button", { name: "Google" })).toBeInTheDocument();
             expect(screen.queryByRole("button", { name: /Sign in with Google/i })).not.toBeInTheDocument();
         });
 
         it("draws no rule when there is no provider to continue with", () => {
             render(<LoginView authController={mockAuthController} layout="form-first"/>);
-            expect(screen.queryByText("or_continue_with")).not.toBeInTheDocument();
+            expect(screen.queryByText("Or continue with")).not.toBeInTheDocument();
         });
 
         it("offers the newsletter on the form and subscribes the address that signed in", async () => {
             const onNewsletterOptIn = jest.fn();
             render(<LoginView authController={mockAuthController} layout="form-first" onNewsletterOptIn={onNewsletterOptIn}/>);
 
-            fireEvent.click(screen.getByText("join_newsletter").closest("label")!.querySelector("button")!);
+            fireEvent.click(screen.getByText("Join the newsletter, no spam").closest("label")!.querySelector("button")!);
             fireEvent.change(screen.getByPlaceholderText("you@example.com"), { target: { value: "reader@example.com" } });
             fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password123" } });
             await act(async () => {
@@ -1051,7 +1105,7 @@ enabledProviders: ["github"] }
             fireEvent.click(screen.getByRole("button", { name: /Create one/i }));
             expect(await screen.findByRole("button", { name: /Create account/i })).toBeInTheDocument();
 
-            fireEvent.click(screen.getByRole("button", { name: "back" }));
+            fireEvent.click(screen.getByRole("button", { name: "Back" }));
             expect(await screen.findByRole("button", { name: /^Sign in$/i })).toBeInTheDocument();
             expect(screen.queryByRole("button", { name: /Sign in with email/i })).not.toBeInTheDocument();
         });

@@ -40,5 +40,5 @@ module.exports = {
     // the other packages' workers, and files like runtime-surfaces.test.ts
     // failed on `Exceeded timeout of 5000 ms` while passing in ~1.5s alone.
     // A boot is slow work, not a hung test.
-    testTimeout: 30000
+    testTimeout: 120_000
 };

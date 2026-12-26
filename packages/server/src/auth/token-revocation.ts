@@ -64,10 +64,11 @@ export async function isAccessTokenRevoked(
         return false;
     }
 
-    // `iat` is whole seconds; the watermark is a millisecond timestamp. Compare
-    // in seconds and floor the watermark, so a token issued in the same second
-    // as the revocation is treated as revoked rather than surviving on a
-    // rounding artefact.
+    // `iat` is whole seconds and the watermark is a millisecond timestamp, so
+    // within the watermark's own second the two cannot be ordered. Such a token
+    // is let through: it may be the one a password change just handed back, or
+    // a sign-in right after it. One issued just before is still refused where
+    // it names its session ({@link judgeAccessToken}), whose row is gone.
     return issuedBefore(payload, validAfter);
 }
 
@@ -98,6 +99,8 @@ export type AccessTokenVerdict =
          * not say (it reads neither the account nor its roles).
          */
         roles?: string[];
+        /** The account's address now, where the repository could say. */
+        email?: string;
     }
     | { live: false; refusal: AccessTokenRefusal };
 
@@ -145,6 +148,7 @@ async function readAccessVerdict(
     payload: Pick<AccessTokenPayload, "uid" | "iat" | "sid">
 ): Promise<AccessTokenVerdict> {
     let roles: string[] | undefined;
+    let email: string | null | undefined;
     let validAfter: Date | null = null;
 
     if (typeof authRepo.getAccountAccessState === "function") {
@@ -152,16 +156,23 @@ async function readAccessVerdict(
         if (!state) return { live: false, refusal: "account-deleted" };
         if (state.disabled) return { live: false, refusal: "account-disabled" };
         roles = state.roles;
+        email = state.email;
         validAfter = state.tokensValidAfter;
         // Only an explicit `false`: a token minted before `sid` existed, or a
         // store that cannot group sessions, is judged by the watermark alone.
         if (payload.sid && state.sessionActive === false) return { live: false, refusal: "session-revoked" };
+        // The store has compared the session's start with the mark, both on its
+        // own clock. The token's date is from the clock of whichever server
+        // signed it: one running behind would sign tokens that a sign-out
+        // before them had already ended.
+        if (payload.sid && state.sessionActive === true) return { live: true, roles, ...(email ? { email } : {}) };
     } else {
         if (typeof authRepo.getUserWithRoles === "function") {
             const account = await authRepo.getUserWithRoles(payload.uid);
             if (!account) return { live: false, refusal: "account-deleted" };
             if (account.user.disabled) return { live: false, refusal: "account-disabled" };
             roles = account.roles;
+            email = account.user.email;
         }
         if (typeof authRepo.getTokensValidAfter === "function") {
             validAfter = await authRepo.getTokensValidAfter(payload.uid);
@@ -169,7 +180,7 @@ async function readAccessVerdict(
     }
 
     if (issuedBefore(payload, validAfter)) return { live: false, refusal: "revoked" };
-    return { live: true, roles };
+    return { live: true, roles, ...(email ? { email } : {}) };
 }
 
 /**
@@ -194,6 +205,24 @@ export function accessTokenRefusalError(refusal: AccessTokenRefusal): ApiError {
     }
 }
 
+/**
+ * For an act that outlives the session it came from: refuse, and take back what
+ * it wrote with `undo`, when the session was ended since the request was judged.
+ *
+ * Asked after the write. What ends the sessions either is seen here, or runs
+ * after this and finds what was written.
+ */
+export async function assertNotEndedMeanwhile(
+    authRepo: AccessJudgeRepository,
+    session: Pick<AccessTokenPayload, "uid" | "iat" | "sid">,
+    undo: () => Promise<unknown>
+): Promise<void> {
+    const verdict = await judgeAccessToken(authRepo, session);
+    if (verdict.live) return;
+    await undo();
+    throw accessTokenRefusalError(verdict.refusal);
+}
+
 /** The watermark comparison {@link isAccessTokenRevoked} and the judge share. */
 function issuedBefore(payload: Pick<AccessTokenPayload, "iat">, validAfter: Date | null): boolean {
     // A token with no `iat` cannot be placed relative to the watermark; it
@@ -211,25 +240,94 @@ function issuedBefore(payload: Pick<AccessTokenPayload, "iat">, validAfter: Date
  * voids what the delete cannot see: a refresh already in flight that inserts
  * its rotated token a moment after the delete ran, and every access token
  * already handed out, which {@link isAccessTokenRevoked} refuses from here on.
+ * It is stamped first, so that a sign-in whose row lands after the delete finds
+ * the stamp when it looks ({@link sessionsStillStand}).
  *
  * The watermark write does not fail the caller. By the time it runs the
- * credential has usually already changed and the rows are gone, so a 500 would
- * tell someone their password did not change when it did. It is logged, because
+ * credential has usually already changed, so a 500 would tell someone their password did not change when it did. It is logged, because
  * a failure here leaves access tokens working until they expire.
+ *
+ * A sign-in link or an email code still in the inbox is a session waiting to be
+ * opened, and goes before everything else: one spent before this ran is of a
+ * sign-in that finds the stamp.
+ *
+ * And a change of address still waiting on its link is cancelled
+ * ({@link cancelEmailChange}), after the sessions so that none of them can ask
+ * for another. Following that link needs no session, so one asked for from a
+ * stolen session would otherwise move the account to the thief's inbox after
+ * its owner had signed everyone out. A failure here does fail the caller: what
+ * it would leave behind outlives every token.
  */
 export async function revokeAllSessions(
-    authRepo: Pick<AuthRepository, "deleteAllRefreshTokensForUser" | "setTokensValidAfter">,
-    uid: string
+    authRepo: SessionEndingRepository,
+    uid: string,
+    options: SessionEndingOptions = {}
 ): Promise<void> {
-    await authRepo.deleteAllRefreshTokensForUser(uid);
+    await authRepo.deleteAllMagicLinkTokensForUser?.(uid);
     try {
-        await authRepo.setTokensValidAfter?.(uid, new Date());
+        await authRepo.setTokensValidAfter?.(uid, new Date(), true);
     } catch (error) {
         logger.warn("[Auth] Could not write the token revocation watermark; access tokens issued before now stay valid until they expire", {
             uid,
             error
         });
     }
+    await authRepo.deleteAllRefreshTokensForUser(uid);
+    if (!options.keepEmailChange) await cancelEmailChange(authRepo, uid);
+}
+
+/**
+ * Whether the account's sessions have been left alone since this was called:
+ * the question a sign-in asks after it has stored its session, about the time
+ * since before it judged what it was presented.
+ *
+ * A session is stored a moment after its credential is accepted, and everything
+ * may be ended in between. The marks are compared with each other and never
+ * with this process's clock, which another process's may be ahead of.
+ */
+export async function sessionsStillStand(
+    authRepo: Pick<AuthRepository, "getTokensValidAfter">,
+    uid: string
+): Promise<() => Promise<boolean>> {
+    const mark = async () => (await authRepo.getTokensValidAfter?.(uid))?.getTime();
+    const before = await mark();
+    return async () => await mark() === before;
+}
+
+/** How {@link revokeAllSessions} treats what is not a session. */
+interface SessionEndingOptions {
+    /**
+     * Leave a change of address waiting: its link is what is being followed,
+     * and the caller applies it next.
+     */
+    keepEmailChange?: boolean;
+}
+
+/** How {@link replaceUserPassword} writes. */
+interface PasswordReplacementOptions extends SessionEndingOptions {
+    /** Only while this is still the stored hash: the one the caller judged. */
+    replacing?: string;
+}
+
+/** What {@link revokeAllSessions} writes through. */
+type SessionEndingRepository = Pick<AuthRepository,
+    "deleteAllRefreshTokensForUser" | "deleteAllMagicLinkTokensForUser" | "setTokensValidAfter" | "getPendingEmailChange" | "setPendingEmailChange">;
+
+/**
+ * Cancel a change of address waiting on its confirm link. Returns whether
+ * there was one.
+ *
+ * Written only when there is one to cancel: a users table without the columns
+ * refuses the write, and has nothing pending.
+ */
+export async function cancelEmailChange(
+    authRepo: Pick<AuthRepository, "getPendingEmailChange" | "setPendingEmailChange">,
+    uid: string
+): Promise<boolean> {
+    if (typeof authRepo.setPendingEmailChange !== "function") return false;
+    if (typeof authRepo.getPendingEmailChange === "function" && !(await authRepo.getPendingEmailChange(uid))) return false;
+    await authRepo.setPendingEmailChange(uid, null);
+    return true;
 }
 
 /**
@@ -250,19 +348,27 @@ export async function revokeAllSessions(
  *
  * `null` removes the password instead, for the same reason and with the same
  * revocation: see `confirmAddressOwnership`.
+ *
+ * Resolves `false`, having done nothing, when `options.replacing` is no longer
+ * the stored hash.
  */
 export async function replaceUserPassword(
-    authRepo: Pick<AuthRepository, "updatePassword" | "deleteAllRefreshTokensForUser" | "setTokensValidAfter">
+    authRepo: Pick<AuthRepository, "updatePassword"> & SessionEndingRepository
         & Partial<Pick<AuthRepository, "deleteAllPasswordResetTokensForUser">>,
     uid: string,
-    passwordHash: string | null
-): Promise<void> {
-    await authRepo.updatePassword(uid, passwordHash);
-    await revokeAllSessions(authRepo, uid);
+    passwordHash: string | null,
+    options: PasswordReplacementOptions = {}
+): Promise<boolean> {
+    const written = options.replacing === undefined
+        ? await authRepo.updatePassword(uid, passwordHash)
+        : await authRepo.updatePassword(uid, passwordHash, options.replacing);
+    if (written === false) return false;
+    await revokeAllSessions(authRepo, uid, options);
     // A reset link still in someone's inbox would set the password again for
     // the rest of its hour — the one just replaced, perhaps because a link
     // went to the wrong place. Every outstanding one goes with the old password.
     await authRepo.deleteAllPasswordResetTokensForUser?.(uid);
+    return true;
 }
 
 /**
@@ -274,15 +380,17 @@ export async function replaceUserPassword(
  * moment its holder proves the password. The password does not change, so
  * nobody who could sign in before is shut out after, and ending the account's
  * other sessions, or the reset links in its inbox, would punish the holder for
- * signing in. `newHash` must be a hash of the password just verified, never of
- * a new one: a new password goes through `replaceUserPassword`.
+ * signing in. `newHash` must be a hash of the password just verified against
+ * `oldHash`, never of a new one: a new password goes through
+ * `replaceUserPassword`. Resolves `false` when `oldHash` is no longer stored.
  * `test/password-change-revokes-sessions.test.ts` holds this file as the only
  * caller of `updatePassword`.
  */
 export async function rehashUserPassword(
     authRepo: Pick<AuthRepository, "updatePassword">,
     uid: string,
+    oldHash: string,
     newHash: string
-): Promise<void> {
-    await authRepo.updatePassword(uid, newHash);
+): Promise<boolean> {
+    return await authRepo.updatePassword(uid, newHash, oldHash) !== false;
 }

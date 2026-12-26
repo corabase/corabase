@@ -30,6 +30,7 @@ import { Relation, getCollectionDataPath, RowRelation, normalizeToRowRelation, A
 import { EntityPreviewBindingData } from "./EntityPreviewBinding";
 import { PropertyPreview } from "../preview";
 import { PickerTrigger } from "./PickerTrigger";
+import { useActiveOption } from "./useActiveOption";
 import { getRowImagePreviewPropertyKey, getTitlePropertyKey, useData, usePermissions, useRelationSelector, useTranslation } from "@corabase/app";
 import { getValueInPath, isObject } from "@corabase/utils";
 import { useSidePanel } from "../hooks/useSidePanel";
@@ -168,6 +169,10 @@ export interface RelationSelectorProps {
      * single relations, and wrapping `Chip variant="dot"` pills for multi-relations.
      */
     inspector?: boolean;
+    /** Names the field; its trigger is announced as this and what it holds. */
+    "aria-label"?: string;
+    /** The id of the text that describes the field: the error under it. */
+    "aria-describedby"?: string;
 }
 
 export const RelationSelector = React.forwardRef<
@@ -189,17 +194,19 @@ export const RelationSelector = React.forwardRef<
             fixedFilter,
             pageSize,
             emptyPlaceholder,
-            searchPlaceholder = "Search...",
-            noResultsText = "No matches.",
-            emptyText = "Select…",
+            searchPlaceholder: searchPlaceholderProp,
+            noResultsText: noResultsTextProp,
+            emptyText: emptyTextProp,
             emptyCollectionText,
-            loadingText = "Loading...",
+            loadingText: loadingTextProp,
             allowCreate = true,
             inspector = false,
             open: openProp,
             onOpenChange,
             triggerContent,
-            anchorRef
+            anchorRef,
+            "aria-label": ariaLabel,
+            "aria-describedby": ariaDescribedBy
         },
         ref
     ) => {
@@ -210,6 +217,10 @@ export const RelationSelector = React.forwardRef<
         const sidePanelController = useSidePanel();
         const { canCreate } = usePermissions();
         const { t } = useTranslation();
+        const searchPlaceholder = searchPlaceholderProp ?? t("search_ellipsis");
+        const noResultsText = noResultsTextProp ?? t("no_matches");
+        const emptyText = emptyTextProp ?? t("select_ellipsis");
+        const loadingText = loadingTextProp ?? t("loading_ellipsis");
         const contextPortalContainer = usePortalContainer();
         const multiple = multipleOverride ?? relationCardinality(relation) === "many";
 
@@ -270,6 +281,7 @@ export const RelationSelector = React.forwardRef<
 
         const {
             items: availableItems,
+            itemsSearch,
             isLoading,
             hasMore,
             error: listError,
@@ -288,6 +300,9 @@ export const RelationSelector = React.forwardRef<
         const sentinelRef = useRef<HTMLDivElement>(null);
         const observerRef = useRef<IntersectionObserver | null>(null);
         const localTriggerRef = useRef<HTMLElement | null>(null);
+        // The field's box: the trigger and, beside it, the buttons of what is selected.
+        const boxRef = useRef<HTMLDivElement | null>(null);
+        const fieldId = React.useId();
 
         const handleButtonRef = useCallback((node: HTMLElement | null) => {
             localTriggerRef.current = node;
@@ -366,6 +381,8 @@ export const RelationSelector = React.forwardRef<
 
             // If the IDs haven't changed and we already resolved them, skip entirely
             if (incomingIds === resolvedIdsRef.current && (allHaveData || hasResolvedItemsRef.current)) {
+                // A read this value replaced no longer ends the spinner it started.
+                setIsLoadingSelectedItems(false);
                 return;
             }
 
@@ -381,7 +398,9 @@ export const RelationSelector = React.forwardRef<
             if (localSelectionIds !== null && incomingIds === localSelectionIds) {
                 resolvedIdsRef.current = incomingIds;
                 hasResolvedItemsRef.current = true;
-                // Do NOT call setSelectedItems or setIsLoadingSelectedItems — they are already correct.
+                // Do NOT call setSelectedItems — it is already correct. The spinner is the
+                // one of the value replaced, whose read no longer ends it.
+                setIsLoadingSelectedItems(false);
                 return;
             }
 
@@ -593,6 +612,8 @@ relation } as RelationItem;
 
         const handleRemoveItem = useCallback((itemToRemove: RelationItem) => {
             select(heldItemsRef.current.filter(v => String(v.id) !== String(itemToRemove.id)));
+            // The button goes away with the item, and the focus with it.
+            localTriggerRef.current?.focus();
         }, [select]);
 
         const handleRootOpenChange = useCallback((next: boolean) => {
@@ -608,7 +629,7 @@ relation } as RelationItem;
 
             function handlePointerDown(ev: MouseEvent) {
                 const target = ev.target as Node;
-                const triggerEl = localTriggerRef.current;
+                const triggerEl = boxRef.current ?? localTriggerRef.current;
                 const contentEl = contentRef.current;
                 if (triggerEl?.contains(target)) return;
                 if (contentEl?.contains(target)) return;
@@ -619,7 +640,7 @@ relation } as RelationItem;
             // A layer of its own, so capture phase — and it claims the Escape
             // it acts on, so the record view underneath leaves the record open.
             function handleKey(ev: KeyboardEvent) {
-                if (ev.key !== "Escape") return;
+                if (ev.key !== "Escape" || ev.isComposing || ev.keyCode === 229) return;
                 ev.preventDefault();
                 setPopoverOpen(false);
             }
@@ -633,6 +654,22 @@ relation } as RelationItem;
         }, [isPopoverOpen, setPopoverOpen]);
 
         const closePopover = useCallback(() => setPopoverOpen(false), [setPopoverOpen]);
+
+        const showsItems = !isLoadingSelectedItems && selectedItems.length > 0;
+        const itemId = (index: number) => `${fieldId}-item-${index}`;
+        const removeButton = (item: RelationItem, index: number) => <IconButton
+            id={`${itemId(index)}-remove`}
+            aria-label={t("remove")}
+            aria-labelledby={`${itemId(index)}-remove ${itemId(index)}`}
+            disabled={disabled}
+            className={cls("shrink-0 w-auto !h-auto min-w-0 min-h-0 p-0 text-inherit dark:text-inherit",
+                inspector && "opacity-50 hover:opacity-100 focus-visible:opacity-100")}
+            onClick={(event) => {
+                event.stopPropagation();
+                handleRemoveItem(item);
+            }}>
+            <XIcon size={inspector ? 11 : iconSize.smallest}/>
+        </IconButton>;
 
         const toggleOpen = useCallback(() => {
             if (disabled) return;
@@ -725,17 +762,25 @@ relation } as RelationItem;
         // scroll, because every wheel event over it is cancelled.
         const portalContainer = (contextPortalContainer ?? (typeof document !== "undefined" ? document.body : undefined)) ?? undefined;
 
+        // The items picked when the list opened come first, and stay there: they
+        // don't jump around as the user checks and unchecks.
+        const pinned = pinnedIdsRef.current;
+        const sortedItems = pinned && pinned.size > 0
+            ? [...availableItems].sort((a, b) => (pinned.has(String(a.id)) ? 0 : 1) - (pinned.has(String(b.id)) ? 0 : 1))
+            : availableItems;
+        const activeOption = useActiveOption(sortedItems.map(item => String(item.id)), searchString, itemsSearch);
+
         return (
             <>
                 <PopoverPrimitive.Root open={isPopoverOpen} onOpenChange={handleRootOpenChange} modal={false}>
-                    <PickerTrigger anchorRef={anchorRef}>
-                        {triggerContent !== undefined
-                            // Bare: the caller frames it. No box, no padding,
-                            // no height of its own — the node it passed,
-                            // exactly where it would be anyway. A `div`, not a
-                            // `button`: what it wraps can hold buttons of its
-                            // own (a record card's open button, at tall rows).
-                            ? <div
+                    {triggerContent !== undefined
+                        ? <PickerTrigger anchorRef={anchorRef}>
+                            {/* Bare: the caller frames it. No box, no padding,
+                                no height of its own — the node it passed,
+                                exactly where it would be anyway. A `div`, not a
+                                `button`: what it wraps can hold buttons of its
+                                own (a record card's open button, at tall rows). */}
+                            <div
                                 ref={handleButtonRef}
                                 role="button"
                                 tabIndex={disabled ? -1 : 0}
@@ -761,176 +806,192 @@ relation } as RelationItem;
                                 className={cls("w-full select-none text-left text-sm relative flex items-center outline-none", className)}>
                                 {triggerContent}
                             </div>
-                            : <button
-                                ref={handleButtonRef}
-                                type="button"
-                                aria-haspopup="listbox"
-                                aria-expanded={isPopoverOpen}
-                                data-relation-selector-trigger
-                                disabled={disabled}
-                                onClick={toggleOpen}
-                                className={cls(
-                                    inspector
-                                        ? "group/rel min-h-[30px] py-0.5 px-2 -mx-2 rounded-md hover:bg-surface-hover focus-visible:outline-none focus-visible:bg-surface-active focus-visible:ring-1 focus-visible:ring-primary/50"
-                                        : {
-                                            "min-h-[42px] py-1 px-2": size === "small",
-                                            "min-h-[56px] py-2 px-4": size === "medium",
-                                            "min-h-[48px] py-1 px-4": size === "large"
-                                        },
-                                    // `rounded-lg` like every other field box —
-                                    // `rounded-md` made this the one control in a
-                                    // row with a different corner.
-                                    inspector ? "w-full select-none text-xs relative flex items-center" : "w-full select-none rounded-lg text-sm relative flex items-center",
-                                    invisible || inspector ? fieldBackgroundInvisibleMixin : fieldBackgroundMixin,
-                                    disabled ? fieldBackgroundDisabledMixin : (inspector ? "" : fieldBackgroundHoverMixin),
-                                    className
-                                )}
-                            >
-                                <div className="flex justify-between items-center w-full min-w-0 gap-1">
-                                    {isLoadingSelectedItems ? (
-                                        <div className="flex items-center gap-2">
-                                            <CircularProgress size="smallest"/>
-                                            <span className="text-sm text-text-secondary dark:text-text-secondary-dark">{loadingText}</span>
-                                        </div>
-                                    ) : selectedItems.length > 0 ? (
-                                        <div
-                                            className={cls(
-                                                "flex flex-wrap items-center text-start flex-1 min-w-0",
-                                                inspector ? "gap-1" : "gap-1.5 mr-2"
-                                            )}>
-                                            {selectedItems.map((item) => {
-                                                if (!useChips || !multiple) {
-                                                    if (inspector) {
-                                                        const imgKey = item.data ? getRowImagePreviewPropertyKey(collection) : undefined;
-                                                        const imgProp = imgKey ? collection.properties[imgKey] : undefined;
-                                                        const ofProp = imgProp && "of" in imgProp ? imgProp.of : undefined;
-                                                        const usedImgProp = ofProp ? (Array.isArray(ofProp) ? ofProp[0] : ofProp) : imgProp;
-                                                        const rawImgVal = imgKey && item.data ? getValueInPath(item.data.values, imgKey) : undefined;
-                                                        const usedImgVal = imgProp && "of" in imgProp
-                                                            ? (Array.isArray(rawImgVal) && rawImgVal.length > 0 ? rawImgVal[0] : undefined)
-                                                            : rawImgVal;
-                                                        return (
-                                                            <div key={String(item.id)}
-                                                                className="flex flex-row items-center gap-2 min-w-0 truncate">
-                                                                {usedImgProp && usedImgVal ? (
-                                                                    <div className="w-5 h-5 rounded-md overflow-hidden shrink-0 flex items-center justify-center">
-                                                                        <PropertyPreview
-                                                                            property={usedImgProp}
-                                                                            propertyKey={imgKey as string}
-                                                                            size="small"
-                                                                            value={usedImgVal}
-                                                                        />
-                                                                    </div>
-                                                                ) : null}
-                                                                <span className="text-xs font-medium text-text-primary dark:text-text-primary-dark truncate">
-                                                                    {item.label}
-                                                                </span>
-                                                            </div>
-                                                        );
-                                                    }
+                        </PickerTrigger>
+                        // The trigger lies under what the field shows, not
+                        // around it: a button inside another button is out of
+                        // reach of the keyboard and of a screen reader.
+                        : <div
+                            ref={boxRef}
+                            onClick={(event) => {
+                                // The trigger answers its own clicks.
+                                if (event.target !== localTriggerRef.current) toggleOpen();
+                            }}
+                            className={cls(
+                                inspector
+                                    ? "group/rel min-h-[30px] py-0.5 px-2 -mx-2 rounded-md hover:bg-surface-hover"
+                                    : {
+                                        "min-h-[42px] py-1 px-2": size === "small",
+                                        "min-h-[56px] py-2 px-4": size === "medium",
+                                        "min-h-[48px] py-1 px-4": size === "large"
+                                    },
+                                // `rounded-lg` like every other field box —
+                                // `rounded-md` made this the one control in a
+                                // row with a different corner.
+                                inspector ? "w-full select-none text-xs relative flex items-center" : "w-full select-none rounded-lg text-sm relative flex items-center",
+                                "cursor-default",
+                                invisible || inspector ? fieldBackgroundInvisibleMixin : fieldBackgroundMixin,
+                                disabled ? fieldBackgroundDisabledMixin : (inspector ? "" : fieldBackgroundHoverMixin),
+                                className
+                            )}
+                        >
+                            <PickerTrigger anchorRef={anchorRef}>
+                                <button
+                                    ref={handleButtonRef}
+                                    type="button"
+                                    aria-haspopup="listbox"
+                                    aria-expanded={isPopoverOpen}
+                                    // Named by what the field shows, as the
+                                    // text inside a button would name it.
+                                    id={`${fieldId}-trigger`}
+                                    aria-label={ariaLabel}
+                                    aria-labelledby={[
+                                        ...(ariaLabel ? [`${fieldId}-trigger`] : []),
+                                        ...(showsItems ? selectedItems.map((_, index) => itemId(index)) : [`${fieldId}-empty`])
+                                    ].join(" ")}
+                                    aria-describedby={ariaDescribedBy}
+                                    data-relation-selector-trigger
+                                    disabled={disabled}
+                                    onClick={toggleOpen}
+                                    // Over the border too: the focus ring and
+                                    // the list's width are the box's.
+                                    className={cls("absolute rounded-[inherit]",
+                                        invisible || inspector ? "inset-0" : "-inset-px",
+                                        inspector && "focus-visible:outline-none focus-visible:bg-surface-active focus-visible:ring-1 focus-visible:ring-primary/50")}
+                                />
+                            </PickerTrigger>
+                            <div className="relative flex justify-between items-center w-full min-w-0 gap-1">
+                                {isLoadingSelectedItems ? (
+                                    <div className="flex items-center gap-2">
+                                        <CircularProgress size="smallest"/>
+                                        <span id={`${fieldId}-empty`} className="text-sm text-text-secondary dark:text-text-secondary-dark">{loadingText}</span>
+                                    </div>
+                                ) : selectedItems.length > 0 ? (
+                                    <div
+                                        className={cls(
+                                            "flex flex-wrap items-center text-start flex-1 min-w-0",
+                                            inspector ? "gap-1" : "gap-1.5 mr-2"
+                                        )}>
+                                        {selectedItems.map((item, index) => {
+                                            if (!useChips || !multiple) {
+                                                if (inspector) {
+                                                    const imgKey = item.data ? getRowImagePreviewPropertyKey(collection) : undefined;
+                                                    const imgProp = imgKey ? collection.properties[imgKey] : undefined;
+                                                    const ofProp = imgProp && "of" in imgProp ? imgProp.of : undefined;
+                                                    const usedImgProp = ofProp ? (Array.isArray(ofProp) ? ofProp[0] : ofProp) : imgProp;
+                                                    const rawImgVal = imgKey && item.data ? getValueInPath(item.data.values, imgKey) : undefined;
+                                                    const usedImgVal = imgProp && "of" in imgProp
+                                                        ? (Array.isArray(rawImgVal) && rawImgVal.length > 0 ? rawImgVal[0] : undefined)
+                                                        : rawImgVal;
                                                     return (
                                                         <div key={String(item.id)}
-                                                            className="flex flex-row items-center gap-1.5 min-w-0 truncate">
-                                                            {item.data ? (
-                                                                <EntityPreviewBindingData
-                                                                    size={"medium"}
-                                                                    entity={item.data}
-                                                                    includeRowLink={false}
-                                                                    includeId={false}
-                                                                    onSidePanelClick={closePopover}
-                                                                />
-                                                            ) : (
-                                                                <span className="text-sm truncate">{item.label}</span>
-                                                            )}
+                                                            id={itemId(index)}
+                                                            className="flex flex-row items-center gap-2 min-w-0 truncate">
+                                                            {usedImgProp && usedImgVal ? (
+                                                                <div className="w-5 h-5 rounded-md overflow-hidden shrink-0 flex items-center justify-center">
+                                                                    <PropertyPreview
+                                                                        property={usedImgProp}
+                                                                        propertyKey={imgKey as string}
+                                                                        size="small"
+                                                                        value={usedImgVal}
+                                                                    />
+                                                                </div>
+                                                            ) : null}
+                                                            <span dir="auto" className="text-xs font-medium text-text-primary dark:text-text-primary-dark truncate">
+                                                                {item.label}
+                                                            </span>
                                                         </div>
                                                     );
                                                 }
-                                                if (inspector) {
-                                                    return (
-                                                        <Chip
-                                                            size="smallest"
-                                                            key={String(item.id)}
-                                                            className="max-w-full text-text-primary dark:text-text-primary-dark"
-                                                        >
-                                                            <span className="truncate">{item.label}</span>
-                                                            <XIcon
-                                                                size={11}
-                                                                className="opacity-50 hover:opacity-100 shrink-0"
-                                                                onClick={(event) => {
-                                                                    event.stopPropagation();
-                                                                    handleRemoveItem(item);
-                                                                }}
+                                                return (
+                                                    <div key={String(item.id)}
+                                                        id={itemId(index)}
+                                                        className="flex flex-row items-center gap-1.5 min-w-0 truncate">
+                                                        {item.data ? (
+                                                            <EntityPreviewBindingData
+                                                                size={"medium"}
+                                                                entity={item.data}
+                                                                includeRowLink={false}
+                                                                includeId={false}
+                                                                onSidePanelClick={closePopover}
                                                             />
-                                                        </Chip>
-                                                    );
-                                                }
+                                                        ) : (
+                                                            <span dir="auto" className="text-sm truncate">{item.label}</span>
+                                                        )}
+                                                    </div>
+                                                );
+                                            }
+                                            if (inspector) {
                                                 return (
                                                     <Chip
-                                                        size={"small"}
+                                                        size="smallest"
                                                         key={String(item.id)}
-                                                        className={cls("flex flex-row items-center gap-1 truncate")}
+                                                        className="max-w-full text-text-primary dark:text-text-primary-dark"
                                                     >
+                                                        <span id={itemId(index)} dir="auto" className="truncate">{item.label}</span>
+                                                        {removeButton(item, index)}
+                                                    </Chip>
+                                                );
+                                            }
+                                            return (
+                                                <Chip
+                                                    size={"small"}
+                                                    key={String(item.id)}
+                                                    className={cls("flex flex-row items-center gap-1 truncate")}
+                                                >
+                                                    <span id={itemId(index)} className="contents">
                                                         {item.data ? (
                                                             <EntityPreviewBindingData size={"smallest"} entity={item.data}
                                                                 includeRowLink={false}
                                                                 includeId={false}/>
                                                         ) : (
-                                                            <span className="text-sm truncate">{item.label}</span>
+                                                            <span dir="auto" className="text-sm truncate">{item.label}</span>
                                                         )}
-                                                        <XIcon
-                                                            size={iconSize.smallest}
-                                                            onClick={(event) => {
-                                                                event.stopPropagation();
-                                                                handleRemoveItem(item);
-                                                            }}
-                                                        />
-                                                    </Chip>
-                                                );
-                                            })}
-                                        </div>
-                                    ) :
-                                        (
-                                            <span className={cls(inspector ? "text-xs" : "text-sm", "text-text-secondary dark:text-text-secondary-dark")}>
-                                                {resolvedPlaceholder}
-                                            </span>
-                                        )}
-
-                                    <div className="flex items-center gap-0.5 flex-shrink-0">
-                                        {!multiple && selectedItems.length === 1 && selectedItems[0]?.data && (
-                                            <Tooltip title={t("relation_open_record", { label: selectedItems[0].label })}>
-                                                <IconButton aria-label={t("relation_open_record", { label: selectedItems[0].label })}
-                                                    component={"div"}
-                                                    size={"smallest"}
-                                                    className={inspector ? "opacity-0 group-hover/rel:opacity-60 group-focus-within/rel:opacity-60 [@media(hover:none)]:opacity-60 hover:!opacity-100 transition-opacity" : "opacity-60 hover:opacity-100"}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        e.preventDefault();
-                                                        const entity = selectedItems[0].data!;
-                                                        setPopoverOpen(false);
-                                                        sidePanelController.open({
-                                                            id: entity.id,
-                                                            path: entity.path,
-                                                            collection,
-                                                            updateUrl: true
-                                                        });
-                                                    }}>
-                                                    <ArrowRightToLineIcon size={inspector ? 13 : iconSize.small}/>
-                                                </IconButton>
-                                            </Tooltip>
-                                        )}
-                                        <ChevronDownIcon
-                                            size={inspector ? 14 : (size === "small" ? iconSize.small : iconSize.medium)}
-                                            className={cls(
-                                                "transition shrink-0",
-                                                inspector && "text-text-disabled dark:text-text-disabled-dark",
-                                                isPopoverOpen ? "rotate-180" : ""
-                                            )}
-                                        />
+                                                    </span>
+                                                    {removeButton(item, index)}
+                                                </Chip>
+                                            );
+                                        })}
                                     </div>
-                                </div>
+                                ) :
+                                    (
+                                        <span id={`${fieldId}-empty`} className={cls(inspector ? "text-xs" : "text-sm", "text-text-secondary dark:text-text-secondary-dark")}>
+                                            {resolvedPlaceholder}
+                                        </span>
+                                    )}
 
-                            </button>}
-                    </PickerTrigger>
+                                <div className="flex items-center gap-0.5 flex-shrink-0">
+                                    {!multiple && selectedItems.length === 1 && selectedItems[0]?.data && (
+                                        <Tooltip title={t("relation_open_record", { label: selectedItems[0].label })}>
+                                            <IconButton aria-label={t("relation_open_record", { label: selectedItems[0].label })}
+                                                size={"smallest"}
+                                                className={inspector ? "opacity-0 group-hover/rel:opacity-60 group-focus-within/rel:opacity-60 [@media(hover:none)]:opacity-60 hover:!opacity-100 transition-opacity" : "opacity-60 hover:opacity-100"}
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    e.preventDefault();
+                                                    const entity = selectedItems[0].data!;
+                                                    setPopoverOpen(false);
+                                                    sidePanelController.open({
+                                                        id: entity.id,
+                                                        path: entity.path,
+                                                        collection,
+                                                        updateUrl: true
+                                                    });
+                                                }}>
+                                                <ArrowRightToLineIcon size={inspector ? 13 : iconSize.small}/>
+                                            </IconButton>
+                                        </Tooltip>
+                                    )}
+                                    <ChevronDownIcon
+                                        size={inspector ? 14 : (size === "small" ? iconSize.small : iconSize.medium)}
+                                        className={cls(
+                                            "transition shrink-0",
+                                            inspector && "text-text-disabled dark:text-text-disabled-dark",
+                                            isPopoverOpen ? "rotate-180" : ""
+                                        )}
+                                    />
+                                </div>
+                            </div>
+                        </div>}
                     <PopoverPrimitive.Portal container={portalContainer}>
                         <PopoverPrimitive.Content
                             ref={contentRef}
@@ -946,6 +1007,10 @@ relation } as RelationItem;
                             }}
                             onCloseAutoFocus={(e) => {
                                 e.preventDefault();
+                                // Closed from the list, the focus went with it.
+                                // Closed by a press elsewhere, it is where the
+                                // press put it.
+                                if (document.activeElement === document.body) localTriggerRef.current?.focus();
                             }}
                             // Capped to the room Radix measured on the side it opened
                             // towards, so a field low on the page (which flips the popover
@@ -955,13 +1020,14 @@ relation } as RelationItem;
                                 maxHeight: "var(--radix-popover-content-available-height)"
                             }}
                         >
-                            <CommandPrimitive shouldFilter={false} className="flex flex-col min-h-0">
+                            <CommandPrimitive shouldFilter={false} label={searchPlaceholder} {...activeOption} className="flex flex-col min-h-0">
                                 <div className="flex flex-row items-center">
                                     <div className="relative flex-1">
                                         <SearchIcon
                                             className="absolute left-3 top-1/2 transform -translate-y-1/2 text-text-secondary dark:text-text-secondary-dark"
                                             size={iconSize.smallest}/>
                                         <CommandPrimitive.Input
+                                            dir="auto"
                                             ref={searchInputRef}
                                             className={cls(
                                                 focusedDisabled,
@@ -978,12 +1044,16 @@ relation } as RelationItem;
                                         </div>
                                     )}
                                     {selectedItems.length > 0 && (
-                                        <div
-                                            onClick={handleClear}
-                                            className="text-xs font-medium justify-center cursor-pointer py-2.5 px-3 text-text-secondary dark:text-text-secondary-dark hover:text-text-primary dark:hover:text-text-primary-dark"
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                handleClear();
+                                                searchInputRef.current?.focus();
+                                            }}
+                                            className="text-xs font-medium justify-center cursor-pointer py-2.5 px-3 rounded-lg text-text-secondary dark:text-text-secondary-dark hover:text-text-primary dark:hover:text-text-primary-dark"
                                         >
-                                            Clear
-                                        </div>
+                                            {t("clear")}
+                                        </button>
                                     )}
                                 </div>
                                 <Separator orientation="horizontal" className="my-0"/>
@@ -1021,24 +1091,11 @@ relation } as RelationItem;
                                             className="px-4 py-6 text-center text-text-secondary dark:text-text-secondary-dark">
                                             {searchString
                                                 ? noResultsText
-                                                : (emptyCollectionText ?? `No ${collection.name ?? "entries"} yet.`)}
+                                                : (emptyCollectionText ?? (collection.name ? t("no_named_yet", { name: collection.name }) : t("no_entries_yet")))}
                                         </CommandPrimitive.Empty>
                                     )}
                                     <CommandPrimitive.Group className="p-1">
-                                        {(() => {
-                                            // Sort items so that initially-selected (pinned) items appear first.
-                                            // We use the entity taken when the popover opened so items don't
-                                            // jump around as the user checks/unchecks.
-                                            const pinned = pinnedIdsRef.current;
-                                            const sortedItems = pinned && pinned.size > 0
-                                                ? [...availableItems].sort((a, b) => {
-                                                    const aP = pinned.has(String(a.id)) ? 0 : 1;
-                                                    const bP = pinned.has(String(b.id)) ? 0 : 1;
-                                                    return aP - bP;
-                                                })
-                                                : availableItems;
-                                            return sortedItems;
-                                        })().map((item) => {
+                                        {sortedItems.map((item) => {
                                             const isSelected = heldItems.some(v => String(v.id) === String(item.id));
                                             return (
                                                 <CommandPrimitive.Item
@@ -1058,7 +1115,7 @@ relation } as RelationItem;
                                                     {multiple && (<InnerCheckBox checked={isSelected}/>)}
                                                     {multiple ? (
                                                         <div className="flex flex-row items-center justify-between gap-2 min-w-0 w-full">
-                                                            <span className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark truncate">
+                                                            <span dir="auto" className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark truncate">
                                                                 {item.label}
                                                             </span>
                                                             {item.data && (
@@ -1097,11 +1154,11 @@ relation } as RelationItem;
                                                         </div>
                                                     ) : (
                                                         <div className="min-w-0">
-                                                            <div
-                                                                className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark truncate">{item.label}</div>
+                                                            <div dir="auto"
+                                                                className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark truncate text-left">{item.label}</div>
                                                             {item.description && (
-                                                                <div
-                                                                    className="text-xs text-text-secondary dark:text-text-secondary-dark truncate">{item.description}</div>
+                                                                <div dir="auto"
+                                                                    className="text-xs text-text-secondary dark:text-text-secondary-dark truncate text-left">{item.description}</div>
                                                             )}
                                                         </div>
                                                     )}
@@ -1116,7 +1173,7 @@ relation } as RelationItem;
                                             <div className="flex items-center justify-center py-4">
                                                 <CircularProgress size="smallest"/>
                                                 <span
-                                                    className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">Loading...</span>
+                                                    className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">{loadingText}</span>
                                             </div>
                                         )}
                                     </CommandPrimitive.Group>

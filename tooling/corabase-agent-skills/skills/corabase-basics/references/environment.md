@@ -42,8 +42,11 @@ When `extend` is provided, the base `corabaseEnvSchema` and your custom Zod obje
 
 ### The `loadEnv()` schema
 
-Everything `corabaseEnvSchema` declares — what an **ejected** project's own
-`backend/src/env.ts` validates.
+Everything `corabaseEnvSchema` declares. An **ejected** project's own
+`backend/src/env.ts` extends it with the runtime's settings its entrypoint passes
+on (`SMTP_*`, `AUTH_*`, the OAuth pairs, `CORABASE_PUSH`, …). The entrypoint warns
+at boot about the ones it does not read, such as `CORABASE_METRICS`,
+`STORAGE_POLICIES` and `CORABASE_ROLE`.
 
 > **IMPORTANT FOR AGENTS:** this is not the whole environment a project reads. A
 > project booted by the **runtime** (`cora dev`, `cora start`, the published

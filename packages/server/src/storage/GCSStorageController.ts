@@ -20,8 +20,9 @@ import {
     type PutObjectStreamResult,
     type StoredObjectStream
 } from "./types";
-import { folderKey, listingPrefix } from "./keys";
-import { bufferWebStream, bytesView, meteredChunks, ObjectTooLargeError, webStreamFrom } from "./streams";
+import { folderKey, listingPrefix, unknownPageToken } from "./keys";
+import { bufferWebStream, bytesView, meteredChunks, ObjectTooLargeError, readStreamFully, webStreamFrom } from "./streams";
+import { chunksToSend, chunksUntilStalled, storeUnavailableOr, untilStalled } from "./store-calls";
 import { ApiError } from "../api/errors";
 import { validateUploadedFile } from "./upload-validation";
 import {
@@ -120,12 +121,16 @@ export class GCSStorageController implements StorageController {
 
         // Streamed from the file a chunk at a time. Read into one buffer first,
         // it was held whole (twice, with the copy) for the length of the
-        // upload. Handed over as a function so the client can open it again to
-        // retry, which it does not do for a stream it was given once.
-        await gcsFile.save(() => byteChunks(file), {
-            contentType: file.type,
-            metadata: metadata ? { metadata: this.flattenMetadata(metadata) } : undefined
-        }).catch((error: unknown) => { throw misconfiguredOr(error, usedBucket); });
+        // upload. Not `save`: that has no way to be stopped once the bytes are
+        // out, so a bucket that never answers would keep the connection.
+        await untilStalled((progress, stopped) => pipeline(
+            Readable.from(chunksToSend(byteChunks(file), progress, stopped), { objectMode: false }),
+            gcsFile.createWriteStream({
+                contentType: file.type,
+                metadata: metadata ? { metadata: this.flattenMetadata(metadata) } : undefined
+            }),
+            { signal: stopped }
+        )).catch((error: unknown) => { throw misconfiguredOr(error, usedBucket); });
 
         return {
             key,
@@ -147,10 +152,11 @@ export class GCSStorageController implements StorageController {
         const metered = meteredChunks(stream, maxBytes);
         // A resumable session is only finalised by the end of the stream, so one
         // that fails or is refused partway leaves no object behind.
-        await pipeline(
-            Readable.from(metered.chunks, { objectMode: false }),
-            client.bucket(usedBucket).file(key).createWriteStream({ contentType, resumable: true })
-        ).catch((error: unknown) => {
+        await untilStalled((progress, stopped) => pipeline(
+            Readable.from(chunksToSend(metered.chunks, progress, stopped), { objectMode: false }),
+            client.bucket(usedBucket).file(key).createWriteStream({ contentType, resumable: true }),
+            { signal: stopped }
+        )).catch((error: unknown) => {
             throw error instanceof ObjectTooLargeError ? error : misconfiguredOr(error, usedBucket);
         });
         return { key, bucket: usedBucket, storageUrl: `gs://${usedBucket}/${key}`, size: metered.size() };
@@ -183,7 +189,7 @@ export class GCSStorageController implements StorageController {
 
         try {
             const client = await this.getClient();
-            const [fileMetadata] = await client.bucket(resolvedBucket).file(resolvedPath).getMetadata();
+            const [fileMetadata] = await untilStalled(() => client.bucket(resolvedBucket).file(resolvedPath).getMetadata());
 
             return {
                 bucket: resolvedBucket,
@@ -213,10 +219,10 @@ export class GCSStorageController implements StorageController {
 
         const client = await this.getClient();
         // Good for an hour. Server-side callers only: no route hands it out.
-        const [url] = await client.bucket(metadata.bucket).file(metadata.fullPath).getSignedUrl({
+        const [url] = await untilStalled(() => client.bucket(metadata.bucket).file(metadata.fullPath).getSignedUrl({
             action: "read",
             expires: Date.now() + 3600 * 1000
-        });
+        }));
 
         return {
             url,
@@ -284,7 +290,7 @@ export class GCSStorageController implements StorageController {
         const location = this.resolveLocation(key, bucket);
         const client = await this.getClient();
         try {
-            const [meta] = await client.bucket(location.bucket).file(location.key).getMetadata();
+            const [meta] = await untilStalled(() => client.bucket(location.bucket).file(location.key).getMetadata());
             return { ...location, meta };
         } catch (error: unknown) {
             if (isNotFoundError(error)) return null;
@@ -310,8 +316,8 @@ export class GCSStorageController implements StorageController {
      * used to be; nothing this server writes is stored that way.
      */
     private async readDecompressed(located: { bucket: string; key: string; meta: FileMetadata }): Promise<Buffer> {
-        const [contents] = await (await this.pinnedFile(located)).download();
-        return contents;
+        const file = await this.pinnedFile(located);
+        return readStreamFully(webStreamFrom(chunksUntilStalled(() => file.createReadStream())));
     }
 
     /** See {@link StorageController.statObject}. One metadata request; no body is read. */
@@ -357,7 +363,7 @@ export class GCSStorageController implements StorageController {
             ...info,
             // Opened on the first read: nothing is requested from the bucket
             // for a stream the caller ends up not reading.
-            stream: webStreamFrom(() => file.createReadStream(range ? { start: range.start, end: range.end } : {})),
+            stream: webStreamFrom(() => chunksUntilStalled(() => file.createReadStream(range ? { start: range.start, end: range.end } : {}))),
             ...(range ? { range } : {})
         };
     }
@@ -384,7 +390,7 @@ export class GCSStorageController implements StorageController {
         // Not `ignoreNotFound`: the client ignores every 404 with it, a missing
         // bucket's included, so a typo in the bucket name deleted "successfully".
         try {
-            await gcsFile.delete();
+            await untilStalled(() => gcsFile.delete());
         } catch (error: unknown) {
             if (isNotFoundError(error)) return;
             throw misconfiguredOr(error, resolvedBucket);
@@ -402,13 +408,16 @@ export class GCSStorageController implements StorageController {
 
         // Fetch files (objects) matching the prefix
         const folderPrefix = listingPrefix(prefix);
-        const [listed, , filesApiResponse] = await gcsBucket.getFiles({
+        const [listed, , filesApiResponse] = await untilStalled(() => gcsBucket.getFiles({
             prefix: folderPrefix,
             delimiter: "/",
             maxResults: options?.maxResults ?? 1000,
             pageToken: options?.pageToken,
             autoPaginate: false
-        }).catch((error: unknown) => { throw misconfiguredOr(error, resolvedBucket); });
+        })).catch((error: unknown) => {
+            if (options?.pageToken && isInvalidRequestError(error)) throw unknownPageToken(options.pageToken);
+            throw misconfiguredOr(error, resolvedBucket);
+        });
 
         // The folder's own marker object is not something in the folder —
         // see `S3StorageController.listObjects`.
@@ -550,6 +559,11 @@ function isNotFoundError(error: unknown): boolean {
     return false;
 }
 
+/** A 400: something in the request is not what GCS takes. */
+function isInvalidRequestError(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "code" in error && error.code === 400;
+}
+
 /** GCS's answer for a bucket that does not exist: a 404 whose message says so. */
 function isMissingBucketError(error: object): boolean {
     return "message" in error && typeof error.message === "string" && /bucket does not exist/i.test(error.message);
@@ -558,7 +572,8 @@ function isMissingBucketError(error: object): boolean {
 /**
  * A provider error that says this deployment's storage is misconfigured — the
  * bucket does not exist, or the credentials may not use it — as a
- * `502 STORAGE_MISCONFIGURED` naming the bucket; or the error as it was.
+ * `502 STORAGE_MISCONFIGURED` naming the bucket; one that says the store did
+ * not serve the call, as {@link storeUnavailableOr} has it; or the error as it was.
  *
  * These used to reach the caller as a bare 500 "Internal Server Error".
  */
@@ -574,5 +589,5 @@ function misconfiguredOr(error: unknown, bucket: string): unknown {
             `The storage provider refused this deployment's credentials for bucket "${bucket}". Check the service account and its permissions on the bucket.`,
             { bucket, reason: "AccessDenied" });
     }
-    return error;
+    return storeUnavailableOr(error, `GCS bucket "${bucket}"`);
 }

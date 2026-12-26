@@ -177,11 +177,13 @@ export function deriveEnumTypeName(type: Extract<ColumnType, { kind: "enum" }>, 
 }
 
 /**
- * Whether a `via` chain can be written through: a to-one chain of one step, or
- * a to-many chain of two steps through one table between the ends — and every
- * step joins on one condition.
+ * Whether a `via` chain has the shape of one that can be written through: a
+ * to-one chain of one step, or a to-many chain of two steps through one table
+ * between the ends — and every step joins on one condition.
  *
- * The same answer `resolveRelation` gives a legacy `via` relation.
+ * The same answer `resolveRelation` gives a legacy `via` relation. Compiled
+ * tables ask for more: the table between the ends must hold only the links
+ * (see `via-writable.ts`), which the steps alone do not say.
  *
  * @group Schema
  */

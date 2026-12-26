@@ -1,5 +1,5 @@
 ---
-sourceHash: 9df14417c08f2f57
+sourceHash: b56352fde064421a
 title: Importación y exportación de datos
 sidebar_label: Importación y exportación de datos
 description: Importe datos desde archivos CSV, JSON y Excel a sus colecciones, y exporte datos de colecciones a CSV o JSON con campos calculados opcionales.
@@ -53,15 +53,19 @@ Una celda solo se convierte cuando el tipo de la propiedad puede albergar exacta
 
 Una fecha sin hora corresponde a ese día en UTC. Para fechas escritas como `05/01/2024`, la columna determina el orden: un primer número superior a 12 hace que la columna tome primero el día; un segundo número superior a 12 hace que tome primero el mes. Cuando una columna no lo especifica nunca, la configuración regional del navegador decide, y cuando contiene ambos órdenes, una fecha que cualquiera de los dos órdenes podría interpretar no se convierte.
 
-Una celda en blanco equivale a la ausencia de valor: no establece nada y se aplica el valor predeterminado que haya elegido para esa propiedad.
+Una celda en blanco equivale a la ausencia de valor: no establece nada. En una fila nueva se aplica el valor predeterminado que haya elegido para esa propiedad; una fila que ya existe conserva lo que tiene.
 
-Un archivo exportado de una colección se vuelve a importar con los mismos valores, ya sea CSV o JSON. Un mapa con campos declarados se lee a razón de una columna por campo (`address.street`), tal como lo escribe la exportación; cualquier otro valor, incluidos un geopoint o un mapa clave-valor, ocupa una columna. Un número de época entre -100,000,000,000 y 100,000,000,000 se lee como segundos, por lo que una fecha entre el 31 de octubre de 1966 y el 3 de marzo de 1973 exportada como marca de tiempo no se recupera: exporte esas fechas como texto. Un campo de hora del día lee un número inferior a un día (86,400,000) como los milisegundos transcurridos desde la medianoche que escribe la exportación.
+Un archivo exportado de una colección se vuelve a importar con los mismos valores, ya sea CSV o JSON. Un mapa con campos declarados se lee a razón de una columna por campo (`address.street`), tal como lo escribe la exportación; cualquier otro valor, incluidos un geopoint o un mapa clave-valor, ocupa una columna. Un número de época entre -10,000,000,000 y 10,000,000,000 se lee como segundos, salvo que la columna contenga al menos dos números distintos fuera de ese rango, que son milisegundos: entonces lo es toda la columna. Así, una fecha entre el 7 de septiembre de 1969 y el 26 de abril de 1970 exportada como marca de tiempo se recupera cuando otras fechas de la columna delatan la unidad. Exporte como texto una columna que solo tenga fechas así. Un campo de hora del día lee un número inferior a un día (86,400,000) como los milisegundos transcurridos desde la medianoche que escribe la exportación.
 
 ### Valores que no se pueden importar
+
+Un archivo CSV con una línea que no se puede leer entera se rechaza, y el mensaje nombra la línea: una con unas comillas que nunca se cierran, o con más celdas que el encabezado.
 
 La vista previa lista cada celda que no se convierte, por columna, indicando cuántas hay y mostrando las primeras por fila y motivo. Esas celdas se dejan vacías en las filas importadas; nada se transforma en `0`, `false` o un valor vacío sin ser listado. Vuelva atrás para asignar la columna a otra propiedad, o corrija el archivo y súbalo de nuevo.
 
 Las reglas propias de la colección —campos obligatorios, opciones de enum, valores únicos— son comprobadas por el servidor a medida que se escriben las filas, en lotes de hasta 500 filas (menos cuando las filas son anchas, para que la solicitud se mantenga por debajo de aproximadamente 1 MB). Un lote se guarda entero o no se guarda en absoluto. Si se rechaza una fila, la importación se detiene y la señala; los lotes anteriores a ella ya están guardados, y **Retry** se reanuda a partir de la primera fila del lote de la fila rechazada.
+
+Cuando se pierde la conexión y no llega respuesta para un lote, sus filas pueden haberse escrito. El cuadro de diálogo las nombra. Búsquelas antes de pulsar **Retry**: de lo contrario, las filas sin id podrían quedar dos veces.
 
 Una fila cuyo id ya existe en la colección actualiza ese registro: las columnas que contiene el archivo se escriben y las demás conservan sus valores almacenados, de modo que un archivo de `id,price` actualiza el precio de productos existentes sin repetir sus campos obligatorios. Una fila nueva sigue requiriendo cada campo obligatorio. Un lote que mezcla actualizaciones y filas nuevas se escribe en dos solicitudes, por lo que una fila nueva rechazada puede dejar guardadas las actualizaciones de ese lote; **Retry** las escribe de nuevo con los mismos valores.
 

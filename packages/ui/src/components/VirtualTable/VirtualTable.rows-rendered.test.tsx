@@ -66,6 +66,33 @@ describe("VirtualTable — the rows on screen", () => {
         expect(ranges.every(range => range.start >= 500)).toBe(true);
     });
 
+    it("goes to `initialScroll` once, and not to where it was a moment ago while it is scrolled", async () => {
+        // Callers read the prop back from where `onScroll` keeps the offset,
+        // so it goes on changing: whatever drew the table again took it back.
+        const scrolledTo = jest.spyOn(Element.prototype, "scrollTo");
+        const at = (initialScroll: number | undefined, data: Row[] = rows(1_000)) => <VirtualTable<Row> data={data}
+            columns={columns}
+            rowHeight={ROW_HEIGHT}
+            initialScroll={initialScroll}
+            cellRenderer={() => <span>cell</span>}/>;
+        const { rerender, unmount } = render(at(640));
+        await act(async () => { rerender(at(900)); });
+        expect(scrolledTo.mock.calls.map(([, top]) => top)).toEqual([640]);
+        unmount();
+
+        scrolledTo.mockClear();
+        const opened = render(at(undefined));
+        await act(async () => { opened.rerender(at(600)); });
+        expect(scrolledTo).not.toHaveBeenCalled();
+        opened.unmount();
+
+        // Its rows come after it: there is nothing to scroll over before.
+        const waiting = render(at(640, []));
+        await act(async () => { waiting.rerender(at(640)); });
+        expect(scrolledTo.mock.calls.map(([, top]) => top)).toEqual([640]);
+        scrolledTo.mockRestore();
+    });
+
     it("draws a row not read yet with no rowData", async () => {
         const data: (Row | undefined)[] = rows(5);
         data[2] = undefined;

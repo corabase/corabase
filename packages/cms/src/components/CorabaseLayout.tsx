@@ -7,6 +7,7 @@ import {
 } from "@corabase/app";
 
 import { Scaffold } from "./app/Scaffold";
+import { AppBar } from "./app/AppBar";
 import { Drawer } from "./app/Drawer";
 import { DefaultAppBar } from "./DefaultAppBar";
 import { SideDialogs } from "./SideDialogs";
@@ -73,18 +74,24 @@ export function CorabaseLayout(props: CorabaseLayoutProps) {
     const ResolvedDrawer = useSlotComponent("shell.drawer", Drawer);
     const ResolvedAppBar = useSlotComponent("shell.app-bar", DefaultAppBar);
 
+    // Both parts go to the Scaffold inside its own `AppBar` and `Drawer`: it
+    // places them by a mark on those, and what is in the slot has none, so it
+    // was drawn inside the page.
+    //
     // There is no top bar by default, so a component in its slot is also the
     // ask for one: a replacement renders on its own, and a wrapper is handed
     // the default bar as `OriginalComponent`.
     const ActiveAppBar = ResolvedAppBar !== DefaultAppBar
-        ? <ResolvedAppBar title={title} logo={logo} logoDark={logoDark}/>
+        ? <AppBar><ResolvedAppBar title={title} logo={logo} logoDark={logoDark}/></AppBar>
         : null;
 
     const ActiveDrawer = (
-        <ResolvedDrawer
-            title={title}
-            logoDestination={modePath(adminModeController.mode, urlController.basePath)}
-        />
+        <Drawer>
+            <ResolvedDrawer
+                title={title}
+                logoDestination={modePath(adminModeController.mode, urlController.basePath)}
+            />
+        </Drawer>
     );
 
     return (

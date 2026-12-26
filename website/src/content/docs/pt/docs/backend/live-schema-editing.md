@@ -1,5 +1,5 @@
 ---
-sourceHash: 05f4c58f92b20282
+sourceHash: a936434125982f9a
 title: Edição de esquema em tempo real
 description: Crie e altere tabelas em um backend em execução — a edição é gravada em backend/schema, commitada no seu repositório primeiro e depois aplicada.
 ---
@@ -37,12 +37,12 @@ de edições, cada uma identificando sua tabela pelo slug. O tipo é `TablePatch
 | `createTable` | um novo arquivo `backend/schema/<name>.ts` contendo a tabela, exportado a partir de `index.ts` |
 | `deleteTable` | remove o arquivo e sua exportação |
 | `addColumn` `{ key, column, before? }` | uma coluna, antes daquela indicada por `before`, ou no final |
-| `changeColumn` `{ key, column }` | reescreve a cadeia de builder de uma coluna; um `.transform()` definido nela é mantido |
+| `changeColumn` `{ key, column }` | reescreve as chamadas que mudam na cadeia de builder de uma coluna; todo o resto permanece, inclusive um `.transform()` e os comentários |
 | `renameColumn` `{ key, to, column }` | renomeia a chave, mantendo a coluna SQL |
 | `removeColumn` `{ key }`, `moveColumn` `{ key, before? }` | remove ou reordena uma coluna |
 | `addRelation`, `changeRelation` `{ name, relation }`, `removeRelation` `{ name }` | uma entrada `rel.*`; o `target` da relação é um slug |
 | `setRls` `{ rls }` | a postura: `"admin-only"`, `"external"`, `"unmanaged"`, `"inherit"` ou uma lista de regras |
-| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule }`, `removeRule` `{ index }` | uma regra da lista |
+| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule, expected? }`, `removeRule` `{ index, expected? }` | uma regra da lista. Com `expected`, a regra que você viu nessa posição, a edição é recusada quando agora há outra ali |
 | `setOption` `{ option, value }` | `description`, `tenant`, `softDelete`, `history`, `search`, `indexes`, `strictWrites`, `defaultPolicies` ou `metadata`; `null` remove a opção |
 
 Uma coluna trafega como sua definição — o tipo Postgres como `{ kind: … }` e os
@@ -366,10 +366,7 @@ alteração.
 
 ## Quando o arquivo foi alterado durante a edição
 
-Uma edição é elaborada com base nos arquivos como eles estão no momento. Se um deles for alterado no
-disco antes de a edição ser aplicada — um salvamento na IDE, outro processo —, a aplicação
-não grava nada e responde com o código 409 `SCHEMA_EDIT_STALE_FILE`. Realize a edição novamente
-com base no estado atual do arquivo.
+Uma edição é elaborada com base nos arquivos como eles estão no momento. Se um deles for alterado no disco antes de a edição ser aplicada — um salvamento na IDE, outro processo —, a aplicação não grava nada e responde com o código 409 `SCHEMA_EDIT_STALE_FILE`. Realize a edição novamente com base no estado atual do arquivo. Uma edição de uma regra cujo `expected` não corresponde mais recebe a mesma resposta.
 
 ## Onde isso funciona
 
@@ -384,6 +381,8 @@ determina onde ela funciona:
   `CORABASE_LIVE_SCHEMA_REPOSITORY` para bundles): o código-fonte é lido do
   GitHub e a alteração é commitada diretamente lá; assim, funciona em qualquer ambiente,
   inclusive produção. Esta é a opção de habilitação para bundles compilados.
+
+Uma edição ao vivo altera apenas o banco de dados padrão. Uma alteração em uma tabela de outro banco é recusada, e pode ser commitada só como código-fonte, para que a próxima inicialização a aplique.
 
 | Ambiente | Funciona |
 |---|---|
@@ -430,7 +429,7 @@ O processo que aplicou a alteração passa a servi-la imediatamente: suas rotas 
 descritores de `GET /api/schema/tables` e o painel de administração refletem a edição
 sem necessidade de reiniciar. Outras réplicas, e este processo após um reinício, servem as
 tabelas com as quais o bundle foi compilado até que sua esteira construa e faça o deploy do
-commit.
+commit. Até lá, uma coluna que você acabou de tornar privada ainda pode ser lida por meio deles.
 
 Portanto, uma alteração aguarda até que a anterior seja servida. Uma alteração planejada contra
 tabelas das quais o repositório já está à frente commitaria arquivos de esquema gerados

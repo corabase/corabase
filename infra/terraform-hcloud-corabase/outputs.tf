@@ -14,7 +14,7 @@ output "api_url" {
 }
 
 output "health_url" {
-  description = "Liveness endpoint. `/health` additionally does a database round-trip; `/livez` deliberately does not."
+  description = "Health endpoint. It does a database round-trip; `/livez` on the same host deliberately does not, so point a liveness check there."
   value       = "https://${var.domain}/health"
 }
 

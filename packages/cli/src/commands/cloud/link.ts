@@ -32,6 +32,7 @@ import {
     projectRefIfAny,
     hasCredentials,
     canPrompt,
+    readTimedFetch,
     type CloudClient
 } from "./context";
 import { createProject } from "./projects";
@@ -75,7 +76,7 @@ async function linkDirect(target: string, rawArgs: string[]): Promise<void> {
     let reachable = false;
     let detail = "";
     try {
-        const response = await fetch(probe, { headers: { accept: "application/json" } });
+        const response = await readTimedFetch(probe, { headers: { accept: "application/json" } });
         reachable = response.ok;
         if (!response.ok) detail = `responded ${response.status}`;
     } catch (err) {

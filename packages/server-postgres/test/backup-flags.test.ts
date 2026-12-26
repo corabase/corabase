@@ -45,6 +45,13 @@ describe("db restore", () => {
             .toThrow(/it takes --target-db, --create-db, --clean, --no-owner, --continue-on-error, --yes/);
     });
 
+    // `--target-db "$COPY"` with the variable unset: the target became
+    // DATABASE_URL's own database, and with `--clean` that is the live one.
+    it.each([["--target-db", ""], ["--target-db="], ["--target-db", " "]])("refuses an empty target (%j)", (...flag) => {
+        expect(() => parseRestoreLine(["db", "restore", "x.dump", "--clean", "--yes", ...flag]))
+            .toThrow(/--target-db is empty.*Nothing was run/);
+    });
+
     it("refuses a second backup instead of ignoring it", () => {
         expect(() => parseRestoreLine(["db", "restore", "a.dump", "b.dump", "--yes"]))
             .toThrow(/restores one backup, and was given 2/);

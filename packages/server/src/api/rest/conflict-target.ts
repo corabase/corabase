@@ -1,5 +1,7 @@
+import { ADMIN_ROLE, apiHiddenKeys, restrictedKeys, type FieldViewer } from "@corabase/common";
 import type { TableDescriptor, TableIndexKey } from "@corabase/types";
 import { ApiError } from "../errors";
+import { assertReadableFields } from "./field-access-query";
 
 /**
  * Which columns an upsert may name as its `ON CONFLICT` target.
@@ -71,11 +73,17 @@ export function declaredUniqueTargets(table: TableDescriptor): string[][] {
  *
  * Returns `undefined` when the caller named none, which means the primary key —
  * the behaviour bulk `upsert: true` has always had.
+ *
+ * `options.viewer` is the caller. A `.private()` column is one the API does not
+ * have, so for them it is no column, and no target the error offers; one the
+ * caller may not read is refused as a filter on it is, because the answer is
+ * the row that holds the value. An admin,
+ * the service key and server code (no viewer) name any declared target.
  */
 export function resolveConflictTarget(
     raw: unknown,
     table: TableDescriptor,
-    options?: { where?: string }
+    options?: { where?: string; viewer?: FieldViewer }
 ): string[] | undefined {
     if (raw === undefined || raw === null || raw === "") return undefined;
 
@@ -92,7 +100,9 @@ export function resolveConflictTarget(
         );
     }
 
-    const declared = new Set(table.columns.map(column => column.key));
+    const privateNames = apiHiddenKeys(table);
+    const hidden = options?.viewer && !options.viewer.roles?.includes(ADMIN_ROLE) ? privateNames : new Set<string>();
+    const declared = new Set(table.columns.map(column => column.key).filter(name => !hidden.has(name)));
     const unknownColumn = columns.find((column) => !declared.has(column));
     if (unknownColumn) {
         throw ApiError.badRequest(
@@ -102,7 +112,11 @@ export function resolveConflictTarget(
         );
     }
 
-    const available = declaredUniqueTargets(table);
+    assertReadableFields(columns, table, options?.viewer, "onConflict");
+
+    const { refused } = restrictedKeys(table, options?.viewer, "read");
+    const available = declaredUniqueTargets(table)
+        .filter(target => !target.some(name => hidden.has(name) || (refused.has(name) && !privateNames.has(name))));
     if (!available.some((candidate) => key(candidate) === key(columns))) {
         throw ApiError.badRequest(
             `${where}[${columns.join(", ")}] carries no uniqueness guarantee on table '${table.slug}', ` +

@@ -53,6 +53,7 @@ jest.mock("../src/auth/rate-limiter", () => {
         // Exercised for real in `recipient-email-limits.test.ts`.
         captureRecipientEmail: passthrough,
         recipientEmailLimiter: passthrough,
+        recipientEmailTotalLimiter: () => passthrough,
         // Zero, not the real 400ms: this file is about what the routes ANSWER,
         // and paying the anti-enumeration floor on every case here would add
         // seconds to a suite that is not testing it. The floor's own behaviour
@@ -275,6 +276,11 @@ async function authHeader(uid = "user-1", roles = ["editor"]) {
 // TESTS
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** A refused connection, as the driver raises it. */
+const databaseDown = () => Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), {
+    code: "ECONNREFUSED", syscall: "connect", address: "127.0.0.1", port: 5432
+});
+
 describe("Auth Routes (Integration)", () => {
     beforeAll(() => {
         configureJwt({ secret: TEST_SECRET,
@@ -496,6 +502,21 @@ password: "Any1" }));
             expect(res.status).toBe(401);
         });
 
+        it.each(["josé@example.com", "ana@exämple.test", "ana@intranet"])("signs in the account an admin made for %s", async (email) => {
+            const app = createApp();
+            mockAuthRepo.getUserByEmail.mockResolvedValueOnce(mockUser({ email, passwordHash: "salt:hash" }));
+
+            const res = await app.request("/auth/login", json({ email, password: "ValidPass1" }));
+            expect(res.status).toBe(200);
+            expect(mockAuthRepo.getUserByEmail).toHaveBeenCalledWith(email);
+        });
+
+        it.each(["not-an-email", "a b@example.com", "", `${"a".repeat(320)}@example.com`])("returns 400 for something that is no address: %s", async (email) => {
+            const res = await createApp().request("/auth/login", json({ email, password: "ValidPass1" }));
+            expect(res.status).toBe(400);
+            expect(mockAuthRepo.getUserByEmail).not.toHaveBeenCalled();
+        });
+
         it("returns 400 for missing email field", async () => {
             const app = createApp();
             const res = await app.request("/auth/login", json({ password: "Any1" }));
@@ -592,17 +613,17 @@ withEmail: false }); // Hack to pass empty list of providers
             expect(mockAuthRepo.linkUserIdentity).toHaveBeenCalledWith(existing.id, "google", "g-456", expect.any(Object));
         });
 
-        it("updates profile for returning Google user", async () => {
+        it("fills an empty profile for a returning Google user", async () => {
             const app = createApp();
-            const existingUser = mockUser({ id: "g-user-1" });
+            const existingUser = mockUser({ id: "g-user-1", displayName: "" });
             mockAuthRepo.getUserByIdentity.mockResolvedValueOnce(existingUser);
 
             const res = await app.request("/auth/google", json({ idToken: "returning-token" }));
             expect(res.status).toBe(200);
-            expect(mockAuthRepo.updateUser).toHaveBeenCalledWith(existingUser.id, expect.objectContaining({
+            expect(mockAuthRepo.updateUser).toHaveBeenCalledWith(existingUser.id, {
                 displayName: "Updated Name",
                 photoUrl: "https://new-photo.url"
-            }));
+            });
         });
     });
 
@@ -657,7 +678,13 @@ withEmail: false }); // Hack to pass empty list of providers
     describe("POST /auth/link/google", () => {
         async function linkRequest(uid: string, idToken: string) {
             const req = json({ idToken });
-            return { ...req, headers: { ...req.headers, ...(await authHeader(uid)) } };
+            // Signed in a moment ago, with no password: a link asks for nothing more.
+            mockAuthRepo.getUserById.mockResolvedValue(mockUser({ id: uid, passwordHash: null }));
+            mockAuthRepo.listRefreshTokensForUser.mockResolvedValue([{
+                id: "t", uid, tokenHash: "h", expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(), sessionId: "s", sessionStartedAt: new Date()
+            }]);
+            const token = await generateAccessToken(uid, ["editor"], "aal1", undefined, false, "s");
+            return { ...req, headers: { ...req.headers, Authorization: `Bearer ${token}` } };
         }
 
         it("requires authentication", async () => {
@@ -838,26 +865,37 @@ withEmail: false }); // Hack to pass empty list of providers
             expect(body.user.roles).toEqual(["editor"]);
         });
 
-        it("still returns 200 tokens if user enrichment fails (never 500s)", async () => {
+        it.each([
+            ["the database is gone", databaseDown(), "DATABASE_UNAVAILABLE"],
+            ["the lookup fails some other way", new Error("db exploded"), "ROLE_LOOKUP_FAILED"]
+        ])("renews nothing while it cannot read the account: %s", async (_name, failure, code) => {
+            // The row says whether the account is disabled, and whether it is a
+            // guest's: a token made without it would pass for a real account's.
             const app = createApp();
-            mockAuthRepo.findRefreshTokenByHash.mockResolvedValueOnce({
-                id: "rt-1",
-                uid: "user-1",
-                tokenHash: "old-hash",
-                expiresAt: new Date(Date.now() + 86400000),
-                createdAt: new Date(),
-                userAgent: "",
-                ipAddress: ""
-            });
-            mockAuthRepo.getUserRoleIds.mockResolvedValueOnce(["editor"]);
-            // The user lookup blows up (the regression that 500'd /refresh on CI).
-            mockAuthRepo.getUserById.mockRejectedValueOnce(new Error("db exploded"));
+            mockAuthRepo.findRefreshTokenByHash.mockResolvedValueOnce(storedToken());
+            mockAuthRepo.getUserById.mockRejectedValueOnce(failure);
 
-            const res = await app.request("/auth/refresh", json({ refreshToken: "valid-refresh-token" }));
-            expect(res.status).toBe(200);
-            const body: SessionBody = await res.json();
-            expect(body.tokens.accessToken).toBeTruthy();
-            expect(body.user).toBeUndefined();
+            const res = await app.request("/auth/refresh", json({ refreshToken: "the-token" }));
+            expect(res.status).toBe(503);
+            const body: ErrorResponse = await res.json();
+            expect(body.error.code).toBe(code);
+            expect(res.headers.get("set-cookie")).toBeNull();
+            expect(mockAuthRepo.createRefreshToken).not.toHaveBeenCalled();
+            expect(mockAuthRepo.markRefreshTokenRotated).not.toHaveBeenCalled();
+        });
+
+        it("renews nothing while it cannot read whether the account's sessions were ended", async () => {
+            const app = createApp();
+            mockAuthRepo.findRefreshTokenByHash.mockResolvedValueOnce(storedToken());
+            mockAuthRepo.getTokensValidAfter.mockRejectedValueOnce(databaseDown());
+
+            const res = await app.request("/auth/refresh", json({ refreshToken: "the-token" }));
+            expect(res.status).toBe(503);
+            // The session is as it was: the same token is good for the next try.
+            expect(res.headers.get("set-cookie")).toBeNull();
+            expect(mockAuthRepo.createRefreshToken).not.toHaveBeenCalled();
+            expect(mockAuthRepo.markRefreshTokenRotated).not.toHaveBeenCalled();
+            expect(mockAuthRepo.deleteRefreshToken).not.toHaveBeenCalled();
         });
 
         it("rotates refresh token — supersedes old, creates new, never deletes", async () => {
@@ -1046,6 +1084,14 @@ withEmail: false }); // Hack to pass empty list of providers
 
     // ── Logout ──────────────────────────────────────────────────────────
     describe("POST /auth/logout", () => {
+        it("does not answer that a session is over when it could not tell which one", async () => {
+            // Deleting the presented token alone leaves its siblings alive.
+            const app = createApp();
+            mockAuthRepo.findRefreshTokenByHash.mockRejectedValueOnce(databaseDown());
+            const res = await app.request("/auth/logout", json({ refreshToken: "rt-to-delete" }));
+            expect(res.status).toBe(503);
+        });
+
         it("deletes refresh token on logout", async () => {
             const app = createApp();
             const res = await app.request("/auth/logout", json({ refreshToken: "rt-to-delete" }));
@@ -1387,6 +1433,30 @@ newPassword: "New1Pass" }),
         });
     });
 
+    describe("GET /auth/me, when the database did not answer", () => {
+        const coded = (code: string) => Object.assign(new Error("…"), { code });
+        const ask = async (failure: Error) => {
+            const app = createApp();
+            mockAuthRepo.listRefreshTokensForUser.mockRejectedValueOnce(failure);
+            const token = await generateAccessToken("user-1", ["editor"], "aal1", undefined, false, "s1");
+            const res = await app.request("/auth/me", { headers: { Authorization: `Bearer ${token}` } });
+            return { status: res.status, user: (await res.json() as { user?: { providerId: string } }).user };
+        };
+
+        it.each([
+            ["the database is gone", databaseDown()],
+            ["a statement timeout", coded("57014")],
+            ["a pooler that is full", coded("XX000")],
+            ["no answer in time", new Error("Query read timeout")]
+        ])("does not call the session a password's: %s", async (_name, failure) => {
+            expect((await ask(failure)).status).toBe(503);
+        });
+
+        it("answers what a database without the table says", async () => {
+            expect(await ask(coded("42P01"))).toMatchObject({ status: 200, user: { providerId: "password" } });
+        });
+    });
+
     describe("PATCH /auth/me", () => {
         it("updates user profile", async () => {
             const app = createApp();
@@ -1497,6 +1567,18 @@ createdAt: new Date() }
             expect(mockAuthRepo.revokeRefreshTokenSession).toHaveBeenCalledTimes(1);
             expect(mockAuthRepo.revokeRefreshTokenSession).toHaveBeenCalledWith("sess-phone");
             // …and the row-level fallback is not also fired.
+            expect(mockAuthRepo.deleteRefreshTokenById).not.toHaveBeenCalled();
+        });
+
+        it("DELETE /auth/sessions/:id does not answer that a device is out when it could not read its session", async () => {
+            const app = createApp();
+            mockAuthRepo.listRefreshTokensForUser.mockRejectedValueOnce(databaseDown());
+            const token = await generateAccessToken("user-1", ["editor"]);
+            const res = await app.request("/auth/sessions/tok-phone", {
+                method: "DELETE",
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            expect(res.status).toBe(503);
             expect(mockAuthRepo.deleteRefreshTokenById).not.toHaveBeenCalled();
         });
 

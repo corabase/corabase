@@ -144,6 +144,26 @@ describe("POST /auth/platform-signin", () => {
     // `CORABASE_RATE_LIMIT_STORE=sql` before a provisioning run made the table,
     // or with a role that cannot: the spent mark used to be recorded nowhere,
     // and the same token signed in again and again.
+    // `rateLimit.windowMs` sets how often the backend's memory store sweeps, and
+    // a spent token is remembered in that store. Swept by that interval, the
+    // mark was gone while the token still had a minute to live.
+    it("refuses the same token for as long as it lives, on a backend with a short rate-limit window", async () => {
+        const t = await token({ exp: now() + 110 });
+        jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask"], now: Date.now() });
+        const usedTokens = new MemoryRateLimitStore(5_000);
+        try {
+            const { signIn } = world({ usedTokens });
+            expect((await signIn(t)).status).toBe(200);
+            for (let elapsed = 10; elapsed <= 100; elapsed += 10) {
+                jest.advanceTimersByTime(10_000);
+                expect([elapsed, (await signIn(t)).status]).toEqual([elapsed, 401]);
+            }
+        } finally {
+            usedTokens.dispose();
+            jest.useRealTimers();
+        }
+    });
+
     it("refuses the same token twice when the shared store has no table to remember it in", async () => {
         const noTable = createSqlRateLimitStore(fakeDataDriver({
             admin: { executeSql: async () => { throw new Error("permission denied for schema cora"); } }

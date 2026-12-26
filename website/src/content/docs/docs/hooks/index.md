@@ -58,22 +58,22 @@ function UserMenu() {
 
 ## Rows: `useRows`, `useRow`, `useRowCount`, `useAggregate`, `useRowWrites`
 
-Read and write a collection's rows in the shape the server sends them: dates as ISO strings, a belongsTo under its foreign-key column (`author_id`). It is the same shape `client.data` and `context.data` return, so code written with these hooks reads like code written against the SDK.
+Read and write a collection's rows in the shape the server sends them: dates as ISO strings, a belongsTo under its foreign-key column (`authorId`). It is the same shape `client.data` and `context.data` return, so code written with these hooks reads like code written against the SDK.
 
 Each collection's rows come from the data source it declares (`dataSource`, see [Multiple data sources](/docs/backend/multiple-sources)), and any other collection's from the app's default data source. With a `client`, the default is `client.data`, and aggregates go over HTTP. Without one, it is the default data source's driver (a Firebase driver, for example). Where the data source can subscribe, the rows stay live. Where it cannot, every hook of a collection reads again after each write to it inside the same `<Corabase>` (through `useRowWrites`, `context.data`, a record form or a collection view) and after each change the data source's driver announces. So do the admin's collection views. Options are compared by value, so an inline object does not trigger a new read on every render. `error` is a message string, and a write that fails also rejects.
 
 ```typescript
 import { useRowWrites, useRows } from "@corabase/app";
-type Order = { id: number; status: string; total: number; created_at: string };
+type Order = { id: number; status: string; total: number; createdAt: string };
 function PendingOrders() {
     const { rows, hasMore, loadMore } = useRows<Order>("orders", {
-        where: { status: ["==", "pending"] }, orderBy: ["created_at", "desc"], limit: 20 });
+        where: { status: ["==", "pending"] }, orderBy: ["createdAt", "desc"], limit: 20 });
     const { update, saving } = useRowWrites();
     return (
         <ul>
             {rows.map(order => (
                 <li key={order.id} onClick={() => !saving && update<Order>("orders", order.id, { status: "shipped" })}>
-                    {order.created_at}: {order.total}
+                    {order.createdAt}: {order.total}
                 </li>
             ))}
             {hasMore && <li onClick={loadMore}>Load more</li>}

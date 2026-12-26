@@ -1,5 +1,5 @@
 ---
-sourceHash: 920c1083e8ac6c31
+sourceHash: f796880ebc23aab6
 title: "Autenticação Multifator"
 sidebar_label: "Autenticação Multifator"
 description: "Fatores TOTP com o SDK do Corabase: cadastrar um, o segundo passo de um login, códigos de recuperação e remoção de um fator."
@@ -12,12 +12,15 @@ de `aal1` para `aal2`.
 
 ```typescript
 const { factor, totp, recoveryCodes } = await client.auth.mfa.enroll({
-    friendlyName: "Phone"
+    friendlyName: "Phone",
+    password             // the account's current one, for its first factor
 });
 
 showQrCode(totp.uri);        // otpauth://… — what the authenticator scans
 if (recoveryCodes) showRecoveryCodes(recoveryCodes);
 ```
+
+O primeiro fator exige a senha atual da conta ou, em uma conta sem senha, um login nos últimos 10 minutos. Caso contrário, a chamada é recusada com `REAUTHENTICATION_REQUIRED` (403), e `details.needs` diz qual: `password` ou `recent_sign_in`. Outro fator exige uma sessão `aal2` e nenhuma senha.
 
 **Exiba os códigos de recuperação uma única vez e nunca mais.** Apenas os hashes são armazenados,
 portanto nada poderá exibi-los mais tarde. Eles vêm com o primeiro fator da conta.

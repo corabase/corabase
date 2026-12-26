@@ -1,5 +1,5 @@
 ---
-sourceHash: a636c0e2f47b6493
+sourceHash: daf00c395bc09a50
 title: Verifica email
 sidebar_label: Verifica email
 description: "Come un account dimostra il proprio indirizzo email: il link inviato alla registrazione, cosa mantiene e rimuove seguirlo, e la registrazione confirm-first con requireEmailVerification."
@@ -27,17 +27,18 @@ ne ha rimossa una. Il CMS chiede la password prima di verificare.
 
 ## Registrazione confirm-first
 
-`auth.requireEmailVerification: true` (oppure `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) cambia due
-cose:
+`auth.requireEmailVerification: true` (oppure `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) cambia tre cose:
 
 - `POST /api/auth/register` non autentica nessuno. Risponde `200 { confirmationRequired: true }`
   indipendentemente dal fatto che l'indirizzo abbia già un account, nello stesso tempo, quindi non
   rivela a nessuno quali indirizzi sono registrati. A un account esistente che non ha mai
-  confermato viene inviato di nuovo il suo link; la sua password non viene modificata.
+  confermato viene inviato di nuovo il suo link, al massimo una volta al minuto; la sua password
+  non viene modificata. Troppe richieste per uno stesso indirizzo rispondono `429`.
 - `POST /api/auth/login` risponde `403 EMAIL_NOT_CONFIRMED` per un account non verificato, e solo
   quando la password è corretta, quindi la risposta non rivela a nessuno tranne a chi possiede la
   password che l'indirizzo non è confermato. Invia di nuovo il link, al massimo una volta al
   minuto.
+- `POST /api/auth/anonymous/link`, con cui un ospite diventa un account, risponde come `register` e invia il link. L'ospite mantiene la sua sessione e le sue righe, e diventa l'account quando il link viene seguito. Chiederlo di nuovo sostituisce il link.
 
 Chi si registra segue il link e inserisce la propria password
 (`POST /api/auth/verify-email { token, password }`), il che verifica l'indirizzo e lo autentica.
@@ -52,13 +53,20 @@ non ha verificato l'indirizzo), l'utente effettua l'accesso con il metodo
 esistente e invoca l'endpoint esplicito di collegamento:
 
 ```http
+POST /api/auth/link/google/start
+Authorization: Bearer <access token>
+
+{ "password": "..." }
+
 POST /api/auth/link/google
 Authorization: Bearer <access token>
 
-{ "idToken": "..." }
+{ "idToken": "...", "linkProof": "..." }
 ```
 
-Il collegamento da autenticati intenzionalmente **non** richiede un'email verificata, né richiede che le email coincidano — spesso l'indirizzo Google di un utente non corrisponde a quello dell'applicazione. L'asimmetria è voluta: durante l'accesso, l'email del provider è l'unica prova che associa l'identità in ingresso a un account, mentre in questo caso il chiamante ha già dimostrato la titolarità possedendo una sessione valida. Restituisce `409 IDENTITY_ALREADY_LINKED` se tale identità del provider appartiene a un altro utente, ed è idempotente se è già collegata al chiamante.
+La prima chiamata risponde con il `linkProof` che la seconda riceve. Un account senza password la salta, e deve aver effettuato l'accesso negli ultimi 10 minuti.
+
+Il collegamento da autenticati intenzionalmente **non** richiede un'email verificata, né richiede che le email coincidano — spesso l'indirizzo Google di un utente non corrisponde a quello dell'applicazione. L'asimmetria è voluta: durante l'accesso, l'email del provider è l'unica prova che associa l'identità in ingresso a un account, mentre in questo caso il chiamante ha già dimostrato la titolarità con una sessione e la password. Restituisce `409 IDENTITY_ALREADY_LINKED` se tale identità del provider appartiene a un altro utente, ed è idempotente se è già collegata al chiamante.
 
 #### La direzione inversa
 

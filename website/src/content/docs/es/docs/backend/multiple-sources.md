@@ -1,5 +1,5 @@
 ---
-sourceHash: fdbc89ebcf589e6d
+sourceHash: 1432dbae9020e3d2
 title: Múltiples bases de datos y buckets
 sidebar_label: Múltiples fuentes
 description: Enruta tablas a diferentes bases de datos y columnas de almacenamiento a diferentes buckets, y configura cada una desde el entorno.
@@ -242,6 +242,17 @@ Una fuente de datos declarada con transporte de servidor sin cadena de conexión
 También se rechazan dos claves que deriven en el mismo nombre de variable, ya que una de ellas leería silenciosamente la configuración de la otra.
 
 Las fuentes declaradas con `transport: "direct"` se omiten por completo: el cliente se comunica con ellas directamente, por lo que el backend no mantiene ninguna conexión ni exige configuración para ellas.
+
+## Lo que una segunda base de datos no comparte
+
+Las tablas propias de Corabase están en la base de datos predeterminada. Una escritura en una tabla de otra base de datos no puede compartir una transacción con ellas, así que allí tres cosas son distintas:
+
+- **Claves de idempotencia.** La respuesta a una `Idempotency-Key` se guarda justo después de la escritura en lugar de junto a ella. Si el servidor se detiene entre medias, un reintento más de un minuto después puede hacer la escritura por segunda vez.
+- **Webhooks.** Una entrega se encola justo después del commit en lugar de junto a él. Una caída entre medias la pierde.
+- **Historial.** `history: true` guarda entradas solo para las tablas de la base de datos predeterminada. De una tabla en otra base de datos no se registra nada, el arranque lo dice, y `GET /api/data/<table>/<id>/history` responde 400, como con una tabla sin historial.
+
+Un servidor en marcha solo se entera de un cambio de esquema en su base de datos por defecto. Un cambio en las tablas
+de otra base de datos se lee en el siguiente cambio de la base por defecto, o al reiniciar.
 
 ## Control de acceso al almacenamiento
 

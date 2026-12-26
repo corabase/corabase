@@ -4,6 +4,8 @@ import { isSQLAdmin } from "@corabase/types";
 import { REQUEST_ROLE_CANDIDATES_SQL, revokeInternalTableSql } from "@corabase/common";
 import { logger } from "../utils/logger.js";
 import { createDdlBootstrapper, hasInCauseChain, provisioningExec } from "../boot/ddl-bootstrap.js";
+import { randomInt, randomUUID } from "node:crypto";
+import { gotNoAnswer } from "./database-away";
 
 /**
  * Persistence layer for cron: the run history (`cora.cron_logs`), the slot
@@ -14,6 +16,7 @@ import { createDdlBootstrapper, hasInCauseChain, provisioningExec } from "../boo
  * Uses the DataDriver's `admin.executeSql` capability. Falls back gracefully if
  * the driver doesn't support SQL (a custom test driver) — in that case, no persistence
  * occurs, and a pause or a trigger's "already executing" is per process.
+ * @outsidePromise The server's own store of cron runs.
  */
 export interface CronStore {
     /**
@@ -24,7 +27,11 @@ export interface CronStore {
      */
     ensureTable(): Promise<void>;
 
-    /** Persist a single log entry after execution. */
+    /**
+     * Persist a single log entry after execution. Rejects when the database
+     * gave no answer; called again with the same entry object, it is still
+     * written once.
+     */
     insertLog(entry: CronJobLogEntry): Promise<void>;
 
     /**
@@ -53,7 +60,8 @@ export interface CronStore {
      * expression — deterministic across instances regardless of timer drift,
      * so all instances contend on the same (jobId, slot) key. Exactly one
      * caller wins the insert against the unique constraint and executes;
-     * the rest skip.
+     * the rest skip. Asked again after a throw, a claim that was stored though
+     * its answer was lost is still the caller's.
      *
      * Throws when the store cannot tell — a missing or unreadable claims
      * table, a dropped connection. What that means is the caller's decision,
@@ -187,6 +195,9 @@ function placeholders(count: number, first = 1): string {
  */
 const CLAIM_RETENTION_DAYS = 7;
 
+/** Claims whose answer was lost that one process remembers; past it, the oldest is taken for another's. */
+const MAX_UNANSWERED_CLAIMS = 1_000;
+
 /** Claims one retention statement deletes; a sweep repeats it until a batch comes back short. */
 const CLAIM_SWEEP_BATCH = 5_000;
 
@@ -280,6 +291,18 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 /**
+ * `value` as JSON a `jsonb` column takes. It refuses a NUL and half of a
+ * surrogate pair, which one binary line or an emoji cut in two puts into a
+ * log, and the whole run would be missing from the history for it. Both
+ * become U+FFFD. An escaped backslash is matched too, so a path that spells
+ * `\u0000` in letters stays as it is; `JSON.stringify` escapes a surrogate
+ * only when it stands alone.
+ */
+function toStorableJson(value: unknown): string | null {
+    return JSON.stringify(value)?.replace(/\\(?:\\|u0000|ud[89a-f][0-9a-f]{2})/g, found => found === "\\\\" ? found : "\uFFFD") ?? null;
+}
+
+/**
  * The setup each database is going through right now, in this process. The
  * scheduler, the expired-token sweep and the history retention sweep each make
  * a store on the same driver, and three setups at once ran the same REVOKEs
@@ -332,6 +355,14 @@ export function createCronStore(
     );
 
     const ddl = createDdlBootstrapper(exec, "cron-store");
+
+    /** Each entry's row id, so a write whose answer was lost is not written twice. */
+    const rowIds = new WeakMap<CronJobLogEntry, string>();
+    /**
+     * The `claimed_at` of the claims whose answer was lost, by job and slot:
+     * how a later try tells this process's own claim from another's.
+     */
+    const unansweredClaims = new Map<string, string>();
 
     /** Whether `rebase.<table>` has `column`. False when it cannot tell, so the idempotent ALTER still runs. */
     const hasColumn = async (table: string, column: string): Promise<boolean> => {
@@ -727,21 +758,24 @@ export function createCronStore(
         },
 
         async insertLog(entry: CronJobLogEntry): Promise<void> {
-            const resultJson = entry.result !== undefined ? JSON.stringify(entry.result) : null;
-            const logsJson = entry.logs.length > 0 ? JSON.stringify(entry.logs) : null;
+            const resultJson = entry.result !== undefined ? toStorableJson(entry.result) : null;
+            const logsJson = entry.logs.length > 0 ? toStorableJson(entry.logs) : null;
+            const id = rowIds.get(entry) ?? randomUUID();
+            rowIds.set(entry, id);
             const params = [
+                id,
                 entry.jobId,
                 entry.startedAt,
                 entry.finishedAt,
                 entry.durationMs,
                 entry.success,
-                entry.error || null,
+                entry.error?.replaceAll("\u0000", "\uFFFD") || null,
                 resultJson,
                 logsJson,
                 entry.manual
             ];
-            const columns = "job_id, started_at, finished_at, duration_ms, success, error, result, logs, manual";
-            const values = "$1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9";
+            const columns = "id, job_id, started_at, finished_at, duration_ms, success, error, result, logs, manual";
+            const values = "$1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10";
             try {
                 try {
                     // The run and its count in one statement, so neither is
@@ -751,6 +785,7 @@ export function createCronStore(
                         `WITH logged AS (
                              INSERT INTO ${TABLE} (${columns}, counted)
                              VALUES (${values}, true)
+                             ON CONFLICT (id) DO NOTHING
                              RETURNING job_id, started_at, duration_ms, success, error
                          )
                          ${foldIntoCounters("logged")}`,
@@ -763,9 +798,11 @@ export function createCronStore(
                     // The counters are not there to write to. Keep the run
                     // anyway, uncounted: a listing adds it to the counts, and
                     // the next sweep counts it.
-                    await exec(`INSERT INTO ${TABLE} (${columns}) VALUES (${values})`, { params });
+                    await exec(`INSERT INTO ${TABLE} (${columns}) VALUES (${values}) ON CONFLICT (id) DO NOTHING`, { params });
                 }
             } catch (err) {
+                // The scheduler keeps the entry and writes it later.
+                if (gotNoAnswer(err)) throw err;
                 // Non-blocking — log persistence should never crash the scheduler
                 logger.error(`[cron-store] Failed to persist log for "${entry.jobId}"`, { error: err });
             }
@@ -811,19 +848,35 @@ export function createCronStore(
         },
 
         async tryClaimRun(jobId: string, slot: string): Promise<boolean> {
+            const key = `${jobId} ${slot}`;
+            const unanswered = unansweredClaims.get(key);
+            // To the microsecond, which Postgres keeps and two processes
+            // claiming in the same millisecond do not share.
+            const claimedAt = unanswered
+                ?? new Date().toISOString().replace("Z", `${String(randomInt(1000)).padStart(3, "0")}Z`);
             try {
                 const rows = await exec(
-                    `INSERT INTO ${CLAIMS_TABLE} (job_id, slot)
-                     VALUES ($1, $2)
+                    `INSERT INTO ${CLAIMS_TABLE} (job_id, slot, claimed_at)
+                     VALUES ($1, $2, $3)
                      ON CONFLICT (job_id, slot) DO NOTHING
                      RETURNING job_id`,
-                    { params: [jobId, slot] }
+                    { params: [jobId, slot, claimedAt] }
                 );
-                return rows.length > 0;
+                const mine = rows.length > 0 || (unanswered !== undefined && (await exec(
+                    `SELECT job_id FROM ${CLAIMS_TABLE} WHERE job_id = $1 AND slot = $2 AND claimed_at = $3`,
+                    { params: [jobId, slot, claimedAt] }
+                )).length > 0);
+                unansweredClaims.delete(key);
+                return mine;
             } catch (err) {
                 if (isUniqueViolation(err)) {
                     // Another instance won the race for this slot
                     return false;
+                }
+                if (gotNoAnswer(err)) {
+                    unansweredClaims.set(key, claimedAt);
+                    const [oldest] = unansweredClaims.keys();
+                    if (unansweredClaims.size > MAX_UNANSWERED_CLAIMS) unansweredClaims.delete(oldest);
                 }
                 // Neither won nor lost: the store does not know, and says so.
                 // Answering `true` here would decide "fail open" for every

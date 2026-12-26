@@ -90,7 +90,7 @@ function nextCode(secret: string): string {
 async function enrolPhone(w: ReturnType<typeof world>) {
     const registered = await w.call("POST", "/auth/register", { email: EMAIL, password: PASSWORD });
     const token = registered.json.tokens.accessToken as string;
-    const enrol = await w.call("POST", "/auth/mfa/enroll", { friendlyName: "Phone" }, token);
+    const enrol = await w.call("POST", "/auth/mfa/enroll", { friendlyName: "Phone", password: PASSWORD }, token);
     expect(enrol.status).toBe(201);
     const secret = enrol.json.totp.secret as string;
     const verify = await w.call("POST", "/auth/mfa/verify", { factorId: enrol.json.factor.id, code: generateTotp(base32Decode(secret)) }, token);
@@ -135,7 +135,7 @@ describe("printed recovery codes", () => {
 
 /**
  * The documented gate (auth-endpoints.md): the first factor may be enrolled
- * from an ordinary session, and only once one is verified do enroll, verify
+ * from an ordinary session, with the current password, and only once one is verified do enroll, verify
  * and unenroll need `aal2`. Unenroll demanded `aal2` unconditionally, and an
  * account with no verified factor can never reach `aal2` — so an enrolment
  * started and abandoned could never be removed.
@@ -145,7 +145,7 @@ describe("DELETE /auth/mfa/unenroll", () => {
         const w = world();
         const registered = await w.call("POST", "/auth/register", { email: EMAIL, password: PASSWORD });
         const token = registered.json.tokens.accessToken as string;
-        const enrol = await w.call("POST", "/auth/mfa/enroll", { friendlyName: "Abandoned" }, token);
+        const enrol = await w.call("POST", "/auth/mfa/enroll", { friendlyName: "Abandoned", password: PASSWORD }, token);
         expect(enrol.status).toBe(201);
 
         const removed = await w.call("DELETE", "/auth/mfa/unenroll", { factorId: enrol.json.factor.id }, token);

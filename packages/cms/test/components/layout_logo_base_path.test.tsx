@@ -42,7 +42,8 @@ jest.mock("../../src/components/app/Scaffold", () => ({
 }));
 
 jest.mock("../../src/components/app/Drawer", () => ({
-    Drawer: ({ logoDestination }: { logoDestination?: string }) => <a href={logoDestination}>Logo</a>
+    Drawer: ({ children, logoDestination }: { children?: React.ReactNode, logoDestination?: string }) =>
+        children ?? <a href={logoDestination}>Logo</a>
 }));
 
 jest.mock("../../src/components/DefaultAppBar", () => ({ DefaultAppBar: () => null }));

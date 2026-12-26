@@ -84,7 +84,7 @@ function renderDateCell() {
             property={published}
             height={40}
             width={200}
-            entity={entity}
+            adminRow={entity}
             path={"posts"}
             disabled={false}/>
     </SelectableTableContext.Provider>);

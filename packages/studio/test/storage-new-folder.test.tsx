@@ -77,6 +77,18 @@ describe("creating a folder", () => {
         expect(await createFolder("reports")).toEqual({ path: "default/reports", storageId: "media" });
     });
 
+    it("does not create it on the Enter that picks its characters", async () => {
+        render(<StorageView/>);
+        await waitFor(() => expect(defaultSource.listObjects).toHaveBeenCalled());
+
+        const field = screen.getByPlaceholderText("Enter folder name");
+        fireEvent.change(field, { target: { value: "しゃしん" } });
+        fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+        fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+        expect(await createFolder("写真")).toEqual({ path: "default/写真" });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it("names no source when the default one is selected", async () => {
         render(<StorageView/>);
         await waitFor(() => expect(defaultSource.listObjects).toHaveBeenCalled());

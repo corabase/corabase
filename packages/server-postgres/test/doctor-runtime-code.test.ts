@@ -39,7 +39,7 @@ describe("the runtime-code section", () => {
             "crons/reset-demo.ts"
         ]));
         const lines = plain(formatRuntimeCode(describeProjectCode(entries)));
-        expect(lines[1]).toBe(`  Needs its own runtime because of ${entries.length} pieces of code:`);
+        expect(lines[1]).toBe("  This project runs code of its own, so it cannot be served without its source:");
         expect(lines).toContain("    users.hooks.afterRead (on every read)");
         expect(lines).toContain("    order_items.hooks.afterSave (inside the write's transaction)");
     });

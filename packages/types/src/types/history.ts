@@ -16,7 +16,7 @@
  * One recorded change to a row.
  * @group Backend
  */
-export interface EntityHistoryEntry {
+export interface RowHistoryEntry {
     id: string;
     /** The table the row belongs to. */
     table_name: string;
@@ -43,6 +43,9 @@ export interface EntityHistoryEntry {
     /** ISO-8601. A driver storing a native date converts on read. */
     updated_at: string;
 }
+
+/** @deprecated Use {@link RowHistoryEntry} instead. */
+export type EntityHistoryEntry = RowHistoryEntry;
 
 /**
  * Arguments to record one change.

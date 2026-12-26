@@ -1,6 +1,6 @@
 import { DataService } from "./services/dataService";
 import { rememberStoredSortValues, sortValuesOf } from "./services/FetchService";
-import { filterRequired, RowLeftFilterError, type ConflictRule, type RowFilter } from "./services/PersistService";
+import { filterRequired, RowLeftFilterError, type ConflictRule, type ReplacedRows, type RowFilter } from "./services/PersistService";
 import { BranchService } from "./services/BranchService";
 import { RealtimeService, type SubscriptionAuthContext } from "./services/realtimeService";
 import type { RowChangeImage } from "./services/realtime-prefilter";
@@ -13,6 +13,8 @@ import {
     DatabasePoolStats,
     SQLAdmin,
     CallerSqlOptions,
+    OtherTablesScan,
+    OtherTablesScanned,
     DataDriver,
     DeleteProps,
     FetchCollectionProps,
@@ -20,7 +22,7 @@ import {
     FilterValues,
     ListenCollectionProps,
     ListenOneProps,
-    CorabaseCallContext,
+    TableHookContext,
     CorabaseServerClient,
     CorabaseSdkData,
     RestFetchService,
@@ -30,13 +32,14 @@ import {
     SqlCursor,
     SqlScriptResult,
     StorageSource,
+    OutcomeStatement,
     UpdateManyProps,
     UpdateRelationPivotProps,
     UpdateWhereProps,
     DeleteManyProps,
     DeleteWhereProps,
     LogicalCondition,
-    EntityStatus,
+    RowStatus,
     TableColumnInfo,
     TableDescriptor,
     TableForeignKeyInfo,
@@ -48,35 +51,41 @@ import {
     parseEnvBoolean,
     type BranchDiff,
     type BranchDiffOptions,
-    type BranchMergeOptions
+    type BranchMergeOptions,
+    type SecurityOperation
 } from "@corabase/types";
 import { sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, DatabaseError, Pool, type PoolClient } from "pg";
-import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
+import { sqlRows, anonymousWriteRefusedBy, applyStamps, columnByKey, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, restrictedKeys, stampModifier, tenantOf, toCallbackError, updateStampKeys, warnDeprecated } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
-import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./services/collection-helpers";
-import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments } from "./services/nested-path";
-import { resolveSoftDelete, rowInTrashError } from "./services/soft-delete";
+import { deriveRowAddress, getPrimaryKeys, isPresentKey, parseIdValues, tableKeys } from "./services/collection-helpers";
+import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments, type NestedPathHop } from "./services/nested-path";
+import { readingAs } from "./services/read-scope";
+import { filterNamesTrash, resolveSoftDelete, rowInTrashError } from "./services/soft-delete";
 import type { RuntimeTable } from "./model/runtime-table";
-import { currentWriteScope, runInWriteScope, WriteTransactionScope } from "./services/write-transaction-scope";
+import { currentWriteScope, inSavepointLevel, runInWriteScope, startedWritesSettled, WriteTransactionScope } from "./services/write-transaction-scope";
 import { AfterCommitQueue, afterCommitTask, deferAfterCommit, hasAfterCommit, runAfterCommitTasks } from "./services/after-commit-hooks";
-import { currentWriteDepth, inWriteFrame, type WriteFrame } from "./services/write-depth";
+import { currentWriteDepth, currentWriteFrame, inWriteFrame, type WriteFrame } from "./services/write-depth";
 import { afterDelete, afterReadOnRow, afterReadOnRows, afterSave, afterSaveError, beforeDeleteVetoes, beforeSave, declaresAnyHook, hasAfterRead, hasBeforeQueryHook, hasBeforeSave, hasRowHook, requireHookTable, resolveTableHooks, type TableHookSet } from "./services/table-hooks";
 import { storedRowOf, stripUnreadable } from "./services/row-pipeline";
+import { fillCreateDefaults } from "./data-transformer";
 import { saveStatusOf } from "./services/save-status";
+import { dataRefusal } from "./utils/data-refusal";
 import { refusalOf } from "./utils/refusal-of";
 import { HistoryService } from "./history/HistoryService";
-import { ApiError, logger, resolveBatchRefs } from "@corabase/server";
-import { inCurrentSchema } from "@corabase/types";
-import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenial, reachedDatabase } from "./utils/pg-error-utils";
+import { ApiError, isDatabaseUnreachable, logger, resolveBatchRefs, resolveConflictTarget } from "@corabase/server";
+import { DEFAULT_DATA_SOURCE_KEY, inCurrentSchema, JUNCTION_PIVOT_KEY } from "@corabase/types";
+import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenial, noteTransactionAccess, reachedDatabase } from "./utils/pg-error-utils";
 import { rowsOfResult, withInstantsAsRfc3339 } from "./utils/result-rows";
 import { applyAuthContext, authContextStatement } from "./security/rls-enforcement";
+import { rulesMayCountRows } from "./security/rules-that-call";
 import type { RequestIdentity } from "./security/rls-settings";
-import { assertCallerSql } from "./security/caller-sql";
-import { ColumnOrigins, fieldsOfResult, withoutUnreadableColumns } from "./security/caller-sql-columns";
+import { assertCallerSql, maskSqlLiterals } from "./security/caller-sql";
+import { callerSqlTable, ColumnOrigins, fieldsOfResult, names, withoutUnreadableColumns, withServedColumnsOnly } from "./security/caller-sql-columns";
 import { viewRowsName } from "./schema/plan/view-names";
 import { currentFieldViewer, withFieldViewer } from "./services/field-viewer";
+import { scanOtherTables } from "./services/other-tables-scan";
 import { assertReadRequestReadable } from "./services/read-field-access";
 import { foldLinkSpellings } from "./data-transformer";
 import { generateSchemaCommit } from "./schema/generate-schema-commit";
@@ -88,8 +97,11 @@ import { describeUnmappedTables } from "./schema/introspect-tables";
 import { onOwnSession, openSqlCursorOnPool, readWithinBudget, refuseOversizedRows, RESET_SESSION_STATEMENTS, runSqlScriptOnPool, sqlScriptResultFromRows } from "./services/sql-script";
 import { PgNotifyListener } from "./services/pg-notify-listener";
 import { diffDatabaseBranch, mergeDatabaseBranch } from "./branching/branch-diff";
-import { isPooledPool, pooledTransactionSettings, transactionSettingsConfig, transactionSettingsStatements } from "./connection";
-import { commitWithNextStatement, pipelineTarget, runPipelinedTransaction } from "./pipelined-transaction";
+import { DROP_TEMPORARY, isPooledPool, pooledTransactionSettings, transactionSettingsConfig, transactionSettingsStatements, VALUE_FORMATS_LOCAL } from "./connection";
+import { commitWithNextStatement, dropTemporaryAtCommit, inTransaction, pipelineTarget, recordOutcome, runPipelinedTransaction, type PipelineStatement } from "./pipelined-transaction";
+import { LEAVES_WITH_CLIENT, type ServedClient } from "./leave-with-client";
+import { connectionLossOf, mayBeStored, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
+import { isWaiting } from "./transaction-clients";
 import { assertTableWritable, assertViewReadable } from "./services/view-access";
 import { isReplicaFallbackError, type ReadRouter } from "./read-routing";
 import { poolStatsOf, sampleDatabaseHealth } from "./database-health";
@@ -278,11 +290,6 @@ function assertUpdateDoesNotSoftDelete(
     });
 }
 
-/** A key that names a row: not absent, and not the empty string a form sends. */
-function isPresentKey(id: string | number | undefined | null): id is string | number {
-    return id !== undefined && id !== null && id !== "";
-}
-
 /**
  * Refuse an update whose values move the row to another key.
  *
@@ -345,7 +352,7 @@ function assertKeyUnchanged(
  */
 function assertActingUserForStamps(
     table: TableDescriptor,
-    status: EntityStatus,
+    status: RowStatus,
     uid: string | undefined,
     path: string
 ): void {
@@ -410,7 +417,7 @@ function warnReplacedStamps(
     table: TableDescriptor,
     sent: Record<string, unknown>,
     stamped: Record<string, unknown>,
-    status: EntityStatus
+    status: RowStatus
 ): void {
     if (process.env.NODE_ENV === "production") return;
     for (const column of table.columns) {
@@ -439,10 +446,7 @@ function keysOfTable(table: RuntimeTable, registry: PostgresTableRegistry) {
  */
 function assertBatchRowFound(stored: Record<string, unknown> | undefined, id: unknown): void {
     if (stored) return;
-    throw Object.assign(new Error(`No row with id ${JSON.stringify(id)}`), {
-        statusCode: 404,
-        code: "NOT_FOUND"
-    });
+    throw ApiError.notFound(`No row with id ${JSON.stringify(id)}`);
 }
 
 /**
@@ -460,6 +464,142 @@ function withoutViewCollection<Q extends object>(query: Q): Q {
     return copy;
 }
 
+/** What {@link PostgresBackendDriver}'s writes announce once they have committed. */
+type PendingNotifications = PostgresBackendDriver["_pendingNotifications"];
+
+/**
+ * A save of a row that adds, removes or edits one of its many-to-many links
+ * and may write columns too — what a write through `posts/1/tags` is to the
+ * post. See `saveLinkInFrame`.
+ */
+interface LinkChange {
+    /** The relation, as the parent names it. */
+    relation: string;
+    /** The links it leaves, as the hooks were handed them: a hook may have chosen others. */
+    links: string;
+    /** Write the junction row. */
+    write: () => Promise<void>;
+}
+
+/** A row linked at a many-to-many path: its address, and what a hook is handed for it. */
+interface LinkedKey {
+    address: string;
+    key: unknown;
+}
+
+/**
+ * The drivers bound to an open transaction, with the write each was bound in.
+ * A write called on one of them from that same write (or from outside any) is
+ * the framework's own; called from a later one, a hook started it.
+ */
+const boundIn = new WeakMap<PostgresBackendDriver, { write: WriteFrame | undefined }>();
+
+/**
+ * Do a write's work on its transaction, then finish what its hooks started
+ * before the transaction may end, and refuse to commit one that a caught
+ * failure aborted. `scope` is absent for a read.
+ */
+async function workBeforeCommit<T>(scope: WriteTransactionScope | undefined, work: () => Promise<T>): Promise<T> {
+    let out: T;
+    try {
+        out = await work();
+    } catch (error) {
+        // A write a hook started and nobody waited for would otherwise go on
+        // after the ROLLBACK, on this connection in autocommit, and commit.
+        await startedWritesSettled();
+        // Closed before the rethrow, so before the ROLLBACK is queued, for
+        // the same reason.
+        scope?.close();
+        throw error;
+    }
+    // Last, inside the transaction: whatever the callbacks started on it
+    // finishes before the commit rather than after it.
+    await startedWritesSettled();
+    await scope?.settle();
+    // A failure a callback caught has still aborted the transaction, and its
+    // COMMIT would be a ROLLBACK that reports success. Refused here, so the
+    // caller is told.
+    await scope?.assertCommittable();
+    return out;
+}
+
+/**
+ * What the caller is told of a transaction refused at its `COMMIT`, where a
+ * deferred constraint is judged: what the statement would have told them.
+ *
+ * What the database said stays its `cause`. It may not be about the data at
+ * all: the statement that records an outcome goes with the `COMMIT`, and
+ * whoever wrote it recognises its failure (`lostItsClaim`).
+ */
+function refusedCommit(error: unknown, registry: PostgresTableRegistry): unknown {
+    const table = extractPgError(error)?.table;
+    const runtime = typeof table === "string" ? registry.getTableBySqlName(table) : undefined;
+    const refusal = dataRefusal(error, runtime?.slug ?? (typeof table === "string" ? table : "a deferred constraint"), runtime);
+    return refusal ? Object.assign(refusal, { cause: error }) : error;
+}
+
+/**
+ * Refuse an upsert whose conflict target its caller may not read, in the words
+ * of the REST check (`resolveConflictTarget`), which an in-process write under
+ * the caller's scope never passed. A target that restricts nothing is left to
+ * the statement: a unique index only the database has is fine here.
+ */
+function assertConflictTargetReadable(table: RuntimeTable | undefined, onConflict: readonly string[] | undefined): void {
+    const viewer = currentFieldViewer();
+    if (viewer === undefined || !table || !onConflict) return;
+    const { refused } = restrictedKeys(table.descriptor, viewer, "read");
+    if (onConflict.some(name => refused.has(name))) resolveConflictTarget([...onConflict], table.descriptor, { viewer });
+}
+
+/**
+ * Run a transaction, then what waited for it to commit, or to be over.
+ * `transaction` calls `committing` when its work is done and only the
+ * `COMMIT` is left.
+ */
+async function announcingCommit<T>(
+    scope: WriteTransactionScope | undefined,
+    notifications: PendingNotifications,
+    realtimeService: RealtimeService,
+    registry: PostgresTableRegistry,
+    transaction: (committing: () => void) => Promise<T>
+): Promise<T> {
+    let result: T;
+    let atCommit = false;
+    try {
+        result = await transaction(() => { atCommit = true; });
+    } catch (error) {
+        scope?.close();
+        scope?.discardCommitted();
+        await scope?.settled();
+        throw atCommit ? refusedCommit(error, registry) : error;
+    }
+    scope?.close();
+    scope?.committed();
+    await scope?.settled();
+
+    for (const notification of notifications) {
+        try {
+            await realtimeService.notifyUpdate(
+                notification.path,
+                notification.id,
+                notification.row,
+                notification.databaseId,
+                true,
+                "app",
+                scope?.rawSqlRan ? undefined : notification.image
+            );
+        } catch (error) {
+            logger.error("[DataDriver] Error flushing deferred notification", { error });
+        }
+    }
+
+    // Last: the tables' `afterCommit` hooks, in write order, as the caller on
+    // a fresh connection scope. Each is guarded, so none can turn this
+    // committed write into a failed answer.
+    await scope?.runCommitted();
+    return result;
+}
+
 export class PostgresBackendDriver implements DataDriver {
     key = "postgres";
     initialised = true;
@@ -474,6 +614,14 @@ export class PostgresBackendDriver implements DataDriver {
     public data: CorabaseSdkData;
     /** Where the columns of a caller's SQL came from — see `caller-sql-columns.ts`. */
     readonly columnOrigins = new ColumnOrigins();
+    /**
+     * Which of the tables this driver was given are its own database's: those
+     * of the data source `key`, or all of them without one. `schema` is where a
+     * table that names no schema is.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
+    source: { key?: string; schema: string } = { schema: "public" };
 
     /**
      * The server singleton, attached by `initializeCorabaseBackend` after boot —
@@ -845,7 +993,7 @@ export class PostgresBackendDriver implements DataDriver {
         return path ? this.registry.tableAt(path) : undefined;
     }
 
-    private buildCallContext(): CorabaseCallContext {
+    private buildCallContext(): TableHookContext {
         const client = this.client;
         return {
             user: this.user,
@@ -998,6 +1146,15 @@ export class PostgresBackendDriver implements DataDriver {
         return this.dataService.getFetchService().scanStoredRows(props.path, props.pageSize);
     }
 
+    /** Every row of every other table of the database — see `DataDriver.scanOtherTables`. */
+    async scanOtherTables({ except, ...scan }: OtherTablesScan): Promise<OtherTablesScanned> {
+        const read = except.flatMap(slug => {
+            const table = this.registry?.getTable(slug)?.descriptor;
+            return table ? [{ schema: table.schema, name: table.table }] : [];
+        });
+        return scanOtherTables(this.db, read, scan);
+    }
+
     /**
      * Stored rows of a table, served as a read serves them — see
      * {@link DataDriver.serveStoredRows}. The same two steps a REST read takes
@@ -1117,7 +1274,7 @@ export class PostgresBackendDriver implements DataDriver {
         table: RuntimeTable | undefined,
         path: string,
         values: Partial<M>,
-        status: EntityStatus,
+        status: RowStatus,
         previousValues: Record<string, unknown> | undefined
     ): Promise<Partial<M>> {
         const tenant = table ? tenantOf(table.descriptor) : undefined;
@@ -1256,6 +1413,36 @@ export class PostgresBackendDriver implements DataDriver {
     }
 
     /**
+     * The stored row an update addresses, read as this caller reads it, once
+     * their precondition has judged it. A 404 when it is not there.
+     *
+     * `trashed`: read it in the trash too. A change of a link established first
+     * whether this caller reaches the row, and a restore is an edit of a row in
+     * the trash.
+     */
+    private async readForUpdate<M extends Record<string, unknown>>(
+        id: string | number,
+        { path, values, precondition }: Pick<SaveProps<M>, "path" | "values" | "precondition">,
+        knownStored?: Record<string, unknown>,
+        trashed = false
+    ): Promise<Record<string, unknown>> {
+        const runtime = this.tableAt(path);
+        const withDeleted = trashed || (runtime && isSoftDeleteRestore(runtime.descriptor, values as Record<string, unknown>))
+            ? true : undefined;
+        if (precondition?.lock) await this.dataService.getPersistService().lockRow(path, id);
+        const storedPath = this.storedRowPath(path);
+        const stored = knownStored && !precondition
+            ? knownStored
+            : await this.dataService.getFetchService().fetchOneForRest(storedPath, id, undefined, undefined, { withDeleted });
+        if (precondition) {
+            const addressed = await this.rowAnUpdateAddresses(path, storedPath, id, stored, undefined, withDeleted);
+            await precondition.check(await this.asRestServes(addressed, path));
+        }
+        if (!stored) throw ApiError.notFound(`No row "${id}" in "${path}" to update.`);
+        return stored;
+    }
+
+    /**
      * The row an update addresses, as this caller reads it there: what a
      * caller's precondition (the REST routes' 404 and `If-Match`) judges.
      *
@@ -1281,7 +1468,7 @@ export class PostgresBackendDriver implements DataDriver {
         if (member || !stored) return member;
         const segments = splitPathSegments(path);
         const parent = await fetchService.fetchOneForRest(
-            segments.slice(0, -2).join("/"), segments[segments.length - 2]
+            joinDataPath(segments.slice(0, -2)), segments[segments.length - 2]
         );
         return parent ? stored : null;
     }
@@ -1382,7 +1569,7 @@ export class PostgresBackendDriver implements DataDriver {
     private stampWrite<M extends Record<string, unknown>>(
         runtime: RuntimeTable | undefined,
         values: Partial<M>,
-        status: EntityStatus,
+        status: RowStatus,
         path: string
     ): Partial<M> {
         const table = runtime?.descriptor;
@@ -1424,7 +1611,7 @@ export class PostgresBackendDriver implements DataDriver {
         storedRow: Record<string, unknown>,
         path: string,
         hooks: TableHookSet,
-        context: CorabaseCallContext
+        context: TableHookContext
     ): Promise<Record<string, unknown>> {
         if (!storedRow || !hasAfterRead(hooks)) return storedRow;
         // A tier that returns nothing leaves the row: here it decided what the
@@ -1441,7 +1628,8 @@ export class PostgresBackendDriver implements DataDriver {
         const table = this.tableAt(path);
         const masked = table ? maskedColumns(table.descriptor, currentFieldViewer()) : [];
         if (masked.length === 0) return row;
-        const names = new Set(masked.flatMap(column => [column.key, column.column]));
+        // By its SQL name too, unless that is the key of another column.
+        const names = new Set(masked.flatMap(({ key, column }) => table && columnByKey(table.descriptor, column) ? [key] : [key, column]));
         return Object.fromEntries(Object.entries(row).filter(([name]) => !names.has(name)));
     }
 
@@ -1499,7 +1687,56 @@ export class PostgresBackendDriver implements DataDriver {
         // the request's transaction. See `write-depth.ts`.
         const status = saveStatusOf(props);
         const written = { ...props, status, values: this.normalizeWrite(this.tableAt(props.path), props.values, status) };
-        return inWriteFrame(props.path, "save", frame => this.saveInFrame(written, frame, undefined, rule));
+        const hop = this.manyToManyHop(props.path);
+        return this.undoneWhole(`save "${props.path}"`, driver => hop
+            ? driver.saveThroughLink(written, hop, rule)
+            : inWriteFrame(props.path, "save", frame => driver.saveInFrame(written, frame, undefined, rule)));
+    }
+
+    /** The last hop of a path that ends in a many-to-many relation. */
+    private manyToManyHop(path: string): NestedPathHop | undefined {
+        const hop = isNestedPath(path) ? resolveNestedPath(path, this.registry) : undefined;
+        return hop?.relation.kind === "manyToMany" ? hop : undefined;
+    }
+
+    /**
+     * A save at `posts/1/tags` or `posts/1/tags/5`: of the tag, of the post, or
+     * of both, each with its own hooks, stamps, history, webhooks and realtime
+     * events. The post is saved when the tag joins it, as
+     * `PATCH posts/1 {tags: […]}` saves it; the tag when it is created or the
+     * body sets a column of it.
+     */
+    private async saveThroughLink<M extends Record<string, unknown>>(
+        props: SaveProps<M>,
+        hop: NestedPathHop,
+        rule: ConflictRule | undefined
+    ): Promise<Record<string, unknown> | undefined> {
+        const { path, id, values, status } = props;
+        const persist = this.dataService.getPersistService();
+        const startedFrom = currentWriteFrame();
+        const join = (key: string | number) => inWriteFrame(hop.parent.slug, "save", frame => {
+            const address = this.canonicalAddress(hop.target, key);
+            return this.saveLinkInFrame(path, hop, frame, {
+                edit: links => [...links.filter(link => link.address !== address), this.linkTo(hop.target, address)],
+                write: () => persist.linkRow(hop, key)
+            });
+        }, startedFrom);
+
+        const updates = status === "existing" && isPresentKey(id);
+        const linked = updates && await persist.isLinked(hop, id);
+        if (updates && !linked && Object.values(values).every(value => value === undefined)) {
+            const stored = await this.readForUpdate(id, props);
+            await persist.assertLinkable(hop);
+            await join(id);
+            // Again, for what a trigger on the junction changed.
+            const row = await this.dataService.fetchOneForRest(hop.target.slug, id, undefined, undefined, { withDeleted: true });
+            return this.viewOfSavedRow(row ?? stored, path, this.hooksAt(path), this.buildCallContext());
+        }
+        const link = async (key: string | number) => {
+            if (linked || (props.upsert && await persist.isLinked(hop, key))) return;
+            await join(key);
+        };
+        return inWriteFrame(path, "save", frame => this.saveInFrame(props, frame, undefined, rule, undefined, link));
     }
 
     /**
@@ -1540,7 +1777,7 @@ export class PostgresBackendDriver implements DataDriver {
                                                             status,
                                                             upsert,
                                                             onConflict,
-                                                            precondition,
+                                                            precondition: requested,
                                                             returning
                                                         }: SaveProps<M>, frame: WriteFrame,
                                                         /**
@@ -1549,9 +1786,19 @@ export class PostgresBackendDriver implements DataDriver {
                                                          */
                                                         knownStored?: Record<string, unknown>,
                                                         /** An upsert's conflict rule: see {@link saveRowUnlessKept}. */
-                                                        rule?: ConflictRule): Promise<Record<string, unknown> | undefined> {
+                                                        rule?: ConflictRule,
+                                                        /** Set when the save changes one of the row's links. */
+                                                        change?: LinkChange,
+                                                        /** See {@link PersistSaveOptions.link}. */
+                                                        link?: (id: string | number) => Promise<void>): Promise<Record<string, unknown> | undefined> {
 
+        // An update that names no row is not a create: a key left empty would
+        // otherwise insert a row under the next one.
+        if (status === "existing" && !isPresentKey(id)) {
+            throw ApiError.notFound(`No row ${JSON.stringify(id ?? "")} in "${path}" to update.`);
+        }
         const runtime = this.tableAt(path);
+        if (upsert === true) assertConflictTargetReadable(runtime, onConflict);
         const hooks = this.hooksAt(path);
         if (declaresAnyHook(hooks)) currentWriteScope()?.noteApplicationCode();
         // Before anything runs, hooks included: a write whose audit entry
@@ -1576,16 +1823,21 @@ export class PostgresBackendDriver implements DataDriver {
                 assertKeyUnchanged(runtime, this.registry, id, values as Record<string, unknown>, path);
             }
         };
+        const readsStoredRow = this.writeReadsStoredRow(runtime, path, hooks);
+        // Judged on a read of its own only where something asks for the row.
+        // Whether it is there, the UPDATE says as well.
+        const precondition = requested?.onlyPresence && !requested.lock && !readsStoredRow && !hasAfterRead(hooks)
+            ? undefined
+            : requested;
         // A caller's precondition is answered first, as the REST routes
         // answered their own read of the row before handing the body on: a
         // body that is wrong for a row that is not there is still a 404.
-        const preconditionFirst = precondition !== undefined && status === "existing" && Boolean(id);
+        const preconditionFirst = precondition !== undefined && status === "existing";
         if (!preconditionFirst) assertUpdateShape();
 
         const upserting = upsert === true && status !== "existing";
         // Read first only for what needs the stored row; otherwise the
         // INSERT's conflict branch below is the update, in one statement.
-        const readsStoredRow = this.writeReadsStoredRow(runtime, path, hooks);
         if (upserting && runtime && readsStoredRow) {
             let stored = await this.findUpsertTarget<M>(
                 path, runtime, values, id, onConflict
@@ -1612,11 +1864,23 @@ export class PostgresBackendDriver implements DataDriver {
                 // nested path reads the row from elsewhere.
                 const reusable = !hasBeforeQueryHook(hooks)
                     && !hasColumnAccessRules(runtime.descriptor) && !isNestedPath(path);
-                return this.saveInFrame<M>(
-                    { path, id: stored.id, values: stored.values, status: "existing" },
-                    frame,
-                    reusable ? stored.row : undefined
-                );
+                try {
+                    return await this.saveInFrame<M>(
+                        { path, id: stored.id, values: stored.values, status: "existing" },
+                        frame,
+                        reusable ? stored.row : undefined,
+                        undefined,
+                        undefined,
+                        link
+                    );
+                } catch (error) {
+                    // Trashed since it was read, it is refused as a row that
+                    // was in the trash already: this throws that refusal.
+                    if (error instanceof ApiError && error.statusCode === 404 && resolveSoftDelete(runtime)) {
+                        await this.findUpsertTarget<M>(path, runtime, values, id, onConflict);
+                    }
+                    throw error;
+                }
             }
         }
 
@@ -1634,7 +1898,7 @@ export class PostgresBackendDriver implements DataDriver {
         // declares one.
         const writtenTable = runtime?.descriptor;
         if ((status === "new" || status === "copy") && writtenTable) {
-            updatedValues = applyCreateDefaults(writtenTable, updatedValues as Record<string, unknown>) as Partial<M>;
+            updatedValues = fillCreateDefaults(writtenTable, updatedValues as Record<string, unknown>) as Partial<M>;
         }
 
         // Fetch previous values for callbacks AND history recording. Same walk
@@ -1646,8 +1910,8 @@ export class PostgresBackendDriver implements DataDriver {
         // Nothing here needs the stored row, so the UPDATE is the read: it
         // answers 404 for a row that is not there (or is not the caller's) as
         // this read would have — see `PersistSaveOptions.unreadRow`.
-        const unreadRow = status === "existing" && Boolean(id) && !precondition && !readsStoredRow;
-        if (status === "existing" && id && !unreadRow) {
+        const unreadRow = status === "existing" && !precondition && !readsStoredRow;
+        if (status === "existing" && isPresentKey(id) && !unreadRow) {
             // An update addresses a row the caller can read, and a key that
             // reads as nothing is a 404 — answered *here*, before any hook runs
             // and before the write, as `delete` answers it. The read is the
@@ -1677,26 +1941,9 @@ export class PostgresBackendDriver implements DataDriver {
             // is locked, when it asks for that — so the routes no longer read
             // the row in a transaction of their own first.
             try {
-                const withDeleted = runtime && isSoftDeleteRestore(
-                    runtime.descriptor,
-                    values as Record<string, unknown>
-                ) ? true : undefined;
-                if (precondition?.lock) await this.dataService.getPersistService().lockRow(path, id);
-                const storedPath = this.storedRowPath(path);
-                const existing = knownStored && !precondition
-                    ? knownStored
-                    : await this.dataService.getFetchService().fetchOneForRest(
-                        storedPath, id, undefined, undefined, { withDeleted }
-                    );
-                if (precondition) {
-                    const addressed = await this.rowAnUpdateAddresses(
-                        path, storedPath, id, existing, undefined, withDeleted
-                    );
-                    await precondition.check(await this.asRestServes(addressed, path));
-                }
-                if (!existing) {
-                    throw ApiError.notFound(`No row "${id}" in "${path}" to update.`);
-                }
+                const existing = await this.readForUpdate(
+                    id, { path, values, precondition }, knownStored, change !== undefined
+                );
                 // Every column, the key among them — the same shape as the
                 // saved row history compares it with. Without the key on this
                 // side, every update listed it as changed.
@@ -1740,6 +1987,7 @@ export class PostgresBackendDriver implements DataDriver {
         } catch (callbackError) {
             throw toCallbackError(callbackError, "beforeSave", path);
         }
+        await startedWritesSettled();
         const afterHooks: Partial<M> = updatedValues;
         if (status === "existing" && isPresentKey(id)) {
             assertKeyUnchanged(runtime, this.registry, id, updatedValues as Record<string, unknown>, path);
@@ -1801,17 +2049,47 @@ export class PostgresBackendDriver implements DataDriver {
         // Set when the caller may add this row and not read it: what was stored
         // is then the server's alone, and the caller is answered its key.
         let unreadable = false;
+        // What the write turns out to be: an upsert whose INSERT meets a row
+        // put there since the read above updates it.
+        let outcome = status;
+        const tellsOutcome = Boolean(runtime?.descriptor.history)
+            || hasRowHook(hooks, "afterSave") || hasRowHook(hooks, "afterSaveError") || hasAfterCommit(hooks);
+        const onStoredRow = upserting && runtime && tellsOutcome ? async (storedId: () => Promise<string | undefined>) => {
+            const met = await this.findUpsertTarget<M>(path, runtime, updatedValues, id, onConflict);
+            const metId = met?.id ?? await storedId();
+            if (metId === undefined) return;
+            await this.dataService.getPersistService().lockRow(this.storedRowPath(path), metId);
+            const locked = met
+                ? await this.findUpsertTarget<M>(path, runtime, updatedValues, id, onConflict)
+                : await this.findUpsertTarget<M>(path, runtime, {}, metId, undefined);
+            if (!locked) return;
+            outcome = "existing";
+            previousValuesForHistory = locked.row as Partial<M>;
+        } : undefined;
+        const replaced: { row?: Record<string, unknown> | null } = {};
         try {
             const persistOptions = {
                 returning,
+                onReplaced: (status === "existing" || upserting) && this.realtimeService.narrowsListsOn(path)
+                    ? (row: Record<string, unknown> | null) => { replaced.row = row; }
+                    : undefined,
                 onUnreadable: () => { unreadable = true; },
                 upsert: upserting,
                 onConflict,
                 insertOnlyKeys,
                 unreadRow,
-                commitsTransaction: this.lastWriteCommits(runtime, hooks)
+                live: status === "existing" && !(runtime && isSoftDeleteRestore(runtime.descriptor, values as Record<string, unknown>)),
+                commitsTransaction: this.lastWriteCommits(runtime, hooks),
+                onStoredRow,
+                link
             };
-            const storedRow = upserting && rule
+            const storedRow = change && runtime && isPresentKey(id)
+                ? await this.saveLinkChange(runtime, id, updatedValues as Record<string, unknown>, change, {
+                    reads: readsStoredRow,
+                    previous: previousValuesForHistory as Record<string, unknown> | undefined,
+                    onUnread: persistOptions.onUnreadable
+                })
+                : upserting && rule
                 ? await this.dataService.saveUnlessKept<M>(path, updatedValues, writeId, undefined, { ...persistOptions, ...rule })
                 : await this.dataService.save<M>(path, updatedValues, writeId, undefined, persistOptions);
             // Left as it was by the conflict rule: nothing was written.
@@ -1850,16 +2128,48 @@ export class PostgresBackendDriver implements DataDriver {
             const runAfterCommit = deferAfterCommit(
                 afterCommitTask(hooks, {
                     path,
-                    operation: status === "existing" ? "update" : "create",
+                    operation: outcome === "existing" ? "update" : "create",
                     id: savedId,
                     values: savedValues as Record<string, unknown>,
-                    ...(status === "existing" && previousValuesForHistory !== undefined
+                    ...(outcome === "existing" && previousValuesForHistory !== undefined
                         ? { previousValues: previousValuesForHistory as Record<string, unknown> }
                         : {})
                 }, frame),
                 this._afterCommit,
-                "rollback" in this.db
+                this.onTransaction()
             );
+
+            // Before `afterSave`: what that hook writes to this same row is a
+            // later change, and its entry must follow this one. After it only
+            // where an entry commits on its own, and so would outlive a write
+            // the hook refuses.
+            //
+            // Awaited, inside the write's transaction, so the entry commits with
+            // its row. It used to be dispatched and dropped — the promise was
+            // not held, the service swallowed its own errors — which meant the
+            // audit trail of a collection that opted into one had silent,
+            // unbounded gaps. See `HistoryService.recordHistory` for the trade.
+            const recordEntry = async () => {
+                if (!runtime?.descriptor.history) return;
+                await this.historyService?.recordHistory({
+                    // The collection's slug, which is what the history route
+                    // reads — not the path the write came in on. Keyed by
+                    // `owners/1/docs`, a write made through a parent never
+                    // appeared in the row's own history.
+                    tableName: runtime.slug,
+                    id: savedId,
+                    action: outcome === "existing" ? "update" : "create",
+                    // The row the table holds, not the writer's view of it: a
+                    // column they are served masked was recorded as its mask,
+                    // and a revert wrote the mask over the value. The history
+                    // routes narrow an entry for whoever reads it.
+                    values: storedRowOf(savedValues as Record<string, unknown>),
+                    previousValues: storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined),
+                    updatedBy: this.user?.uid
+                });
+            };
+            const entryFirst = this.historyService?.commitsWithWrite === true;
+            if (entryFirst) await recordEntry();
 
             // `afterSave` runs INSIDE the write's transaction and is awaited, so a
             // throw here rolls the row back — the write and its consequences
@@ -1877,47 +2187,26 @@ export class PostgresBackendDriver implements DataDriver {
                     path,
                     id,
                     previousValues: previousValuesForHistory as Record<string, unknown> | undefined,
-                    status,
+                    status: outcome,
                     context: contextForCallback
                 });
             } catch (callbackError) {
                 throw toCallbackError(callbackError, "afterSave", path);
             }
-
-            // Awaited, inside the write's transaction, so the entry commits with
-            // its row. It used to be dispatched and dropped — the promise was
-            // not held, the service swallowed its own errors — which meant the
-            // audit trail of a collection that opted into one had silent,
-            // unbounded gaps. See `HistoryService.recordHistory` for the trade.
-            if (this.historyService && runtime?.descriptor.history) {
-                await this.historyService.recordHistory({
-                    // The collection's slug, which is what the history route
-                    // reads — not the path the write came in on. Keyed by
-                    // `owners/1/docs`, a write made through a parent never
-                    // appeared in the row's own history.
-                    tableName: runtime.slug,
-                    id: savedId,
-                    action: status === "existing" ? "update" : "create",
-                    // The row the table holds, not the writer's view of it: a
-                    // column they are served masked was recorded as its mask,
-                    // and a revert wrote the mask over the value. The history
-                    // routes narrow an entry for whoever reads it.
-                    values: storedRowOf(savedValues as Record<string, unknown>),
-                    previousValues: storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined),
-                    updatedBy: this.user?.uid
-                });
-            }
+            await startedWritesSettled();
+            if (!entryFirst) await recordEntry();
 
             // Notify real-time subscribers (deferred if inside a transaction)
             // Which list subscriptions this write can reach: the stored row
-            // after, and before it what the pre-write read found — nothing for
-            // a create, unknown for an upsert or an update that skipped the
-            // read. Raw stored values, never `savedRow` (an `afterRead` view)
+            // after, and before it the row the UPDATE replaced, read only while
+            // a list here is narrowed by it — nothing for a create, or for an
+            // upsert that made one. Raw stored values, never `savedRow` (an `afterRead` view)
             // nor the writer's masked or withheld columns: a list filtered on
             // one was judged by its mask, and kept a row that had changed.
             const image: RowChangeImage = {
-                before: upserting ? undefined
-                    : status === "existing" ? storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined) : null,
+                before: replaced.row !== undefined ? replaced.row && storedRowOf(replaced.row)
+                    : upserting ? undefined
+                        : status === "existing" ? storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined) : null,
                 // Unknown where the row could not be read: a trigger may have
                 // changed the columns a list filters on.
                 after: unreadable ? undefined : storedRowOf(storedRow as Record<string, unknown>)
@@ -1959,7 +2248,7 @@ export class PostgresBackendDriver implements DataDriver {
                 // owed with its own. `error` is what the hook exists to see;
                 // `id` is the caller's when there is one, and `previousValues`
                 // whatever the pre-write read managed to fetch.
-                const runHooks = (context: CorabaseCallContext) => afterSaveError(
+                const runHooks = (context: TableHookContext) => afterSaveError(
                     hooks,
                     updatedValues as Record<string, unknown>,
                     error,
@@ -1967,7 +2256,7 @@ export class PostgresBackendDriver implements DataDriver {
                         path,
                         id,
                         previousValues: previousValuesForHistory as Record<string, unknown> | undefined,
-                        status,
+                        status: outcome,
                         context
                     },
                     (tier, hookError) => logger.error(`[save] The ${tier} afterSaveError hook for "${path}" threw; answering with the save's own failure`, { error: hookError })
@@ -1986,58 +2275,93 @@ export class PostgresBackendDriver implements DataDriver {
         }
     }
 
+    /** Whether this driver's statements run on an open transaction, rather than on the pool. */
+    private onTransaction(): boolean {
+        // `rollback` is what a transaction handle has and the pool does not.
+        return boundIn.has(this) || "rollback" in this.db;
+    }
+
     /**
-     * Write many rows through the same pipeline as {@link save}.
+     * Run a write so that its failure undoes all of it, whoever catches it:
+     * the row, what its hooks wrote, its history, jobs, webhooks, realtime
+     * events and `afterCommit`.
      *
-     * The batch runs in one transaction of its own, so a failure part-way leaves
-     * nothing behind — the point of a batch is that a re-run starts from a known
-     * state. When this driver is already inside a transaction (the authenticated
-     * path, via `withTransaction`) the nested call becomes a savepoint, which is
-     * still atomic and still commits once.
-     *
-     * Rows are applied in order, so a batch that touches the same key twice ends
-     * with the last write winning, exactly as separate calls would.
+     * A write a caller started on its transaction needs nothing for that — the
+     * transaction rolls back whole. One a hook started gets a savepoint, since
+     * the hook may catch the failure; one on the pool gets a transaction.
      */
+    private undoneWhole<T>(name: string, write: (driver: PostgresBackendDriver) => Promise<T>): Promise<T> {
+        const startedByAHook = boundIn.get(this)?.write !== currentWriteFrame();
+        return this.onTransaction() && !startedByAHook ? write(this) : this.inBatchTransaction(name, write);
+    }
+
     /**
-     * Run a batch in one transaction of its own, on a driver bound to it, and
-     * tell realtime subscribers about its rows only once it has committed.
+     * Run a batch, or a write that has to be undone whole, in one transaction
+     * of its own, on a driver bound to it: a savepoint when this driver is on
+     * a transaction already. Its rows are announced only once the outermost
+     * transaction has committed.
      *
-     * Inside a request's transaction the events already wait for that one to
-     * commit, and the batch adds to its list. On the server's own driver they
-     * did not wait at all: each row was announced as it was written, before
-     * the COMMIT — a subscriber's refetch found nothing yet, and a batch that
-     * then rolled back had announced rows that never existed.
+     * On the server's own driver that transaction is a write's like any
+     * request's ({@link WriteTransactionScope}), on the owner's connection and
+     * as nobody in particular.
+     *
+     * `name` is what an error calls the write, `save "orders"`.
      */
-    private async inBatchTransaction<T>(run: (txDriver: PostgresBackendDriver) => Promise<T>): Promise<T> {
+    private async inBatchTransaction<T>(name: string, run: (txDriver: PostgresBackendDriver) => Promise<T>): Promise<T> {
+        if (this.onTransaction()) return inSavepointLevel(name, () => this.inSavepoint(run));
+
         const ownNotifications = !this._deferNotifications;
-        const pending: PostgresBackendDriver["_pendingNotifications"] = ownNotifications ? [] : this._pendingNotifications;
-        // The batch's `afterCommit` hooks, held until its transaction ends:
-        // a savepoint that rolls back (a hook caught the batch failing) takes
-        // its rows' hooks with it, and one that is released hands them to
-        // the transaction around it.
+        const pending: PendingNotifications = ownNotifications ? [] : this._pendingNotifications;
+        const scope = new WriteTransactionScope(this);
+        scope.setSettledContext(this.buildCallContext());
+        return announcingCommit(scope, ownNotifications ? pending : [], this.realtimeService, this.registry, committing =>
+            runInWriteScope(scope, () => inTransaction(this.db, async (tx) => {
+                const txDriver = this.bindToTransaction(tx);
+                txDriver._deferNotifications = true;
+                txDriver._pendingNotifications = pending;
+                scope.bind(tx, (sqlText, params) => txDriver.dataService.executeSql(sqlText, params));
+                const result = await workBeforeCommit(scope, () => run(txDriver));
+                committing();
+                return result;
+            })));
+    }
+
+    private async inSavepoint<T>(run: (txDriver: PostgresBackendDriver) => Promise<T>): Promise<T> {
+        const ownNotifications = !this._deferNotifications;
+        const pending: PendingNotifications = ownNotifications ? [] : this._pendingNotifications;
+        // The `afterCommit` hooks of its rows, held until the savepoint ends:
+        // one that rolls back (a hook caught the failure) takes them with it,
+        // and one that is released hands them to the transaction around it.
         const afterCommit = new AfterCommitQueue();
-        const result = await this.db.transaction(async (tx) => {
-            const txDriver = this.bindToTransaction(tx);
-            txDriver._deferNotifications = true;
-            txDriver._pendingNotifications = pending;
-            txDriver._afterCommit = afterCommit;
-            return run(txDriver);
-        });
-        const runNow = afterCommit.drain()
-            .map(task => deferAfterCommit(task, this._afterCommit, "rollback" in this.db))
-            .filter(task => task !== undefined);
-        if (ownNotifications) {
-            for (const notification of pending) {
+        // The lists shared with the transaction around it — realtime events,
+        // and the webhooks and job wake-ups on its write scope — go back to
+        // where they were when it rolls back, for the same reason: a caller
+        // that catches the failure still commits.
+        const announced = pending.length;
+        const dropCommitHooks = currentWriteScope()?.markCommitHooks();
+        let result: T;
+        try {
+            result = await this.db.transaction(async (tx) => {
+                const txDriver = this.bindToTransaction(tx);
+                txDriver._deferNotifications = true;
+                txDriver._pendingNotifications = pending;
+                txDriver._afterCommit = afterCommit;
                 try {
-                    await this.realtimeService.notifyUpdate(
-                        notification.path, notification.id, notification.row, notification.databaseId, true, "app", notification.image
-                    );
-                } catch (error) {
-                    logger.error("[DataDriver] Error flushing deferred notification", { error });
+                    return await run(txDriver);
+                } finally {
+                    await startedWritesSettled();
                 }
-            }
+            });
+        } catch (error) {
+            pending.length = Math.min(pending.length, announced);
+            dropCommitHooks?.();
+            throw error;
         }
-        // The batch was its own transaction, and it has committed.
+        const runNow = afterCommit.drain()
+            .map(task => deferAfterCommit(task, this._afterCommit, true))
+            .filter(task => task !== undefined);
+        if (ownNotifications) await announcingCommit(undefined, pending, this.realtimeService, this.registry, async () => undefined);
+        // Only on a transaction nobody published a scope for.
         if (runNow.length > 0) await runAfterCommitTasks(runNow, this.buildCallContext());
         return result;
     }
@@ -2059,6 +2383,7 @@ export class PostgresBackendDriver implements DataDriver {
         txDriver._deferNotifications = this._deferNotifications;
         txDriver._pendingNotifications = this._pendingNotifications;
         txDriver._afterCommit = this._afterCommit;
+        boundIn.set(txDriver, { write: currentWriteFrame() });
         return txDriver;
     }
 
@@ -2076,7 +2401,7 @@ export class PostgresBackendDriver implements DataDriver {
      * type promises both. This builds the context the REST path builds, bound to
      * the transaction the rows came from.
      */
-    callContextWithin(tx: DrizzleClient, user: User): CorabaseCallContext {
+    callContextWithin(tx: DrizzleClient, user: User): TableHookContext {
         const txDriver = new PostgresBackendDriver(
             tx, this.realtimeService, this.registry, user, this.poolManager, this.historyService
         );
@@ -2089,6 +2414,18 @@ export class PostgresBackendDriver implements DataDriver {
         return txDriver.buildCallContext();
     }
 
+    /**
+     * Write many rows through the same pipeline as {@link save}.
+     *
+     * The batch runs in one transaction of its own, so a failure part-way leaves
+     * nothing behind — the point of a batch is that a re-run starts from a known
+     * state. When this driver is already inside a transaction (the authenticated
+     * path, via `withTransaction`) the nested call becomes a savepoint, which is
+     * still atomic and still commits once.
+     *
+     * Rows are applied in order, so a batch that touches the same key twice ends
+     * with the last write winning, exactly as separate calls would.
+     */
     async saveMany<M extends Record<string, unknown>>({
                                                           path,
                                                           rows,
@@ -2114,6 +2451,7 @@ export class PostgresBackendDriver implements DataDriver {
                 "INVALID_CONFLICT_RULE"
             );
         }
+        if (upsert === true) assertConflictTargetReadable(this.tableAt(path), onConflict);
         // Which rows a `where` updates answers what it asks, so it may only ask
         // of what the caller may read, as a filtered update's may.
         const viewer = currentFieldViewer();
@@ -2126,9 +2464,9 @@ export class PostgresBackendDriver implements DataDriver {
         // Together first, in a transaction of its own; a batch the database
         // refuses is undone whole and replayed row by row below, which names
         // the row that fails.
-        const writeTogether = (unreadable: boolean) => this.inBatchTransaction(txDriver =>
+        const writeTogether = (unreadable: boolean) => this.inBatchTransaction(`saveMany "${path}"`, txDriver =>
             txDriver.saveRowsTogether<M>(path, rows, upsert === true, onConflict, rule, unreadable));
-        if (rows.length > 1 && this.writesRowsTogether(path)) {
+        if (rows.length > 1 && this.writesRowsTogether(path, upsert === true ? ["insert", "update"] : ["insert"])) {
             try {
                 const together = await writeTogether(false).catch((error: unknown) => {
                     // Refused by a policy, and the rows are not wanted back:
@@ -2138,13 +2476,14 @@ export class PostgresBackendDriver implements DataDriver {
                 });
                 if (together) return together;
             } catch (error) {
+                if (mayBeStored(error)) throw error;
                 logger.debug(`[saveMany] A batch write to "${path}" failed; saving its rows one by one to name the row`, {
                     detail: error instanceof Error ? error.message : String(error)
                 });
             }
         }
 
-        return this.inBatchTransaction(async (txDriver) => {
+        return this.inBatchTransaction(`saveMany "${path}"`, async (txDriver) => {
 
             const saved: Record<string, unknown>[] = [];
 
@@ -2192,12 +2531,14 @@ export class PostgresBackendDriver implements DataDriver {
      * Whether {@link saveMany} may write a collection's rows together
      * ({@link saveRowsTogether}): no `beforeSave`, `afterSave` or
      * `afterSaveError` hook, no history and no tenancy, at its own path. A
-     * hook runs once per row between that row's writes, and history and
-     * tenancy read per row, so those batches keep the row-by-row pipeline.
+     * hook runs once per row between that row's writes, history and tenancy
+     * read per row, and a rule may count them ({@link rulesMayCountRows}), so
+     * those batches keep the row-by-row pipeline.
      */
-    private writesRowsTogether(path: string): boolean {
+    private writesRowsTogether(path: string, operations: readonly SecurityOperation[]): boolean {
         const resolved = this.tableAt(path);
         if (!resolved || isNestedPath(path) || resolved.descriptor.history || tenantOf(resolved.descriptor)) return false;
+        if (rulesMayCountRows(resolved.descriptor.rls, operations)) return false;
         const hooks = this.hooksAt(path);
         return !hasBeforeSave(hooks) && !hasRowHook(hooks, "afterSave") && !hasRowHook(hooks, "afterSaveError")
             && !hasAfterCommit(hooks);
@@ -2233,7 +2574,7 @@ export class PostgresBackendDriver implements DataDriver {
         const softDeleteField = resolveSoftDelete(runtimeTable)?.field;
         const prepared = rows.map(sent => {
             const values = this.normalizeWrite(resolved, sent, "new");
-            const withDefaults = applyCreateDefaults(runtimeTable.descriptor, values as Record<string, unknown>) as Partial<M>;
+            const withDefaults = fillCreateDefaults(runtimeTable.descriptor, values as Record<string, unknown>) as Partial<M>;
             const stamped = this.stampWrite(resolved, withDefaults, "new", path) as Record<string, unknown>;
             const insertOnlyKeys = upsert
                 ? insertOnlyKeysOf(stamped, values, withDefaults as Record<string, unknown>, withDefaults as Record<string, unknown>, runtimeTable.descriptor)
@@ -2253,7 +2594,9 @@ export class PostgresBackendDriver implements DataDriver {
         if (!stored) return undefined;
         // The rows a conflict rule kept were not written, and are not answered.
         const written = stored.flatMap((row, i) => row ? [{ row, values: prepared[i].values }] : []);
-        return this.answerRowsWritten(written.map(entry => entry.row), written.map(entry => entry.values), resolved, path, hooks, unreadable);
+        // Of an upsert the statement does not say which rows were there.
+        const before = () => upsert ? undefined : null;
+        return this.answerRowsWritten(written.map(entry => entry.row), written.map(entry => entry.values), resolved, path, hooks, before, unreadable);
     }
 
     /**
@@ -2275,15 +2618,64 @@ export class PostgresBackendDriver implements DataDriver {
             const normalized = this.normalizeWrite(resolved, values, "existing");
             return { id, values: this.stampWrite(resolved, normalized, "existing", path) as Record<string, unknown> };
         });
-        const stored = await this.dataService.getPersistService().updateRows(path, prepared);
+        const replaced = this.replacedRows(resolved, path);
+        const stored = await this.dataService.getPersistService().updateRows(path, prepared, replaced);
         if (!stored) return undefined;
-        return this.answerRowsWritten(stored, prepared.map(row => row.values), resolved, path, this.hooksAt(path));
+        return this.answerRowsWritten(stored, prepared.map(row => row.values), resolved, path, this.hooksAt(path), address => replaced?.rows.get(address));
+    }
+
+    /**
+     * Whether deleting a row of `table` has the database delete or empty others
+     * of it: through a link to itself, or through tables whose rows go with it
+     * and which rows here point back at. Nobody is told of those unless changes
+     * are captured, so every list on the table then looks again.
+     */
+    private deleteChangesOtherRows(table: RuntimeTable | undefined): boolean {
+        return table !== undefined && !this.realtimeService.isCdcActive() && this.deleteReachesItsOwnTable(table);
+    }
+
+    /** {@link deleteChangesOtherRows}, whoever is told. */
+    private deleteReachesItsOwnTable(table: RuntimeTable): boolean {
+        const tables = this.registry.declaredTables();
+        // Grows as it is walked: every table that loses rows with this one.
+        const losing = new Set([table.slug]);
+        for (const slug of losing) {
+            for (const other of tables) {
+                for (const relation of other.relations.values()) {
+                    if (relation.kind !== "belongsTo" || relation.target !== slug || !relation.constraint
+                        || relation.onDelete === "restrict" || relation.onDelete === "no action") continue;
+                    if (other.slug === table.slug) return true;
+                    if (relation.onDelete === "cascade") losing.add(other.slug);
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Asks a write of many rows what it replaces, for the lists open here that
+     * a filter narrows, and keeps the answers by address. `undefined` with no
+     * such list, and the write then costs what it always did.
+     */
+    private replacedRows(table: RuntimeTable, path: string): (ReplacedRows & { rows: Map<string, Record<string, unknown>> }) | undefined {
+        const fields = this.realtimeService.listFilterFields(path);
+        if (!fields) return undefined;
+        const rows = new Map<string, Record<string, unknown>>();
+        return {
+            fields,
+            rows,
+            onReplaced: row => {
+                const stored = storedRowOf(row);
+                rows.set(deriveRowAddress(stored, table, this.registry), stored);
+            }
+        };
     }
 
     /**
      * Rows a batch wrote, answered as {@link save} answers one: each through
      * `afterRead`, and a realtime event per row, joining the transaction's
-     * only once every row is answered.
+     * only once every row is answered. `before` says what a row replaced: see
+     * the image in {@link saveInFrame}.
      */
     private async answerRowsWritten(
         stored: Record<string, unknown>[],
@@ -2291,6 +2683,7 @@ export class PostgresBackendDriver implements DataDriver {
         table: RuntimeTable,
         path: string,
         hooks: TableHookSet,
+        before: (address: string) => RowChangeImage["before"],
         unreadable = false
     ): Promise<Record<string, unknown>[]> {
         const context = this.buildCallContext();
@@ -2304,7 +2697,13 @@ export class PostgresBackendDriver implements DataDriver {
                 : await this.viewOfSavedRow(storedRow, path, hooks, context);
             const savedId = deriveRowAddress(storedRow, table, this.registry, primaryKeys);
             notifications.push(
-                { path, id: savedId, row: savedRow, databaseId: undefined },
+                {
+                    path,
+                    id: savedId,
+                    row: savedRow,
+                    databaseId: undefined,
+                    image: { before: before(savedId), after: unreadable ? undefined : storedRowOf(storedRow) }
+                },
                 ...this.childListNotifications(table, savedId, written[i])
             );
             saved.push(savedRow);
@@ -2312,8 +2711,8 @@ export class PostgresBackendDriver implements DataDriver {
         if (this._deferNotifications) {
             this._pendingNotifications.push(...notifications);
         } else {
-            for (const notification of notifications) {
-                await this.realtimeService.notifyUpdate(notification.path, notification.id, notification.row, notification.databaseId);
+            for (const { path: at, id, row, databaseId, image } of notifications) {
+                await this.realtimeService.notifyUpdate(at, id, row, databaseId, true, "app", image);
             }
         }
         return saved;
@@ -2343,18 +2742,22 @@ export class PostgresBackendDriver implements DataDriver {
         // Together first, as `saveMany` does: one statement per run of updates
         // that set the same columns. Refused or partly matched, the batch is
         // undone and replayed one by one below, which names the entry and why.
-        if (updates.length > 1 && this.writesRowsTogether(path)) {
+        if (updates.length > 1 && this.writesRowsTogether(path, ["update"])) {
             try {
-                const together = await this.inBatchTransaction(txDriver => txDriver.updateRowsTogether<M>(path, updates));
+                const together = await this.inBatchTransaction(`updateMany "${path}"`, txDriver => txDriver.updateRowsTogether<M>(path, updates));
                 if (together) return together;
             } catch (error) {
+                if (mayBeStored(error)) throw error;
                 logger.debug(`[updateMany] A batch update of "${path}" failed; updating its rows one by one to name the row`, {
                     detail: error instanceof Error ? error.message : String(error)
                 });
             }
         }
 
-        return this.inBatchTransaction(async (txDriver) => {
+        return this.inBatchTransaction(`updateMany "${path}"`, async (txDriver) => {
+            // In key order, whatever order the batch names them in: two batches
+            // of the same rows then wait for each other instead of deadlocking.
+            if (updates.length > 1) await txDriver.dataService.getPersistService().lockRows(path, updates.map(update => String(update.id)));
 
             const saved: Record<string, unknown>[] = [];
 
@@ -2394,12 +2797,11 @@ export class PostgresBackendDriver implements DataDriver {
      * Delete many rows in one transaction, running the full delete pipeline —
      * `beforeDelete`, the delete, `afterDelete` — for each.
      *
-     * Looping the single-row {@link delete} rather than emitting one
-     * `DELETE ... WHERE id = ANY($1)` is the deliberate choice: a single
-     * statement would be faster and would skip every callback, so a collection
-     * relying on `beforeDelete` to veto or on `afterDelete` to clean up
-     * dependents would behave differently depending on how many rows the caller
-     * happened to delete at once. Same pipeline, one transaction.
+     * Looping the single-row {@link delete}: one statement would skip every
+     * callback, so a collection relying on `beforeDelete` to veto or on
+     * `afterDelete` to clean up dependents would behave differently depending
+     * on how many rows the caller happened to delete at once. Where there is
+     * nothing to run per row ({@link deletesRowsTogether}), one statement it is.
      */
     async deleteMany<M extends Record<string, unknown>>({
         path,
@@ -2408,7 +2810,23 @@ export class PostgresBackendDriver implements DataDriver {
     }: DeleteManyProps<M>): Promise<void> {
         this.assertWritable(path);
         const commitsWithLastWrite = this._commitsWithLastWrite;
-        await this.inBatchTransaction(async (txDriver) => {
+        // Together first, as `updateMany` does. Refused, or short of a row, the
+        // batch is undone and replayed one by one, which names the entry and why.
+        if (ids.length > 1 && this.deletesRowsTogether(path, hard)) {
+            try {
+                if (await this.inBatchTransaction(`deleteMany "${path}"`, txDriver => txDriver.deleteRowsTogether(path, ids.map(String)))) return;
+            } catch (error) {
+                if (mayBeStored(error)) throw error;
+                logger.debug(`[deleteMany] A batch delete of "${path}" failed; deleting its rows one by one to name the row`, {
+                    detail: error instanceof Error ? error.message : String(error)
+                });
+            }
+        }
+
+        await this.inBatchTransaction(`deleteMany "${path}"`, async (txDriver) => {
+            // In key order, whatever order the batch names them in: two batches
+            // of the same rows then wait for each other instead of deadlocking.
+            if (ids.length > 1) await txDriver.dataService.getPersistService().lockRows(path, ids.map(String));
 
             for (let i = 0; i < ids.length; i++) {
                 const id = ids[i];
@@ -2433,18 +2851,47 @@ export class PostgresBackendDriver implements DataDriver {
     }
 
     /**
+     * Whether {@link deleteMany} may delete a collection's rows in one
+     * statement: no hook, no history, no trash to move them to, at its own
+     * path. Nor may the rows hang on each other: whether a parent goes before
+     * its child is then the batch's order, which one statement does not keep.
+     * Nor may a rule count them; what an `"external"` table's do is not known.
+     */
+    private deletesRowsTogether(path: string, hard: boolean | undefined): boolean {
+        const resolved = this.tableAt(path);
+        if (!resolved || isNestedPath(path) || resolved.descriptor.history || declaresAnyHook(this.hooksAt(path))) return false;
+        if (!hard && resolveSoftDelete(resolved)) return false;
+        if (resolved.descriptor.rls.posture === "external" || rulesMayCountRows(resolved.descriptor.rls, ["delete"])) return false;
+        return !this.deleteReachesItsOwnTable(resolved)
+            && ![...resolved.relations.values()].some(relation => relation.kind === "belongsTo" && relation.target === resolved.slug);
+    }
+
+    /** {@link deleteMany}'s rows deleted together (`PersistService.deleteRows`). Throws when one of them did not go. */
+    private async deleteRowsTogether(path: string, ids: string[]): Promise<boolean> {
+        const resolved = this.tableAt(path);
+        if (!resolved) return false;
+        const persist = this.dataService.getPersistService();
+        // In key order: see `deleteMany`.
+        await persist.lockRows(path, ids);
+        const replaced = this.replacedRows(resolved, path);
+        const deleted = await persist.deleteRows(path, ids, replaced);
+        if (!deleted) return false;
+        if (deleted.length !== ids.length) throw new Error(`${deleted.length} of ${ids.length} rows deleted`);
+        await this.announceDeleted(deleted, resolved, path, replaced?.rows);
+        return true;
+    }
+
+    /**
      * Update every row a filter matches. One statement (`PersistService.updateWhere`)
      * when nothing needs the rows one by one; otherwise the rows the caller
-     * reads through the filter, updated by {@link updateMany} through the full
-     * pipeline, in one transaction. A filter matching nothing answers `[]`.
+     * reads through the filter and may update, updated by {@link updateMany}
+     * through the full pipeline, in one transaction. A filter matching nothing
+     * answers `[]`.
      */
-    async updateWhere<M extends Record<string, unknown>>({
-        path,
-        filter,
-        logical,
-        values
-    }: UpdateWhereProps<M>): Promise<Record<string, unknown>[]> {
+    async updateWhere<M extends Record<string, unknown>>(props: UpdateWhereProps<M>): Promise<Record<string, unknown>[]> {
+        const { path, filter, logical, values } = props;
         this.assertWritable(path);
+        if (this.needsItsOwnTransaction(path)) return this.undoneWhole(`updateWhere "${path}"`, driver => driver.updateWhere(props));
         const resolved = this.assertFilteredWrite(this.tableAt(path), path, filter, logical);
         const written = foldLinkSpellings(values as Record<string, unknown>, resolved.descriptor);
         assertUpdateDoesNotSoftDelete(resolved, written, path);
@@ -2458,62 +2905,91 @@ export class PostgresBackendDriver implements DataDriver {
             );
         }
         const hooks = this.hooksAt(path);
-        if (!this.writeReadsStoredRow(resolved, path, hooks)) {
+        if (!this.writeReadsStoredRow(resolved, path, hooks) && !rulesMayCountRows(resolved.descriptor.rls, ["update"])) {
             const normalized = this.normalizeWrite(resolved, values, "existing");
             const stamped = this.stampWrite(resolved, normalized, "existing", path) as Record<string, unknown>;
+            const replaced = this.replacedRows(resolved, path);
             const stored = await this.dataService.getPersistService().updateWhere(path, filter, logical, stamped, {
-                commitsTransaction: this.lastWriteCommits(resolved, hooks)
+                commitsTransaction: this.lastWriteCommits(resolved, hooks),
+                replaced
             });
-            if (stored) return this.answerRowsWritten(stored, stored.map(() => stamped), resolved, path, hooks);
+            if (stored) {
+                return this.answerRowsWritten(stored, stored.map(() => stamped), resolved, path, hooks, address => replaced?.rows.get(address));
+            }
         }
-        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids) => ids.length === 0
-            ? []
-            : driver.updateMany<M>({ path, updates: ids.map(id => ({ id, values })) }));
+        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids, locked) => {
+            const updatable = locked ? ids.filter(id => locked.has(id)) : ids;
+            return updatable.length === 0
+                ? []
+                : driver.updateMany<M>({ path, updates: updatable.map(id => ({ id, values })) });
+        });
     }
 
     /**
      * Delete every row a filter matches, under the rules of {@link updateWhere}:
      * one `DELETE` when nothing needs the rows one by one, else
-     * {@link deleteMany} over the rows the caller reads through the filter.
-     * Answers how many rows went.
+     * {@link deleteMany} over the rows the caller reads through the filter and
+     * may delete. Answers how many rows went.
      */
-    async deleteWhere<M extends Record<string, unknown>>({
-        path,
-        filter,
-        logical,
-        hard
-    }: DeleteWhereProps<M>): Promise<number> {
+    async deleteWhere<M extends Record<string, unknown>>(props: DeleteWhereProps<M>): Promise<number> {
+        const { path, filter, logical, hard } = props;
         this.assertWritable(path);
+        if (this.needsItsOwnTransaction(path)) return this.undoneWhole(`deleteWhere "${path}"`, driver => driver.deleteWhere(props));
         const resolved = this.assertFilteredWrite(this.tableAt(path), path, filter, logical);
         const softDeleting = !hard && resolveSoftDelete(resolved) !== undefined;
-        if (!softDeleting && !resolved.descriptor.history && !declaresAnyHook(this.hooksAt(path))) {
+        if (!softDeleting && !resolved.descriptor.history && !declaresAnyHook(this.hooksAt(path)) && !rulesMayCountRows(resolved.descriptor.rls, ["delete"])) {
+            const replaced = this.deleteChangesOtherRows(resolved) ? undefined : this.replacedRows(resolved, path);
             const deleted = await this.dataService.getPersistService().deleteWhere(path, filter, logical, {
-                commitsTransaction: this.lastWriteCommits(resolved)
+                commitsTransaction: this.lastWriteCommits(resolved),
+                replaced
             });
-            const notifications = deleted.map(row => ({
-                path,
-                id: deriveRowAddress(row, resolved, this.registry),
-                row: null,
-                databaseId: undefined
-            }));
-            if (this._deferNotifications) {
-                this._pendingNotifications.push(...notifications);
-            } else {
-                for (const notification of notifications) {
-                    await this.realtimeService.notifyUpdate(notification.path, notification.id, null, notification.databaseId);
-                }
-            }
+            await this.announceDeleted(deleted, resolved, path, replaced?.rows);
             return deleted.length;
         }
-        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids, locked) => {
-            const held = ids.filter(id => locked.has(id));
+        return this.onLockedMatches(resolved, path, filter, logical, async (driver, matched, locked) => {
+            if (matched.length === 0) return 0;
+            // A move to the trash is an UPDATE of the row.
+            const writable = softDeleting ? locked : await driver.dataService.getPersistService().deletableRows(path, matched);
+            const ids = writable ? matched.filter(id => writable.has(id)) : matched;
+            const held = ids.filter(id => locked?.has(id));
             if (held.length > 0) await driver.deleteMany<M>({ path, ids: held, hard });
             let deleted = held.length;
             for (const id of ids) {
-                if (!locked.has(id) && await driver.deleteWhileMatching(path, id, { filter, logical }, hard)) deleted += 1;
+                if (!locked?.has(id) && await driver.deleteWhileMatching(path, id, { filter, logical }, hard)) deleted += 1;
             }
             return deleted;
+        }, hard && filterNamesTrash(resolved, filter, logical));
+    }
+
+    /** A realtime event per row one statement deleted; `was`: what each held, by its address. */
+    private async announceDeleted(
+        deleted: Record<string, unknown>[],
+        table: RuntimeTable,
+        path: string,
+        was: ReadonlyMap<string, Record<string, unknown>> | undefined
+    ): Promise<void> {
+        const notifications = deleted.map(row => {
+            const id = deriveRowAddress(row, table, this.registry);
+            return { path, id, row: null, databaseId: undefined, image: { before: was?.get(id), after: null } };
         });
+        if (this._deferNotifications) {
+            this._pendingNotifications.push(...notifications);
+            return;
+        }
+        for (const { id, image } of notifications) {
+            await this.realtimeService.notifyUpdate(path, id, null, undefined, true, "app", image);
+        }
+    }
+
+    /**
+     * Whether a filtered write has to be given a transaction or a savepoint
+     * before it starts: a hook started it, or it runs hooks on the pool. One
+     * statement on the pool, with nothing to run around it, is its own.
+     */
+    private needsItsOwnTransaction(path: string): boolean {
+        return this.onTransaction()
+            ? boundIn.get(this)?.write !== currentWriteFrame()
+            : declaresAnyHook(this.hooksAt(path));
     }
 
     /**
@@ -2524,7 +3000,7 @@ export class PostgresBackendDriver implements DataDriver {
      */
     private async deleteWhileMatching(path: string, id: string, matching: RowFilter, hard: boolean | undefined): Promise<boolean> {
         try {
-            await this.inBatchTransaction(driver => inWriteFrame(path, "delete", frame =>
+            await this.inBatchTransaction(`delete "${path}"`, driver => inWriteFrame(path, "delete", frame =>
                 driver.deleteInFrame({ row: { id, path }, hard }, frame, matching)));
             return true;
         } catch (error) {
@@ -2583,43 +3059,50 @@ export class PostgresBackendDriver implements DataDriver {
      * read, locked, and read again — a row another write moved out of the
      * filter meanwhile is left alone, as `UPDATE … WHERE` would leave it.
      * Only rows matching both times are written; one that came to match in
-     * between was never locked. `write` is told which rows are locked: one the
-     * caller may read but not update is not, and while its update is refused,
-     * its delete may be allowed.
+     * between was never locked.
+     *
+     * `write` leaves out the rows the caller's policies do not let them write,
+     * as the one statement would. For an update those are the rows not in
+     * `locked`; a delete may be allowed all the same. `locked` is `undefined`
+     * for a role that may not lock at all, whose write says why it is refused.
      */
     private async onLockedMatches<T>(
         table: RuntimeTable,
         path: string,
         filter: FilterValues<string> | undefined,
         logical: LogicalCondition | undefined,
-        write: (driver: PostgresBackendDriver, ids: string[], locked: ReadonlySet<string>) => Promise<T>
+        write: (driver: PostgresBackendDriver, ids: string[], locked: ReadonlySet<string> | undefined) => Promise<T>,
+        withDeleted?: boolean
     ): Promise<T> {
         const run = async (driver: PostgresBackendDriver): Promise<T> => {
-            const matched = await driver.addressesMatching(table, path, filter, logical);
+            const matched = await driver.addressesMatching(table, path, filter, logical, withDeleted);
             if (matched.length === 0) return write(driver, [], new Set());
             const locked = await driver.dataService.getPersistService().lockRows(path, matched);
-            const still = new Set(await driver.addressesMatching(table, path, filter, logical));
+            const still = new Set(await driver.addressesMatching(table, path, filter, logical, withDeleted));
             return write(driver, matched.filter(id => still.has(id)), locked);
         };
         // A caller's write is already in its transaction.
-        return "rollback" in this.db ? run(this) : this.inBatchTransaction(run);
+        return this.undoneWhole(`write by a filter "${path}"`, run);
     }
 
     /**
      * The addresses of the rows a filter matches, read as this caller reads
      * them — their policies, their `beforeQuery`, the trash hidden — for a
-     * filtered write that runs row by row.
+     * filtered write that runs row by row. `withDeleted`: a purge whose filter
+     * asks for the trash.
      */
     private async addressesMatching(
         table: RuntimeTable,
         path: string,
         filter: FilterValues<string> | undefined,
-        logical: LogicalCondition | undefined
+        logical: LogicalCondition | undefined,
+        withDeleted?: boolean
     ): Promise<string[]> {
         const primaryKeys = getPrimaryKeys(table, this.registry);
         const rows = await this.dataService.getFetchService().fetchCollectionForRest(path, {
             filter,
             logical,
+            withDeleted,
             fields: primaryKeys.map(key => key.fieldName)
         });
         return rows.map(row => deriveRowAddress(row, table, this.registry, primaryKeys));
@@ -2645,7 +3128,7 @@ export class PostgresBackendDriver implements DataDriver {
         operations,
         returning
     }: BatchWriteProps<M>): Promise<(Record<string, unknown> | null)[]> {
-        return this.inBatchTransaction(async (txDriver) => {
+        return this.inBatchTransaction("a batch of writes", async (txDriver) => {
 
             const results: (Record<string, unknown> | null)[] = [];
             /** What each named operation wrote, for the `$ref`s after it. */
@@ -2744,9 +3227,140 @@ export class PostgresBackendDriver implements DataDriver {
     }
 
     async delete<M extends Record<string, unknown>>(props: DeleteProps<M>): Promise<void> {
-        this.assertWritable(props.row.path);
-        // A frame per write, as `save` has: see `write-depth.ts`.
-        return inWriteFrame(props.row.path, "delete", frame => this.deleteInFrame(props, frame));
+        const { path } = props.row;
+        this.assertWritable(path);
+        // Through a many-to-many path the row is shared with other parents,
+        // and what goes is this parent's link to it: an edit of the parent.
+        const hop = isNestedPath(path) ? resolveNestedPath(path, this.registry) : undefined;
+        return this.undoneWhole(`delete "${path}"`, driver => hop && isJunctionBackedRelation(hop.relation)
+            ? inWriteFrame(hop.parent.slug, "save", frame => driver.unlinkInFrame(props, hop, frame))
+            // A frame per write, as `save` has: see `write-depth.ts`.
+            : inWriteFrame(path, "delete", frame => driver.deleteInFrame(props, frame)));
+    }
+
+    /**
+     * `DELETE posts/1/tags/5`: post 1 saved without tag 5, as
+     * `PATCH posts/1 {tags: […]}` saves it. The post's hooks, update stamps,
+     * history, webhooks and realtime events run; the tag stays, so nothing of
+     * the tag's does: an `afterDelete` that removes files or child rows would
+     * destroy what the other posts still use.
+     *
+     * One junction row is deleted, rather than the set written again: a link
+     * another caller adds meanwhile is not in the list read here.
+     */
+    private async unlinkInFrame<M extends Record<string, unknown>>(
+        { row, hard, precondition }: DeleteProps<M>,
+        hop: NestedPathHop,
+        frame: WriteFrame
+    ): Promise<void> {
+        const { path } = row;
+        const withDeleted = hard === true;
+        if (precondition?.lock) await this.dataService.getPersistService().lockRow(path, row.id);
+        // The row at the address, as `deleteInFrame` reads it: the 404, and
+        // what a caller's precondition judges.
+        const linked = await this.dataService.fetchOneForRest<M>(
+            path, row.id, undefined, undefined, { withDeleted: withDeleted ? true : undefined }
+        );
+        if (precondition) await precondition.check(await this.asRestServes(linked, path));
+        if (!linked) throw ApiError.notFound(`No row "${row.id}" in "${path}" to delete.`);
+
+        const remove = () => this.dataService.delete(path, row.id, undefined, { hard });
+        // A `via` has no link of its own to remove; the persistence layer says so.
+        if (hop.relation.kind !== "manyToMany") return remove();
+
+        const removed = this.canonicalAddress(hop.target, row.id);
+        await this.saveLinkInFrame(path, hop, frame, {
+            edit: links => links.filter(link => link.address !== removed),
+            write: remove
+        }, withDeleted);
+    }
+
+    /**
+     * Save the parent a many-to-many path names with one of its links added,
+     * removed or edited. `edit` answers the links it leaves, for the parent's
+     * hooks; `write` writes the one junction row.
+     */
+    private async saveLinkInFrame(
+        path: string,
+        hop: NestedPathHop,
+        frame: WriteFrame,
+        change: { edit: (links: LinkedKey[]) => LinkedKey[]; write: () => Promise<void> },
+        withDeleted = false
+    ): Promise<void> {
+        const hooks = this.hooksAt(hop.parent.slug);
+        const links = hasBeforeSave(hooks) || hasRowHook(hooks, "afterSaveError")
+            ? change.edit(await this.linkedKeys(path, hop.target, withDeleted)).map(link => link.key)
+            : [];
+        await this.saveInFrame(
+            { path: hop.parent.slug, id: hop.parentId, values: { [hop.relationKey]: links }, status: "existing" },
+            frame,
+            undefined,
+            undefined,
+            { relation: hop.relationKey, links: JSON.stringify(links), write: change.write }
+        );
+    }
+
+    /**
+     * The rows this caller sees linked at a many-to-many path. On the trusted
+     * plane for its fields: the hooks are the server's, and a caller may link
+     * through a relation they may not read.
+     */
+    private async linkedKeys(path: string, target: RuntimeTable, withDeleted: boolean): Promise<LinkedKey[]> {
+        const primaryKeys = getPrimaryKeys(target, this.registry);
+        const rows = await withFieldViewer(undefined, () => this.dataService.getFetchService().fetchCollectionForRest(path, {
+            withDeleted: withDeleted ? true : undefined,
+            fields: primaryKeys.map(key => key.fieldName)
+        }));
+        return rows.map(row => this.linkTo(target, deriveRowAddress(row, target, this.registry, primaryKeys), row));
+    }
+
+    private linkTo(target: RuntimeTable, address: string, row?: Record<string, unknown>): LinkedKey {
+        const primaryKeys = getPrimaryKeys(target, this.registry);
+        return {
+            address,
+            key: primaryKeys.length === 1 ? (row ?? parseIdValues(address, primaryKeys))[primaryKeys[0].fieldName] : address
+        };
+    }
+
+    /**
+     * Write what a save that is a {@link LinkChange} changes, and answer the
+     * parent's row: the columns its hooks and stamps set, then the link. A
+     * hook that chose other links has its choice written, as in any save.
+     */
+    private async saveLinkChange(
+        parent: RuntimeTable,
+        id: string | number,
+        values: Record<string, unknown>,
+        change: LinkChange,
+        row: { reads: boolean; previous: Record<string, unknown> | undefined; onUnread: () => void }
+    ): Promise<Record<string, unknown>> {
+        const { [change.relation]: links, ...columns } = values;
+        let stored = row.previous;
+        const relinked = JSON.stringify(links) !== change.links;
+        // A parent in the trash takes no edits, and its links still change.
+        // One that goes there after this look is the 404 of any update.
+        const edited = Object.values(columns).some(value => value !== undefined)
+            && (!resolveSoftDelete(parent) || Boolean(await this.dataService.fetchOneForRest(parent.slug, id)));
+        if (relinked || edited) {
+            stored = await this.dataService.save(parent.slug, {
+                ...(edited ? columns : {}),
+                ...(relinked ? { [change.relation]: links } : {})
+            }, id, undefined, { live: edited });
+        }
+        if (!relinked) {
+            await change.write();
+        }
+        if (row.reads) {
+            // Read again: a trigger on the junction may have changed it. An
+            // unlink may also be what let this caller read it (someone leaving
+            // a team), and then the row is as it was read before.
+            const after = await this.dataService.getFetchService().fetchOneForRest(
+                parent.slug, id, undefined, undefined, { withDeleted: true }
+            );
+            if (after ?? stored) return after ?? stored!;
+        }
+        row.onUnread();
+        return stored ?? parseIdValues(id, keysOfTable(parent, this.registry));
     }
 
     private async deleteInFrame<M extends Record<string, unknown>>({
@@ -2763,12 +3377,8 @@ export class PostgresBackendDriver implements DataDriver {
         const hooks = this.hooksAt(targetPath);
         if (declaresAnyHook(hooks)) currentWriteScope()?.noteApplicationCode();
 
-        // Through a many-to-many path the target row is not what is deleted —
-        // see `unlinking` below — and an unlink is no entry in its history.
-        const hop = isNestedPath(targetPath) ? resolveNestedPath(targetPath, this.registry) : undefined;
-        const unlinking = hop !== undefined && isJunctionBackedRelation(hop.relation);
         // Before anything runs, as `save` does.
-        if (runtime?.descriptor.history && !unlinking) this.historyService?.assertRecordable(runtime.slug);
+        if (runtime?.descriptor.history) this.historyService?.assertRecordable(runtime.slug);
 
         // The row being deleted is read here, from the database, by this
         // driver — which on a user request is bound to that user's
@@ -2800,16 +3410,25 @@ export class PostgresBackendDriver implements DataDriver {
         // row that is not there (or not the caller's) is its 404, answered as
         // the read would have answered it — see `explainZeroRowWrite` — and
         // the row's address comes back from the statement.
-        const softDeleting = !hard && !unlinking && resolveSoftDelete(runtime) !== undefined;
-        if (!precondition && !hop && !softDeleting && !runtime?.descriptor.history
+        const softDeleting = !hard && resolveSoftDelete(runtime) !== undefined;
+        const judged = precondition !== undefined && !(precondition.onlyPresence && !precondition.lock);
+        // Which lists open here the row was in, from the statement that
+        // removes it: see the image in `saveInFrame`.
+        const removed: { image?: RowChangeImage } = {};
+        const onReplaced = this.realtimeService.narrowsListsOn(targetPath) && (softDeleting || !this.deleteChangesOtherRows(runtime))
+            ? (row: Record<string, unknown> | null) => { removed.image = { before: row && storedRowOf(row), after: null }; }
+            : undefined;
+        if (!judged && !isNestedPath(targetPath) && !softDeleting && !runtime?.descriptor.history
             && !declaresAnyHook(hooks)) {
+            let deletedAddress = this.canonicalAddress(runtime, row.id);
             await this.dataService.delete(targetPath, row.id, undefined, {
-                commitsTransaction: this.lastWriteCommits(runtime)
+                commitsTransaction: this.lastWriteCommits(runtime),
+                onReplaced,
+                onDeleted: (key) => { if (runtime) deletedAddress = deriveRowAddress(key, runtime, this.registry) || deletedAddress; }
             });
-            const deletedAddress = this.canonicalAddress(runtime, row.id);
-            const notification = { path: targetPath, id: deletedAddress, row: null, databaseId: undefined };
+            const notification = { path: targetPath, id: deletedAddress, row: null, databaseId: undefined, image: removed.image };
             if (this._deferNotifications) this._pendingNotifications.push(notification);
-            else await this.realtimeService.notifyUpdate(notification.path, notification.id, null, notification.databaseId);
+            else await this.realtimeService.notifyUpdate(targetPath, deletedAddress, null, undefined, true, "app", removed.image);
             return;
         }
 
@@ -2861,6 +3480,7 @@ export class PostgresBackendDriver implements DataDriver {
         } catch (callbackError) {
             throw toCallbackError(callbackError, "beforeDelete", targetPath);
         }
+        await startedWritesSettled();
 
         // A soft delete is a delete as far as everything above this line is
         // concerned — `beforeDelete` can still veto it, `afterDelete` still
@@ -2868,39 +3488,53 @@ export class PostgresBackendDriver implements DataDriver {
         // changes is only how the table records it: a timestamp in the declared
         // field instead of a `DELETE`. `hard` opts back into the real thing and
         // needs no extra permission, because it is the same verb.
-        //
-        // Through a many-to-many path the target row is not what is deleted:
-        // it is shared, and the delete removes this parent's link to it (the
-        // persistence layer's rule for a junction). Its collection's soft
-        // delete says how *its* rows are removed, which this is not — stamped
-        // here, it trashed the tag for every post and re-asserted the link.
-        const softDelete = hard || unlinking
-            ? undefined
-            : resolveSoftDelete(runtime);
+        const softDelete = hard ? undefined : resolveSoftDelete(runtime);
         if (softDelete) {
-            await this.dataService.save(
+            const trashed = await this.dataService.save(
                 targetPath,
                 { [softDelete.field]: new Date() } as Partial<M>,
                 row.id,
-                undefined
+                undefined,
+                { live: true, onReplaced }
             );
+            // Still stored, and in the lists that show the trash.
+            if (removed.image) removed.image.after = storedRowOf(trashed);
         } else {
             await this.dataService.delete(
                 targetPath,
                 row.id,
                 undefined,
-                matching && { matching }
+                { matching, hard, onReplaced }
             );
         }
 
         // Queued as the row goes, like a save's: see the `afterCommit` note
-        // in `saveInFrame`. An unlink removes a link, not the target row, so
-        // it is no delete of that row to react to.
-        const runAfterCommit = unlinking ? undefined : deferAfterCommit(
+        // in `saveInFrame`.
+        const runAfterCommit = deferAfterCommit(
             afterCommitTask(hooks, { path: targetPath, operation: "delete", id: address, values: targetRow }, frame),
             this._afterCommit,
-            "rollback" in this.db
+            this.onTransaction()
         );
+
+        // Before `afterDelete`, which may create the row again — see the save's entry.
+        //
+        // Awaited, for the same reason the save's entry is: a delete is the one
+        // change whose history nothing else can reconstruct, because the row it
+        // describes is gone.
+        const recordEntry = async () => {
+            if (!runtime?.descriptor.history) return;
+            await this.historyService?.recordHistory({
+                // Keyed like the save's entry: the slug, whatever the path.
+                tableName: runtime.slug,
+                id: address,
+                action: "delete",
+                // The row the table held, not the writer's view: see the save's entry.
+                values: storedRowOf(stored),
+                updatedBy: this.user?.uid
+            });
+        };
+        const entryFirst = this.historyService?.commitsWithWrite === true;
+        if (entryFirst) await recordEntry();
 
         // Same contract as `afterSave`: inside the transaction, awaited, and a
         // throw undoes the delete rather than leaving the row gone and the
@@ -2912,23 +3546,8 @@ export class PostgresBackendDriver implements DataDriver {
         } catch (callbackError) {
             throw toCallbackError(callbackError, "afterDelete", targetPath);
         }
-
-        // Awaited, for the same reason the save's entry is: a delete is the one
-        // change whose history nothing else can reconstruct, because the row it
-        // describes is gone.
-        // An unlink changed a parent's set, not the target row, so it is not
-        // an entry in that row's history.
-        if (this.historyService && runtime?.descriptor.history && !unlinking) {
-            await this.historyService.recordHistory({
-                // Keyed like the save's entry: the slug, whatever the path.
-                tableName: runtime.slug,
-                id: address,
-                action: "delete",
-                // The row the table held, not the writer's view: see the save's entry.
-                values: storedRowOf(stored),
-                updatedBy: this.user?.uid
-            });
-        }
+        await startedWritesSettled();
+        if (!entryFirst) await recordEntry();
 
         // Notify real-time subscribers (deferred if inside a transaction)
         if (this._deferNotifications) {
@@ -2936,14 +3555,18 @@ export class PostgresBackendDriver implements DataDriver {
                 path: targetPath,
                 id: address,
                 row: null,
-                databaseId: undefined
+                databaseId: undefined,
+                image: removed.image
             });
         } else {
             await this.realtimeService.notifyUpdate(
                 targetPath,
                 address,
                 null,
-                undefined
+                undefined,
+                true,
+                "app",
+                removed.image
             );
         }
 
@@ -2977,7 +3600,7 @@ export class PostgresBackendDriver implements DataDriver {
         const written = Object.keys(values).filter((key) => table.relations.get(key)?.cardinality === "many");
         if (written.length === 0 || this.realtimeService.isCdcActive()) return [];
         return written.map((key) => ({
-            path: `${table.slug}/${id}/${key}`,
+            path: joinDataPath([table.slug, id, key]),
             id: "*",
             row: { _corabase_invalidated: true },
             databaseId: undefined
@@ -3005,29 +3628,39 @@ export class PostgresBackendDriver implements DataDriver {
         await this.realtimeService.notifyUpdate(path, "*", null);
     }
 
+    /** @deprecated Use {@link deleteWhere}, which runs the hooks, the soft delete and the history this skips. Will be removed in a future release. */
     async deleteAll(path: string): Promise<void> {
+        warnDeprecated(
+            "server-postgres.deleteAll",
+            "`deleteAll` is deprecated; use `deleteWhere` with a filter every row matches, as in `deleteWhere({ path, filter: { id: [\"is-not-null\", null] } })`. " +
+            "It runs the table's hooks and soft delete and records history, which `deleteAll` does not."
+        );
         this.assertWritable(path);
         await this.dataService.deleteAll(path);
-        // Notify real-time subscribers of bulk change
-        await this.realtimeService.notifyUpdate(path, "*", null);
+        // Notify real-time subscribers of bulk change (deferred if inside a transaction)
+        if (this._deferNotifications) this._pendingNotifications.push({ path, id: "*", row: null });
+        else await this.realtimeService.notifyUpdate(path, "*", null);
     }
 
     async updateRelationPivot({ path, targetId, pivot }: UpdateRelationPivotProps): Promise<void> {
         this.assertWritable(path);
-        await this.dataService.updateRelationPivot(path, targetId, pivot);
-        // The junction row itself is what changed. Under change capture the
-        // junction table's trigger reaches the subscribers of
-        // `<parent>/<id>/<relation>` — the same route a link or an unlink
-        // takes — and a notify here would only duplicate that frame. Without
-        // capture nothing else will: a live list of a post's tags never saw
-        // the edited link columns.
-        if (this.realtimeService.isCdcActive()) return;
-        const notification = { path, id: String(targetId), row: { _corabase_invalidated: true }, databaseId: undefined };
-        if (this._deferNotifications) {
-            this._pendingNotifications.push(notification);
-        } else {
-            await this.realtimeService.notifyUpdate(notification.path, notification.id, notification.row);
-        }
+        const hop = this.manyToManyHop(path);
+        // Refused there: only a many-to-many link has columns.
+        if (!hop) return this.dataService.updateRelationPivot(path, targetId, pivot);
+        // The link is the parent's, so this is a save of the parent, as
+        // `PATCH posts/1 {tags: [{ id: 5, _pivot: { … } }]}` is. Its events
+        // reach the live lists of `posts/1/tags` too (`childListNotifications`).
+        await this.undoneWhole(`save the link columns of "${path}"`, async driver => {
+            await driver.dataService.getPersistService().assertLinkEditable(path, targetId);
+            const address = this.canonicalAddress(hop.target, targetId);
+            const keys = parseIdValues(address, getPrimaryKeys(hop.target, this.registry));
+            await inWriteFrame(hop.parent.slug, "save", frame => driver.saveLinkInFrame(path, hop, frame, {
+                edit: links => links.map(link => link.address === address
+                    ? { address, key: { ...keys, [JUNCTION_PIVOT_KEY]: pivot } }
+                    : link),
+                write: () => driver.dataService.updateRelationPivot(path, targetId, pivot)
+            }));
+        });
     }
 
     async checkUniqueField(
@@ -3173,6 +3806,8 @@ export class PostgresBackendDriver implements DataDriver {
                 options.maxResultBytes
             );
         }
+        const scope = this._deferNotifications && currentWriteScope();
+        if (scope) scope.rawSqlRan = true;
         const rows = !options?.database && !options?.role
             ? await this.dataService.executeSql(sqlText, options?.params)
             : await this.executeSqlOn(await this.getTargetDb(options?.database), sqlText, options);
@@ -3183,37 +3818,43 @@ export class PostgresBackendDriver implements DataDriver {
      * Run a sequence of statements atomically on a single connection.
      * On `pg.Pool` checks out one `PoolClient` so `BEGIN`/`COMMIT`/`ROLLBACK`
      * all bind to the same session and never leak an idle transaction back
-     * into the pool; on single-client handles (PGlite) runs directly in order.
+     * into the pool; on any other handle (PGlite, a single client, a pool of
+     * the application's own copy of pg) runs in a drizzle transaction. A lost
+     * connection is reported for what it did to them, as a request's is.
      */
     async executeSqlTransaction(statements: readonly string[]): Promise<void> {
         if (statements.length === 0) return;
         const pool = "$client" in this.db ? this.db.$client : undefined;
         if (pool instanceof Pool) {
             const client = await pool.connect();
+            let committing = false;
+            // A client that could not even roll back is closed, not handed to the next request.
+            let broken = false;
             try {
                 await client.query("BEGIN");
                 for (const stmt of statements) {
                     await client.query(stmt);
                 }
+                committing = true;
                 await client.query("COMMIT");
             } catch (err) {
-                await client.query("ROLLBACK").catch(() => undefined);
-                throw err;
+                const loss = connectionLossOf(err);
+                if (committing && loss && loss !== "unsent") {
+                    broken = true;
+                    throw writeOutcomeUnknown(err);
+                }
+                await client.query("ROLLBACK").catch(() => { broken = true; });
+                throw loss ? writeNotServed(err) : err;
             } finally {
-                client.release();
+                client.release(broken || isWaiting(client));
             }
             return;
         }
-        await this.db.execute(drizzleSql.raw("BEGIN"));
-        try {
+        await this.db.transaction(async (tx) => {
             for (const stmt of statements) {
-                await this.db.execute(drizzleSql.raw(stmt));
+                await tx.execute(drizzleSql.raw(stmt));
             }
-            await this.db.execute(drizzleSql.raw("COMMIT"));
-        } catch (err) {
-            await this.db.execute(drizzleSql.raw("ROLLBACK")).catch(() => undefined);
-            throw err;
-        }
+        });
     }
 
     /**
@@ -3243,16 +3884,19 @@ export class PostgresBackendDriver implements DataDriver {
     }
 
     /**
-     * `SQLAdmin.probe`: `SELECT 1` on a connection opened for it, outside the
+     * `SQLAdmin.probe`: one trivial `SELECT` on a connection opened for it, outside the
      * pool, so a pool whose connections are all serving slow requests does not
      * read as a database that is down. Without a pg pool (PGlite) there is no
      * queue to bypass, and the query runs like any other.
+     *
+     * What it selects is whether a transaction opened now could write: a
+     * standby answers as readily as a primary, and refuses every write.
      */
-    async probe(timeoutMs: number): Promise<void> {
+    async probe(timeoutMs: number): Promise<{ readOnly: boolean }> {
         const pool = "$client" in this.db ? this.db.$client : undefined;
         if (!(pool instanceof Pool)) {
             await this.db.execute(drizzleSql.raw("SELECT 1"));
-            return;
+            return { readOnly: false };
         }
         const client = new Client({
             ...pool.options,
@@ -3266,7 +3910,10 @@ export class PostgresBackendDriver implements DataDriver {
         client.on("error", () => {});
         try {
             await client.connect();
-            await client.query("SELECT 1");
+            const { rows } = await client.query<{ read_only: boolean }>(
+                "SELECT current_setting('transaction_read_only') = 'on' AS read_only"
+            );
+            return { readOnly: rows[0]?.read_only === true };
         } finally {
             await client.end().catch(() => {});
         }
@@ -3328,7 +3975,7 @@ export class PostgresBackendDriver implements DataDriver {
                 batchRows: options?.batchSize
             });
         } catch (error: unknown) {
-            if (error instanceof DatabaseError || error instanceof RoleSwitchUnavailableError) {
+            if ((error instanceof DatabaseError && !isDatabaseUnreachable(error)) || error instanceof RoleSwitchUnavailableError) {
                 throw new ApiError(400, "SQL_ERROR", error.message);
             }
             throw error;
@@ -3804,6 +4451,28 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
      */
     admin: DatabaseAdmin;
 
+    /** Asked for by the next write transaction this driver opens. See {@link recordingOutcome}. */
+    private outcome?: (result: unknown) => OutcomeStatement[];
+
+    /** Whom the transactions this driver opens are for, where the server said so. */
+    private served?: ServedClient;
+
+    /** @internal The server, saying how to learn that the client of this driver's request has gone; without a `signal`, that it no longer matters. */
+    [LEAVES_WITH_CLIENT](signal?: () => AbortSignal): void {
+        this.served = signal && { signal, writing: false };
+    }
+
+    recordingOutcome(
+        keptBy: DataDriver,
+        record: (result: unknown) => OutcomeStatement[]
+    ): AuthenticatedPostgresBackendDriver | undefined {
+        if (keptBy !== this.delegate) return undefined;
+        const driver = new AuthenticatedPostgresBackendDriver(this.delegate, this.user);
+        driver.outcome = record;
+        driver.served = this.served;
+        return driver;
+    }
+
     get restFetchService(): RestFetchService {
         return {
             // The base driver's restFetchService already applies the afterRead
@@ -3862,7 +4531,10 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
      * level, so it costs nothing.
      */
     async readTogether<T>(work: (driver: DataDriver) => Promise<T>): Promise<T> {
-        return this.withTransaction((delegate) => work(delegate), {
+        return this.withTransaction((delegate) => {
+            delegate.dataService.readsOneSnapshot();
+            return work(delegate);
+        }, {
             accessMode: "read only",
             isolationLevel: "repeatable read"
         });
@@ -3877,22 +4549,43 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
     async sql(rawQuery: string, options?: CallerSqlOptions): Promise<Record<string, unknown>[]> {
         const query = inCurrentSchema(rawQuery, message => logger.warn(message));
         assertCallerSql(query);
+        const { registry } = this.delegate;
+        registry?.refuseOpenTables(table => names(maskSqlLiterals(query), table));
+        const { key, schema } = this.delegate.source;
+        // Asked again after the statement: the tables may have been read anew under it.
+        const declared = () => (registry?.declaredTables() ?? [])
+            .filter(({ descriptor }) => key === undefined || (descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === key)
+            .map(table => callerSqlTable(table, schema));
+        const rowsOf = options?.rowsOf;
+        const returned = () => rowsOf ? declared().find(({ name }) => name === `${rowsOf.schema}.${rowsOf.name}`) : undefined;
+        // Refused here when it is withheld, before a function writes anything.
+        const slug = returned()?.descriptor.slug;
+        if (slug !== undefined) registry?.requireTable(slug);
         return this.withTransaction(async delegate => {
             // A lone statement: a write sends its COMMIT in the same batch,
             // so it is one round trip, as the owner's `corabase.sql` is. What
             // follows only reads the catalogue for the field rules below.
+            const dropsTemporary = options?.write === true && dropTemporaryAtCommit();
             if (options?.write) commitWithNextStatement();
             const result = await delegate.dataService.executeSqlResult(query, options?.params);
+            if (options?.write && !dropsTemporary) await delegate.dataService.executeSql(DROP_TEMPORARY);
+            // Instants as `/api/data` returns them, not Postgres's text.
+            const rows = withInstantsAsRfc3339(result, rowsOfResult(result), options?.apiValues === true);
+            const viewer = { roles: this.user?.roles ?? [] };
+            if (rowsOf !== undefined) {
+                const table = returned();
+                return table ? withServedColumnsOnly(rows, table, viewer) : rows;
+            }
             // Per-field read rules are the driver's, not Postgres's: the
             // columns this caller may not read come out, as the API's do.
             return withoutUnreadableColumns(
-                // Instants as `/api/data` returns them, not Postgres's text.
-                withInstantsAsRfc3339(result, rowsOfResult(result)),
+                rows,
                 fieldsOfResult(result),
-                { roles: this.user?.roles ?? [] },
-                this.delegate.registry?.tables().map(table => table.descriptor) ?? [],
+                viewer,
+                declared(),
                 this.delegate.columnOrigins,
-                (text, params) => delegate.dataService.executeSql(text, params)
+                (text, params) => delegate.dataService.executeSql(text, params),
+                query
             );
         }, { accessMode: options?.write ? "read write" : "read only" });
     }
@@ -3972,7 +4665,12 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         // (`pipelined-transaction.ts`). Any other handle (PGlite, a caller's
         // own drizzle) opens it statement by statement.
         const pipelined = pipelineTarget(db);
-        const pendingNotifications: PostgresBackendDriver["_pendingNotifications"] = [];
+        const pendingNotifications: PendingNotifications = [];
+
+        const outcome = options?.accessMode === "read only" ? undefined : this.outcome;
+        if (outcome) this.outcome = undefined;
+        const record = outcome && ((result: T): PipelineStatement[] =>
+            outcome(result).map(({ sql, params }) => ({ text: sql, values: params })));
 
         // What a write's callbacks hand off — a job, a history entry, a
         // webhook — commits with the write or not at all, and is found through
@@ -3980,7 +4678,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         // a read has nothing to roll back, and inside one the scope is
         // cleared, so a read nested in a write's callback is not taken for it.
         // See `write-transaction-scope.ts`.
-        const writeScope = options?.accessMode === "read only" ? undefined : new WriteTransactionScope();
+        const writeScope = options?.accessMode === "read only" ? undefined : new WriteTransactionScope(this.delegate);
         // What a hook deferred to the end of this write (`afterSaveError`) is
         // handed: this caller, on this driver, where every call is a
         // transaction of its own — the write's is over by then.
@@ -4004,9 +4702,9 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         // exit from the pipeline needs it. `run` and not `enterWith`, so a
         // `dataAsAdmin` read nested inside a user request restores the user's
         // viewer when it returns.
-        const result = await withFieldViewer({ roles: this.user?.roles ?? [] }, async () =>
+        const transaction = (committing: () => void) => withFieldViewer({ roles: this.user?.roles ?? [] }, async () =>
             await runInWriteScope(writeScope, () => {
-                const inTransaction = async (tx: DrizzleClient): Promise<T> => {
+                const runWork = async (tx: DrizzleClient): Promise<T> => {
                 if (!this.user?.uid) {
                     logger.warn("[DataDriver] User ID (uid) is missing for authenticated delegate. Using 'anonymous'. User object", { detail: this.user });
                 }
@@ -4045,42 +4743,28 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 // written for, applied to the hook as well as to `afterRead`.
                 // Built at most once per request, and only for a collection
                 // that declares a hook.
-                let hookContext: CorabaseCallContext | undefined;
+                let hookContext: TableHookContext | undefined;
                 const txEntityService = new DataService(
                     tx, this.delegate.registry,
-                    () => {
+                    readingAs(authContextOf(this.user), () => {
                         // Asked for by a `beforeQuery` about to run: application code.
                         writeScope?.noteApplicationCode();
                         return (hookContext ??= this.delegate.callContextWithin(tx, this.user));
-                    }
+                    })
                 );
                 const txDelegate = new PostgresBackendDriver(tx, this.delegate.realtimeService, this.delegate.registry, this.user, this.delegate.poolManager, this.delegate.historyService);
 
                 txDelegate.dataService = txEntityService;
-                txDelegate._commitsWithLastWrite = options?.loneWrite === true;
+                txDelegate._commitsWithLastWrite = options?.loneWrite === true && !record;
                 txDelegate._deferNotifications = true;
                 txDelegate._pendingNotifications = pendingNotifications;
                 txDelegate.client = this.delegate.client;
+                boundIn.set(txDelegate, { write: currentWriteFrame() });
 
                 writeScope?.bind(tx, (sqlText, params) => txEntityService.executeSql(sqlText, params));
-                let out: T;
-                try {
-                    out = await operation(txDelegate);
-                } catch (error) {
-                    // Closed before the rethrow, so before the ROLLBACK is
-                    // queued: a statement accepted after it would run on this
-                    // connection in autocommit, and commit.
-                    writeScope?.close();
-                    throw error;
-                }
-                // Last, inside the transaction: whatever the callbacks started
-                // on it finishes before the commit rather than after it.
-                await writeScope?.settle();
-                // A failure a callback caught has still aborted the
-                // transaction, and its COMMIT would be a ROLLBACK that
-                // reports success. Refused here, so the caller is told.
-                await writeScope?.assertCommittable();
-                return out;
+                const result = await workBeforeCommit(writeScope, () => operation(txDelegate));
+                committing();
+                return result;
                 };
                 const auth = authContextOf(this.user);
                 // The transaction's own settings, without `loneWrite`; none at
@@ -4088,9 +4772,15 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 const config = options?.accessMode || options?.isolationLevel
                     ? { ...(options.accessMode ? { accessMode: options.accessMode } : {}), ...(options.isolationLevel ? { isolationLevel: options.isolationLevel } : {}) }
                     : undefined;
+                const noted = (error: unknown): never => {
+                    noteTransactionAccess(error, options?.accessMode ?? "read write");
+                    throw error;
+                };
                 if (pipelined) {
                     const opening = authContextStatement(auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole, transactionSettingsConfig(pooledSettings));
-                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [opening], config, inTransaction);
+                    // A path left as the application gave it, with the temporary tables last in it.
+                    const path = pooledSettings?.searchPath === false ? [{ text: VALUE_FORMATS_LOCAL }] : [];
+                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [...path, opening], config, runWork, record, this.served).catch(noted);
                 }
                 return db.transaction(async (tx) => {
                     const transactionSettings = transactionSettingsStatements(pooledSettings);
@@ -4098,40 +4788,15 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                         await tx.execute(drizzleSql.raw(transactionSettings.join("; ")));
                     }
                     await applyAuthContext(tx, auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole);
-                    return inTransaction(tx);
-                }, config);
-            }).finally(() => writeScope?.close())
-        ).catch(async (error: unknown) => {
-            writeScope?.discardCommitted();
-            await writeScope?.settled();
-            throw error;
-        });
-
-        writeScope?.committed();
-        await writeScope?.settled();
-
-        for (const notification of pendingNotifications) {
-            try {
-                await this.delegate.realtimeService.notifyUpdate(
-                    notification.path,
-                    notification.id,
-                    notification.row,
-                    notification.databaseId,
-                    true,
-                    "app",
-                    notification.image
-                );
-            } catch (e) {
-                logger.error("[DataDriver] Error flushing deferred notification", { error: e });
-            }
-        }
-
-        // Last: the tables' `afterCommit` hooks, in write order, as the
-        // caller on a fresh connection scope. Each is guarded, so none can
-        // turn this committed write into a failed answer.
-        await writeScope?.runCommitted();
-
-        return result;
+                    const result = await runWork(tx);
+                    if (record) {
+                        const statements = new DataService(tx, this.delegate.registry);
+                        await recordOutcome((text, values) => statements.executeSql(text, values && [...values]), record(result));
+                    }
+                    return result;
+                }, config).catch(noted);
+            }));
+        return announcingCommit(writeScope, pendingNotifications, this.delegate.realtimeService, this.delegate.registry, transaction);
     }
 
     async fetchCollection<M extends Record<string, unknown>>(props: FetchCollectionProps<M>): Promise<Record<string, unknown>[]> {
@@ -4219,6 +4884,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         return this.withTransaction((delegate) => delegate.delete(props), { loneWrite: true });
     }
 
+    /** @deprecated Use {@link deleteWhere}, which runs the hooks, the soft delete and the history this skips. Will be removed in a future release. */
     async deleteAll(path: string): Promise<void> {
         return this.withTransaction((delegate) => delegate.deleteAll(path));
     }

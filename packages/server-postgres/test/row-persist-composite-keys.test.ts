@@ -166,6 +166,8 @@ describe("PersistService – composite key delete bug", () => {
 
     beforeEach(() => {
         db = createMockDb();
+        // A DELETE answers with the key of the row it removed.
+        db.returning.mockResolvedValue([{ project_id: "proj1", user_id: "user1" }]);
         setupRegistryMocks();
         dataService = new DataService(db, collectionRegistry);
     });
@@ -273,10 +275,10 @@ describe("PersistService – composite key delete bug", () => {
     });
 
     it("delete should throw for malformed composite IDs", async () => {
-        // Only one part instead of two → parseIdValues should reject it
+        // One part instead of two names no row, and is not matched on that part alone.
         await expect(
             dataService.delete("project_users", "only-one-part")
-        ).rejects.toThrow("Composite ID parts mismatch");
+        ).rejects.toMatchObject({ statusCode: 404 });
     });
 });
 
@@ -371,7 +373,7 @@ describe("FetchService – cursor pagination combined with filters", () => {
         // Leave either as `>` and the "next" page walks back over rows the
         // caller has already seen.
         const { sql, params } = lastWhereCondition(db);
-        expect(sql).toBe('("name" < $1 or ("name" = $2 and "id" < $3))');
+        expect(sql).toBe('("name" <= $1 and ("name" < $2 or "id" < $3))');
         expect(params).toEqual(["Alpha", "Alpha", 20]);
 
         // The ORDER BY must agree with the comparison, and always end on the

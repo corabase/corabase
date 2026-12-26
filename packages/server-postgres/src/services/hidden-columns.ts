@@ -14,6 +14,9 @@ import { buildTableSearchColumnSpec, isSearchIndexColumn, type SearchColumnSpec 
  * only ever holds a search index (`isSearchIndexColumn` — an introspected
  * database can carry a `tsvector` this framework never created).
  *
+ * With them, a column the table does not declare and a relation joins on
+ * (`undeclaredColumnsOf`): the statement needs it, and no row serves it.
+ *
  * @module
  */
 
@@ -41,25 +44,26 @@ export function searchColumnNamesOf(table: TableDescriptor): string[] {
  */
 function excludedColumnNames(
     tableColumns: Record<string, { getSQLType?: () => string }> | undefined,
-    table: TableDescriptor | undefined
+    table: TableDescriptor | undefined,
+    undeclared: ReadonlyMap<string, string> | undefined
 ): string[] {
     if (!tableColumns || typeof tableColumns !== "object") return [];
     const byName = new Set(table ? searchColumnNamesOf(table) : []);
     return Object.keys(tableColumns).filter(
-        name => byName.has(name) || isSearchIndexColumn(tableColumns[name])
+        name => byName.has(name) || undeclared?.has(name) || isSearchIndexColumn(tableColumns[name])
     );
 }
 
 /**
- * A drizzle select projection over `tableColumns` with the search columns
- * dropped. `undefined` when nothing needs dropping, so the common case keeps a
+ * A drizzle select projection over `tableColumns` with those columns dropped. `undefined` when nothing needs dropping, so the common case keeps a
  * plain `select()`.
  */
 export function visibleColumnProjection<C extends { getSQLType?: () => string }>(
     tableColumns: Record<string, C> | undefined,
-    table?: TableDescriptor
+    table?: TableDescriptor,
+    undeclared?: ReadonlyMap<string, string>
 ): Record<string, C> | undefined {
-    const excluded = excludedColumnNames(tableColumns, table);
+    const excluded = excludedColumnNames(tableColumns, table, undeclared);
     if (!tableColumns || excluded.length === 0) return undefined;
     const projection: Record<string, C> = {};
     for (const [name, column] of Object.entries(tableColumns)) {
@@ -71,9 +75,10 @@ export function visibleColumnProjection<C extends { getSQLType?: () => string }>
 /** The same exclusion as a drizzle `db.query` `columns` denylist. */
 export function hiddenColumnsOption(
     tableColumns: Record<string, { getSQLType?: () => string }> | undefined,
-    table?: TableDescriptor
+    table?: TableDescriptor,
+    undeclared?: ReadonlyMap<string, string>
 ): Record<string, false> | undefined {
-    const excluded = excludedColumnNames(tableColumns, table);
+    const excluded = excludedColumnNames(tableColumns, table, undeclared);
     if (excluded.length === 0) return undefined;
     return Object.fromEntries(excluded.map(name => [name, false as const]));
 }

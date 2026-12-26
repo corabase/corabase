@@ -104,7 +104,7 @@ describe("Idempotency key store (E2E)", () => {
     it("claims a free key, refuses the second claimant, and replays once it has answered", async () => {
         const fingerprint = await fingerprintOf({ title: "hello" });
 
-        expect(await store.claim("mut-1", UID, fingerprint)).toEqual({ status: "claimed" });
+        expect(await store.claim("mut-1", UID, fingerprint)).toEqual({ status: "claimed", lease: expect.any(String) });
         // The claim is the whole mechanism: the loser must not write.
         expect(await store.claim("mut-1", UID, fingerprint)).toEqual({ status: "in-flight" });
 
@@ -140,7 +140,7 @@ describe("Idempotency key store (E2E)", () => {
         expect(await store.claim("mut-crashed", UID, fingerprint)).toEqual({ status: "in-flight" });
 
         await backdate("mut-crashed", "2 minutes");
-        expect(await store.claim("mut-crashed", UID, fingerprint)).toEqual({ status: "claimed" });
+        expect(await store.claim("mut-crashed", UID, fingerprint)).toEqual({ status: "claimed", lease: expect.any(String) });
     });
 
     it("keeps replaying an answered key for the full replay window, not the lease", async () => {
@@ -157,7 +157,7 @@ describe("Idempotency key store (E2E)", () => {
         });
 
         await backdate("mut-answered", "25 hours");
-        expect(await store.claim("mut-answered", UID, fingerprint)).toEqual({ status: "claimed" });
+        expect(await store.claim("mut-answered", UID, fingerprint)).toEqual({ status: "claimed", lease: expect.any(String) });
     });
 
     it("refuses a live key presented for a different request", async () => {
@@ -183,7 +183,7 @@ describe("Idempotency key store (E2E)", () => {
 
         // Mutation ids are generated on the client, so a key alone is
         // guessable: another user must get their own write, not this row.
-        expect(await store.claim("shared", "user-2", fingerprint)).toEqual({ status: "claimed" });
+        expect(await store.claim("shared", "user-2", fingerprint)).toEqual({ status: "claimed", lease: expect.any(String) });
     });
 
     it("ignores a key from an unauthenticated caller instead of pooling them all", async () => {
@@ -204,7 +204,7 @@ describe("Idempotency key store (E2E)", () => {
         await store.claim("mut-failed", UID, fingerprint);
         await store.release("mut-failed", UID);
         // A transient failure must not burn the key for the rest of the lease.
-        expect(await store.claim("mut-failed", UID, fingerprint)).toEqual({ status: "claimed" });
+        expect(await store.claim("mut-failed", UID, fingerprint)).toEqual({ status: "claimed", lease: expect.any(String) });
 
         await store.complete("mut-failed", UID, { id: 3 });
         await store.release("mut-failed", UID);

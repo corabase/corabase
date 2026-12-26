@@ -1,5 +1,5 @@
 ---
-sourceHash: 0aa1643da63441ed
+sourceHash: 30ffeb97dd5c30e7
 title: Geräte-Anmeldung
 sidebar_label: Geräte-Anmeldung
 description: "Ermöglichen Sie einem Terminal oder einem anderen Gerät ohne Browser die Anmeldung über einen Browser: ein kurzer Code, ein Link und die Bestätigung durch einen angemeldeten Benutzer. RFC 8628 Device Authorization Grant, wie er von cora cloud login verwendet wird."
@@ -24,8 +24,9 @@ auth: {
 sich bei der Anfrage handelt, und bestätigt oder lehnt sie ab:
 
 ```ts
+// password: what the person typed on this page. Leave it out right after a sign-in.
 const request = await client.auth.describeDeviceLogin(code);   // device name, IP, status
-await client.auth.approveDeviceLogin(request.userCode);        // or denyDeviceLogin
+await client.auth.approveDeviceLogin(request.userCode, { password });   // or denyDeviceLogin
 ```
 
 Das Gerät startet und pollt:
@@ -56,12 +57,7 @@ for (;;) {
 
 Was für Sicherheit sorgt:
 
-- **Die Bestätigung erfordert eine aktive Sitzung**, und das Gerät erhält Zugriff
-  auf dieses Konto. Zeigen Sie den Code, den Namen des Geräts und den Ursprungsort
-  der Anfrage auf der Seite an, und weisen Sie darauf hin, nur Codes zu bestätigen,
-  die auf dem eigenen Gerät der Person angezeigt werden: Der Angriff auf diesen Grant
-  besteht darin, dass ein Fremder jemandem einen Link sendet, um das fremde Gerät
-  zu bestätigen.
+- **Die Bestätigung erfordert eine aktive Sitzung** sowie eine Anmeldung innerhalb der letzten 10 Minuten oder das aktuelle Passwort (sonst `403 REAUTHENTICATION_REQUIRED`). Das Gerät erhält Zugriff auf dieses Konto. Zeigen Sie den Code, den Namen des Geräts und den Ursprungsort der Anfrage auf der Seite an, und weisen Sie darauf hin, nur Codes zu bestätigen, die auf dem eigenen Gerät der Person angezeigt werden: Der Angriff auf diesen Grant besteht darin, dass ein Fremder jemandem einen Link sendet, um das fremde Gerät zu bestätigen.
 - **Der zweite Faktor wird übernommen.** Ein Konto mit einem verifizierten Faktor
   kann nur über eine `aal2`-Sitzung bestätigen, und die Sitzung des Geräts erhält
   dieselbe Stufe wie die Sitzung, die sie bestätigt hat.

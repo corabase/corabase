@@ -55,6 +55,32 @@ function findProjectRoot(from: string): string {
 }
 const projectRoot = findProjectRoot(__dirname);
 
+/** A sign-in provider is on when both of its variables are set. */
+function oauthClient(clientId: string | undefined, clientSecret: string | undefined) {
+    return clientId && clientSecret ? { clientId, clientSecret } : undefined;
+}
+
+/** A private key from a variable: a PEM, a PEM with its newlines written `\n`, or base64 of one. */
+function pemFromEnv(value: string): string {
+    const pem = value.includes("-----BEGIN") ? value : Buffer.from(value, "base64").toString("utf8");
+    return pem.trim().replace(/\\n/g, "\n");
+}
+
+// What the managed runtime does with these is not in this file. Setting one is
+// asking for something that will not happen, so the boot says which.
+const NOT_READ_HERE = [
+    "STORAGE_POLICIES", "CORABASE_METRICS", "CORABASE_RLS_AUDIT", "CORABASE_LIVE_SCHEMA_REPOSITORY",
+    "CORABASE_DATABASE_WAIT_SECONDS", "CORABASE_PROVISION_ONLY", "CORABASE_ROLE", "CORABASE_CRON_SCHEDULER",
+    "CORABASE_JOB_WORKERS", "CORABASE_FUNCTIONS_ONLY", "CORABASE_FUNCTIONS_EXCLUDE", "CORABASE_FUNCTIONS_UPSTREAM"
+];
+const ignored = NOT_READ_HERE.filter(name => process.env[name]?.trim());
+if (ignored.length > 0) {
+    logger.warn(
+        `Set, but not read by an ejected server: ${ignored.join(", ")}. ` +
+        "Where an option replaces one, https://corabase.dev/docs/backend/#where-each-option-lives names it."
+    );
+}
+
 // Which databases and buckets this project has, read from the declarations in
 // `backend/resources.ts`. One declaration site, so this process, the platform
 // and the frontend all read the same list. A project that declares none gets
@@ -124,6 +150,13 @@ app.use("/*", cors({
 // overwrite the MCP consent page's own `no-referrer` and `X-Frame-Options: DENY`.
 // The runtime's defaults for those two leave a route's own alone.
 app.use("/*", secureHeaders({
+    // The defaults are `same-origin`: a frontend on another origin could not load
+    // a file from here, and a sign-in popup could not answer the page.
+    crossOriginResourcePolicy: "cross-origin",
+    crossOriginOpenerPolicy: "same-origin-allow-popups",
+    // `includeSubDomains` makes browsers refuse plain HTTP on every subdomain of
+    // this host for six months, so it is only sent when asked for.
+    strictTransportSecurity: `max-age=15552000${env.CORABASE_HSTS_INCLUDE_SUBDOMAINS ? "; includeSubDomains" : ""}`,
     referrerPolicy: false,
     xFrameOptions: false
 }));
@@ -153,7 +186,10 @@ async function startServer() {
     // Node's 16 KB: a vector search's embedding travels in `?vector=`, and
     // 768 dimensions of it are already 17 KB of URL. (The SDK sends a vector
     // search in a POST body; this is for a URL built by hand.)
-    const server = createServer({ maxHeaderSize: 64 * 1024 }, getRequestListener(app.fetch));
+    // And idle connections kept for longer than the proxy in front keeps them
+    // (Caddy: two minutes), not Node's five seconds: a request sent on one as
+    // this side closes it is lost.
+    const server = createServer({ maxHeaderSize: 64 * 1024, keepAliveTimeout: 130_000 }, getRequestListener(app.fetch));
 
     // `backend/crons` holds the scheduled jobs — nightly backups among them.
     // Passed only when the directory exists, because a configured `cronsDir`
@@ -196,8 +232,10 @@ async function startServer() {
         // {{/hooks}}
         functionsDir: path.resolve(__dirname, "../functions"),
         cronsDir: fs.existsSync(cronsDir) ? cronsDir : undefined,
+        requireFilesLoaded: env.CORABASE_REQUIRE_FILES_LOADED,
         server,
         app,
+        basePath: env.CORABASE_BASE_PATH,
         // One bootstrapper per data source, each registered under its own key —
         // the key is exactly what a table's `database` routes against. Only
         // the default source is handed the generated schema, which describes
@@ -208,6 +246,9 @@ async function startServer() {
         // users table — the same fallback a headless bundle gets.
         auth: {
             jwtSecret,
+            signingKeys: env.JWT_PRIVATE_KEY
+                ? [{ kid: env.JWT_KEY_ID, privateKey: pemFromEnv(env.JWT_PRIVATE_KEY) }]
+                : undefined,
             accessExpiresIn: env.JWT_ACCESS_EXPIRES_IN,
             refreshExpiresIn: env.JWT_REFRESH_EXPIRES_IN,
             serviceKey: env.CORABASE_SERVICE_KEY,
@@ -216,11 +257,53 @@ async function startServer() {
             // not exposed to XSS. The frontend opts in via
             // `authFlowMode: "cookie"` on createCorabaseClient. Requires CORS
             // `credentials: true` (set above).
-            cookieAuth: { sameSite: "Lax" },
-            google: env.GOOGLE_CLIENT_ID
-                ? { clientId: env.GOOGLE_CLIENT_ID }
-                : undefined,
+            cookieAuth: { sameSite: env.AUTH_COOKIE_SAME_SITE, secure: env.AUTH_COOKIE_SECURE },
+            requireAuth: env.AUTH_REQUIRE,
             allowRegistration: env.ALLOW_REGISTRATION,
+            disableSelfRegistration: env.DISABLE_SELF_REGISTRATION,
+            allowAnonymous: env.ALLOW_ANONYMOUS,
+            allowUserLookup: env.AUTH_ALLOW_USER_LOOKUP,
+            defaultRole: env.AUTH_DEFAULT_ROLE || undefined,
+            magicLink: env.AUTH_MAGIC_LINK,
+            magicLinkCreatesUsers: env.AUTH_MAGIC_LINK_CREATES_USERS,
+            emailOtp: env.AUTH_EMAIL_OTP,
+            requireEmailVerification: env.AUTH_REQUIRE_EMAIL_VERIFICATION,
+            refreshTokenReuse: env.AUTH_REFRESH_TOKEN_REUSE,
+            // Refused at boot without a secret.
+            captcha: env.CAPTCHA_PROVIDER
+                ? {
+                    enabled: true,
+                    provider: env.CAPTCHA_PROVIDER,
+                    secret: env.CAPTCHA_SECRET,
+                    routes: env.CAPTCHA_ROUTES.length > 0 ? env.CAPTCHA_ROUTES : undefined
+                }
+                : undefined,
+            // Google's ID-token sign-in needs no secret.
+            google: env.GOOGLE_CLIENT_ID
+                ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
+                : undefined,
+            github: oauthClient(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET),
+            microsoft: oauthClient(env.MICROSOFT_CLIENT_ID, env.MICROSOFT_CLIENT_SECRET),
+            linkedin: oauthClient(env.LINKEDIN_CLIENT_ID, env.LINKEDIN_CLIENT_SECRET),
+            facebook: oauthClient(env.FACEBOOK_CLIENT_ID, env.FACEBOOK_CLIENT_SECRET),
+            twitter: oauthClient(env.TWITTER_CLIENT_ID, env.TWITTER_CLIENT_SECRET),
+            discord: oauthClient(env.DISCORD_CLIENT_ID, env.DISCORD_CLIENT_SECRET),
+            gitlab: oauthClient(env.GITLAB_CLIENT_ID, env.GITLAB_CLIENT_SECRET),
+            bitbucket: oauthClient(env.BITBUCKET_CLIENT_ID, env.BITBUCKET_CLIENT_SECRET),
+            slack: oauthClient(env.SLACK_CLIENT_ID, env.SLACK_CLIENT_SECRET),
+            spotify: oauthClient(env.SPOTIFY_CLIENT_ID, env.SPOTIFY_CLIENT_SECRET),
+            // Apple has no secret to paste: one is signed with the private key.
+            // Its client is a Services ID (web), app bundle ids, or both.
+            apple: (env.APPLE_CLIENT_ID || env.APPLE_BUNDLE_IDS.length > 0)
+                && env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY
+                ? {
+                    clientId: env.APPLE_CLIENT_ID || undefined,
+                    bundleIds: env.APPLE_BUNDLE_IDS,
+                    teamId: env.APPLE_TEAM_ID,
+                    keyId: env.APPLE_KEY_ID,
+                    privateKey: pemFromEnv(env.APPLE_PRIVATE_KEY)
+                }
+                : undefined,
             email: env.SMTP_HOST
                 ? {
                     from: env.SMTP_FROM || `${env.APP_NAME} <noreply@corabase.dev>`,
@@ -235,7 +318,9 @@ pass: env.SMTP_PASS! }
                         name: env.SMTP_NAME
                     },
                     appName: env.APP_NAME,
-                    resetPasswordUrl: env.FRONTEND_URL
+                    logoUrl: env.EMAIL_LOGO_URL,
+                    resetPasswordUrl: env.FRONTEND_URL,
+                    magicLinkUrl: env.MAGIC_LINK_URL || undefined
                 }
                 : undefined
         },
@@ -271,7 +356,15 @@ pass: env.SMTP_PASS! }
         // No backend/storage.ts: add one exporting `storageAuthorize` before
         // configuring a bucket in production, or the server refuses to boot.
         // {{/storage}}
-        history: true
+        storagePublicRead: env.STORAGE_PUBLIC_READ,
+        storageInsecureAllowAnyAuthenticated: env.STORAGE_ALLOW_ANY_AUTHENTICATED,
+        storageRenditionCache: { enabled: env.STORAGE_RENDITION_CACHE },
+        storageDownloadTokenTtl: env.STORAGE_DOWNLOAD_TOKEN_TTL,
+        history: env.CORABASE_HISTORY,
+        push: env.CORABASE_PUSH,
+        enableSwagger: env.CORABASE_ENABLE_SWAGGER,
+        compression: env.CORABASE_COMPRESSION,
+        maxBodySize: env.CORABASE_MAX_BODY_SIZE
     });
 
     // ─── Your own routes ──────────────────────────────────────────
@@ -306,8 +399,8 @@ pass: env.SMTP_PASS! }
     // Answered on both paths. `/health` is what an orchestrator probes and what
     // the generated `docker-compose.yml` already points at, so it stays.
     // `/api/health` is where a developer looks first, because every other route
-    // this server has is under `/api` — and a reverse proxy that forwards only
-    // `/api` to the backend can reach nothing else.
+    // this server has is under `/api` (`CORABASE_BASE_PATH`) — and a reverse proxy
+    // that forwards only `/api` to the backend can reach nothing else.
     const healthCheck = async (c: Context<HonoEnv>) => {
         const result = await backend.healthCheck();
         const status = result.healthy ? 200 : 503;
@@ -318,7 +411,7 @@ pass: env.SMTP_PASS! }
         }, status);
     };
     app.get("/health", healthCheck);
-    app.get("/api/health", healthCheck);
+    app.get(`${env.CORABASE_BASE_PATH.replace(/\/$/, "")}/health`, healthCheck);
 
     // {{#frontend}}
     // Serve the frontend in production.
@@ -331,8 +424,8 @@ pass: env.SMTP_PASS! }
     // `serveSPA` only warns when the path is wrong, which is why the Dockerfile
     // that builds this image also copies `frontend` — verify a mount by
     // fetching `/`, never by reading the log.
-    if (isProduction) {
-        serveSPA(app, { frontendPath: path.resolve(__dirname, "../../../frontend/dist") });
+    if (isProduction && env.CORABASE_SERVE_STATIC) {
+        serveSPA(app, { frontendPath: path.resolve(__dirname, "../../../frontend/dist"), apiBasePath: env.CORABASE_BASE_PATH });
     }
     // {{/frontend}}
 

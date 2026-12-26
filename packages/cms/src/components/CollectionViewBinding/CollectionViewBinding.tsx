@@ -13,6 +13,8 @@ import { CollectionViewContent } from "./CollectionViewContent";
 import { CollectionViewDialogs } from "./CollectionViewDialogs";
 import { CollectionViewFrame } from "./CollectionViewFrame";
 import { EntitiesCount } from "./EntitiesCount";
+import { readRenamedProps } from "@corabase/cms-types";
+import { COLLECTION_VIEW } from "../../util/old_names";
 
 export { EntitiesCount } from "./EntitiesCount";
 
@@ -35,7 +37,10 @@ export type CollectionViewBindingProps<M extends Record<string, unknown>> = {
     /**
      * If this is a subcollection, specify the parent collection ids.
      */
-    parentCollectionSlugs?: string[], parentEntityIds?: string[];
+    parentCollectionSlugs?: string[];
+    parentRowIds?: string[];
+    /** @deprecated Use `parentRowIds` instead. */
+    parentEntityIds?: string[];
     /**
      * Whether this is a subcollection or not.
      */
@@ -52,6 +57,8 @@ export type CollectionViewBindingProps<M extends Record<string, unknown>> = {
      * When provided, the split view will render this entity's detail panel.
      * Used by the router to pass the entity ID from the URL path.
      */
+    selectedRowId?: string | number;
+    /** @deprecated Use `selectedRowId` instead. */
     selectedEntityId?: string | number;
 
     /**
@@ -133,11 +140,11 @@ export type CollectionViewBindingProps<M extends Record<string, unknown>> = {
  * so a re-render that builds the same ones again does not redraw the view.
  */
 const PROPS_COMPARED_BY_VALUE = new Set<string>([
-    "path", "parentCollectionSlugs", "parentEntityIds", "isSubCollection", "className",
+    "path", "parentCollectionSlugs", "parentRowIds", "isSubCollection", "className",
     "properties", "propertiesOrder", "hideIdFromCollection", "inlineEditing", "selectionEnabled",
     "selectionController", "Actions", "defaultSize", "includeJsonView", "additionalFields",
     "sideDialogWidth", "openRowMode", "exportable", "history", "fixedFilter",
-    "selectedEntityId", "selectedTab", "collectionOverrides", "highlightedIds", "fields"
+    "selectedRowId", "selectedTab", "collectionOverrides", "highlightedIds", "fields"
 ]);
 
 /**
@@ -151,8 +158,8 @@ const PROPS_COMPARED_BY_VALUE = new Set<string>([
  * registry collection hands over the same references each render.
  */
 function collectionViewPropsEqual(a: CollectionViewBindingProps<any>, b: CollectionViewBindingProps<any>): boolean {
-    const previous = a as Record<string, unknown>;
-    const next = b as Record<string, unknown>;
+    const previous = readRenamedProps<Record<string, unknown>>("CollectionViewBinding", a, COLLECTION_VIEW);
+    const next = readRenamedProps<Record<string, unknown>>("CollectionViewBinding", b, COLLECTION_VIEW);
     const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
     for (const key of keys) {
         if (previous[key] === next[key]) continue;
@@ -195,8 +202,8 @@ const CollectionViewBindingInner = React.memo(
             containerRef,
             path,
             parentCollectionSlugs,
-            parentEntityIds,
-            selectedEntityId,
+            parentRowIds,
+            selectedRowId,
             selectedTab,
             collection,
             tableController,
@@ -205,11 +212,11 @@ const CollectionViewBindingInner = React.memo(
             pluginErrorView,
             isSplitLayout,
             viewMode,
-            onEntityClick,
+            onRowClick,
             onNewClick,
             usedSelectionController,
             selectionEnabled,
-            highlightedEntities,
+            highlightedRows,
             listSize,
             emptyComponent
         } = state;
@@ -221,7 +228,8 @@ const CollectionViewBindingInner = React.memo(
             <CollectionViewScopeContext.Provider value={state}>
             <CollectionViewFrame className={props.className} containerRef={containerRef}>
 
-                {/* Fetches the count and reports it — the toolbar renders it. */}
+                {/* Reports the count — the toolbar renders it. The live rows
+                    come with it; it is asked for where they do not. */}
                 <EntitiesCount
                     path={path}
                     collection={collection}
@@ -230,6 +238,7 @@ const CollectionViewBindingInner = React.memo(
                     searchString={tableController.searchString}
                     onCountChange={setDocsCount}
                     refreshKey={lastDeleteTimestamp}
+                    countedWithRows={tableController.totalCount}
                 />
 
                 {/* A plugin's error view takes priority over the built-in
@@ -256,18 +265,18 @@ const CollectionViewBindingInner = React.memo(
                         key={`split-list-view-${path}`}
                         collection={collection}
                         tableController={tableController}
-                        onEntityClick={onEntityClick}
+                        onRowClick={onRowClick}
                         onNewClick={onNewClick}
                         selectionController={usedSelectionController}
                         selectionEnabled={selectionEnabled}
-                        highlightedEntities={highlightedEntities}
+                        highlightedRows={highlightedRows}
                         onScroll={tableController.onScroll}
                         initialScroll={tableController.initialScroll}
                         size={listSize}
                         emptyComponent={emptyComponent}
                         path={path}
-                        parentCollectionSlugs={parentCollectionSlugs} parentEntityIds={parentEntityIds}
-                        selectedEntityId={selectedEntityId}
+                        parentCollectionSlugs={parentCollectionSlugs} parentRowIds={parentRowIds}
+                        selectedRowId={selectedRowId}
                         selectedTab={selectedTab}
                         toolbar={toolbarNode}
                     >
@@ -306,11 +315,12 @@ const CollectionViewBindingInner = React.memo(
     }, collectionViewPropsEqual) as React.FunctionComponent<CollectionViewBindingProps<any>>;
 
 export const CollectionViewBinding = React.memo(
-    function CollectionViewBinding<M extends Record<string, unknown>>({
-        toolbar,
-        onRowClick,
-        ...props
-    }: CollectionViewBindingProps<M>) {
+    function CollectionViewBinding<M extends Record<string, unknown>>(given: CollectionViewBindingProps<M>) {
+        const {
+            toolbar,
+            onRowClick,
+            ...props
+        } = readRenamedProps<CollectionViewBindingProps<M>>("CollectionViewBinding", given, COLLECTION_VIEW);
         const collectionRegistry = useCollectionRegistryController();
         const path = props.path ?? props.slug;
         const collection = collectionRegistry.getCollection(path) ?? props;

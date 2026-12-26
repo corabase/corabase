@@ -162,9 +162,11 @@ So the triggering write and everything its hooks wrote commit together or not at
 - A hook holds the transaction open while it runs, so a slow one is a lock held and a pooled connection tied up — `beforeSave` and `beforeDelete` as much as the `after` hooks. See [A hook holds a connection](#a-hook-holds-a-connection).
 - A `context.data` write runs the target table's hooks too, so an `afterSave` that updates its own row runs itself again. Writes nested more than 16 deep are refused with **500 `CALLBACK_RECURSION`**, naming the hook and the table, and the whole write rolls back. Make such a write conditional, as the example below does.
 
-Let a failure throw when the triggering write should not survive it. Catch it when it should, but only around a `context.data` **write**: a create, update or delete the database refuses (a unique or foreign key violation, a trigger) is undone on its own, and the rest commits.
+Let a failure throw when the triggering write should not survive it. Catch it when it should, but only around a `context.data` **write**: a create, update or delete that is refused, by the database (a unique or foreign key violation, a trigger) or by a hook of its own table, is undone on its own: its row, its history, its jobs, its webhooks and its realtime events. The rest commits.
 
-Any other statement that fails on the write's transaction — a lookup, the read an update or delete makes to find its row (an id the key column cannot hold), a job enqueue the database refused — aborts that transaction in Postgres, and catching the error in JavaScript does not undo that. The write is refused with **500 `TRANSACTION_ABORTED`** and nothing is stored, rather than answering success for a write that was rolled back. Let such a failure throw, or check for the condition before running the statement.
+Writes a hook starts together, as with `Promise.all`, run one after the other, and one that fails does not undo the others. Do not make one of them wait for another: neither can end, and after a minute the second is refused with **500 `WRITES_WAIT_FOR_EACH_OTHER`**.
+
+Any other statement that fails on the write's transaction — a lookup, a job enqueue the database refused — aborts that transaction in Postgres, and catching the error in JavaScript does not undo that. The write is refused with **500 `TRANSACTION_ABORTED`** and nothing is stored, rather than answering success for a write that was rolled back. When the database could not take the statement at all (disk full, deadlock, timeout), the write answers that 503 instead. Let such a failure throw, or check for the condition before running the statement.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

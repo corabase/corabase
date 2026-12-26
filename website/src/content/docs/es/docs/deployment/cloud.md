@@ -1,5 +1,5 @@
 ---
-sourceHash: bc381737a21d93b9
+sourceHash: b57da66f0cf36e07
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud es el mismo Corabase, operado para ti. Qué es, cómo se vincula y despliega un proyecto, y qué no incluye aún la beta privada.
@@ -398,18 +398,7 @@ versión restaurada esté en servicio antes de confirmar el éxito. Puedes segui
 
 ## Restaurar la base de datos a un punto en el tiempo
 
-Una base de datos administrada puede recuperarse a cualquier minuto dentro de su ventana de
-recuperación, desde **Database → Backups** en la consola o con la CLI:
-`cora cloud db pitr status | restore --target <ISO> | cutover | discard`.
-Requiere dos pasos. Primero, se aprovisiona una copia recuperada junto a la base de datos
-activa; tu app continúa funcionando sobre la activa, y el almacenamiento de la copia se
-factura hasta que realices la transición (cutover) o la descartes.
-Luego, una vez lista la copia, la transición redirige la app hacia ella y la reinicia. Todo
-lo escrito con posterioridad a la hora indicada no figurará en la copia. La base de datos
-original se preserva como vía de retorno y continúa facturando almacenamiento; volver a ella,
-eliminarla o realizar una segunda restauración requiere la intervención de soporte. Solo un
-propietario o administrador puede preparar, realizar la transición o descartar copias, y la
-consola solicitará el nombre del proyecto antes de ejecutar el cutover.
+Una base de datos administrada puede recuperarse a cualquier minuto dentro de su ventana de recuperación, desde **Database → Backups** en la consola o con la CLI: `cora cloud db pitr status | restore --target <ISO> | cutover | discard`. Requiere dos pasos. Primero, se aprovisiona una copia recuperada junto a la base de datos activa; tu app continúa funcionando sobre la activa hasta que realices la transición (cutover) o descartes la copia. Luego, una vez lista la copia, la transición redirige la app hacia ella y la reinicia. Todo lo escrito con posterioridad a la hora indicada no figurará en la copia. La base de datos original se preserva como vía de retorno; volver a ella, eliminarla o realizar una segunda restauración requiere la intervención de soporte. Solo un propietario o administrador puede preparar, realizar la transición o descartar copias, y la consola solicitará el nombre del proyecto antes de ejecutar el cutover.
 
 ## Proteger tu cuenta
 
@@ -451,7 +440,7 @@ si la dirección no posee una cuenta asociada.
 
 ## Acceso a Cloud y los usuarios de tu app
 
-Hay dos grupos distintos de personas involucrados, al igual que en Firebase y Supabase:
+Hay dos grupos distintos de personas involucrados:
 
 - **El acceso a Cloud** define quién puede trabajar en el proyecto en Corabase Cloud. Los
   propietarios y administradores de una organización son `admin` en cada proyecto que esta

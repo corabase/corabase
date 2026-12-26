@@ -68,6 +68,8 @@ import { CORABASE_SCHEMA, type ColumnDescriptor, type CompiledTable, type TableC
 import { compilePolicyExpression, isIntegerFamilyType, policyTableFromDescriptor, tableCheckColumnKeys } from "@corabase/common";
 import { toPostgresIdentifier, truncateToBytes } from "@corabase/utils";
 
+import { atlasExcludePattern } from "../atlas-exclude";
+
 /** The UTF-16 length function, qualified. A frozen derived name. */
 export const UTF16_LENGTH_FN = `${CORABASE_SCHEMA}.utf16_length`;
 
@@ -255,6 +257,22 @@ export function planCheckConstraints(tables: readonly TableDescriptor[]): CheckC
     return tables.flatMap(planTableCheckConstraints);
 }
 
+/**
+ * The constraints `migrations` (the directory's files, in order) already leave
+ * as the schema declares them, as the `schema.table.object` patterns whose
+ * drop is taken out of a new migration (`carved-out-migration.ts`). A changed
+ * rule is not among them: its drop is what makes the migration that carries it.
+ */
+export function migratedCheckPatterns(tables: readonly CompiledTable[], migrations: string): string[] {
+    return planCheckConstraints(tables.map(table => table.descriptor))
+        .filter(check => {
+            const comment = addCheckStatements(check)[1];
+            const last = migrations.lastIndexOf(comment.slice(0, comment.indexOf(" IS ") + " IS ".length));
+            return last !== -1 && migrations.startsWith(comment, last);
+        })
+        .map(check => atlasExcludePattern(check.schema, check.table, check.name));
+}
+
 /** The planned constraint of `table` named `name`, if the schema declares one: what a `23514` is mapped back by. */
 export function checkConstraintNamed(table: TableDescriptor, name: string): CheckConstraintPlan | undefined {
     return planTableCheckConstraints(table).find(plan => plan.name === name);
@@ -306,6 +324,8 @@ export interface ExistingCheckConstraint {
     comment: string | null;
     /** `false` while it is `NOT VALID`. */
     validated: boolean;
+    /** `pg_get_constraintdef`: `CHECK ((quantity > 0))`. */
+    definition?: string;
 }
 
 /** Every CHECK constraint on an ordinary or partitioned table outside the system schemas. */
@@ -314,7 +334,8 @@ export const EXISTING_CHECKS_SQL = `
            t.relname AS "table",
            c.conname AS "name",
            obj_description(c.oid, 'pg_constraint') AS "comment",
-           c.convalidated AS "validated"
+           c.convalidated AS "validated",
+           pg_get_constraintdef(c.oid) AS "definition"
     FROM pg_constraint c
     JOIN pg_class t     ON t.oid = c.conrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
@@ -335,6 +356,63 @@ const isOwned = (constraint: ExistingCheckConstraint): boolean =>
     constraint.comment !== null && constraint.comment.startsWith(CHECK_COMMENT_PREFIX);
 
 /**
+ * What a condition says, clause by clause, whoever wrote it down: no quotes,
+ * parentheses, casts or spaces, and one name for a text's length, for the two
+ * count alike but beyond U+FFFF. Empty for one with an OR, a NOT or a CASE,
+ * where the parentheses are part of the meaning. With `whole`, over whole
+ * numbers, where `> 3` is `>= 4`.
+ */
+function clausesOf(condition: string, whole: boolean): string[] {
+    const plain = condition.replace(/^CHECK\b/i, "").replace(/\bNOT VALID$/i, "").replace(/'(-?\d+)'/g, "$1");
+    if (/'|\b(?:OR|NOT|CASE)\b/i.test(plain)) return [];
+    return plain.split(/\sAND\s/i).map(clause => clause
+        .replace(/::[a-z ]+(?:\(\d+(?:,\d+)?\))?/gi, "")
+        .replace(/[()"\s]/g, " ")
+        .replace(/\b(?:cora\.utf16_length|char_length|character_length|length)\b/g, "length")
+        .replace(/\s+/g, " ").trim()
+        .replace(/ ([<>]) (-?\d+)$/, (said, operator: string, bound: string) =>
+            whole ? ` ${operator}= ${operator === ">" ? Number(bound) + 1 : Number(bound) - 1}` : said));
+}
+
+/** Whether a CHECK somebody else put on the table already holds what `plan` asks. */
+function heldByAnother(plan: CheckConstraintPlan, existing: readonly ExistingCheckConstraint[]): boolean {
+    // A column's own rule is over a whole number: the value, or how long it is.
+    const whole = plan.violation.code !== "check";
+    const wanted = clausesOf(plan.expression, whole);
+    return wanted.length > 0 && existing.some(constraint => constraint.schema === plan.schema && constraint.table === plan.table
+        && !isOwned(constraint) && constraint.definition !== undefined
+        && wanted.every(clause => clausesOf(constraint.definition ?? "", whole).includes(clause)));
+}
+
+/** {@link heldByAnother} as a condition a migration asks of the catalogue itself, or `null` where it is never so. */
+function heldByAnotherSql(plan: CheckConstraintPlan): string | null {
+    const wanted = clausesOf(plan.expression, false);
+    if (wanted.length === 0) return null;
+    // Over whole numbers `> 3` is `>= 4`: either spelling of a bound will do.
+    const spellings = (clause: string): string[] => {
+        const bound = plan.violation.code === "check" ? null : / ([<>])(=?) (-?\d+)$/.exec(clause);
+        if (!bound) return [clause];
+        const [said, operator, orEqual, value] = bound;
+        const step = (operator === ">") === (orEqual === "") ? 1 : -1;
+        return [clause, `${clause.slice(0, -said.length)} ${operator}${orEqual ? "" : "="} ${Number(value) + step}`];
+    };
+    const has = (clause: string): string => `clauses && ARRAY[${spellings(clause).map(quoteLiteral).join(", ")}]`;
+    // The steps of `clausesOf`, one for one.
+    return `EXISTS (
+        SELECT 1 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+        CROSS JOIN LATERAL (SELECT regexp_replace(regexp_replace(regexp_replace(pg_get_constraintdef(c.oid),
+            '^CHECK\\y', ''), '\\yNOT VALID$', ''), '''(-?\\d+)''', '\\1', 'g') AS plain) d
+        CROSS JOIN LATERAL (SELECT array_agg(btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(clause,
+            '::[a-z ]+(\\(\\d+(,\\d+)?\\))?', '', 'gi'), '[()"\\s]', ' ', 'g'),
+            '\\y(cora\\.utf16_length|char_length|character_length|length)\\y', 'length', 'g'), '\\s+', ' ', 'g'))) AS clauses
+            FROM regexp_split_to_table(d.plain, '\\sAND\\s', 'i') clause) s
+        WHERE c.contype = 'c' AND n.nspname = ${quoteLiteral(plan.schema)} AND t.relname = ${quoteLiteral(plan.table)}
+          AND coalesce(obj_description(c.oid, 'pg_constraint'), '') NOT LIKE ${quoteLiteral(`${CHECK_COMMENT_PREFIX}%`)}
+          AND d.plain !~* '''|\\y(OR|NOT|CASE)\\y'
+          AND ${wanted.map(has).join(" AND ")})`;
+}
+
+/**
  * What brings `existing` to `plans`: add the missing, replace the owned ones
  * whose expression changed, drop the owned ones nothing declares on a table
  * the schema declares (`tables`, `schema.table`). Empty when the database
@@ -353,6 +431,9 @@ export function planCheckConstraintActions(
         wanted.add(key(plan));
         const found = byKey.get(key(plan));
         if (!found) {
+            // The database an adopted schema was read from: its own CHECK is
+            // where the rule came from.
+            if (heldByAnother(plan, existing)) continue;
             actions.push({ kind: "add", plan, statements: addCheckStatements(plan) });
         } else if (!isOwned(found)) {
             actions.push({ kind: "conflict", plan, statements: [] });
@@ -398,6 +479,7 @@ export function renderCheckConstraintsDdl(plans: readonly CheckConstraintPlan[],
     ];
     for (const plan of plans) {
         const [add, comment] = addCheckStatements(plan);
+        const held = heldByAnotherSql(plan);
         blocks.push(
             `DO $cora_check$`,
             "DECLARE",
@@ -412,6 +494,11 @@ export function renderCheckConstraintsDdl(plans: readonly CheckConstraintPlan[],
             "    ELSIF present THEN",
             `        RAISE NOTICE 'A CHECK named % on % is not Corabase''s; left as it is.', ${quoteLiteral(plan.name)}, ${quoteLiteral(`${plan.schema}.${plan.table}`)};`,
             "        RETURN;",
+            ...(held ? [
+                "    -- The database this schema was read from may hold the rule itself.",
+                `    ELSIF ${held} THEN`,
+                "        RETURN;"
+            ] : []),
             "    END IF;",
             `    ${add}`,
             `    ${comment}`,

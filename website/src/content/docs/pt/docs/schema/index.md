@@ -1,5 +1,5 @@
 ---
-sourceHash: 399e8fd0da6aa1c0
+sourceHash: 1d5e9c3a48978e84
 title: Tabelas
 sidebar_label: Tabelas
 description: "Declare tabelas do Postgres em backend/schema com defineTable: colunas, relações e uma postura obrigatória de row-level security. Cada tabela se torna SQL, políticas, rotas REST, realtime e MCP, e tipos de SDK."
@@ -48,7 +48,7 @@ Três pontos valem a pena notar a partir deste exemplo antes de qualquer outra c
 :::note[Vindo de collections?]
 As tabelas substituem os arquivos de `config/collections` de versões anteriores. O CMS
 lê seus padrões a partir das tabelas; suas próprias personalizações ficam no
-frontend. O guia de atualização desta versão cobre essa migração.
+frontend. [Atualizando de 0.30 para 0.31](/docs/upgrading/0-30-to-0-31/) cobre essa migração.
 :::
 
 ## O diretório `backend/schema`
@@ -152,7 +152,7 @@ O pipeline da declaração até o banco de dados é descrito em
 | `search` | Busca full-text ranqueada nas colunas indicadas. Consulte [Busca](/docs/backend/search/). |
 | `indexes` | Índices, cada um com a consulta que atende. Consulte [Índices](/docs/backend/indexes/). |
 | `hooks` | Hooks de ciclo de vida no lado do servidor. Consulte [Hooks de tabela](/docs/collections/callbacks/). |
-| `strictWrites` | Uma escrita que nomeia uma coluna que a tabela não declara resulta em 400. `false` a aceita, para uma coluna que existe no banco de dados sem ser declarada (preenchida por uma trigger, por exemplo). A coluna ainda precisa existir. |
+| `strictWrites` | Uma escrita que nomeia uma coluna que a tabela não declara resulta em 400. `false` a aceita, para uma coluna que existe no banco de dados sem ser declarada (preenchida por uma trigger, por exemplo). A coluna ainda precisa existir. Nenhuma leitura a retorna até que você a declare. |
 | `metadata` | Quaisquer dados que você queira que sejam disponibilizados com o descritor da tabela. O Corabase não os lê. |
 
 Mais duas definições compartilham a maioria dessas chaves:
@@ -183,6 +183,9 @@ compartilhar o mesmo nome, slug ou tabela SQL. O slug importa além da URL: nome
 de chaves estrangeiras e colunas de junção são derivados dele, portanto, alterar o slug de uma
 tabela já implantada pode renomear colunas. Defina o `slug` explicitamente quando ele
 precisar ser diferente do nome da tabela e não o altere depois.
+
+Uma tabela cujo nome SQL começa com `drizzle_` ou `rebase_` não é servida: o servidor a toma por
+dados internos, e uma requisição a ela responde 500. Dê à tabela outro nome SQL.
 
 ## Chaves primárias
 

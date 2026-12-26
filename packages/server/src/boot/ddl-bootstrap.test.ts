@@ -1,6 +1,7 @@
 import { describe, it, expect, jest, afterEach } from "@jest/globals";
 import {
     createDdlBootstrapper,
+    isAlreadyThere,
     isConcurrentDdlRace,
     isDuplicateObjectRace,
     isSchemaChange,
@@ -45,6 +46,41 @@ afterEach(() => {
 
 // ─── Tests ──────────────────────────────────────────────────────────
 
+describe("isAlreadyThere", () => {
+    const answering = (rows: Record<string, unknown>[]) => {
+        const asked: string[] = [];
+        const exec: SqlExec = async (sql) => { asked.push(sql); return rows; };
+        return { exec, asked };
+    };
+
+    it.each([
+        ["CREATE INDEX IF NOT EXISTS idx_a ON cora.jobs(run_at)", ["nspname = 'cora'", "relname = 'idx_a'"]],
+        ["\n CREATE UNIQUE INDEX IF NOT EXISTS idx_b\n ON \"cora\".\"jobs\"(k) WHERE k IS NOT NULL", ["relname = 'idx_b'"]],
+        ["ALTER TABLE cora.api_keys ADD COLUMN IF NOT EXISTS roles JSONB NOT NULL DEFAULT '[]'::jsonb", ["relname = 'api_keys'", "attname = 'roles'"]]
+    ])("asks the catalogue about %j", async (statement, parts) => {
+        const there = answering([{}]);
+        expect(await isAlreadyThere(there.exec, statement)).toBe(true);
+        for (const part of parts) expect(there.asked[0]).toContain(part);
+        expect(await isAlreadyThere(answering([]).exec, statement)).toBe(false);
+    });
+
+    it.each([
+        "CREATE TABLE cora.jobs (id TEXT)",
+        "ALTER TABLE cora.jobs ADD COLUMN IF NOT EXISTS a TEXT, ADD COLUMN IF NOT EXISTS b TEXT",
+        "ALTER TABLE cora.jobs DROP COLUMN a",
+        "CREATE INDEX idx_a ON cora.jobs(run_at)"
+    ])("leaves %j to run", async (statement) => {
+        const there = answering([{}]);
+        expect(await isAlreadyThere(there.exec, statement)).toBe(false);
+        expect(there.asked).toEqual([]);
+    });
+
+    it("lets the statement run where the catalogue does not answer", async () => {
+        const exec: SqlExec = async () => { throw new Error("no such table: pg_class"); };
+        expect(await isAlreadyThere(exec, "CREATE INDEX IF NOT EXISTS idx_a ON cora.jobs(run_at)")).toBe(false);
+    });
+});
+
 describe("isConcurrentDdlRace", () => {
     it("recognises the catalog duplicate key a losing CREATE raises", () => {
         expect(isConcurrentDdlRace(catalogRace())).toBe(true);
@@ -54,6 +90,13 @@ describe("isConcurrentDdlRace", () => {
         for (const code of ["42P06", "42P07", "42710", "40P01"]) {
             expect(isConcurrentDdlRace(drizzleError(code, "duplicate"))).toBe(true);
         }
+    });
+
+    it("recognises two GRANTs, or two CREATE OR REPLACE, on one catalogue row", () => {
+        expect(isConcurrentDdlRace(drizzleError("XX000", "tuple concurrently updated"))).toBe(true);
+        expect(isConcurrentDdlRace(drizzleError("XX000", "tuple concurrently deleted"))).toBe(true);
+        // The same code for every other internal error, which a retry does not help.
+        expect(isConcurrentDdlRace(drizzleError("XX000", "cache lookup failed for relation 1234"))).toBe(false);
     });
 
     it("recognises dialects that say it in words", () => {
@@ -314,5 +357,26 @@ describe("refuseSchemaChanges — a backend that provisions nothing", () => {
         await ddl.step("Reading", async () => { throw new Error("permission denied for schema cora"); });
 
         expect(errors).toHaveBeenCalledTimes(1);
+    });
+});
+
+/**
+ * `IF NOT EXISTS` asks for the privilege before it looks: a role that may not
+ * create is refused although there is nothing to create.
+ */
+describe("ensureObject — what is there already", () => {
+    it.each([
+        ["a schema", "CREATE SCHEMA IF NOT EXISTS cora"],
+        ["a table", "\n    CREATE TABLE IF NOT EXISTS cora.jobs (\n        id TEXT PRIMARY KEY\n    )\n"],
+        ["a quoted table", "CREATE TABLE IF NOT EXISTS \"cora\".\"jobs\" (id TEXT)"]
+    ])("does not ask to create %s", async (_name, statement) => {
+        const sent: string[] = [];
+        const there = createDdlBootstrapper(async sql => { sent.push(sql); return [{ found: 1 }]; }, "test");
+        await there.ensureObject("it", statement);
+        expect(sent).toEqual([expect.stringContaining("'cora'")]);
+
+        const missing = createDdlBootstrapper(async sql => { sent.push(sql); return []; }, "test");
+        await missing.ensureObject("it", statement);
+        expect(sent.at(-1)).toBe(statement);
     });
 });

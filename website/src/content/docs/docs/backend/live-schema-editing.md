@@ -36,12 +36,12 @@ of edits, each naming its table by slug. The type is `TablePatch`, from
 | `createTable` | a new `backend/schema/<name>.ts` holding the table, exported from `index.ts` |
 | `deleteTable` | removes the file and its export |
 | `addColumn` `{ key, column, before? }` | a column, before the one named by `before`, or last |
-| `changeColumn` `{ key, column }` | rewrites one column's builder chain; a `.transform()` written on it is kept |
+| `changeColumn` `{ key, column }` | rewrites the calls of one column's builder chain that change; everything else on it, a `.transform()` and comments included, stays |
 | `renameColumn` `{ key, to, column }` | renames the key, keeping the SQL column |
 | `removeColumn` `{ key }`, `moveColumn` `{ key, before? }` | removes or reorders a column |
 | `addRelation`, `changeRelation` `{ name, relation }`, `removeRelation` `{ name }` | a `rel.*` entry; the relation's `target` is a slug |
 | `setRls` `{ rls }` | the posture: `"admin-only"`, `"external"`, `"unmanaged"`, `"inherit"` or a list of rules |
-| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule }`, `removeRule` `{ index }` | one rule of the list |
+| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule, expected? }`, `removeRule` `{ index, expected? }` | one rule of the list. With `expected`, the rule you saw at that position, the edit is refused when another one is there now |
 | `setOption` `{ option, value }` | `description`, `tenant`, `softDelete`, `history`, `search`, `indexes`, `strictWrites`, `defaultPolicies` or `metadata`; `null` removes it |
 
 A column travels as its definition — the Postgres type as `{ kind: … }`, and the
@@ -368,7 +368,8 @@ change.
 An edit is prepared against the files as they are. If one of them changes on
 disk before the edit is applied — an IDE save, another process — the apply
 writes nothing and answers 409 `SCHEMA_EDIT_STALE_FILE`. Make the edit again
-against the file as it is now.
+against the file as it is now. An edit of a rule whose `expected` no longer matches
+answers the same.
 
 ## Where this works
 
@@ -383,6 +384,9 @@ comes from decides where it runs:
   `CORABASE_LIVE_SCHEMA_REPOSITORY` for a bundle): the source is read from
   GitHub and the change is committed back there, so it runs anywhere,
   production included. This is the opt-in for a built bundle.
+
+A live edit changes the default database only. A change to a table on another database is
+refused, and can be committed as source only, for the next start to apply.
 
 | Deployment | Works |
 |---|---|
@@ -429,7 +433,7 @@ The process that applied the change serves it at once: its REST routes, the
 `GET /api/schema/tables` descriptors and the admin panel follow the edit
 without a restart. Other replicas, and this process after a restart, serve the
 tables the bundle was built with until your pipeline builds and deploys the
-commit.
+commit. A column you just made private can still be read through them until then.
 
 So a change waits for the one before it to be served. A change planned against
 tables the repository is already ahead of would commit generated schema files

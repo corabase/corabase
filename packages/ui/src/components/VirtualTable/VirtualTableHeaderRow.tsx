@@ -1,4 +1,4 @@
-import React, { createRef, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import React, { createRef, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
     OnVirtualTableColumnResizeParams,
@@ -44,7 +44,7 @@ const SortableColumnHeader = ({
     sortIndex: SortIndex;
     sortCount: number;
     onColumnSort: (key: string, additive?: boolean) => void;
-    onClickResizeColumn: (index: number) => void;
+    onClickResizeColumn: (index: number, column: VirtualTableColumn, clientX: number) => void;
     createFilterField: ((props: FilterFormFieldProps<unknown>) => React.ReactNode) | undefined;
     isDragging: boolean;
     isDraggable: boolean;
@@ -52,8 +52,10 @@ const SortableColumnHeader = ({
 }) => {
     const [isPressing, setIsPressing] = useState(false);
 
+    // `attributes` is left out: it makes the header a button and a tab stop and
+    // tells a screen reader to press Space to pick the column up, and the table
+    // listens for the pointer only.
     const {
-        attributes,
         listeners,
         setNodeRef,
         transform,
@@ -122,7 +124,6 @@ const SortableColumnHeader = ({
                 "flex-shrink-0 h-full",
                 column.frozen && "sticky left-0 z-10"
             )}
-            {...attributes}
             {...combinedListeners}
         >
             <VirtualTableHeader
@@ -187,6 +188,9 @@ export const VirtualTableHeaderRow = React.memo(function VirtualTableHeaderRow({
 
     const columnRefs = useMemo(() => columns.map(() => createRef<HTMLDivElement>()), [columns.length]);
     const [isResizing, setIsResizing] = useState(-1);
+    // Where the pointer took hold, and how far that is from the column's edge:
+    // the handle is a few pixels wide, and the edge must not jump to the pointer.
+    const grab = useRef({ clientX: 0, toEdge: 0 });
 
     // A live resize writes the column's width as a custom property, which
     // every cell of the column reads; nothing is drawn until the edge is let
@@ -209,8 +213,8 @@ export const VirtualTableHeaderRow = React.memo(function VirtualTableHeaderRow({
     const getEventNewWidth = useCallback((e: MouseEvent) => {
         if (isResizing >= 0) {
             const left = columnRefs[isResizing].current?.parentElement?.getBoundingClientRect().left;
-            if (!left) return;
-            return e.clientX - left;
+            if (left === undefined) return undefined;
+            return e.clientX - left + grab.current.toEdge;
         }
         return undefined;
     }, [columnRefs, isResizing]);
@@ -224,7 +228,7 @@ export const VirtualTableHeaderRow = React.memo(function VirtualTableHeaderRow({
         e.preventDefault();
         const newWidth = getEventNewWidth(e);
         const root = rootRef.current;
-        if (newWidth && root) {
+        if (newWidth !== undefined && root) {
             root.style.setProperty(columnWidthVar(isResizing), `${clampWidth(newWidth)}px`);
             root.style.setProperty(columnClipVar(isResizing), "hidden");
         }
@@ -235,7 +239,8 @@ export const VirtualTableHeaderRow = React.memo(function VirtualTableHeaderRow({
         e.preventDefault();
         const newWidth = getEventNewWidth(e);
         const column = columns[isResizing];
-        if (newWidth && column) {
+        // Let go where it was taken hold of, the edge has not moved: a click.
+        if (newWidth !== undefined && column && e.clientX !== grab.current.clientX) {
             const width = clampWidth(newWidth);
             onColumnResizeEnd({
                 width,
@@ -262,10 +267,12 @@ export const VirtualTableHeaderRow = React.memo(function VirtualTableHeaderRow({
         };
     }, [handleOnMouseMove, handleOnMouseUp, isResizing]);
 
-    const onClickResizeColumn = useCallback((index: number) => {
+    const onClickResizeColumn = useCallback((index: number, _column: VirtualTableColumn, clientX: number) => {
+        const right = columnRefs[index].current?.parentElement?.getBoundingClientRect().right;
+        grab.current = { clientX, toEdge: right === undefined ? 0 : right - clientX };
         setIsResizing(index);
         setCursorDocument(true);
-    }, [setCursorDocument]);
+    }, [columnRefs, setCursorDocument]);
 
     return (
         <div

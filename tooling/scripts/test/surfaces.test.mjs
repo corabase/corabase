@@ -14,7 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-    cliFlags, compareSurface, configKeyPaths, decide, deprecatedReexports,
+    cliFlags, compareSurface, configKeyPaths, cookieNames, decide, deprecatedReexports,
     envNames, envRegistryProblems, markDeprecatedShortFlag, mustBeEmptyViolations, parseSurface, queryParamNames, renderSurface,
     stripCommentsLexically
 } from "../surfaces-lib.mjs";
@@ -337,6 +337,26 @@ test("query: a parameter read straight off the request is a parameter", () => {
 test("query: a header or a route parameter is not a query parameter", () => {
     const src = "const id = c.req.param(\"id\"); const h = c.req.header(\"x-corabase-client\");";
     assert.deepEqual([...queryParamNames(src)], []);
+});
+
+// ── cookies ────────────────────────────────────────────────────────────────
+
+test("cookies: a name is listed behind a browser's prefix, by its constant, or where it is set", () => {
+    const src = [
+        "const HOST = \"__Host-corabase_refresh\";",
+        "const OLD = `__rb_refresh`; const secure = '__Secure-__cora_seen';",
+        "export const VISIT_COOKIE_NAME: string = \"visit\";",
+        "setCookie(c, \"theme\", value); c.header(\"Set-Cookie\", `banner=${value}; Path=/`);",
+        "document.cookie = \"seen=1\";",
+        "// \"__Host-corabase_commented\" is not one"
+    ].join("\n");
+    assert.deepEqual([...cookieNames(src)].sort(),
+        ["__Host-corabase_refresh", "__Secure-__cora_seen", "__rb_refresh", "banner", "seen", "theme", "visit"]);
+});
+
+test("cookies: a prefix, a template or another string is not a name", () => {
+    const src = "const own = name.startsWith(\"__Host-\") ? name : `__Host-${name}`; c.header(\"Set-Cookie\", `${name}=${value}`); const COOKIE_PATH = \"/\";";
+    assert.deepEqual([...cookieNames(src)], []);
 });
 
 // ── deprecated aliases ─────────────────────────────────────────────────────

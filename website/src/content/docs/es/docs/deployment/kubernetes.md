@@ -1,5 +1,5 @@
 ---
-sourceHash: 1e5862b7ed9f4b35
+sourceHash: 4501d9848962a03c
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Despliega Corabase en un clúster de Kubernetes con el chart oficial de Helm — un Deployment o varios, un Job de migración que gestiona el esquema y aplicaciones estáticas en el mismo host.
@@ -97,7 +97,7 @@ cuyo modo de fallo es el silencio**, a partir de los valores que ya le proporcio
 - `CORABASE_ROLE` por unidad: `all` en la api cuando no hay unidad de functions, de modo que siga sirviendo tus funciones
 - `CORABASE_MIGRATE_ON_BOOT=none` en todas partes, ya que el Job de migración gestiona el esquema
 - `CORABASE_CRON_SCHEDULER=false` / `CORABASE_JOB_WORKERS=false` en la api en cuanto existe un worker
-- `TRUSTED_PROXY_HOPS` en la unidad de functions
+- `TRUSTED_PROXY_HOPS` en la unidad api y en la de functions, a partir de `ingress.trustedProxyHops`: 1 detrás del ingress, salvo que indiques cuántos proxies hay <span class="since-badge" data-since="0.44">Desde 0.44</span>
 - `CORABASE_RATE_LIMIT_STORE=sql` tan pronto como un segundo proceso sirve HTTP
 
 Un `CORABASE_ROLE` incorrecto no sirve HTTP mientras que `/health` sigue respondiendo,
@@ -175,9 +175,11 @@ En su lugar, `helm install` falla, indicando el valor que se debe cambiar:
 - `ingress.enabled` sin host, o `bundle.mode=url` sin URL
 - un `migrationJob.mode` o `sharedState.rateLimitStore` no reconocido
 - falta de `config.adminEmail` con el autoregistro desactivado: una versión en la que
-  nadie puede iniciar sesión. Establece los dos valores de administración o
-  `config.allowSelfRegistration=true`, teniendo en cuenta que la primera persona
-  que llegue al formulario de registro se convertirá en su administrador
+  nadie puede iniciar sesión. Establece los dos valores de administración.
+  `config.allowSelfRegistration=true` evita esta negativa, pero no el problema: abre
+  el registro, y en producción nadie que se registre se convierte en administrador
+- un `jwtSecret`, `serviceKey` o `adminPassword` que YAML haya leído como número.
+  Ponlo entre comillas o pásalo con `--set-string`
 - un `config.adminPassword` de menos de 12 caracteres, o un `config.adminEmail`
   cuyo dominio no tenga punto. El runtime se niega a inicializar cualquiera de los dos
   en el arranque y deja la misma versión bloqueada

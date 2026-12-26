@@ -4,6 +4,7 @@
  *
  *     TSX_TSCONFIG_PATH=tsconfig.typecheck.json node --import tsx tooling/scripts/bench-realtime-fanout.mts
  *     TSX_TSCONFIG_PATH=tsconfig.typecheck.json node --import tsx tooling/scripts/bench-realtime-fanout.mts --subscribers 10,100,1000,5000
+ *     TSX_TSCONFIG_PATH=tsconfig.typecheck.json node --import tsx tooling/scripts/bench-realtime-fanout.mts --scenarios patch,delete
  *     TSX_TSCONFIG_PATH=tsconfig.typecheck.json node --import tsx tooling/scripts/bench-realtime-fanout.mts --root /path/to/another/checkout
  *
  * `--root` runs the same scenarios against another checkout's
@@ -17,10 +18,9 @@
  * server's own cost — no network, no client. One write is made per run, and
  * for it the script reports:
  *
- * - **refetch tx**: transactions the realtime service opened to answer it —
- *   each one RLS-scoped read (and, for a list, its count);
- * - **queries**: every statement on the realtime pool for it (BEGIN,
- *   set_config, the read, the count, COMMIT);
+ * - **lists read**: lists the realtime service read again to answer it — each
+ *   one RLS-scoped page (and its count);
+ * - **round trips**: what it sent on the realtime pool for them;
  * - **first ms**: write committed → the first subscriber that may see the
  *   row has a frame carrying it;
  * - **all ms**: write committed → every subscriber that may see it has one;
@@ -34,7 +34,12 @@
  * Scenarios:
  *
  * - `own-rows/api`: N users, each `listen({ where: owner == me })`; Alice
- *   writes one of her rows through the API.
+ *   creates one of her rows through the driver.
+ * - `own-rows/patch`, `/delete`, `/upsert`, `/bulk`, `/bulk-upsert`,
+ *   `/bulk-patch`, `/bulk-delete`, `/patch-where`, `/delete-where`, `/batch`: the same lists;
+ *   Alice sends that write of her rows through the REST routes. A create says
+ *   there was no row before it. These have to find out, which is where a
+ *   write can lose the pre-filter.
  * - `own-rows/sql`: the same lists; the row is inserted with raw SQL and
  *   reaches realtime from the WAL (`REALTIME_CDC=wal`).
  * - `shared-list`: N users with the same unfiltered list — RLS alone narrows
@@ -48,14 +53,16 @@ import path from "path";
 import { spawnSync } from "child_process";
 import { randomUUID } from "crypto";
 import { pathToFileURL, fileURLToPath } from "url";
+import type { HonoEnv } from "../../packages/server/src/api/types";
 
-type Args = { root: string; subscribers: number[]; image: string; keep: boolean };
+type Args = { root: string; subscribers: number[]; scenarios: string[]; image: string; keep: boolean };
 
 function parseArgs(argv: string[]): Args {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const args: Args = {
         root: path.resolve(here, "../.."),
         subscribers: [10, 100, 1000, 5000],
+        scenarios: [],
         image: "postgres:18-alpine",
         keep: false
     };
@@ -64,6 +71,7 @@ function parseArgs(argv: string[]): Args {
         const value = argv[i + 1];
         if (flag === "--root" && value) { args.root = path.resolve(value); i++; }
         else if (flag === "--subscribers" && value) { args.subscribers = value.split(",").map(Number); i++; }
+        else if (flag === "--scenarios" && value) { args.scenarios = value.split(","); i++; }
         else if (flag === "--image" && value) { args.image = value; i++; }
         else if (flag === "--keep") args.keep = true;
         else throw new Error(`unknown argument ${flag}`);
@@ -80,7 +88,10 @@ const pg = (await import(pathToFileURL(requireFromPkg.resolve("pg")).href)).defa
 const { drizzle } = await import(pathToFileURL(requireFromPkg.resolve("drizzle-orm/node-postgres")).href) as typeof import("drizzle-orm/node-postgres");
 const { pgTable, varchar } = await import(pathToFileURL(requireFromPkg.resolve("drizzle-orm/pg-core")).href) as typeof import("drizzle-orm/pg-core");
 
+const { Hono } = await import(pathToFileURL(createRequire(path.join(args.root, "packages/server/package.json")).resolve("hono")).href) as typeof import("hono");
+
 const src = (rel: string) => pathToFileURL(path.join(pkg, rel)).href;
+const { RestApiGenerator } = await import(src("../server/src/api/rest/api-generator.ts")) as typeof import("../../packages/server/src/api/rest/api-generator");
 const { RealtimeService } = await import(src("src/services/realtimeService.ts")) as typeof import("../../packages/server-postgres/src/services/realtimeService");
 const { PostgresBackendDriver } = await import(src("src/PostgresBackendDriver.ts")) as typeof import("../../packages/server-postgres/src/PostgresBackendDriver");
 const { FixtureTableRegistry } = await import(src("test/helpers/tables.ts")) as typeof import("../../packages/server-postgres/test/helpers/tables");
@@ -131,7 +142,7 @@ class CollectingSocket {
     terminate() { this.readyState = 3; }
 }
 
-type Counters = { queries: number; refetchTx: number; lastAt: number };
+type Counters = { roundTrips: number; listsRead: number; lastAt: number };
 
 const notesTable = pgTable("notes", { id: varchar("id").primaryKey(), owner: varchar("owner"), body: varchar("body") });
 const notesCollection = {
@@ -148,22 +159,46 @@ async function waitUntil(fn: () => boolean, timeoutMs: number) {
     return true;
 }
 
-type Scenario = "own-rows/api" | "own-rows/sql" | "shared-list" | "tabs";
+/** Alice's rows that a write needs to be there already. */
+const STORED = ["stored-1", "stored-2"];
+const restRequest = (method: string, route: string, body?: unknown) => ({ method, route, body });
+/** The writes sent through the REST routes, by scenario. */
+const REST_WRITES: Record<string, (marker: string) => ReturnType<typeof restRequest>> = {
+    "own-rows/patch": (body) => restRequest("PATCH", `/notes/${STORED[0]}`, { body }),
+    "own-rows/delete": () => restRequest("DELETE", `/notes/${STORED[0]}`),
+    "own-rows/upsert": (body) => restRequest("POST", "/notes?on_conflict=id", { id: STORED[0], owner: "alice", body }),
+    "own-rows/bulk": (body) => restRequest("POST", "/notes/bulk", { rows: ["new-1", "new-2"].map((id) => ({ id, owner: "alice", body })) }),
+    "own-rows/bulk-upsert": (body) => restRequest("POST", "/notes/bulk", { upsert: true, rows: STORED.map((id) => ({ id, owner: "alice", body })) }),
+    "own-rows/bulk-patch": (body) => restRequest("PATCH", "/notes/bulk", { updates: STORED.map((id) => ({ id, data: { body } })) }),
+    "own-rows/bulk-delete": () => restRequest("POST", "/notes/bulk/delete", { ids: STORED }),
+    "own-rows/patch-where": (body) => restRequest("PATCH", "/notes/bulk", { where: { owner: ["==", "alice"] }, data: { body } }),
+    "own-rows/delete-where": () => restRequest("POST", "/notes/bulk/delete", { where: { owner: ["==", "alice"] } }),
+    "own-rows/batch": (body) => restRequest("POST", "/_batch", { operations: STORED.map((id) => ({ op: "update", table: "notes", id, values: { body } })) })
+};
+const SCENARIOS = ["own-rows/api", ...Object.keys(REST_WRITES), "own-rows/sql", "shared-list", "tabs"];
+type Scenario = string;
 
-type Result = { scenario: Scenario; n: number; refetchTx: number; queries: number; firstMs: number; allMs: number; settledMs: number };
+/** The statements one `client.query` call sends: several for a pipelined batch. */
+function textsOf(query: unknown): string[] {
+    if (typeof query === "string") return [query];
+    if (query === null || typeof query !== "object") return [];
+    if ("statements" in query && Array.isArray(query.statements)) return query.statements.flatMap(textsOf);
+    return "text" in query ? [String(query.text)] : [];
+}
+
+type Result = { scenario: Scenario; n: number; listsRead: number; roundTrips: number; firstMs: number; allMs: number; settledMs: number };
 
 async function runScenario(url: string, admin: InstanceType<typeof pg.Client>, scenario: Scenario, n: number): Promise<Result> {
     await admin.query("TRUNCATE public.notes");
-    const counters: Counters = { queries: 0, refetchTx: 0, lastAt: performance.now() };
+    await admin.query("INSERT INTO public.notes (id, owner, body) SELECT unnest($1::text[]), 'alice', 'stored'", [STORED]);
+    const counters: Counters = { roundTrips: 0, listsRead: 0, lastAt: performance.now() };
     const pool = new pg.Pool({ connectionString: url, max: 20 });
     pool.on("connect", (client) => {
         const original = client.query.bind(client) as (...a: unknown[]) => unknown;
         const counted = (...a: unknown[]) => {
-            counters.queries++;
+            counters.roundTrips++;
             counters.lastAt = performance.now();
-            const first = a[0];
-            const text = typeof first === "string" ? first : (first && typeof first === "object" && "text" in first ? String(first.text) : "");
-            if (/^\s*begin/i.test(text)) counters.refetchTx++;
+            if (textsOf(a[0]).some((text) => /from "notes"/i.test(text) && !/count\(/i.test(text))) counters.listsRead++;
             return original(...a);
         };
         Object.assign(client, { query: counted });
@@ -202,18 +237,38 @@ async function runScenario(url: string, admin: InstanceType<typeof pg.Client>, s
     await waitUntil(() => performance.now() - counters.lastAt > 1000, 600_000);
 
     const marker = `marker-${randomUUID()}`;
-    for (const { ws } of sockets) ws.marker = marker;
+    // A deleted row is in no frame: the next one is the answer.
+    const deletes = /delete/.test(scenario);
+    for (const { ws } of sockets) ws.marker = deletes ? "collection_update" : marker;
     const expected = sockets.filter((s) => s.uid === "alice").map((s) => s.ws);
 
-    counters.queries = 0;
-    counters.refetchTx = 0;
+    counters.roundTrips = 0;
+    counters.listsRead = 0;
     let committedAt: number;
     if (scenario === "own-rows/sql") {
         await admin.query("INSERT INTO public.notes (id, owner, body) VALUES ($1, 'alice', $2)", [randomUUID(), marker]);
         committedAt = performance.now();
     } else {
-        const asAlice = await writer.withAuth({ uid: "alice", roles: ["user"], displayName: null, email: null, photoURL: null, providerId: "bench", isAnonymous: false });
-        await asAlice.save({ path: "notes", id: randomUUID(), values: { owner: "alice", body: marker }, status: "new" });
+        const alice = { uid: "alice", roles: ["user"], displayName: null, email: null, photoURL: null, providerId: "bench", isAnonymous: false };
+        const asAlice = await writer.withAuth(alice);
+        const rest = REST_WRITES[scenario]?.(marker);
+        if (rest) {
+            const app = new Hono<HonoEnv>();
+            app.use("*", async (c, next) => {
+                c.set("user", alice);
+                c.set("driver", asAlice);
+                await next();
+            });
+            const descriptor = registry.tableAt("notes")?.descriptor;
+            if (!descriptor) throw new Error("notes is not registered");
+            app.route("/", new RestApiGenerator({ descriptors: [descriptor] }, writer).generateRoutes());
+            const answer = await app.request(rest.route, {
+                method: rest.method,
+                headers: { "Content-Type": "application/json" },
+                ...(rest.body === undefined ? {} : { body: JSON.stringify(rest.body) })
+            });
+            if (!answer.ok) throw new Error(`${scenario}: ${answer.status} ${await answer.text()}`);
+        } else await asAlice.save({ path: "notes", id: randomUUID(), values: { owner: "alice", body: marker }, status: "new" });
         committedAt = performance.now();
     }
     counters.lastAt = performance.now();
@@ -224,8 +279,8 @@ async function runScenario(url: string, admin: InstanceType<typeof pg.Client>, s
     const seen = expected.map((ws) => ws.sawAt!).sort((a, b) => a - b);
     const result: Result = {
         scenario, n,
-        refetchTx: counters.refetchTx,
-        queries: counters.queries,
+        listsRead: counters.listsRead,
+        roundTrips: counters.roundTrips,
         firstMs: Math.round(seen[0] - committedAt),
         allMs: Math.round(seen[seen.length - 1] - committedAt),
         settledMs: Math.round(counters.lastAt - committedAt)
@@ -257,15 +312,16 @@ const runSql = async (text: string) => (await admin.query(text)).rows as Record<
 await ensureAppRole(runSql, ["public"]);
 await provisionWalPublication(runSql, [{ schema: "public", table: "notes", identityColumns: ["id"] }]);
 
-const scenarios: Scenario[] = ["own-rows/api", "own-rows/sql", "shared-list", "tabs"];
+const scenarios = args.scenarios.length === 0 ? SCENARIOS
+    : SCENARIOS.filter((name) => args.scenarios.some((asked) => name === asked || name === `own-rows/${asked}`));
 const results: Result[] = [];
 console.log(`root: ${args.root}`);
-console.log(["scenario".padEnd(14), "N".padStart(5), "refetch tx".padStart(11), "queries".padStart(8), "first ms".padStart(9), "all ms".padStart(8), "settled ms".padStart(11)].join(" "));
+console.log(["scenario".padEnd(21), "N".padStart(5), "lists read".padStart(11), "round trips".padStart(12), "first ms".padStart(9), "all ms".padStart(8), "settled ms".padStart(11)].join(" "));
 for (const scenario of scenarios) {
     for (const n of args.subscribers) {
         const r = await runScenario(pgInstance.url, admin, scenario, n);
         results.push(r);
-        console.log([r.scenario.padEnd(14), String(r.n).padStart(5), String(r.refetchTx).padStart(11), String(r.queries).padStart(8), String(r.firstMs).padStart(9), String(r.allMs).padStart(8), String(r.settledMs).padStart(11)].join(" "));
+        console.log([r.scenario.padEnd(21), String(r.n).padStart(5), String(r.listsRead).padStart(11), String(r.roundTrips).padStart(12), String(r.firstMs).padStart(9), String(r.allMs).padStart(8), String(r.settledMs).padStart(11)].join(" "));
     }
 }
 console.log(JSON.stringify(results));

@@ -73,10 +73,13 @@ jest.mock("../../src/hooks/useAdminContext", () => ({
 
 /** The pane each render of the inspector was asked to show; null is closed. */
 const inspectorTabs: (string | null)[] = [];
+/** Whether it was given the history pane at all, each time. */
+const inspectorHistory: boolean[] = [];
 
 jest.mock("../../src/components/EntityInspector", () => ({
-    EntityInspector: ({ tab }: { tab: string | null }) => {
+    EntityInspector: ({ tab, includeHistory }: { tab: string | null; includeHistory: boolean }) => {
         inspectorTabs.push(tab);
+        inspectorHistory.push(includeHistory);
         return null;
     }
 }));
@@ -138,10 +141,10 @@ const renderEdit = (collection: AdminCollection, selectedTab?: string) => render
     <EditViewBinding
         path="orders"
         collection={collection}
-        entityId={"o1"}
+        rowId={"o1"}
         selectedTab={selectedTab}
         parentCollectionSlugs={[]}
-        parentEntityIds={[]}
+        parentRowIds={[]}
     />
 );
 
@@ -149,10 +152,10 @@ const renderDetail = (collection: AdminCollection, selectedTab?: string) => rend
     <DetailViewBinding
         path="orders"
         collection={collection}
-        entityId={"o1"}
+        rowId={"o1"}
         selectedTab={selectedTab}
         parentCollectionSlugs={[]}
-        parentEntityIds={[]}
+        parentRowIds={[]}
     />
 );
 
@@ -166,6 +169,7 @@ async function inspectorSettledOn(tab: string | null) {
 
 beforeEach(() => {
     inspectorTabs.length = 0;
+    inspectorHistory.length = 0;
 });
 
 afterEach(() => {
@@ -176,6 +180,13 @@ describe.each([
     ["the edit view", renderEdit],
     ["the read-only detail view", renderDetail]
 ])("%s of a table with history", (_label, renderRecord) => {
+
+    // The backend keeps history for the default database's tables only.
+    it.each([[undefined, true], ["(default)", true], ["analytics", false]])("has a history pane in the database %s: %s", async (dataSource, shown) => {
+        renderRecord({ ...ordersWith({}), dataSource });
+        await waitFor(() => expect(inspectorHistory.length).toBeGreaterThan(0));
+        expect(inspectorHistory.at(-1)).toBe(shown);
+    });
 
     it("opens on history when defaultSelectedView is the pre-rename literal", async () => {
         renderRecord(ordersWith({ defaultSelectedView: "__rebase_history" }));

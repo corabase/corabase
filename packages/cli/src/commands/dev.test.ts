@@ -437,6 +437,13 @@ force: true });
         expect(resolveStartPort(projectRoot, 6006)).toEqual({ port: 6006, source: "--port" });
     });
 
+    // `--port abc` started on the derived port and said nothing.
+    it("refuses a --port that is not a port", () => {
+        for (const bad of ["abc", "80.5", "-1", "0", "65536"]) {
+            expect(() => resolveStartPort(projectRoot, Number(bad))).toThrow("--port takes a port between 1 and 65535.");
+        }
+    });
+
     it("ignores a port file holding an out-of-range or unparseable value", () => {
         const hashed = getProjectPort(projectRoot);
         for (const bad of ["0", "-1", "65536", "999999", "not-a-port", ""]) {

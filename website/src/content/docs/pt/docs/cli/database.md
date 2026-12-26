@@ -1,5 +1,5 @@
 ---
-sourceHash: d2ee2226398604bd
+sourceHash: 5d2d07c4f33120b9
 title: Comandos de Banco de Dados
 sidebar_label: Comandos de Banco de Dados
 description: Os comandos cora db — push, generate e migrate, backups e restaurações, puxando uma cópia, a string de conexão, o banco de dados de desenvolvimento gerenciado e branches.
@@ -25,7 +25,7 @@ consulte [Running on an existing or shared database](/docs/deployment/existing-d
 
 ### `cora db push`
 
-Envie alterações de schema diretamente para o banco de dados (apenas desenvolvimento):
+Envie alterações de schema diretamente para o banco de dados, sem arquivo de migração:
 
 ```bash
 cora db push
@@ -62,7 +62,7 @@ aplicação que constrói seu próprio backend define o diretório com
 `CORABASE_PROVISION=false` ou `CORABASE_MIGRATE_ON_BOOT=none`.
 
 :::caution
-`db push` modifica o banco de dados diretamente sem arquivos de migração. Use `db generate` + `db migrate` para produção.
+O `db push` altera o banco de dados diretamente e não deixa nenhum arquivo de migração para revisar. Para alterações nas suas próprias tabelas em produção, use `db generate` + `db migrate`. Um guia de atualização ainda pode pedir `cora db push` em produção: com `CORABASE_PROVISION=false`, é ele que atualiza as tabelas, as roles e as permissões do próprio Corabase. Ele também aplica todas as alterações nas suas próprias tabelas que ainda estejam pendentes, então execute-o antes com `--dry-run`. Se você trabalha com migrações, o `cora db migrate` também atualiza a parte do Corabase.
 :::
 
 ### `cora db generate`
@@ -95,7 +95,7 @@ cora db migrate --baseline <version>
 
 A versão é o prefixo numérico do arquivo de migração; o `db generate` imprime o
 comando com ela preenchida. Consulte
-[`--baseline`](/docs/cli/schema/#cora-db-migrate) para um banco de dados que já
+[`--baseline`](/docs/cli/migrations/#cora-db-migrate) para um banco de dados que já
 registra migrações.
 
 Depois disso, o `db migrate` aplica o que a inicialização não aplicou, e em um banco de dados
@@ -292,6 +292,16 @@ provisionam (`CORABASE_PROVISION=false`). Ele renomeia o schema numa transação
 schema de compatibilidade `rebase`; antes verifica se `cora_user` existe ou pode ser criado
 e, se não puder, se recusa imprimindo o SQL a executar, antes de alterar qualquer coisa. Num
 banco que já está em `cora`, apenas atualiza o schema de compatibilidade.
+
+Um schema `rebase` sem nenhuma tabela ou função própria do Corabase é tomado como de outra aplicação
+e fica como está, com um aviso. Se for seu, renomeie-o e faça o push de novo:
+
+```sql
+-- Only if there is already a new `cora`, without users:
+ALTER SCHEMA cora RENAME TO cora_unused;
+
+ALTER SCHEMA rebase RENAME TO cora;
+```
 
 `--revert` é o caminho de volta, para um rollback para a 0.39: remove o schema de
 compatibilidade (recusa, nomeando-os, se algo seu depender dele), renomeia `cora` para

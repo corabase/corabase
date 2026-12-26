@@ -1,7 +1,7 @@
 import React, { PropsWithChildren } from "react";
 
 import type { CollectionActionsProps } from "../collections";
-import type { EntityStatus } from "@corabase/types";
+import type { RowStatus } from "@corabase/types";
 import type { Property } from "./properties";
 import type { FormContext } from "./entity_views";
 import type { CorabaseContext } from "../corabase_context";
@@ -116,6 +116,8 @@ export interface PluginHooks {
     onColumnsReorder?: (props: {
         fullPath: string;
         parentCollectionSlugs: string[];
+        parentRowIds: string[];
+        /** @deprecated Use `parentRowIds` instead. */
         parentEntityIds: string[];
         collection: AdminCollection;
         newPropertiesOrder: string[];
@@ -127,6 +129,8 @@ export interface PluginHooks {
     onKanbanColumnsReorder?: (props: {
         fullPath: string;
         parentCollectionSlugs: string[];
+        parentRowIds: string[];
+        /** @deprecated Use `parentRowIds` instead. */
         parentEntityIds: string[];
         collection: AdminCollection;
         kanbanColumnProperty: string;
@@ -221,8 +225,10 @@ export interface PluginFormActionProps<USER extends User = User, EC extends Admi
     id?: string | number;
     path: string;
     parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds: string[];
-    status: EntityStatus;
+    status: RowStatus;
     collection: EC;
     disabled: boolean;
     formContext?: FormContext;

@@ -88,7 +88,7 @@ export function useResolvedCollections<EC extends AdminCollection, USER extends 
             const changed = collectionRegistryController.collectionRegistryRef.current.registerMultiple(deduped);
 
             if (changed) {
-                console.debug("Collections have changed", deduped);
+                console.debug("Tables have changed", deduped);
             }
 
             return deduped;

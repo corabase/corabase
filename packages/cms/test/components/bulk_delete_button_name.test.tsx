@@ -40,7 +40,7 @@ function renderActions({ compact, removeUnlinks }: { compact?: boolean; removeUn
         path={"posts"}
         relativePath={"posts"}
         parentCollectionSlugs={[]}
-        parentEntityIds={[]}
+        parentRowIds={[]}
         selectionEnabled={true}
         compact={compact}
         removeUnlinks={removeUnlinks}

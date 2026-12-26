@@ -86,6 +86,29 @@ describe("the vector property named by a request", () => {
     });
 });
 
+describe("the vector a request sends", () => {
+    const refusal = (vector: number[]): unknown => {
+        try {
+            DrizzleConditionBuilder.buildVectorSearchConditions(docs, { property: "embedding", vector });
+        } catch (error) {
+            return error;
+        }
+        return undefined;
+    };
+
+    it.each([[[]], [[1, Infinity, 3]], [[1, NaN, 3]]])("is a 400 when it is %j, which no column can be measured against", (vector) => {
+        expect(refusal(vector)).toMatchObject({ statusCode: 400, code: "INVALID_VECTOR" });
+    });
+
+    it("is a 400 that names both lengths when it is not as long as the column's", () => {
+        expect(refusal([1, 2])).toMatchObject({
+            statusCode: 400,
+            code: "INVALID_FILTER_VALUE",
+            message: expect.stringMatching(/"embedding" has 3 dimensions.* 2 /)
+        });
+    });
+});
+
 describe("a database without pgvector", () => {
     const withVector: LegacyCollectionConfig = {
         slug: "docs",

@@ -1,5 +1,5 @@
 ---
-sourceHash: 020f0c9719cbd22f
+sourceHash: 6e4fc02e47b5cb51
 title: Corabase auf Fly.io bereitstellen
 description: Erfahren Sie, wie Sie Corabase mit Fly.io weltweit bereitstellen oder auf europäische Rechenzentren beschränken.
 sidebar_label: Fly.io
@@ -105,7 +105,7 @@ Eine Sache erfordert daher weiterhin die CLI, ausgeführt aus einem Checkout ode
 cora db push
 ```
 
-Jede Änderung, die nicht rein additiv ist – eine umbenannte Spalte, ein eingeengter Typ, ein entferntes Feld.
+Jede Änderung, die nicht rein additiv ist – ein eingeengter Typ oder ein entferntes Feld. Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennen Sie eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Für ein privates Fly Postgres öffnen Sie einen Tunnel mit `fly proxy 5432 -a <your-db-app>` und lassen `DATABASE_URL` auf `localhost:5432` zeigen. Das Runtime-Image wird ohne die CLI ausgeliefert, daher läuft dies niemals innerhalb der Machine und ein `release_command` kann es ebenfalls nicht aufrufen. Für versionierte Migrationen committen Sie Migrationsdateien mit `cora db generate` und führen stattdessen `cora db migrate` als Release-Schritt aus.
 

@@ -1,4 +1,4 @@
-import { hasColumnMasks, maskedColumns, maskValue, type FieldViewer } from "@corabase/common";
+import { columnByKey, hasColumnMasks, maskedColumns, maskValue, type FieldViewer } from "@corabase/common";
 import type { TableDescriptor } from "@corabase/types";
 
 /**
@@ -32,7 +32,8 @@ export function masksOf(row: Record<string, unknown>, table: TableDescriptor, vi
     for (const column of maskedColumns(table, viewer)) {
         const mask = column.access?.mask;
         if (mask === undefined) continue;
-        for (const name of column.key === column.column ? [column.key] : [column.key, column.column]) {
+        // By its SQL name too, unless that is the key of another column.
+        for (const name of columnByKey(table, column.column) ? [column.key] : [column.key, column.column]) {
             if (name in row) out.push({ name, value: maskValue(mask, row[name]) });
         }
     }

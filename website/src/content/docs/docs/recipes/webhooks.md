@@ -18,16 +18,24 @@ Two things about those hooks decide how this recipe is written, and neither is o
 
 So: never `await` an outbound HTTP request in a hook. Queue it.
 
-## Slack Notification on New Order
+## Tell another service about a new order
 
 `WebhookDispatcher` is exported from `@corabase/server`. `enqueueEntityChange` returns
 immediately — the POST happens once the write commits, never for one that rolls back — and the
 dispatcher validates the destination, signs the payload, bounds every attempt with a deadline and
 retries failures.
 
+The code below needs the backend that `initializeCorabaseBackend` returns. In a
+project from `cora init` the managed runtime makes that call, so run `cora eject`
+first, or make the webhook [in Studio](#webhooks-made-in-studio), which needs no code.
+
+The receiver gets [Corabase's own JSON](#what-the-receiver-gets), so it has to be a service that
+reads it: one of yours, or an automation tool. A Slack incoming webhook wants a `text` field and
+refuses this body. For Slack, [post the message yourself](#calling-an-endpoint-directly).
+
 Give it the backend's job queue and each delivery becomes a row in `cora.jobs`: it survives a
-deploy or a crash, it is retried with backoff by whichever instance's worker claims it, and a
-receiver that is down for a day costs rows, not memory. Turn the queue on with
+deploy or a crash, it is retried for about a day by whichever instance's worker claims it, and a
+receiver that is down costs rows, not memory. Turn the queue on with
 `jobs: { enabled: true }` in `initializeCorabaseBackend`, and wire the dispatcher once it has
 returned:
 
@@ -46,18 +54,19 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
         jobQueue: backend.jobQueue,
         // Queued deliveries return nothing to the caller, so this is where their
         // failures surface. Without it, a receiver that has been down for a week
-        // looks exactly like one that is working.
+        // looks exactly like one that is working. It is called after every
+        // attempt; `givenUp` marks the last one.
         onDelivery: (result) => {
-            if (!result.success) {
-                console.error(`Webhook ${result.webhookId} failed: ${result.statusCode} ${result.responseBody}`);
+            if (result.givenUp) {
+                console.error(`Webhook ${result.webhookId} gave up: ${result.statusCode} ${result.responseBody}`);
             }
         }
     });
 
     dispatcher.setWebhooks([
         {
-            id: "wh_orders_slack",
-            url: process.env.SLACK_WEBHOOK_URL!,
+            id: "wh_orders",
+            url: process.env.ORDERS_WEBHOOK_URL!,
             secret: process.env.WEBHOOK_SECRET,
             events: ["INSERT"],
             table: "orders",
@@ -72,8 +81,8 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
     backend.setTableHooks("orders", {
         afterSave: async ({ values, id, status }) => {
             if (status === "new") {
-                // Returns void, immediately. The job is written after the
-                // write commits, so the transaction is not waiting on it.
+                // Returns void, immediately. The job is a row in the write's own
+                // transaction, and nothing is sent until that commits.
                 dispatcher.enqueueEntityChange("orders", "INSERT", String(id), values);
             }
         }
@@ -83,7 +92,7 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
 Only the webhook's id is stored on the job, so its signing secret never sits in `cora.jobs`. A
 destination the dispatcher refuses, or a receiver that answers with a redirect, is dead-lettered
-after one attempt with the reason; anything else is retried like any job. See
+after one attempt with the reason. Anything else gets 15 attempts over about a day, then `failed`. See
 [Durable webhooks](/docs/backend/jobs#durable-webhooks).
 
 `setTableHooks` **replaces** the hooks the `orders` table declares. If it
@@ -91,6 +100,13 @@ declares some, keep them: pass `composeTableHooks(declared, { afterSave })`,
 with `composeTableHooks` from `@corabase/server/schema` and `declared` the table's own
 `hooks` (`orders.config.hooks`). See
 [Combining hook sets](/docs/collections/callbacks/#combining-hook-sets).
+
+### Order of arrival
+
+Deliveries can arrive in another order than the changes were made: several are
+sent at once, and one that failed is tried again later. If the order matters,
+compare a value of the row, such as its `updated_at`, with the last one you
+handled.
 
 ### Without a job queue
 
@@ -113,8 +129,8 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
     dispatcher.setWebhooks([
         {
-            id: "wh_orders_slack",
-            url: process.env.SLACK_WEBHOOK_URL!,
+            id: "wh_orders",
+            url: process.env.ORDERS_WEBHOOK_URL!,
             secret: process.env.WEBHOOK_SECRET,
             events: ["INSERT"],
             table: "orders",
@@ -141,7 +157,9 @@ queue, so a receiver that is down delays only its own deliveries, never another 
 Each webhook's queue holds at most
 10,000 deliveries waiting; while it is full, a new delivery is refused and reported to `onDelivery`
 with `success: false`, `statusCode: 0`, `attemptNumber: 0` and `responseBody: "queue full"`, and
-the server log says so once. Call `await dispatcher.flush(10_000)` on shutdown: it waits for what
+the server log says so once. The server gives the webhooks made in Studio up to five seconds to
+finish when it stops. A dispatcher you build is yours to finish: call
+`await dispatcher.flush(10_000)` on shutdown: it waits for what
 is queued and resolves `false` if the budget runs out first, because a receiver that is down can
 hold each of its deliveries for up to ~36 seconds of retries.
 
@@ -157,6 +175,21 @@ Every delivery is a `POST` with a JSON body and these headers:
 | `X-Webhook-Attempt` | Which attempt this is, from `1` |
 | `X-Webhook-Signature` | `sha256=` and the hex HMAC-SHA256 of the raw body, keyed with the webhook's `secret` (only when it has one) |
 
+The body says what changed:
+
+```json
+{
+  "type": "UPDATE",
+  "table": "orders",
+  "record": { "id": 42, "status": "paid" },
+  "old_record": { "id": 42, "status": "new" },
+  "schema": "public",
+  "timestamp": "2026-12-22T09:14:00.000Z"
+}
+```
+
+`old_record` is there for an `UPDATE` only.
+
 Deliveries are at-least-once: a receiver that answered too slowly, or a worker that died after the
 `POST`, means the same delivery arrives again. Deduplicate on `X-Webhook-Delivery`, and check the
 signature over the body exactly as it arrived — before parsing it:
@@ -170,6 +203,20 @@ export function isSignedByCorabase(rawBody: string, header: string | null, secre
     return received.length === expected.length && timingSafeEqual(received, expected);
 }
 ```
+
+### Webhooks made in Studio
+
+Studio's **Webhooks** view makes the same deliveries without code. A webhook there names
+one table, or "All tables" (`*`), which means every table of yours, those you declare in `cora` included. Users, sessions, API
+keys and Corabase's other tables are sent only to a webhook that names them. Two things
+to know before you choose "All tables":
+
+- If the receiver writes back to your API, each delivery causes the next one. Name the
+  tables it should hear about instead.
+- Each write reads the stored row first, to fill `old_record`.
+
+A sign-up or a provider sign-in writes the user directly, so it sends no webhook. Use the
+[auth hooks](/docs/backend/authentication/), such as `afterUserCreate`, for those.
 
 ### Calling an endpoint directly
 

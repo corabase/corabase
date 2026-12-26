@@ -102,12 +102,14 @@ does, with how to turn it on.
   to clients you register), and sends the person to a consent screen that signs
   them in through your existing `/auth/login`. An account with a second factor
   is then asked for its authenticator code or a recovery code, through the
-  existing `/auth/mfa/challenge` routes. When your app's own frontend
+  existing `/auth/mfa/challenge` routes, also when the app's session in this browser
+  was started without one. When your app's own frontend
   keeps a session in the same browser, the screen offers that account, and
   Allow consents as it with no password; that is how someone who signs in only
   with Google, GitHub or an email link connects. Otherwise it signs in with a
   password, and someone with none sets one first with `/auth/forgot-password`
-  (your app's "Forgot password"); the screen tells them so. It also names the host the authorization code is sent
+  (your app's "Forgot password"); the screen tells them so. It also says that signing in to
+  your app in this browser and reloading is enough. It also names the host the authorization code is sent
   to, and says that host is not verified: anyone may register a client under
   any name, so the host is the part a person can check.
 - **Seventeen tools, three scopes.** The same [scopes](/docs/backend/roles-and-scopes/)
@@ -190,8 +192,10 @@ does, with how to turn it on.
   the first time a tool uses it and grants to no end user.
   The admin panel opens the same apps: add `savedAppsView` from
   `@corabase/cms` to your `views`. It runs an app in an iframe sandboxed
-  without `allow-same-origin` and with no network of its own, and relays its
-  tool calls to `POST /api/admin/apps/mcp`, the same tools for the admin
+  without `allow-same-origin`, whose policy refuses every network request and which
+  has no WebRTC, and it closes an app that tries to open another site. A
+  Chromium-based browser still looks up the hosts named in that attempt, 200 at
+  most, before it refuses them. The view relays the app's tool calls to `POST /api/admin/apps/mcp`, the same tools for the admin
   panel's session, which is mounted with the admin routes whether or not
   `CORABASE_MCP_ENABLED` is set. The tools' names and shapes may still change.
 - **Grants made before 0.24 keep their reach.** `mcp:read` is read as
@@ -203,8 +207,8 @@ does, with how to turn it on.
   [personal key](/docs/backend/api-keys/#personal-keys) as its owner, a service key
   as `api-key:<id>`.
 - **The SDK's vocabulary, REST's answers.** The tools take what the SDK takes —
-  `where` (`{"status": ["==", "paid"]}`), `orderBy` (`["created_at", "desc"]` or
-  `"created_at:desc"`), `limit`, `offset`, `searchString`, and `data` for a
+  `where` (`{"status": ["==", "paid"]}`), `orderBy` (`["createdAt", "desc"]` or
+  `"createdAt:desc"`), `limit`, `offset`, `searchString`, and `data` for a
   write — and read through `GET /api/data/<table>`'s path, so a row comes
   back as REST serves it (ISO dates, a `belongsTo` as its foreign key, e.g.
   `authorId`) and can be sent back in an update unchanged. `query_table`
@@ -246,8 +250,9 @@ next tool call. Every refresh makes the same checks and refuses such a grant
 for good. A guest session cannot consent at all.
 
 One limit. Disconnecting a client (`DELETE /api/oauth/grants/:clientId`, with the
-person's own session) revokes its refresh tokens at once, but an access token
-already issued keeps working until it expires, within the hour.
+person's own session) revokes its refresh tokens and any sign-in under way at once, but an
+access token already issued keeps working until it expires, within the hour. Approving
+the same client again with less access ends the wider access it had.
 
 ## Your own tools
 
@@ -279,7 +284,7 @@ createCorabaseBackend({
             description: "Orders not yet shipped, oldest first. Optionally for one customer.",
             inputSchema: {
                 type: "object",
-                properties: { customer_id: { type: "string" } },
+                properties: { customerId: { type: "string" } },
                 additionalProperties: false
             },
             requiredScope: "data:read",
@@ -288,9 +293,9 @@ createCorabaseBackend({
                 // The caller's own driver: every query runs as them, under their RLS.
                 const db = await mcpCallerDriver(ctx);
                 const filter: FilterValues<string> = { status: ["==", "open"] };
-                if (args.customer_id) filter.customer_id = ["==", args.customer_id];
-                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "created_at", order: "asc", limit: 100 });
-                if (rows.length === 0 && args.customer_id) throw new McpToolError("That customer has no open orders.");
+                if (args.customerId) filter.customerId = ["==", args.customerId];
+                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "createdAt", order: "asc", limit: 100 });
+                if (rows.length === 0 && args.customerId) throw new McpToolError("That customer has no open orders.");
                 return { orders: rows };
             }
         }]

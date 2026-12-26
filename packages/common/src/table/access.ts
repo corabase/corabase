@@ -2,6 +2,7 @@ import type { ColumnAccess, ColumnDescriptor, RelationDescriptor, TableDescripto
 
 import { canReadWithAccess, canWriteWithAccess, type FieldViewer } from "../collections/field-access";
 import { AUTH_SECRET_NAMES } from "../collections/auth-secrets";
+import { columnByKey, columnBySqlName } from "./columns";
 
 /**
  * Column- and relation-level access over a {@link TableDescriptor}: the same
@@ -234,7 +235,8 @@ export function relationJoinColumns(table: TableDescriptor, relation: RelationDe
     const out: ColumnDescriptor[] = [];
     const add = (on: TableDescriptor | undefined, name: string | undefined): void => {
         if (!on || name === undefined) return;
-        const column = on.columns.find(candidate => candidate.column === name || candidate.key === name);
+        // The SQL name first: it may be the key of another column.
+        const column = columnBySqlName(on, name) ?? columnByKey(on, name);
         if (column && !out.includes(column)) out.push(column);
     };
     const target = (): TableDescriptor | undefined => described(related?.(relation.target));
@@ -345,7 +347,8 @@ export function hasJoinAccessRules(table: TableDescriptor, related?: RelatedTabl
 /**
  * The names on this table a caller may not touch, in both spellings a caller
  * can write them in: `declared` holds column keys and relation names, `refused`
- * those plus the SQL names behind the columns.
+ * those plus the SQL names behind the columns, but for a SQL name that is the
+ * key of another column: in a request and in a row it means that one.
  *
  * A column and the `belongsTo` bound to it are one fact under two names, so a
  * restriction on either restricts both: a restricted relation takes its foreign
@@ -419,10 +422,15 @@ function namesWhere(
         if (!declared.includes(name)) declared.push(name);
         refused.add(name);
     };
+    // A SQL name that is another column's key means that column in a request
+    // and in a row: closing it would hide a column nothing restricts.
+    const restrictSqlName = (name: string): void => {
+        if (columnByKey(table, name) === undefined) refused.add(name);
+    };
     for (const column of table.columns) {
         if (!restricted(column)) continue;
         restrict(column.key);
-        refused.add(column.column);
+        restrictSqlName(column.column);
     }
     // The auth table's secrets are closed to every caller, declared or not:
     // auth creates the columns on any auth table and the runtime reads every
@@ -435,7 +443,7 @@ function namesWhere(
         const read = joins ? relationJoinColumns(table, relation, joins === NO_RELATED ? undefined : joins) : [boundKeyColumn(table, relation)];
         if (!restricted(relation) && !read.some(column => column !== undefined && restricted(column))) continue;
         restrict(relation.name);
-        if (relation.kind === "belongsTo") restrictForeignKey(table, relation, restrict, refused);
+        if (relation.kind === "belongsTo") restrictForeignKey(table, relation, restrict, restrictSqlName);
     }
     return { declared, refused };
 }
@@ -444,9 +452,9 @@ function restrictForeignKey(
     table: TableDescriptor,
     relation: Extract<RelationDescriptor, { kind: "belongsTo" }>,
     restrict: (name: string) => void,
-    refused: Set<string>
+    restrictSqlName: (name: string) => void
 ): void {
     const column = table.columns.find(candidate => candidate.key === relation.localField);
     restrict(column?.key ?? relation.localField);
-    refused.add(relation.localKey);
+    restrictSqlName(relation.localKey);
 }

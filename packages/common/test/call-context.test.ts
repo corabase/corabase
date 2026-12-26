@@ -141,6 +141,24 @@ describe("createCallContext", () => {
         );
     });
 
+    it("stands in for everything the server's client always has", () => {
+        const { client } = createCallContext();
+
+        expect(() => client.rpc("total")).toThrow("context.client.rpc");
+        expect(() => client.schema.tables()).toThrow("context.client.schema.tables");
+        expect(() => client.push.sendToUser("u1", { title: "t" })).toThrow("context.client.push.sendToUser");
+        expect(() => client.sqlAsAdmin("select 1")).toThrow("context.client.sqlAsAdmin");
+        expect(() => client.resolveToken()).toThrow("context.client.resolveToken");
+    });
+
+    it("uses a client with only some members as it is", () => {
+        const client = { auth: createCallContext().client.auth, functions: createCallContext().client.functions };
+        const context = createCallContext({ client });
+
+        expect(context.client).toBe(client);
+        expect(context.client.email).toBeUndefined();
+    });
+
     it("does not stand in for a field that was passed", async () => {
         const storageSource: StorageSource = {
             putObject: async ({ key }) => ({ key, bucket: "memory", storageUrl: `memory://${key}` }),

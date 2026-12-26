@@ -123,6 +123,7 @@ export function SearchBar({
                         : <SearchIcon className={"text-text-disabled dark:text-text-disabled-dark"} size={size === "smallest" || size === "small" ? 14 : 18}/>}
             </div>
             <input
+                dir="auto"
                 value={searchText ?? ""}
                 ref={inputRef}
                 onClick={onClick}

@@ -174,7 +174,7 @@ describe("creating the target row from the relation picker", () => {
     it("seeds the new row with the search that found nothing", () => {
         render(<RelationSelector relation={buildRelation()}/>);
         openPicker();
-        fireEvent.change(screen.getByPlaceholderText("Search..."), { target: { value: "  EDU.MX  " } });
+        fireEvent.change(screen.getByPlaceholderText("search_ellipsis"), { target: { value: "  EDU.MX  " } });
         fireEvent.click(screen.getByText("add_named:EDU.MX"));
 
         const props = sidePanelOpen.mock.calls[0][0] as Record<string, unknown>;
@@ -187,7 +187,7 @@ describe("creating the target row from the relation picker", () => {
         render(<RelationSelector relation={buildRelation({ type: "string",
 enum: { a: "A" } })}/>);
         openPicker();
-        fireEvent.change(screen.getByPlaceholderText("Search..."), { target: { value: "EDU.MX" } });
+        fireEvent.change(screen.getByPlaceholderText("search_ellipsis"), { target: { value: "EDU.MX" } });
         fireEvent.click(screen.getByText("add_named:EDU.MX"));
 
         const props = sidePanelOpen.mock.calls[0][0] as Record<string, unknown>;

@@ -5,7 +5,7 @@ import React from "react";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import type { PostgresProperties, AdminRow } from "@corabase/cms-types";
+import type { PostgresProperties, AdminRow, RowAction } from "@corabase/cms-types";
 
 /**
  * The collection view shows what it is given now, not what it was given first.
@@ -157,12 +157,17 @@ import { CollectionViewBinding } from "../../src/components/CollectionViewBindin
 
 const properties: PostgresProperties = { name: { type: "string", name: "Name" }, sku: { type: "string", name: "SKU" } };
 
-function View({ name, viewMode = "table" }: { name: string, viewMode?: "table" | "list" }) {
+function View({ name, viewMode = "table", rowActions }: {
+    name: string,
+    viewMode?: "table" | "list",
+    rowActions?: RowAction[]
+}) {
     return <MemoryRouter>
         <CollectionViewBinding slug={"products"}
             name={name}
             path={"products"}
             defaultViewMode={viewMode}
+            rowActions={rowActions}
             properties={properties}/>
     </MemoryRouter>;
 }
@@ -213,5 +218,26 @@ describe("a collection passed as props", () => {
             view.rerender(<View name={"Catalogue"} viewMode={"list"}/>);
         });
         expect(screen.getByRole("heading", { name: "Catalogue" })).toBeTruthy();
+    });
+});
+
+/**
+ * The column's width counted the built-in actions only, so a table's own icons
+ * pushed the last one — the menu that copies and deletes — under the next
+ * column, where no pointer reaches it.
+ */
+describe("the column that holds a row's actions", () => {
+    const icon = (key: string): RowAction => ({ key, name: key, collapsed: false, onClick: () => undefined });
+    /** Drawn: 8px of padding, a 32px checkbox, and icons of 32px, 2px apart. */
+    const widthOf = (icons: number) => 8 + 32 + icons * 34;
+
+    it.each([0, 1, 2, 5])("has room for the menu beside %s icons of the table's own", async (own) => {
+        const rowActions = Array.from({ length: own }, (_, index) => icon(`own_${index}`));
+        await act(async () => { render(<View name={"Products"} rowActions={rowActions}/>); });
+        const menu = screen.getAllByRole("button", { name: "more_actions" })[0];
+        const cell = menu.closest<HTMLElement>("[style*='contain']");
+        const icons = cell?.querySelectorAll("button:not([role=checkbox])").length ?? 0;
+        expect(icons).toBe(own + 2);
+        expect(parseInt(cell?.style.width ?? "0", 10)).toBeGreaterThanOrEqual(widthOf(icons));
     });
 });

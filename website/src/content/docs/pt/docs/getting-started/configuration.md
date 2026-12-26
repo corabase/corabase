@@ -1,5 +1,5 @@
 ---
-sourceHash: fcb639c5f7849192
+sourceHash: 533856a770107e61
 title: Ambiente & Configuração
 sidebar_label: Configuração
 description: Todas as variáveis de ambiente e opções de configuração para projetos Corabase.
@@ -168,7 +168,7 @@ respostas.
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | Registro com confirmação prévia: nenhum login por senha é permitido até que o endereço de e-mail seja verificado. Requer e-mail configurado; a inicialização será recusada sem isso. | `false` |
 | `CAPTCHA_PROVIDER` | Habilita a verificação por captcha nas rotas de autenticação: `turnstile` ou `hcaptcha`. Deixar em branco desativa o captcha. | — |
 | `CAPTCHA_SECRET` | O segredo do provedor, utilizado pelo servidor para validar o token enviado pelo navegador. Obrigatório quando `CAPTCHA_PROVIDER` for configurado. | — |
-| `CAPTCHA_ROUTES` | Rotas de autenticação (separadas por vírgula) que devem ser protegidas (por exemplo, `register,login`). Se não definido, protege o conjunto padrão do provedor. | — |
+| `CAPTCHA_ROUTES` | Rotas de autenticação (separadas por vírgula) que devem ser protegidas, entre `register`, `login`, `forgotPassword`, `magicLink` e `emailOtp`. Se não definido, protege todas menos `login`. Outro nome impede a inicialização. | — |
 
 ### Armazenamento
 
@@ -204,7 +204,6 @@ um hook `storageAuthorize` exportado de `backend/storage.ts` (modelo padrão do 
 | `STORAGE_RENDITION_CACHE` | Armazena em cache rendições de imagens geradas (redimensionamentos, conversões de formato) em vez de gerá-las a cada requisição. | `false` |
 
 ### E-mail (Opcional)
-`MAGIC_LINK_URL`.
 
 | Variável | Descrição |
 |----------|-----------|
@@ -227,10 +226,10 @@ um hook `storageAuthorize` exportado de `backend/storage.ts` (modelo padrão do 
 | `DB_POOL_IDLE_TIMEOUT` | Tempo em milissegundos que uma conexão ociosa é mantida | `30000` |
 | `DB_POOL_CONNECT_TIMEOUT` | Tempo limite em milissegundos para aguardar uma conexão | `10000` |
 | `DATABASE_DIRECT_URL` | Conexão direta (sem pooler). O recurso de [Realtime](/docs/backend/realtime) necessita de uma: `LISTEN`/`NOTIFY` não funciona através de poolers em modo transação como o PgBouncer, e sem ela as notificações de alterações são desativadas com um aviso em vez de serem perdidas silenciosamente. O [job worker](/docs/backend/jobs) também mantém seu `LISTEN` de ativação através dela. Preenche a opção `directConnectionString` do adaptador Postgres quando ela estiver indefinida. | — |
-| `DATABASE_READ_URL` | Réplica de leitura, como um hot standby. Quando aponta para outro servidor, leituras autenticadas (listas, linhas únicas, contagens, agregações) são atendidas por ele sob a mesma segurança a nível de linha; operações de escrita, autenticação, realtime, crons, jobs, o console SQL e `corabase.sql` permanecem no nó primário. Um leitor que acabou de gravar lê do nó primário pelo intervalo de `CORABASE_READ_STICKY_MS`, e todos passam a ler do primário se a réplica estiver com atraso superior a `CORABASE_READ_MAX_LAG_MS` ou apresentar falhas. Preenche a opção `readConnectionString` do adaptador Postgres quando ela estiver indefinida; até a versão 0.28 (inclusive), o pool da réplica era aberto mas nunca lido. | — |
+| `DATABASE_READ_URL` | Réplica de leitura, como um hot standby. Quando aponta para outro servidor, leituras autenticadas (listas, linhas únicas, contagens, agregações) são atendidas por ele sob a mesma segurança a nível de linha; operações de escrita, autenticação, realtime, crons, jobs, o console SQL e `corabase.sql` permanecem no nó primário. Um leitor que acabou de gravar lê do nó primário pelo intervalo de `CORABASE_READ_STICKY_MS`, e todos passam a ler do primário se a réplica estiver com atraso superior a `CORABASE_READ_MAX_LAG_MS` ou apresentar falhas. Preenche a opção `readConnectionString` do adaptador Postgres quando ela estiver indefinida. | — |
 | `CORABASE_READ_STICKY_MS` | Após uma gravação, tempo em que as leituras do mesmo usuário continuam sendo direcionadas ao nó primário, garantindo que um salvamento seguido de uma listagem reflita as alterações. Definido por instância de servidor. | `5000` |
 | `CORABASE_READ_MAX_LAG_MS` | Limite de atraso (lag) da réplica a partir do qual todas as leituras são redirecionadas ao nó primário. | `1000` |
-| `DATABASE_POOLED` | `true` quando `DATABASE_URL` passar por um pooler em modo transação como o PgBouncer. O pool deixa de enviar `search_path` ou `statement_timeout` na conexão (o pooler os recusaria ou descartaria) e define ambos em cada transação; a inicialização define o `search_path` padrão do papel do banco de dados como `public` para instruções fora de transações. `DATABASE_DIRECT_URL` torna-se obrigatória, e realtime, a ativação do job worker, criações de índices, branching e o console SQL passam a usá-la. A URL da réplica também é considerada sob pool. Use `DATABASE_POOLED__<KEY>` para outra fonte de dados. | — |
+| `DATABASE_POOLED` | `true` quando `DATABASE_URL` passar por um pooler em modo transação como o PgBouncer. O pool deixa de enviar `search_path` ou `statement_timeout` na conexão (o pooler os recusaria ou descartaria) e define ambos em cada transação; a inicialização define o `search_path` padrão do papel do banco de dados como `public` para instruções fora de transações. Quando o papel tem formatos de data e número diferentes dos que o servidor lê, o servidor envia os seus com cada instrução; o papel mantém os próprios. `DATABASE_DIRECT_URL` torna-se obrigatória, e realtime, a ativação do job worker, criações de índices, branching e o console SQL passam a usá-la. A URL da réplica também é considerada sob pool. Use `DATABASE_POOLED__<KEY>` para outra fonte de dados. | — |
 | `CORABASE_DB_POOL_MAX` | Teto global para todos os pools no processo, aplicado independentemente do solicitado por cada um. Apenas dígitos numéricos: um valor malformado é ignorado em vez de serializar silenciosamente as operações do servidor. | — |
 
 ### Comportamento em tempo de execução (Runtime)
@@ -285,7 +284,7 @@ Um projeto que passou por eject gerencia essas decisões diretamente em seu pró
 | `CORABASE_FUNCTIONS_MAX_TIMEOUT_MS` | O timeout mais longo que uma função pode declarar para si mesma via `defineFunction(…, { timeoutMs })`, em ms; uma função que solicite mais receberá este teto. Deve ser um número positivo; qualquer outro valor é interpretado como indefinido. | `300000` |
 | `CORABASE_EXIT_ON_UNHANDLED_REJECTION` | `true` faz com que uma rejeição de promise não tratada encerre o processo em vez de apenas registrá-la em log. Recomendado sob orquestradores que realizem o reinício do processo; desative onde uma reinicialização for mais prejudicial do que um vazamento. | `false` |
 | `CORABASE_CRON_ALWAYS_ON` | Silencia o aviso de inicialização em plataformas identificadas pelo runtime como scale-to-zero, onde um timer acionado em uma instância inativa seria disparado em nenhuma instância. Não altera nenhum outro comportamento: ative se mantiver pelo menos uma instância sempre ativa. | — |
-| `TRUSTED_PROXY_HOPS` | Quantidade de proxies à frente deste servidor, permitindo que o rate limiter extraia o endereço IP real do cliente a partir do cabeçalho `X-Forwarded-For`. Padrão seguro `0`: sem nenhum proxy intermediário, confiar nesse cabeçalho permitiria a qualquer chamador forjar sua identidade. | `0` |
+| `TRUSTED_PROXY_HOPS` | Quantidade de proxies à frente deste servidor, permitindo que o rate limiter extraia o endereço IP real do cliente a partir do cabeçalho `X-Forwarded-For`. Padrão seguro `0`: sem nenhum proxy intermediário, confiar nesse cabeçalho permitiria a qualquer chamador forjar sua identidade. Em um servidor que você escreve, `rateLimit.trustedProxyHops` é a mesma configuração. | `0` |
 
 :::note[O provisionamento de inicialização é aditivo e não uma ferramenta de migração]
 A etapa de inicialização executa de forma desacompanhada sem que ninguém avalie um diff, portanto nunca

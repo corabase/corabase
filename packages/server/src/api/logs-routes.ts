@@ -150,6 +150,50 @@ interface RequestRecord {
     failure: { code: string; message: string } | undefined;
 }
 
+/** The longest text of a request that an entry keeps: its path, or the reason it failed. */
+const MAX_REQUEST_TEXT = 1_000;
+
+/** The most text, message and metadata together, that an entry of a logged line keeps. */
+const MAX_LINE_TEXT = 16_000;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/**
+ * `text` as a string of its own, cut to `max` characters.
+ *
+ * V8 keeps the string a slice was taken from for as long as the slice lives,
+ * and a request's path is a slice of its URL. The ring held the whole of
+ * 10,000 URLs that way, each up to the 64 KB a request line may be: 600 MB
+ * that anyone could fill without signing in. Encoded and decoded, the text is
+ * a copy that refers to nothing.
+ */
+function ownText(text: string, max: number): string {
+    return decoder.decode(encoder.encode(text.length > max ? `${text.slice(0, max)}...` : text));
+}
+
+/**
+ * A teed line's message and metadata, cut to {@link MAX_LINE_TEXT} together,
+ * the metadata only where it is over. What a caller sent can be in either.
+ */
+function boundedLine(
+    message: string,
+    metadata: Record<string, unknown> | undefined
+): { message: string; metadata: Record<string, unknown> | undefined } {
+    const kept = message.length > MAX_LINE_TEXT ? ownText(message, MAX_LINE_TEXT) : message;
+    if (!metadata) return { message: kept, metadata };
+    let left = MAX_LINE_TEXT - Math.min(message.length, MAX_LINE_TEXT);
+    const bounded: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(metadata)) {
+        const text = searchableText(value);
+        const fits = text.length <= left;
+        // Shortened to what is left, as text: a cut structure is not one.
+        bounded[key] = fits && typeof value !== "string" ? value : ownText(text, left);
+        left = fits ? left - text.length : 0;
+    }
+    return { message: kept, metadata: bounded };
+}
+
 /**
  * An entry as the ring holds it.
  *
@@ -223,7 +267,8 @@ class LogRingBuffer {
 
     /** A line with its own message: what `addLog` records. */
     push(level: LogEntry["level"], source: LogEntry["source"], message: string, metadata?: Record<string, unknown>): void {
-        this.store(new StoredLogEntry(++this.idCounter, Date.now(), level, source, message, metadata));
+        const line = boundedLine(message, metadata);
+        this.store(new StoredLogEntry(++this.idCounter, Date.now(), level, source, line.message, line.metadata));
     }
 
     /** A request, whose message and metadata are built from `request` when read. */
@@ -376,15 +421,16 @@ export function logMiddleware(options: LogMiddlewareOptions = {}): MiddlewareHan
         // rather than in a stdout line the panel cannot see. See
         // `HonoEnv.Variables.errorSummary`.
         const failure = c.get("errorSummary");
+        const collection = c.get("collection");
         logBuffer.pushRequest(level, sourceForRequestPath(c.req.path, options.basePath), {
             method: c.req.method,
-            path: c.req.path,
+            path: ownText(c.req.path, MAX_REQUEST_TEXT),
             route: matchedRoute(c),
             status,
             duration,
             requestId: reqId,
-            collection: c.get("collection"),
-            failure: failure && { code: failure.code, message: failure.message }
+            collection: collection && ownText(collection, MAX_REQUEST_TEXT),
+            failure: failure && { code: failure.code, message: ownText(failure.message, MAX_REQUEST_TEXT) }
         });
     };
 }

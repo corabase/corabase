@@ -15,6 +15,8 @@
  * changes it outside them, and the next migration that makes the same change
  * stops the same way. That one is a note, not a refusal.
  */
+import { readSql, withoutSpans } from "../utils/sql-lexer";
+import { detectDestructiveStatements, splitSqlStatements } from "./destructive-sql";
 
 /** How many existing tables the refusal names before "and N more". */
 const TABLES_NAMED = 3;
@@ -79,6 +81,47 @@ export async function existingTables(client: TableQueryable, tables: readonly Cr
 }
 
 /**
+ * What a boot never runs besides the destructive: a rename, `COLUMN` said or
+ * not, and a statement on rows. A constraint's rename changes nothing a boot
+ * or a query reads.
+ */
+const NOT_DONE_BY_BOOT = /\bRENAME\b(?!\s+CONSTRAINT\b)|(?:^|;)\s*(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO)\b/i;
+
+/** A statement on rows anywhere in a text: `FOR UPDATE`, `ON UPDATE CASCADE` and `GRANT UPDATE ON` are none. */
+const WRITES_ROWS = /(?<!\b(?:FOR(?:\s+NO\s+KEY)?|ON|BEFORE|AFTER|OR|OF)\s+)\bUPDATE\s+(?!(?:ON|OF|TO)\b)["'\w%]|\b(?:INSERT|MERGE)\s+INTO\b|\bDELETE\s+FROM\b/i;
+
+/** The blocks Corabase writes into a migration itself, whose rows boot writes too: a rollup's, and its own notes. */
+const OWN_BLOCK = /^DO\s+\$(?:cora|corabase|rebase)(?:_\w+)?\$/;
+
+/**
+ * Whether a statement writes rows from inside: a `WITH … UPDATE`, or a `DO`
+ * block. A block may also run a string, so its strings are read as well.
+ */
+function writesRowsInside(statement: string): boolean {
+    if (/^WITH\b/i.test(statement)) return WRITES_ROWS.test(withoutSpans(statement, ["string", "dollar-quoted", "quoted-identifier"]));
+    if (!/^DO\b/i.test(statement) || OWN_BLOCK.test(statement)) return false;
+    return readSql(statement).spans
+        .filter(({ kind }) => kind === "dollar-quoted" || kind === "string")
+        .map(({ start, end }) => withoutSpans(statement.slice(start, end).replace(/^\$[^$]*\$|^'|\$[^$]*\$$|'$/g, ""), ["line-comment", "block-comment"]))
+        .some(body => WRITES_ROWS.test(body) || /\bRENAME\b(?!\s+CONSTRAINT\b)/i.test(body));
+}
+
+/**
+ * The first migration after the initial one that does what a boot never does —
+ * drop, rename, change a column's type, write rows — and the version before
+ * it, or `null` when there is no such migration. A boot that set the database up got as
+ * far as that version, so it is the one to record: recording the newest marks
+ * a drop or a rename as done that never ran, and nothing says so.
+ */
+export function bootStoppedBefore(migrations: readonly { version: string; sql: string }[]): { version: string; next: string } | null {
+    const index = migrations.findIndex(({ sql }, i) => i > 0 && (
+        detectDestructiveStatements(sql).length > 0 ||
+        NOT_DONE_BY_BOOT.test(withoutSpans(sql, ["string", "dollar-quoted", "quoted-identifier", "line-comment", "block-comment"])) ||
+        splitSqlStatements(sql).some(writesRowsInside)));
+    return index > 0 ? { version: migrations[index - 1].version, next: migrations[index].version } : null;
+}
+
+/**
  * Why `cora db migrate` without `--baseline` cannot run here, or `null`.
  *
  * Only on a database that records no migration: with history, Atlas runs from
@@ -94,6 +137,8 @@ export function provisionedWithoutHistoryProblem(state: {
     latestRecorded: string | null;
     existing: readonly CreatedTable[];
     newestVersion: string | null;
+    /** See {@link bootStoppedBefore}. */
+    bootStopped?: { version: string; next: string } | null;
     /** What the printed command needs to reach the same database: `""`, or ` --database analytics`. */
     commandSuffix?: string;
 }): string | null {
@@ -103,7 +148,7 @@ export function provisionedWithoutHistoryProblem(state: {
     const listed = more > 0
         ? `${names.join(", ")} and ${more} more`
         : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    const version = state.newestVersion;
+    const version = state.bootStopped?.version ?? state.newestVersion;
     return [
         "This database already has the tables your migrations create, and records no migration as applied. Nothing was run.",
         `A Corabase boot or \`cora db push\` set it up without migrations: ${listed} ${state.existing.length === 1 ? "is" : "are"} there, so the first migration would stop on "already exists".`,
@@ -112,7 +157,9 @@ export function provisionedWithoutHistoryProblem(state: {
         `  cora db migrate${state.commandSuffix ?? ""} --baseline ${version}`,
         "",
         `That marks ${version} and every migration before it as applied; every later \`cora db migrate\` is an ordinary one.`,
-        "Boot never drops or renames: if one of those migrations does, baseline at the version before it instead."
+        state.bootStopped
+            ? `${state.bootStopped.next} drops, renames, changes a type or writes rows, which boot never does, so migrating runs it next. If this database already has that change, from \`cora db push\` or because it was first set up after it, baseline at ${state.newestVersion} instead.`
+            : "Boot never drops, renames or writes rows: if one of those migrations does, baseline at the version before it instead."
     ].join("\n");
 }
 

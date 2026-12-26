@@ -11,6 +11,7 @@ import { act, render, screen } from "@testing-library/react";
 import { SnackbarProvider } from "notistack";
 import { useCreateFormex, type FormexController } from "@corabase/forms";
 import { useUndoableDiscard } from "../../src/form/useUndoableDiscard";
+import { InEnglish } from "../helpers/english";
 
 type Product = { name: string };
 
@@ -31,7 +32,7 @@ function DiscardHarness() {
 describe("useUndoableDiscard", () => {
 
     it("offers an Undo that puts the edit back", async () => {
-        render(<SnackbarProvider><DiscardHarness/></SnackbarProvider>);
+        render(<SnackbarProvider><DiscardHarness/></SnackbarProvider>, { wrapper: InEnglish });
 
         act(() => {
             controller.setFieldValue("name", "Steel chair");

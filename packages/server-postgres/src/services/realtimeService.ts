@@ -1,15 +1,20 @@
 import { WebSocket } from "ws";
 import { EventEmitter } from "events";
 import { createHash, randomUUID } from "crypto";
+import { isDeepStrictEqual } from "util";
 import { DataService } from "./dataService";
 
-import { ANONYMOUS_USER_ID, FetchCollectionProps, ListenCollectionProps, ListenOneProps, DataDriver, CollectionUpdateMessage, CollectionUpdateMeta, IncludeSpec, SingleUpdateMessage, CollectionPatchMessage, WebSocketMessage, FilterValues, LogicalCondition, OrderByTuple, CorabaseCallContext, resolveClientListLimit, ListLimitError } from "@corabase/types";
+import { ANONYMOUS_USER_ID, FetchCollectionProps, ListenCollectionProps, ListenOneProps, DataDriver, CollectionUpdateMessage, CollectionUpdateMeta, IncludeSpec, SingleUpdateMessage, CollectionPatchMessage, WebSocketMessage, FilterValues, LogicalCondition, OrderByTuple, TableHookContext, resolveClientListLimit, ListLimitError } from "@corabase/types";
 import { Pool } from "pg";
 import { sql as drizzleSql } from "drizzle-orm";
 import { RealtimeProvider, CollectionSubscriptionConfig, SingleSubscriptionConfig, DrizzleClient, type PgSqlDatabase } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
-import { deserializeFilter, normalizeDriverOrderBy, OrderBySpecError, parseOrderBySpecStrict, UnknownFilterOperatorError } from "@corabase/common";
-import { applyAuthContext } from "../security/rls-enforcement";
+import { deserializeFilter, joinCompositeId, joinDataPath, normalizeDriverOrderBy, normalizeInclude, OrderBySpecError, parseOrderBySpecStrict, splitCompositeId, UnknownFilterOperatorError } from "@corabase/common";
+import { SNAPSHOT_COLUMN, applyAuthContext, authContextStatement, snapshotOf } from "../security/rls-enforcement";
+import { readingAs } from "./read-scope";
+import { pipelineTarget, runPipelinedTransaction } from "../pipelined-transaction";
+import type { ServedClient } from "../leave-with-client";
+import { pooledTransactionSettings, transactionSettingsConfig, VALUE_FORMATS_LOCAL } from "../connection";
 import type { RequestIdentity } from "../security/rls-settings";
 import { withFieldViewer } from "./field-viewer";
 import { buildJunctionLinkMap, type JunctionLink } from "./cdc/junction-tables";
@@ -18,7 +23,9 @@ import { ApiError, logger, rawQueryLoggingEnabled, rowETag } from "@corabase/ser
 import { assertReadRequestReadable } from "./read-field-access";
 import { windowOffset } from "./read-window";
 import { sanitizeErrorForClient } from "../utils/pg-error-utils";
+import { RefetchQueue, isFinalRefetchFailure, type QueuedRefetch, type RefetchOutcome } from "./realtime-refetch-queue";
 import { CdcListener, type CdcChangeEvent, type CdcSource } from "./cdc/CdcListener";
+import { CommitVisibility } from "./cdc/commit-visibility";
 import { WalCdcListener } from "./cdc/WalCdcListener";
 import { CDC_PUBLICATION } from "./cdc/wal-cdc";
 import type { CdcTableRef } from "./cdc/trigger-cdc";
@@ -32,14 +39,15 @@ import { terminateIfBacklogged } from "./socket-liveness";
 import { noteServerClose, socketStats } from "./socket-stats";
 import { deriveRowAddress, getPrimaryKeys, type PrimaryKeyInfo } from "./collection-helpers";
 import type { RuntimeTable } from "../model/runtime-table";
-import { isNestedPath } from "./nested-path";
-import { afterReadApplies, afterReadOnRows, resolveTableHooks } from "./table-hooks";
-import { changeMayReach, compileListPrefilter, imageIndexKey, MAX_IMAGE_VALUE_LENGTH, type ListPrefilter, type RowChangeImage } from "./realtime-prefilter";
+import { isNestedPath, splitPathSegments } from "./nested-path";
+import { afterReadApplies, afterReadOnRows, hasAfterRead, resolveTableHooks } from "./table-hooks";
+import { canonicalValue, changeMayReach, compileListPrefilter, imageIndexKey, MAX_IMAGE_VALUE_LENGTH, type ListPrefilter, type RowChangeImage } from "./realtime-prefilter";
 import { ChannelHistoryStore, type ResolvedRetention } from "./channel-history";
 import { ChannelPresenceStore } from "./channel-presence";
 import { CHANNEL_BUS_NOTIFY_CHANNEL, LEGACY_CHANNEL_BUS_NOTIFY_CHANNEL, ChannelBus, ChannelBusFrame, MemoryChannelBus, PostgresChannelBus, frameByteLength } from "./channel-bus";
 import type { ChannelHistoryEntry, ChannelRetentionRule, RealtimeCounts, RealtimeListenerHealth, User } from "@corabase/types";
 import { unref } from "@corabase/utils";
+import { stopIndexBuilds } from "../schema/deferred-index-build";
 
 /** Channel name used for Postgres LISTEN/NOTIFY cross-instance realtime. */
 export const PG_NOTIFY_CHANNEL = "cora_entity_changes";
@@ -89,7 +97,7 @@ export interface SubscriptionAuthContext {
  * open. `PostgresBackendDriver.callContextWithin` is the one implementation.
  */
 interface CallContextMinter {
-    callContextWithin(tx: DrizzleClient, user: User): CorabaseCallContext;
+    callContextWithin(tx: DrizzleClient, user: User): TableHookContext;
 }
 
 function mintsCallContexts(driver: DataDriver | undefined): driver is DataDriver & CallContextMinter {
@@ -112,7 +120,7 @@ function mintsCallContexts(driver: DataDriver | undefined): driver is DataDriver
  *
  * Refuses rather than falling back: the fallback IS the unscoped context.
  */
-function callbackContextWithin(driver: DataDriver | undefined, tx: DrizzleClient, auth: SubscriptionAuthContext): CorabaseCallContext {
+function callbackContextWithin(driver: DataDriver | undefined, tx: DrizzleClient, auth: SubscriptionAuthContext): TableHookContext {
     if (!mintsCallContexts(driver)) {
         throw new Error("This driver cannot run afterRead hooks inside the subscriber's transaction.");
     }
@@ -284,6 +292,12 @@ type Subscription = {
      * replaced or cancelled one takes its listener with it.
      */
     onError?: (error: unknown) => void;
+    /**
+     * The failure the subscriber was told of and has had no rows since: a read
+     * that is tried again tells it once, however often it fails, and once more
+     * if the refusal turns out to be final.
+     */
+    toldFailure?: "retrying" | "final";
     /** How many deliveries have been started for this subscription. */
     started: number;
     /** The highest started-sequence that has already reached the subscriber. */
@@ -299,9 +313,10 @@ type Subscription = {
 
 /**
  * What `beginDelivery` returns. Called, it claims the slot for a delivery;
- * `mayReportFailure()` asks whether this delivery's failure may be reported.
+ * `mayReportFailure()` asks whether this delivery's failure may be reported,
+ * and `isMoot()` whether a newer delivery, or none, has taken its place.
  */
-type DeliveryCheck = (() => boolean) & { mayReportFailure: () => boolean };
+type DeliveryCheck = (() => boolean) & { mayReportFailure: () => boolean; isMoot: () => boolean };
 
 /**
  * Subscriptions one read answers: the same path, the same request, read as the
@@ -319,7 +334,7 @@ type DeliveryCheck = (() => boolean) & { mayReportFailure: () => boolean };
  * An in-process listener is a group of one — its callback receives the rows
  * themselves, and two listeners must not share an array either may mutate.
  */
-type SubscriptionGroup = {
+type SubscriptionGroup = QueuedRefetch & {
     key: string;
     path: string;
     type: "collection" | "single";
@@ -364,10 +379,32 @@ type SubscriptionGroup = {
      * schedules the group.
      */
     prefilter?: ListPrefilter;
+    /** The rows a nested path goes through, as {@link RealtimeService.groupsUnderRow} is keyed. */
+    under?: [slug: string, id: string][];
+    /** A first read that has not begun, which a subscriber arriving now can share — see `firstFrame`. */
+    opening?: Promise<FirstFrame>;
+    /** Aborted when the last member leaves while {@link opening} waits for a connection: nobody is left to read for. */
+    abandoned?: AbortController;
 };
+
+/** What a subscription's first read answers, serialised once for everyone it answers. */
+type FirstFrame = { body: string; digest: string; partial?: boolean };
+
+/** A first read: told when it has begun, and for whom it waits for a connection. */
+type FirstRead = { begun: () => void; served?: ServedClient };
 
 /** The pre-filtered list groups on one path, by the field each is indexed by, then by value. */
 type PrefilterIndex = Map<string, { kind: ListPrefilter["index"]["kind"]; buckets: Map<string, Set<SubscriptionGroup>> }>;
+
+/**
+ * An app write whose capture echo is still expected.
+ *
+ * `judged` when the write said what it did to the row, so that only the lists
+ * its versions can be in were asked to refetch; `after` is then the row it
+ * left. A change taken for the echo may be another writer's, and the lists
+ * the write did not ask are the ones that would never hear of it.
+ */
+type AppEmit = { expiry: number; judged: boolean; after?: RowChangeImage["after"] };
 
 /**
  * How many group refetches may run at once: a quarter of the connection pool
@@ -580,6 +617,35 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     private channelSendQueues = new Map<string, Promise<void>>();
     /** The receiving half of the same ordering: retained bus frames per channel, one at a time. */
     private channelReceiveQueues = new Map<string, Promise<void>>();
+    /**
+     * How far each retained channel with members here has got, over the
+     * Postgres bus: the last sequence number handed to them, or — not
+     * `delivered` — where the channel stood when its first member joined.
+     * Numbers are dense and arrive in order there, so a jump is a message that
+     * was missed. See {@link replayMissed}.
+     */
+    private channelReached = new Map<string, { seq: number; delivered: boolean }>();
+    /**
+     * Presence changes delivered while {@link withRoster} reads a channel's
+     * roster, which may have been read before them; one map for each read.
+     * `null`: the client left.
+     */
+    private presenceDuringRead = new Map<string, Set<Map<string, Record<string, unknown> | null>>>();
+    /**
+     * Presence changes nobody was told of, for want of another instance that
+     * serves the channel. One that says so a moment later may have read a
+     * roster older than they are. The last of each client in each channel,
+     * oldest first. See {@link publishPresenceDiff}.
+     */
+    private unpublishedPresence = new Map<string, {
+        at: number;
+        channel: string;
+        clientId: string;
+        change: "joins" | "leaves";
+        state: Record<string, unknown>;
+    }>();
+    /** The latest {@link resyncChannels}; an older one still running stops. */
+    private channelResync?: symbol;
 
     /**
      * Cross-instance transport for channel frames and presence.
@@ -614,6 +680,10 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
 
     /** Sweeps roster rows left behind by instances that stopped heartbeating. */
     private presenceSweepInterval?: ReturnType<typeof setInterval>;
+    /** The next try at a roster table the database did not answer about. */
+    private presenceRetry?: ReturnType<typeof setTimeout>;
+    /** The next try at the tables of the retained channels, likewise. */
+    private channelHistoryRetry?: ReturnType<typeof setTimeout>;
 
     /**
      * The clients that have tracked presence through this instance — the only
@@ -662,6 +732,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     private static readonly PRESENCE_TIMEOUT_MS = 30000; // 30s
     /** How often stale roster rows from other instances are reaped. */
     private static readonly PRESENCE_SWEEP_INTERVAL_MS = 10000; // 10s
+    private static readonly UNANSWERED_RETRY_MS = 5000; // 5s
     private dataService: DataService;
     /**
      * Every subscription, by {@link subscriptionKey} — the client's own id
@@ -691,13 +762,15 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     /** Subscriptions one refetch answers — see {@link SubscriptionGroup}. */
     private groups = new Map<string, SubscriptionGroup>();
     /**
-     * Groups whose refetch is due and waiting for a slot, in the order they
-     * came due. A group is in it at most once; changes that arrive while it
-     * waits join the read it is waiting for, which starts after them.
+     * Groups whose refetch is due and waiting for a slot, and those whose last
+     * one failed and is tried again. A group is in it at most once; changes
+     * that arrive while it waits join the read it is waiting for, which starts
+     * after them.
      */
-    private refetchQueue = new Set<SubscriptionGroup>();
-    /** Group refetches running now — at most {@link maxConcurrentRefetches}. */
-    private refetchesRunning = 0;
+    private refetchQueue = new RefetchQueue<SubscriptionGroup>(
+        () => this.maxConcurrentRefetches,
+        (group) => this.runInScope(() => this.refetchGroup(group))
+    );
     /**
      * What a group refetch runs inside — see {@link setScopeRunner}. A refetch
      * runs on a timer armed by whatever announced the change; one armed by a
@@ -742,6 +815,13 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * many hold it — the candidates `aliasPaths` considers, resolved once.
      */
     private subscribedPaths = new Map<string, { slug?: string; count: number }>();
+    /**
+     * The groups whose path goes through a row, by the row's collection, then
+     * its id: `posts/1/comments/7/replies` is under post 1 and under comment 7.
+     * What such a path shows depends on that row, which changes without any
+     * write to the rows shown.
+     */
+    private groupsUnderRow = new Map<string, Map<string, Set<SubscriptionGroup>>>();
 
     /**
      * How many subscriptions one socket may hold; set from config at boot. See
@@ -810,11 +890,23 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     private cdcListener?: CdcSource;
     /** Whether database-level CDC is the active cross-instance change source. */
     private cdcActive = false;
-    /** Junction table → the child lists its rows belong to, built when CDC starts. */
+    /** Junction table → the child lists its rows belong to, built when first asked for. */
     private junctionLinkMap?: Map<string, JunctionLink[]>;
 
     /** Changes waiting for a turn of the event loop — see {@link handleCdcEvents}. */
     private cdcBacklog: CdcChangeEvent[][] = [];
+    /**
+     * Commits the WAL stream announced that a read here may be too early for.
+     * One that was is announced again once it can be seen, as a change to the
+     * whole table: its rows were routed the first time and are not kept.
+     */
+    private commitVisibility = new CommitVisibility(
+        async () => snapshotOf(await this.db.execute(drizzleSql.raw(`SELECT ${SNAPSHOT_COLUMN}`))),
+        (tables) => {
+            if (this.cdcActive) this.handleCdcEvents(tables.map((table) => ({ ...table, op: "TRUNCATE", row: {} })));
+        },
+        async () => (await this.db.execute<{ xid: string }>(drizzleSql`SELECT pg_current_xact_id()::text AS xid`)).rows[0]?.xid
+    );
     /** Changes handled in the current turn. */
     private cdcTurnRows = 0;
     /** How many changed rows one turn of the event loop routes: ~5–10 ms of work. */
@@ -828,17 +920,29 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * back to *this* instance, we suppress the duplicate — the change was already
      * delivered locally. Other instances have no such record, so they still
      * deliver the CDC event. External writes (psql, cron, SQL editor) never match
-     * and always flow through. Keyed → expiry timestamp (ms).
+     * and always flow through — or, arriving in the echo's place, reach the
+     * groups the mutation did not schedule.
      */
-    private recentAppEmits = new Map<string, number>();
+    private recentAppEmits = new Map<string, AppEmit>();
+    /**
+     * Captured changes delivered with no mark to pair them with, by the same
+     * key, until when. A commit's echo can arrive before the app announces the
+     * write (the hooks after a save run first); marking the write then left a
+     * mark no echo was coming for, to swallow someone else's change instead.
+     * At most {@link UNPAIRED_CDC_MAX}: past it, {@link unpairedCdcOverflowUntil}.
+     */
+    private unpairedCdc = new Map<string, number>();
+    /** Until when too many unpaired changes are arriving to remember each: no write is marked meanwhile. */
+    private unpairedCdcOverflowUntil = 0;
+    private static readonly UNPAIRED_CDC_MAX = 1000;
     /**
      * How long an app-emit key suppresses its own CDC echo: the refetch
      * debounce, and no longer.
      *
      * The mark cannot tell an echo from another writer's change to the same
-     * row, and a save that touches no row of the table (a to-many relation
-     * only, an empty payload) is announced with no echo ever coming to consume
-     * it. Held for seconds, it swallowed the next change psql, a cron or
+     * row (see {@link AppEmit} for what it does about that), and a save that
+     * touches no row of the table (a to-many relation only, an empty payload)
+     * is announced with no echo ever coming to consume it. Held for seconds, it swallowed the next change psql, a cron or
      * another instance made to that row. Inside the debounce nothing is lost:
      * the refetch the app emit scheduled has not started yet — its timer fires
      * no earlier than this — and it reads after any commit whose NOTIFY has
@@ -969,6 +1073,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             group = {
                 key: subscription.groupKey,
                 path: subscription.path,
+                table: this.collectionSlugAt(subscription.path) ?? subscription.path,
+                failures: 0,
                 type: subscription.type,
                 ...(subscription.type === "single" ? { id: String(subscription.id), include: subscription.include, etag: subscription.etag } : {}),
                 collectionRequest: subscription.collectionRequest,
@@ -992,6 +1098,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 if (!onPath) this.singleGroupsByPath.set(group.path, onPath = new Set());
                 onPath.add(group);
             }
+            this.indexUnderRows(group);
         }
         group.members.add(key);
 
@@ -1036,7 +1143,9 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         if (group.timer) clearTimeout(group.timer);
         if (group.recountTimer) clearTimeout(group.recountTimer);
         this.refetchQueue.delete(group);
+        group.abandoned?.abort();
         this.groups.delete(group.key);
+        this.unindexUnderRows(group);
         const [index, address] = group.type === "collection"
             ? [this.collectionGroupsByPath, group.path]
             : [this.singleGroupsByAddress, `${group.path}\u0000${group.id}`];
@@ -1060,6 +1169,36 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         }
     }
 
+    private indexUnderRows(group: SubscriptionGroup): void {
+        group.under = undefined;
+        if (!isNestedPath(group.path)) return;
+        const segments = splitPathSegments(group.path);
+        const under: [string, string][] = [];
+        for (let i = 1; i < segments.length - 1; i += 2) {
+            const path = joinDataPath(segments.slice(0, i));
+            const slug = this.collectionSlugAt(path);
+            if (slug) under.push([slug, this.storedId(path, segments[i])]);
+        }
+        group.under = under;
+        for (const [slug, id] of under) {
+            let rows = this.groupsUnderRow.get(slug);
+            if (!rows) this.groupsUnderRow.set(slug, rows = new Map());
+            let groups = rows.get(id);
+            if (!groups) rows.set(id, groups = new Set());
+            groups.add(group);
+        }
+    }
+
+    private unindexUnderRows(group: SubscriptionGroup): void {
+        for (const [slug, id] of group.under ?? []) {
+            const rows = this.groupsUnderRow.get(slug);
+            const groups = rows?.get(id);
+            groups?.delete(group);
+            if (groups?.size === 0) rows?.delete(id);
+            if (rows?.size === 0) this.groupsUnderRow.delete(slug);
+        }
+    }
+
     /**
      * Compile `group`'s pre-filter and index it under its narrowest
      * condition. Only for a list on a table's own path: a nested list's rows
@@ -1078,7 +1217,9 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         const prefilter = compileListPrefilter(
             table,
             group.collectionRequest ?? {},
-            afterReadApplies(this.registry, resolveTableHooks(this.registry, group.path))
+            // The table's own alone: a related table's runs on the rows an
+            // `include` attaches, and a list with one has no pre-filter.
+            hasAfterRead(resolveTableHooks(this.registry, group.path))
         );
         if (!prefilter) return;
         group.prefilter = prefilter;
@@ -1106,6 +1247,38 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         }
         if (entry.buckets.size === 0) index.delete(prefilter.index.field);
         if (index.size === 0) this.prefilterIndex.delete(group.path);
+    }
+
+    /**
+     * Whether a list open here on `path` is asked only about the rows its
+     * filter admits. A write then says which row it replaced: without the old
+     * values every such list looks again. Of this instance alone, as a write's
+     * image is: the others are told the row's address.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
+    narrowsListsOn(path: string): boolean {
+        return this.prefilterIndex.has(isNestedPath(path) ? this.collectionSlugAt(path) ?? path : path);
+    }
+
+    /**
+     * The columns the filters of those lists compare, or `undefined` with none
+     * open: all that a write of many rows keeps of each row it replaces.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
+    listFilterFields(path: string): string[] | undefined {
+        const index = this.prefilterIndex.get(path);
+        if (!index) return undefined;
+        const fields = new Set<string>();
+        for (const { buckets } of index.values()) {
+            for (const groups of buckets.values()) {
+                for (const { prefilter } of groups) {
+                    for (const { field } of prefilter?.conjuncts ?? []) fields.add(field);
+                }
+            }
+        }
+        return [...fields];
     }
 
     /**
@@ -1187,29 +1360,36 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 return;
             }
             this.refetchQueue.add(group);
-            this.drainRefetchQueue();
         }, delayMs);
     }
 
     /**
-     * Start queued group refetches while fewer than
-     * {@link maxConcurrentRefetches} are running. Each one that settles starts
-     * the next, so the fan-out of one write waits its turn here rather than
-     * in the pool, ahead of every REST request.
+     * Whether a read of `path` that ended in `error` is given up — see
+     * {@link isFinalRefetchFailure} — or the path leads to no table, as one
+     * through a relation that does not exist.
      */
-    private drainRefetchQueue(): void {
-        while (this.refetchesRunning < this.maxConcurrentRefetches) {
-            const next = this.refetchQueue.values().next();
-            if (next.done) return;
-            const group = next.value;
-            this.refetchQueue.delete(group);
-            if (this.groups.get(group.key) !== group) continue;
-            this.refetchesRunning++;
-            void this.runInScope(() => this.refetchGroup(group)).finally(() => {
-                this.refetchesRunning--;
-                this.drainRefetchQueue();
-            });
-        }
+    private isFinalFailure(error: unknown, path: string, group: SubscriptionGroup | undefined): boolean {
+        return isFinalRefetchFailure(error, group?.failures ?? 0) || this.collectionSlugAt(path) === undefined;
+    }
+
+    /**
+     * Read `group` again for `keys`, whose read failed for a reason that may
+     * pass, unless they have left. Nothing else would: a change asks once.
+     */
+    private noteFailedRead(group: SubscriptionGroup | undefined, keys: string[]): boolean {
+        if (!group || this.groups.get(group.key) !== group) return false;
+        const waiting = keys.filter((key) => group.members.has(key));
+        if (waiting.length === 0) return false;
+        group.failures++;
+        if (group.pending !== "all") for (const key of waiting) group.pending.add(key);
+        return true;
+    }
+
+    /** The first read of the subscription under `key` failed: read it again, unless it would only fail again. */
+    private retryFirstRead(key: string, subscription: Subscription, canDeliver: DeliveryCheck, final: boolean): void {
+        if (final || canDeliver.isMoot()) return;
+        const group = this.groups.get(subscription.groupKey);
+        if (group && this.noteFailedRead(group, [key])) this.refetchQueue.retry(group);
     }
 
     /**
@@ -1220,8 +1400,11 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * replaced or was overtaken while the read ran is skipped exactly as it
      * was when it had a read of its own. A socket frame is serialised once and
      * only its subscription id differs per member.
+     *
+     * A read that failed leaves those members waiting for the next, and they
+     * are told so once: see {@link RefetchQueue}.
      */
-    private async refetchGroup(group: SubscriptionGroup): Promise<void> {
+    private async refetchGroup(group: SubscriptionGroup): Promise<RefetchOutcome> {
         const keys = group.pending === "all" ? [...group.members] : [...group.pending];
         group.pending = new Set();
         group.firstPendingAt = undefined;
@@ -1240,29 +1423,37 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 targets.push({ key, subscription, canDeliver: this.beginDelivery(key, subscription) });
             }
         }
-        if (targets.length === 0) return;
+        if (targets.length === 0) return "none";
 
+        // Past the read, a failure is the frame's or the listener's own.
+        let delivering = false;
         try {
             if (group.type === "collection") {
                 const request = group.collectionRequest ?? {};
                 const toSockets = targets.some((target) => !target.callback);
                 const { rows, meta } = await this.fetchCollectionWithAuth(group.path, request, group.authContext, { meta: toSockets, group });
+                delivering = true;
                 let frame: { body: string; digest: string } | undefined;
                 for (const target of targets) {
                     if (!target.canDeliver()) continue;
                     if (target.callback) {
+                        target.subscription.toldFailure = undefined;
                         target.callback(rows);
                         continue;
                     }
                     frame ??= this.dataFrame(this.collectionFrameTail(rows, group.path, meta));
                     this.sendDataFrame(target.subscription, "collection_update", frame);
                 }
+                // A count is all such a frame has to say, and it could not be taken.
+                if (request.countOnly && meta?.partial) return this.noteFailedRead(group, targets.map((target) => target.key)) ? "failed" : "none";
             } else {
                 const { row, etag } = await this.fetchEntityFrame(group.path, group.id!, group.authContext, group.include, group.etag === true);
+                delivering = true;
                 let frame: { body: string; digest: string } | undefined;
                 for (const target of targets) {
                     if (!target.canDeliver()) continue;
                     if (target.callback) {
+                        target.subscription.toldFailure = undefined;
                         target.callback(row);
                         continue;
                     }
@@ -1270,16 +1461,52 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                     this.sendDataFrame(target.subscription, "single_update", frame);
                 }
             }
+            group.failures = 0;
+            return "answered";
         } catch (error) {
+            const final = delivering || this.isFinalFailure(error, group.path, group);
+            const waiting = targets.filter((target) => !target.canDeliver.isMoot()).map((target) => target.key);
             for (const target of targets) {
                 if (target.callback) {
-                    logger.error(`❌ [RealtimeService] Error in a refetch for DataDriver subscription ${target.subscription.subscriptionId}`, { error });
-                    this.reportDriverFetchFailure(target.subscription, target.canDeliver, error);
+                    this.reportDriverFetchFailure(target.subscription, target.canDeliver, error, final);
                 } else {
-                    this.reportSocketFetchFailure(target.subscription.clientId, target.subscription.subscriptionId, group.path, error, target.canDeliver, target.subscription);
+                    this.reportSocketFetchFailure(target.subscription.clientId, target.subscription.subscriptionId, group.path, error, target.canDeliver, target.subscription, final);
                 }
             }
+            if (!final && this.noteFailedRead(group, waiting)) return "failed";
+            group.failures = 0;
+            return "none";
         }
+    }
+
+    /**
+     * The first frame of `subscription`, from a read shared with the members
+     * of its group that subscribe while it still waits for a connection.
+     *
+     * After a deploy every open page subscribes again at once, and each asked
+     * the question its group shares. Only a read that has not begun is
+     * joined: one that has may not see a row this subscriber wrote just before
+     * subscribing. So nobody is shown older rows than their own read would
+     * have found, nor waits longer for them.
+     */
+    private firstFrame(subscription: Subscription, read: (first: FirstRead) => Promise<FirstFrame>): Promise<FirstFrame> {
+        const group = this.groups.get(subscription.groupKey);
+        if (!group) return read({ begun: () => undefined });
+        if (group.opening) return group.opening;
+        let begun = false;
+        const close = () => {
+            begun = true;
+            group.opening = undefined;
+            group.abandoned = undefined;
+        };
+        const abandoned = group.abandoned = new AbortController();
+        // Nothing else opens one while this is set, so `close` clears its own.
+        const reading = read({
+            begun: () => { if (!begun) close(); },
+            served: { signal: () => abandoned.signal, writing: false }
+        }).finally(() => { if (!begun) close(); });
+        if (!begun) group.opening = reading;
+        return reading;
     }
 
     /**
@@ -1317,7 +1544,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         };
         const mayReportFailure = () =>
             canDeliver() || (this._subscriptions.get(key) === subscription && subscription.delivered === seq);
-        return Object.assign(canDeliver, { mayReportFailure });
+        const isMoot = () => this._subscriptions.get(key) !== subscription || subscription.delivered > seq;
+        return Object.assign(canDeliver, { mayReportFailure, isMoot });
     }
 
     /**
@@ -1365,14 +1593,17 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         // Claimed before the fetch, as the socket's first fetch claims it: this
         // is the oldest read, so a refetch started while it runs outranks it.
         const canDeliver = this.beginDelivery(key, subscription);
+        let delivering = false;
         try {
             const data = subscription.type === "collection"
                 ? (await this.fetchCollectionWithAuth(subscription.path, subscription.collectionRequest ?? {}, subscription.authContext, { meta: false })).rows
                 : (await this.fetchEntityWithAuth(subscription.path, String(subscription.id), subscription.authContext, subscription.include)) ?? null;
+            delivering = true;
             if (canDeliver()) callback(data);
         } catch (error) {
-            logger.error(`❌ [RealtimeService] Error in the first fetch for DataDriver subscription ${subscription.subscriptionId}`, { error: error });
-            this.reportDriverFetchFailure(subscription, canDeliver, error);
+            const final = delivering || this.isFinalFailure(error, subscription.path, this.groups.get(subscription.groupKey));
+            this.reportDriverFetchFailure(subscription, canDeliver, error, final);
+            this.retryFirstRead(key, subscription, canDeliver, final);
         }
     }
 
@@ -1430,7 +1661,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         onError?: (error: unknown) => void
     ): void {
         const key = this.subscriptionKey(config.clientId, subscriptionId);
-        const target = { type: "single" as const, path: config.path, id: config.id };
+        const target = { type: "single" as const, path: config.path, id: this.storedId(config.path, config.id) };
         this.registerSubscription(key, {
             subscriptionId,
             clientId: config.clientId,
@@ -1640,6 +1871,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         // Out here so the `catch` can check it. It is claimed before the fetch
         // starts, so a failed fetch always has one.
         let canDeliver: DeliveryCheck | undefined;
+        let registered: Subscription | undefined;
+        let delivering = false;
 
         if (!this.socketIsOpen(clientId)) return;
 
@@ -1647,9 +1880,11 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             // Early validation: ensure the requested collection exists in the registry
             const served = this.registry.tableAt(request.path);
             if (!served) {
+                // The tables there are go to the log only: the caller may be
+                // anonymous, and no other door tells them.
                 const registered = this.registry.tables().map(table => table.slug).join(", ");
-                const msg = `Table not found: '${request.path}'. Registered: [${registered}]`;
-                logger.error(`[RealtimeService] ${msg}`);
+                const msg = `Table not found: '${request.path}'.`;
+                logger.error(`[RealtimeService] ${msg} Registered: [${registered}]`);
                 this.sendError(clientId, msg, subscriptionId, undefined, undefined, "TABLE_NOT_FOUND");
                 return;
             }
@@ -1777,7 +2012,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 ...(request.countOnly === true && { countOnly: true })
             };
             const target = { type: "collection" as const, path: request.path, collectionRequest, authContext };
-            const subscription: Subscription = {
+            registered = {
                 subscriptionId,
                 clientId,
                 groupKey: this.groupKeyFor(key, true, target),
@@ -1785,6 +2020,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 started: 0,
                 delivered: 0
             };
+            const subscription = registered;
             this.registerSubscription(key, subscription);
 
             // The subscription is registered before this fetch runs, so a write
@@ -1796,19 +2032,24 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             // Send initial data. Built from the request the subscription just
             // stored, so the first answer and every refetch after it cannot
             // describe different queries.
-            const { rows, meta } = await this.fetchCollectionWithAuth(
-                request.path,
-                subscription.collectionRequest!,
-                authContext,
-                { meta: true }
-            );
+            const frame = await this.firstFrame(subscription, async (first) => {
+                const { rows, meta } = await this.fetchCollectionWithAuth(
+                    request.path,
+                    subscription.collectionRequest!,
+                    authContext,
+                    { meta: true, first }
+                );
+                return { ...this.dataFrame(this.collectionFrameTail(rows, request.path, meta)), partial: meta?.partial };
+            });
 
-            if (canDeliver()) {
-                this.sendDataFrame(subscription, "collection_update", this.dataFrame(this.collectionFrameTail(rows, request.path, meta)));
-            }
+            delivering = true;
+            if (canDeliver()) this.sendDataFrame(subscription, "collection_update", frame);
+            if (collectionRequest.countOnly && frame.partial) this.retryFirstRead(key, subscription, canDeliver, false);
 
         } catch (error) {
-            this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, this._subscriptions.get(key));
+            const final = delivering || this.isFinalFailure(error, request.path, registered && this.groups.get(registered.groupKey));
+            this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, registered ?? this._subscriptions.get(key), final);
+            if (registered && canDeliver) this.retryFirstRead(key, registered, canDeliver, final);
         }
     }
 
@@ -1817,6 +2058,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         const key = this.subscriptionKey(clientId, subscriptionId);
         // As in the collection case: claimed before the fetch, checked in the `catch`.
         let canDeliver: DeliveryCheck | undefined;
+        let registered: Subscription | undefined;
+        let delivering = false;
 
         if (!this.socketIsOpen(clientId)) return;
 
@@ -1824,9 +2067,11 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             // Early validation: ensure the requested collection exists in the registry
             const served = this.registry.tableAt(request.path);
             if (!served) {
+                // The tables there are go to the log only: the caller may be
+                // anonymous, and no other door tells them.
                 const registered = this.registry.tables().map(table => table.slug).join(", ");
-                const msg = `Table not found: '${request.path}'. Registered: [${registered}]`;
-                logger.error(`[RealtimeService] ${msg}`);
+                const msg = `Table not found: '${request.path}'.`;
+                logger.error(`[RealtimeService] ${msg} Registered: [${registered}]`);
                 this.sendError(clientId, msg, subscriptionId, undefined, undefined, "TABLE_NOT_FOUND");
                 return;
             }
@@ -1857,12 +2102,12 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             const target = {
                 type: "single" as const,
                 path: request.path,
-                id: request.id,
+                id: this.storedId(request.path, request.id),
                 include: request.include,
                 ...(request.etag === true && { etag: true }),
                 authContext
             };
-            const subscription: Subscription = {
+            registered = {
                 subscriptionId,
                 clientId,
                 groupKey: this.groupKeyFor(key, true, target),
@@ -1870,6 +2115,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 started: 0,
                 delivered: 0
             };
+            const subscription = registered;
             this.registerSubscription(key, subscription);
 
             // Same race as the collection case: a write landing between the
@@ -1878,20 +2124,25 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             canDeliver = this.beginDelivery(key, subscription);
 
             // Send initial data
-            const { row, etag } = await this.fetchEntityFrame(
-                request.path,
-                String(request.id),
-                authContext,
-                request.include,
-                subscription.etag === true
-            );
+            const frame = await this.firstFrame(subscription, async (first) => {
+                const { row, etag } = await this.fetchEntityFrame(
+                    request.path,
+                    String(request.id),
+                    authContext,
+                    request.include,
+                    subscription.etag === true,
+                    first
+                );
+                return this.dataFrame(this.singleFrameTail(row, etag));
+            });
 
-            if (canDeliver()) {
-                this.sendDataFrame(subscription, "single_update", this.dataFrame(this.singleFrameTail(row, etag)));
-            }
+            delivering = true;
+            if (canDeliver()) this.sendDataFrame(subscription, "single_update", frame);
 
         } catch (error) {
-            this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, this._subscriptions.get(key));
+            const final = delivering || this.isFinalFailure(error, request.path, registered && this.groups.get(registered.groupKey));
+            this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, registered ?? this._subscriptions.get(key), final);
+            if (registered && canDeliver) this.retryFirstRead(key, registered, canDeliver, final);
         }
     }
 
@@ -1905,6 +2156,9 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * `subscriptionId`, so it called `onError` for a view already showing newer
      * rows, or for the subscription that replaced this one under the same id.
      *
+     * A read that is tried again says so once: the subscriber is told when its
+     * rows stop being current, and the next rows end it.
+     *
      * With no slot, the subscribe failed before its fetch began. That part runs
      * synchronously, so nothing else can have answered the request yet.
      */
@@ -1914,14 +2168,59 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         path: string,
         error: unknown,
         canDeliver: DeliveryCheck | undefined,
-        subscription?: Subscription
+        subscription: Subscription | undefined,
+        final: boolean
     ) {
+        if (subscription && canDeliver && this.knowsOfFailure(subscription, final)) return;
         const sanitized = sanitizeErrorForClient(error, path);
         if (canDeliver && !canDeliver.mayReportFailure()) return;
         this.sendError(clientId, sanitized.message, subscriptionId, sanitized.code);
         // The subscriber now shows an error: the rows it last had are news again.
         if (subscription && subscription.subscriptionId === subscriptionId && subscription.clientId === clientId) {
             subscription.lastFrame = undefined;
+            if (canDeliver) subscription.toldFailure = final ? "final" : "retrying";
+        }
+    }
+
+    /** Whether the subscriber has already heard this failure, and has had no rows since. */
+    private knowsOfFailure(subscription: Subscription, final: boolean): boolean {
+        return subscription.toldFailure !== undefined && (!final || subscription.toldFailure === "final");
+    }
+
+    /**
+     * End a subscription that reads a column `authContext` may not read, and
+     * say so.
+     *
+     * Everything the subscribe frame was judged on, judged again: a list's
+     * filter, sort, projection and `include`, and a row's `include`. An
+     * `include` that filters or sorts its target on a field the roles may not
+     * read still answers that predicate in every frame — which related rows
+     * come back is the answer.
+     */
+    private async endIfUnreadable(
+        clientId: string, subscription: Subscription, authContext: SubscriptionAuthContext | undefined
+    ): Promise<boolean> {
+        const request = subscription.type === "collection" ? subscription.collectionRequest : undefined;
+        const judged = request
+            ? {
+                // Stored from the subscription's own request, which carried it as one.
+                filter: request.filter as FilterValues<string>,
+                logical: request.logical,
+                orderBy: request.orderBy,
+                fields: request.fields,
+                include: request.include
+            }
+            : subscription.type === "single" ? { include: subscription.include } : undefined;
+        const served = judged && this.registry.tableAt(subscription.path);
+        if (!served) return false;
+        try {
+            assertReadRequestReadable(judged, served, { roles: authContext?.roles ?? ["anon"] }, this.registry);
+            return false;
+        } catch (e) {
+            if (!(e instanceof ApiError)) throw e;
+            await this.handleUnsubscribe(clientId, subscription.subscriptionId);
+            this.sendError(clientId, e.message, subscription.subscriptionId, e.code);
+            return true;
         }
     }
 
@@ -1942,43 +2241,23 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * field the new roles may not read is ended with the refusal a new
      * subscription would get. Channel memberships are put to the authorizer
      * again, when one is installed, and left when it refuses.
+     *
+     * `refuse` is the scope check of a credential that narrows its session: a
+     * subscription or channel whose opening frame it would refuse now is ended
+     * with that refusal. All of them before anything here waits, so no row is
+     * delivered on one after its scope was seen to be gone.
      */
-    async rescopeClient(clientId: string, authContext: SubscriptionAuthContext): Promise<void> {
+    async rescopeClient(
+        clientId: string,
+        authContext: SubscriptionAuthContext,
+        refuse?: (type: string, payload: Record<string, unknown>) => { code?: string; message: string } | undefined
+    ): Promise<void> {
+        if (refuse) this.endRefusedByScope(clientId, refuse);
         const principal = canonicalJson(principalOf(authContext));
         for (const key of [...(this.subscriptionsByClient.get(clientId) ?? [])]) {
             const subscription = this._subscriptions.get(key);
             if (!subscription) continue;
-            const subscriptionId = subscription.subscriptionId;
-
-            // Everything the subscribe frame was judged on, judged again: a
-            // list's filter, sort, projection and `include`, and a row's
-            // `include`. An `include` that filters or sorts its target on a
-            // field the new roles may not read still answers that predicate
-            // in every frame — which related rows come back is the answer.
-            const request = subscription.type === "collection" ? subscription.collectionRequest : undefined;
-            const judged = request
-                ? {
-                    // Stored from the subscription's own request, which carried it as one.
-                    filter: request.filter as FilterValues<string>,
-                    logical: request.logical,
-                    orderBy: request.orderBy,
-                    fields: request.fields,
-                    include: request.include
-                }
-                : subscription.type === "single" ? { include: subscription.include } : undefined;
-            if (judged) {
-                const served = this.registry.tableAt(subscription.path);
-                try {
-                    if (served) {
-                        assertReadRequestReadable(judged, served, { roles: authContext.roles ?? ["anon"] }, this.registry);
-                    }
-                } catch (e) {
-                    if (!(e instanceof ApiError)) throw e;
-                    await this.handleUnsubscribe(clientId, subscriptionId);
-                    this.sendError(clientId, e.message, subscriptionId, e.code);
-                    continue;
-                }
-            }
+            if (await this.endIfUnreadable(clientId, subscription, authContext)) continue;
 
             // The same principal — a token refresh, which the SDK sends about
             // hourly — reads the same rows: the subscription stays as it is,
@@ -2020,6 +2299,29 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         }
     }
 
+    /** End each subscription and channel membership of `clientId` whose opening frame `refuse` turns away. */
+    private endRefusedByScope(
+        clientId: string,
+        refuse: (type: string, payload: Record<string, unknown>) => { code?: string; message: string } | undefined
+    ): void {
+        for (const key of [...(this.subscriptionsByClient.get(clientId) ?? [])]) {
+            const subscription = this._subscriptions.get(key);
+            if (!subscription) continue;
+            const refused = subscription.type === "collection"
+                ? refuse("subscribe_collection", { ...subscription.collectionRequest, path: subscription.path })
+                : refuse("subscribe_one", { path: subscription.path, include: subscription.include });
+            if (!refused) continue;
+            this.dropSubscription(key);
+            this.sendError(clientId, refused.message, subscription.subscriptionId, refused.code);
+        }
+        for (const channel of [...(this.channelsByClient.get(clientId) ?? [])]) {
+            const refused = refuse("join_channel", { channel });
+            if (!refused) continue;
+            this.leaveChannel(clientId, channel);
+            this.sendError(clientId, refused.message, undefined, refused.code, channel);
+        }
+    }
+
     /**
      * End a socket's own subscription. Only its own: the id is the client's,
      * so another socket's subscription under the same id is a different one.
@@ -2055,22 +2357,25 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         // The same row under the other paths a subscriber can address it by —
         // see `aliasPaths`.
         const aliases = this.aliasPaths(path);
+        // A captured change carries the id the database wrote; a write made
+        // through the API may carry the one its caller typed.
+        if (origin !== "cdc") id = this.storedId(path, id);
 
+        let echoOf: AppEmit | undefined;
         if (this.cdcActive) {
             const key = this.dedupKey(path, id, databaseId);
             if (origin === "cdc") {
-                if (this.consumeAppEmit(key)) {
-                    this.debugLog("🔁 [RealtimeService] Suppressing CDC echo of local app mutation:", key);
-                    return;
-                }
-            } else {
-                this.markAppEmit(key);
+                echoOf = this.consumeAppEmit(key);
+                if (echoOf) this.debugLog("🔁 [RealtimeService] CDC echo of a local app mutation: only lists it did not ask look again:", key);
+                else this.noteUnpairedCdc(key);
+            } else if (this.expectsEcho(key, image)) {
+                this.markAppEmit(key, image);
                 // CDC reports the change under the table's own collection, so a
                 // write through a nested path echoes back under the root one.
                 // The aliases below have already delivered it there.
                 if (isNestedPath(path)) {
                     const root = aliases.find(alias => !isNestedPath(alias));
-                    if (root) this.markAppEmit(this.dedupKey(root, id, databaseId));
+                    if (root) this.markAppEmit(this.dedupKey(root, id, databaseId), image);
                 }
             }
         }
@@ -2087,14 +2392,19 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
 
         // Process each path that needs notification
         for (const notifyPath of pathsToNotify) {
-            this.notifyPathUpdate(notifyPath, path, id, notifyPath === path && !isNestedPath(path) ? image : undefined);
+            this.notifyPathUpdate(notifyPath, path, id, notifyPath === path && !isNestedPath(path) ? image : undefined, echoOf);
         }
 
         // Each alias is an address of this very row, so its single-row
         // subscribers match by id exactly as the written path's do.
         for (const alias of aliases) {
-            this.notifyPathUpdate(alias, alias, id);
+            this.notifyPathUpdate(alias, alias, id, image, echoOf);
         }
+        this.notifyUnderRow(path, id, echoOf);
+        // Change capture reports a link written at the junction table's own
+        // address like any other. Without it this is the only word of one, and
+        // an instance told of the write knows its address alone.
+        if (!this.cdcActive) await this.notifyListsLinkedAt(path);
 
         // Broadcast to other instances via pg_notify (only for local mutations).
         // When CDC is active it IS the cross-instance channel — every instance
@@ -2148,8 +2458,14 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * cross-tab feedback now waits for the debounce. That is the price of not
      * being able to know, without asking the database as this subscriber,
      * whether this subscriber may see the row at all.
+     *
+     * @param echoOf The app write this captured change is taken to be the echo
+     *   of. A group whose refetch is still to start is left to it, clock and
+     *   all: that read sees every commit captured so far, whoever made it.
+     *   Only the groups the write never asked, or that have read since, are
+     *   asked again.
      */
-    private notifyPathUpdate(notifyPath: string, originalPath: string, id: string, image?: RowChangeImage) {
+    private notifyPathUpdate(notifyPath: string, originalPath: string, id: string, image?: RowChangeImage, echoOf?: AppEmit) {
         this.debugLog(`📡 [RealtimeService] Notifying path: ${notifyPath} (original: ${originalPath})`);
 
         // Every list on the path may have changed — but every changed row of a
@@ -2166,10 +2482,19 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         // A change it cannot judge — no image, or one that leaves out a field
         // groups are indexed by — asks every group on the path, as before.
         if (this.collectionGroupsByPath.has(notifyPath)) {
-            this.listPathChangedAt.set(notifyPath, Date.now());
-            const index = image ? this.prefilterIndex.get(notifyPath) : undefined;
-            const reached = index && image ? this.groupsReachedBy(index, image) : undefined;
-            if (reached) {
+            if (!echoOf) this.listPathChangedAt.set(notifyPath, Date.now());
+            // The row as the app write left it is what a change after it
+            // started from, when the capture does not say.
+            const judged: RowChangeImage | undefined = image && image.before === undefined && echoOf?.judged
+                ? { before: echoOf.after, after: image.after }
+                : image;
+            const index = judged ? this.prefilterIndex.get(notifyPath) : undefined;
+            const reached = index && judged ? this.groupsReachedBy(index, judged) : undefined;
+            // An echo that carries too little to judge (a capture trigger sends
+            // the key alone) is taken at its word: the write asked the lists
+            // it reaches, and asking all of them for each echo would undo
+            // the pre-filter for every write made here.
+            if (reached || echoOf?.judged) {
                 const plain = this.unscheduledPlainListGroups.get(notifyPath);
                 if (plain?.size) {
                     const unscheduled = this.unscheduledListGroups.get(notifyPath);
@@ -2179,7 +2504,9 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                     }
                     plain.clear();
                 }
-                for (const group of reached) this.scheduleGroupRefetch(group);
+                for (const group of reached ?? []) {
+                    if (!echoOf || !this.refetchIsDue(group)) this.scheduleGroupRefetch(group);
+                }
             } else {
                 const unscheduled = this.unscheduledListGroups.get(notifyPath);
                 if (unscheduled?.size) {
@@ -2198,8 +2525,32 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             ? this.singleGroupsByPath.get(notifyPath)
             : this.singleGroupsByAddress.get(`${notifyPath}\u0000${id}`);
         for (const group of singles ?? []) {
-            this.scheduleGroupRefetch(group);
+            if (!echoOf || !this.refetchIsDue(group)) this.scheduleGroupRefetch(group);
         }
+    }
+
+    /**
+     * Ask what is open under a changed row to look again. A row that is
+     * deleted, that a policy no longer shows a subscriber, or that moved to
+     * another parent takes everything under it along, and one that comes back
+     * brings it back. Nobody whose rows stay the same is sent anything.
+     */
+    private notifyUnderRow(path: string, id: string, echoOf?: AppEmit): void {
+        if (this.groupsUnderRow.size === 0) return;
+        const rows = this.groupsUnderRow.get(this.collectionSlugAt(path) ?? "");
+        if (!rows) return;
+        // A change that names no row may be to any of them.
+        const changed = id === ANY_ROW ? [...rows.values()] : [rows.get(id) ?? []];
+        for (const groups of changed) {
+            for (const group of groups) {
+                if (!echoOf || !this.refetchIsDue(group)) this.scheduleGroupRefetch(group);
+            }
+        }
+    }
+
+    /** Whether every member of `group` is waiting for a read that has not started. */
+    private refetchIsDue(group: SubscriptionGroup): boolean {
+        return group.pending === "all" && group.firstPendingAt !== undefined;
     }
 
     /**
@@ -2215,10 +2566,15 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      */
     private reportDriverFetchFailure(
         subscription: Subscription,
-        canDeliver: () => boolean,
-        error: unknown
+        canDeliver: DeliveryCheck,
+        error: unknown,
+        final: boolean
     ) {
-        if (!subscription.onError || !canDeliver()) return;
+        if (this.knowsOfFailure(subscription, final)) return;
+        logger.error(`❌ [RealtimeService] Error in a fetch for DataDriver subscription ${subscription.subscriptionId}`, { error });
+        if (!canDeliver()) return;
+        subscription.toldFailure = final ? "final" : "retrying";
+        if (!subscription.onError) return;
         try {
             subscription.onError(error);
         } catch (listenerError) {
@@ -2226,6 +2582,53 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             // unhandled rejection.
             logger.error(`❌ [RealtimeService] onError threw for DataDriver subscription ${subscription.subscriptionId}`, { error: listenerError });
         }
+    }
+
+    /**
+     * Run `work` in a read-only transaction as `auth`, opened as a request's
+     * read is: on a pg pool the identity goes in front of each query, in the
+     * same round trip, with no `BEGIN` or `COMMIT` of its own
+     * (`pipelined-transaction.ts`). A write costs one such read for every list
+     * it reaches, and each was five round trips on a connection the requests
+     * share where one or two do. Any other handle opens it statement by statement.
+     *
+     * `first.begun` is called with the connection in hand and nothing read yet:
+     * whatever was committed before it, the read sees.
+     */
+    private readTransaction<T>(auth: SubscriptionAuthContext, work: (tx: DrizzleClient) => Promise<T>, first?: FirstRead): Promise<T> {
+        const identity = {
+            uid: auth.uid,
+            roles: auth.roles,
+            isAnonymous: auth.isAnonymous === true,
+            // A refetch is a read under the same identity, and a
+            // tenancy policy reads a claim — without these a
+            // subscriber would receive rows the initial GET hid.
+            claims: auth.claims
+        };
+        const role = this.rlsRequest ?? this.rlsUserRole;
+        const target = pipelineTarget(this.db);
+        if (!target) {
+            return this.db.transaction(async (tx) => {
+                first?.begun();
+                const checkCommits = this.commitVisibility.beginRead();
+                const snapshot = await applyAuthContext(tx, identity, role, { snapshot: checkCommits !== undefined });
+                if (snapshot !== undefined) checkCommits?.(snapshot);
+                return await work(tx);
+            }, { accessMode: "read only" });
+        }
+        const settings = pooledTransactionSettings(target.pool);
+        const formats = settings?.searchPath === false ? [{ text: VALUE_FORMATS_LOCAL }] : [];
+        const opening = authContextStatement(identity, role, transactionSettingsConfig(settings));
+        return runPipelinedTransaction(target.db, target.pool, [...formats, opening], { accessMode: "read only" }, async (tx) => {
+            first?.begun();
+            const checkCommits = this.commitVisibility.beginRead();
+            if (checkCommits) {
+                // What this snapshot sees, the queries after it see too.
+                const snapshot = snapshotOf(await tx.execute(drizzleSql.raw(`SELECT ${SNAPSHOT_COLUMN}`)));
+                if (snapshot !== undefined) checkCommits(snapshot);
+            }
+            return await work(tx);
+        }, undefined, first?.served);
     }
 
     /**
@@ -2242,7 +2645,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         notifyPath: string,
         collectionRequest: StoredCollectionRequest,
         authContext: SubscriptionAuthContext | undefined,
-        options: { meta: boolean; group?: SubscriptionGroup }
+        options: { meta: boolean; group?: SubscriptionGroup; first?: FirstRead }
     ): Promise<{ rows: Record<string, unknown>[]; meta?: CollectionUpdateMeta }> {
         if (this.driver) {
             // Always wrap in a transaction with session vars, defaulting to anonymous context if missing.
@@ -2259,28 +2662,15 @@ roles: ["anon"] };
             // same row pipeline; without this the initial `GET` would withhold a
             // field and the first `.listen()` update would hand it over.
             return await withFieldViewer({ roles: activeAuth.roles ?? [] }, async () =>
-                await this.db.transaction(async (tx) => {
-                    await applyAuthContext(
-                        tx,
-                        {
-                            uid: activeAuth.uid,
-                            roles: activeAuth.roles,
-                            isAnonymous: activeAuth.isAnonymous === true,
-                            // A refetch is a read under the same identity, and a
-                            // tenancy policy reads a claim — without these a
-                            // subscriber would receive rows the initial GET hid.
-                            claims: activeAuth.claims
-                        },
-                        this.rlsRequest ?? this.rlsUserRole
-                    );
+                await this.readTransaction(activeAuth, async (tx) => {
                     // Bound to the subscriber's own transaction and identity, so
                     // a `beforeQuery` narrows a subscription frame exactly as it
                     // narrows the `find()` that asked the same question. Lazy and
                     // memoized: nothing is built for a collection with no hook.
-                    let hookContext: CorabaseCallContext | undefined;
+                    let hookContext: TableHookContext | undefined;
                     const txEntityService = new DataService(
                         tx, this.registry,
-                        () => (hookContext ??= callbackContextWithin(this.driver, tx, activeAuth))
+                        readingAs(activeAuth, () => (hookContext ??= callbackContextWithin(this.driver, tx, activeAuth)))
                     );
                     // The REST pipeline, not the driver's own fetch — one
                     // query, one include loader, one place search is decided.
@@ -2331,7 +2721,7 @@ roles: ["anon"] };
                         rows,
                         meta: options.meta ? await this.collectionMeta(txEntityService, notifyPath, collectionRequest, rows, options.group) : undefined
                     };
-                }, { accessMode: "read only" })
+                }, options.first)
             );
         }
 
@@ -2347,6 +2737,7 @@ roles: ["anon"] };
         // it stands in for, which is the defect the paragraph above describes
         // one clause at a time.
         this.refuseReadHooksWithoutDriver(notifyPath);
+        options.first?.begun();
         return await withFieldViewer({ roles: authContext?.roles ?? [] }, async () => {
             const rows = collectionRequest.countOnly ? [] : await this.dataService.fetchCollectionForRest(notifyPath, {
                 filter: collectionRequest.filter as FilterValues<string>,
@@ -2439,6 +2830,9 @@ roles: ["anon"] };
                 // collection, and a frame with no `meta` is one the client can fall
                 // back on. Reporting `rows.length` would claim a page read at
                 // offset 10 held two rows.
+                // To a count subscription it is the whole answer, and one that
+                // would only be refused again is an error, not a gap.
+                if (collectionRequest.countOnly && isFinalRefetchFailure(error)) throw error;
                 logger.warn(`[RealtimeService] Could not count '${notifyPath}' for a subscription frame`, { error });
                 return { limit, offset, hasMore: false, partial: true };
             }
@@ -2446,7 +2840,8 @@ roles: ["anon"] };
         }
 
         const last = rows[rows.length - 1];
-        const hasMore = offset + rows.length < total;
+        // A count reads no rows: there is no next page to it.
+        const hasMore = !collectionRequest.countOnly && offset + rows.length < total;
         const nextCursor = (hasMore && last)
             ? this.dataService.cursorFor?.(
                 notifyPath, last, normalizeDriverOrderBy(collectionRequest.orderBy, collectionRequest.order)
@@ -2474,12 +2869,13 @@ roles: ["anon"] };
         id: string,
         authContext: SubscriptionAuthContext | undefined,
         include: IncludeSpec | undefined,
-        withETag: boolean
+        withETag: boolean,
+        first?: FirstRead
     ): Promise<{ row: Record<string, unknown> | null; etag?: string }> {
-        if (!withETag) return { row: (await this.fetchEntityWithAuth(path, id, authContext, include)) ?? null };
+        if (!withETag) return { row: (await this.fetchEntityWithAuth(path, id, authContext, include, first)) ?? null };
         const loadsRelations = include !== undefined && !(Array.isArray(include) && include.length === 0);
-        const tagged = loadsRelations ? await this.fetchEntityWithAuth(path, id, authContext) : undefined;
-        const row = (await this.fetchEntityWithAuth(path, id, authContext, include)) ?? null;
+        const tagged = loadsRelations ? await this.fetchEntityWithAuth(path, id, authContext, undefined, first) : undefined;
+        const row = (await this.fetchEntityWithAuth(path, id, authContext, include, first)) ?? null;
         if (!row) return { row };
         let served: RuntimeTable | undefined;
         try {
@@ -2515,7 +2911,8 @@ roles: ["anon"] };
         notifyPath: string,
         id: string | number,
         authContext?: SubscriptionAuthContext,
-        include?: IncludeSpec
+        include?: IncludeSpec,
+        first?: FirstRead
     ): Promise<Record<string, unknown> | undefined> {
         if (this.driver) {
             // Always wrap in a transaction with session vars, defaulting to anonymous context if missing.
@@ -2527,25 +2924,12 @@ roles: ["anon"] };
             // same row pipeline; without this the initial `GET` would withhold a
             // field and the first `.listen()` update would hand it over.
             return await withFieldViewer({ roles: activeAuth.roles ?? [] }, async () =>
-                await this.db.transaction(async (tx) => {
-                    await applyAuthContext(
-                        tx,
-                        {
-                            uid: activeAuth.uid,
-                            roles: activeAuth.roles,
-                            isAnonymous: activeAuth.isAnonymous === true,
-                            // A refetch is a read under the same identity, and a
-                            // tenancy policy reads a claim — without these a
-                            // subscriber would receive rows the initial GET hid.
-                            claims: activeAuth.claims
-                        },
-                        this.rlsRequest ?? this.rlsUserRole
-                    );
+                await this.readTransaction(activeAuth, async (tx) => {
                     // Bound to the subscriber's own transaction and identity, so
                     // a `beforeQuery` narrows a subscription frame exactly as it
                     // narrows the `find()` that asked the same question. Lazy and
                     // memoized: nothing is built for a collection with no hook.
-                    let hookContext: CorabaseCallContext | undefined;
+                    let hookContext: TableHookContext | undefined;
                     const txEntityService = new DataService(
                         tx, this.registry,
                         () => (hookContext ??= callbackContextWithin(this.driver, tx, activeAuth))
@@ -2568,13 +2952,14 @@ roles: ["anon"] };
                     }
 
                     return processedEntity;
-                }, { accessMode: "read only" })
+                }, first)
             );
         }
 
         // Same reasoning as the collection fallback above: no database auth
         // context is available here, but the subscriber's roles are.
         this.refuseReadHooksWithoutDriver(notifyPath);
+        first?.begun();
         return await withFieldViewer(
             { roles: authContext?.roles ?? [] },
             async () => (await this.dataService.fetchOneForRest(notifyPath, id)) ?? undefined
@@ -2628,6 +3013,7 @@ roles: ["anon"] };
      * have been sent the same frame last — one may have joined since.
      */
     private sendDataFrame(subscription: Subscription, type: "collection_update" | "single_update", frame: { body: string; digest: string }): void {
+        subscription.toldFailure = undefined;
         if (subscription.lastFrame === frame.digest) return;
         subscription.lastFrame = frame.digest;
         this.sendRaw(
@@ -2781,6 +3167,33 @@ roles: ["anon"] };
         return [...aliases];
     }
 
+    /**
+     * A row's id as the database spells it. Postgres reads a uuid in any case,
+     * and an integer with leading zeros, as the same key; a change reports the
+     * stored spelling, and subscriptions are matched to it by text. A part with
+     * no one spelling known here (an instant, a decimal) is left as it is.
+     */
+    private storedId<T extends string | number>(path: string, id: T): T | string {
+        if (typeof id === "number" || id === ANY_ROW) return id;
+        let served: RuntimeTable | undefined;
+        try {
+            served = this.registry.tableAt(path);
+        } catch {
+            return id; // as in `collectionSlugAt`
+        }
+        const keys = served ? getPrimaryKeys(served, this.registry) : [];
+        if (!keys.length) return id;
+        const stored = <P extends string>(part: P, i: number): P | string => {
+            const kind = served?.columnsByKey.get(keys[i].fieldName)?.type.kind;
+            const spelled = kind && canonicalValue(kind, part);
+            if (spelled === undefined || kind === "boolean") return part;
+            return kind === "uuid" ? spelled.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-") : spelled;
+        };
+        if (keys.length === 1) return stored(id, 0);
+        const parts = splitCompositeId(id, keys.length);
+        return parts ? joinCompositeId(parts.map(stored)) : id;
+    }
+
     /** The slug of the collection a path lands on, or `undefined` for one that names none. */
     private collectionSlugAt(path: string): string | undefined {
         try {
@@ -2828,6 +3241,9 @@ roles: ["anon"] };
         this.channelAuthorizer = authorizer;
     }
 
+    /** What fits, beside a sequence number or a client's id, in the 2,704 bytes a btree index takes of a row. */
+    private static readonly MAX_RETAINED_CHANNEL_NAME_BYTES = 2_600;
+
     /** Which action each channel frame is asking to perform. */
     private static readonly CHANNEL_ACTIONS: Record<string, ChannelAction> = {
         join_channel: "join",
@@ -2862,6 +3278,18 @@ roles: ["anon"] };
         const channel = payload?.channel;
         if (typeof channel !== "string" || channel === "") {
             this.sendError(clientId, "A channel frame needs `channel`, a non-empty string.", undefined, "INVALID_CHANNEL");
+            return;
+        }
+        // Retained messages and the shared presences are stored under the
+        // name. One Postgres cannot store used to be joined, and then every
+        // broadcast to it refused.
+        const unstorable = channel.includes("\u0000")
+            ? "A channel's name cannot hold a NUL character."
+            : Buffer.byteLength(channel, "utf8") > RealtimeService.MAX_RETAINED_CHANNEL_NAME_BYTES && this.channelHistory?.retentionFor(channel)
+                ? `The name of a channel whose messages are kept can take ${RealtimeService.MAX_RETAINED_CHANNEL_NAME_BYTES} bytes at most.`
+                : undefined;
+        if (unstorable) {
+            this.sendError(clientId, unstorable, undefined, "INVALID_CHANNEL", channel);
             return;
         }
 
@@ -2994,8 +3422,10 @@ roles: ["anon"] };
     /** Join a broadcast channel */
     joinChannel(clientId: string, channel: string): void {
         if (!this.channels.has(channel)) {
-            this.channels.set(channel, new Set());
+            const members = new Set<string>();
+            this.channels.set(channel, members);
             this.announceChannel(channel);
+            void this.noteWhereChannelStands(channel, members);
         }
         this.channels.get(channel)!.add(clientId);
         this.indexClientChannel(this.channelsByClient, clientId, channel);
@@ -3072,6 +3502,7 @@ roles: ["anon"] };
     /** Drop a channel its last local member left, and what was kept per channel for it. */
     private forgetChannel(channel: string): void {
         this.channels.delete(channel);
+        this.channelReached.delete(channel);
         this.oversizedBroadcastWarned.delete(channel);
     }
 
@@ -3234,7 +3665,8 @@ roles: ["anon"] };
         }
 
         try {
-            await bus.start((frame) => this.handleBusFrame(frame));
+            const handler = (frame: ChannelBusFrame) => this.handleBusFrame(frame);
+            await (bus instanceof PostgresChannelBus ? bus.start(handler, () => this.resyncChannels()) : bus.start(handler));
         } catch (error) {
             logger.warn(
                 `⚠️ [ChannelBus] Could not start the "${bus.kind}" channel bus — channel broadcast and presence ` +
@@ -3252,16 +3684,7 @@ roles: ["anon"] };
         // Presence needs shared *state*, not just shared fan-out — see
         // `channel-presence.ts`. It comes up with the bus and only with it.
         try {
-            const store = new ChannelPresenceStore(this.db, this.instanceId);
-            const ready = await store.ensureTables({ provision: options.provision });
-            if (!ready && options.provision === false) {
-                throw new Error(
-                    "cora.channel_presence does not exist, and this backend changes nothing in its database. " +
-                    "A provisioning run with the same channel bus configured creates it."
-                );
-            }
-            this.presenceStore = store;
-            this.ensurePresenceSweep();
+            await this.openPresenceStore(new ChannelPresenceStore(this.db, this.instanceId), options);
         } catch (error) {
             logger.warn(
                 "⚠️ [ChannelBus] Could not create the shared presence table — presence rosters will only list " +
@@ -3274,6 +3697,53 @@ roles: ["anon"] };
         logger.info(
             `📡 [ChannelBus] Cross-instance channels active via ${bus.kind} (instanceId: ${this.instanceId}).`
         );
+    }
+
+    /**
+     * Share this instance's roster through `store`'s table. A database that did
+     * not answer has not said that there is none, so it is asked again until
+     * it answers, and rosters are this instance's own meanwhile.
+     */
+    private async openPresenceStore(store: ChannelPresenceStore, options: { provision?: boolean }): Promise<void> {
+        const retry = this.presenceRetry;
+        const ready = await store.ensureTables({ provision: options.provision });
+        // Stopped meanwhile.
+        if (this.presenceRetry !== retry) return;
+        this.presenceRetry = undefined;
+        if (!ready && store.unanswered) {
+            if (!retry) {
+                logger.warn(
+                    "⚠️ [ChannelBus] The database did not answer about the shared presence table — presence rosters " +
+                    "only list clients connected to this instance until it does."
+                );
+            }
+            this.presenceRetry = setTimeout(() => {
+                this.openPresenceStore(store, options).then(() => this.shareLocalPresence()).catch((error: unknown) => {
+                    logger.warn("⚠️ [ChannelBus] Presence rosters only list clients connected to this instance", { error });
+                });
+            }, RealtimeService.UNANSWERED_RETRY_MS);
+            unref(this.presenceRetry);
+            return;
+        }
+        if (!ready && options.provision === false) {
+            throw new Error(
+                "cora.channel_presence does not exist, and this backend changes nothing in its database. " +
+                "A provisioning run with the same channel bus configured creates it."
+            );
+        }
+        this.presenceStore = store;
+        this.ensurePresenceSweep();
+    }
+
+    /** Put who came while there was no shared roster in it, and send the members here the whole of it. */
+    private async shareLocalPresence(): Promise<void> {
+        if (!this.presenceStore) return;
+        for (const [channel, clients] of this.presence) {
+            for (const [clientId, { state }] of clients) {
+                void this.presenceStoreOp(clientId, async store => { await store.track(channel, clientId, state); }, "track");
+            }
+        }
+        for (const [channel, members] of [...this.channels]) await this.resendRoster(channel, members);
     }
 
     /** Which transport is in use — `"memory"` means per-instance only. */
@@ -3394,13 +3864,151 @@ roles: ["anon"] };
 
         // In the order they arrived, per channel: a pointer is read back from
         // the history table, and the frame after it must not overtake it.
-        const previous = this.channelReceiveQueues.get(frame.channel) ?? Promise.resolve();
-        const next = previous.catch(() => { /* reported where it failed */ }).then(() => this.deliverBusFrame(frame));
-        this.channelReceiveQueues.set(frame.channel, next);
+        return this.queueReceive(frame.channel, () => this.bus instanceof PostgresChannelBus
+            ? this.deliverInSequence(frame, frame.seq)
+            : this.deliverBusFrame(frame));
+    }
+
+    /** Run `deliver` after what is already being delivered on a retained channel. */
+    private queueReceive(channel: string, deliver: () => Promise<void>): Promise<void> {
+        const previous = this.channelReceiveQueues.get(channel) ?? Promise.resolve();
+        const next = previous.catch(() => { /* reported where it failed */ }).then(deliver);
+        this.channelReceiveQueues.set(channel, next);
         void next.finally(() => {
-            if (this.channelReceiveQueues.get(frame.channel) === next) this.channelReceiveQueues.delete(frame.channel);
+            if (this.channelReceiveQueues.get(channel) === next) this.channelReceiveQueues.delete(channel);
         }).catch(() => { /* reported where it failed */ });
         return next;
+    }
+
+    /** Deliver a retained frame, after whatever was missed before it and unless a replay already did. */
+    private async deliverInSequence(frame: ChannelBusFrame, seq: number | undefined): Promise<void> {
+        const members = this.channels.get(frame.channel);
+        if (!members?.size || seq === undefined) return;
+
+        const before = this.channelReached.get(frame.channel);
+        if (before && seq > before.seq + 1) await this.replayMissed(frame.channel, members);
+        const reached = this.channelReached.get(frame.channel);
+        if (reached?.delivered && seq <= reached.seq) return;
+
+        await this.deliverBusFrame(frame);
+        if (this.channels.get(frame.channel) === members && (!reached || seq >= reached.seq)) {
+            this.channelReached.set(frame.channel, { seq, delivered: true });
+        }
+    }
+
+    /**
+     * Read back and deliver what a retained channel's members have not been
+     * sent, oldest first: exactly what they would have got live. What
+     * retention has dropped meanwhile stays missing, and the SDK sees that hole
+     * in the numbers.
+     */
+    private async replayMissed(channel: string, members: Set<string>): Promise<void> {
+        const page = 200;
+        for (;;) {
+            const reached = this.channelReached.get(channel);
+            if (!reached || !this.channelHistory) return;
+            const { messages } = await this.channelHistory.replay(channel, reached.seq, page);
+            // Everyone who was waiting for these has left.
+            if (this.channels.get(channel) !== members) return;
+            for (const { senderId, event, payload, seq } of messages) {
+                this.fanOutBroadcast(senderId ?? "", channel, event, payload, seq);
+                this.channelReached.set(channel, { seq, delivered: true });
+            }
+            if (messages.length < page) return;
+        }
+    }
+
+    /** Where a retained channel stands as its first member joins, so that a first message can be missed too. */
+    private async noteWhereChannelStands(channel: string, members: Set<string>): Promise<void> {
+        if (!(this.bus instanceof PostgresChannelBus) || !this.channelHistory?.retentionFor(channel)) return;
+        try {
+            const { latestSeq } = await this.channelHistory.replay(channel, Number.MAX_SAFE_INTEGER, 1);
+            if (this.channels.get(channel) !== members || this.channelReached.has(channel)) return;
+            this.channelReached.set(channel, { seq: latestSeq, delivered: false });
+        } catch (error) {
+            this.debugLog(`[ChannelHistory] Could not read where "${channel}" stands`, error);
+        }
+    }
+
+    /**
+     * Catch every channel up once the bus is listening again.
+     *
+     * Postgres keeps no notification for a connection that is not listening:
+     * the retained messages sent meanwhile were delivered to nobody here, and
+     * a client that left stayed in the roster of everyone here. One channel at
+     * a time, so an instance with many does not take the pool to itself.
+     */
+    private resyncChannels(): void {
+        // Which channels the others serve was missed as well: ask again, and
+        // publish everything until they have answered.
+        this.busPeers.clear();
+        this.introduceToBus();
+
+        const run = Symbol("channel resync");
+        this.channelResync = run;
+        void (async () => {
+            for (const [channel, members] of [...this.channels]) {
+                if (this.channelResync !== run) return;
+                try {
+                    if (this.channelHistory?.retentionFor(channel)) {
+                        await this.queueReceive(channel, () => this.replayMissed(channel, members));
+                    }
+                    await this.resendRoster(channel, members);
+                } catch (error) {
+                    logger.warn(`⚠️ [ChannelBus] Could not catch "${channel}" up after the bus reconnected`, { error });
+                }
+            }
+        })();
+    }
+
+    /** Send a channel's members here its whole roster. */
+    private async resendRoster(channel: string, members: Set<string>): Promise<void> {
+        if (!this.presenceStore || this.channels.get(channel) !== members) return;
+        await this.withRoster(channel, (presences) => {
+            if (this.channels.get(channel) !== members) return;
+            for (const memberId of members) this.sendPresenceStateMessage(memberId, channel, presences);
+        });
+    }
+
+    /**
+     * Read a channel's roster and hand it to `send`, as it is by then: with
+     * what was delivered during the read, which members have been told and an
+     * older roster would undo. `send` runs in the same turn, before any later
+     * change is delivered.
+     *
+     * This instance's own clients are never asked of the table, where they may
+     * still be on their way in or out.
+     *
+     * @param unread Called when the others cannot be read; `send` then gets who
+     *   is known without them. Not given, the failure is the caller's.
+     */
+    private async withRoster(
+        channel: string,
+        send: (presences: Record<string, Record<string, unknown>>) => void,
+        unread?: (error: unknown) => void
+    ): Promise<void> {
+        if (!this.presenceStore) {
+            send(this.localPresences(channel));
+            return;
+        }
+        const meanwhile = new Map<string, Record<string, unknown> | null>();
+        const reads = this.presenceDuringRead.get(channel) ?? new Set();
+        this.presenceDuringRead.set(channel, reads.add(meanwhile));
+        let presences: Record<string, Record<string, unknown>> = {};
+        try {
+            presences = await this.presenceStore.roster(channel, { elsewhere: true });
+        } catch (error) {
+            if (!unread) throw error;
+            unread(error);
+        } finally {
+            reads.delete(meanwhile);
+            if (reads.size === 0) this.presenceDuringRead.delete(channel);
+        }
+        for (const [clientId, state] of meanwhile) {
+            if (state) presences[clientId] = state;
+            else delete presences[clientId];
+        }
+        send(Object.assign(presences, this.localPresences(channel)));
     }
 
     private async deliverBusFrame(frame: ChannelBusFrame): Promise<void> {
@@ -3428,9 +4036,11 @@ roles: ["anon"] };
                 return;
             }
 
-            case "presence_diff":
-                this.deliverPresenceDiff(frame.channel, frame.joins, frame.leaves);
+            case "presence_diff": {
+                const leaves = this.withoutOwn(frame.channel, frame.leaves);
+                if (Object.keys(frame.joins).length + Object.keys(leaves).length > 0) this.deliverPresenceDiff(frame.channel, frame.joins, leaves);
                 return;
+            }
         }
     }
 
@@ -3454,9 +4064,33 @@ roles: ["anon"] };
         // *publishes* to a retained channel, and a function handler publishes as
         // readily as a websocket client does. Only the DDL is owned.
         this.channelHistory = new ChannelHistoryStore(this.db, rules ?? []);
+        clearTimeout(this.channelHistoryRetry);
+        this.channelHistoryRetry = undefined;
         if (!this.channelHistory.enabled) return;
         if (options?.provision === false) return;
-        await this.channelHistory.ensureTables();
+        await this.openChannelHistory(this.channelHistory);
+    }
+
+    /** Make `store`'s tables, asking a database that did not answer again until it does. */
+    private async openChannelHistory(store: ChannelHistoryStore): Promise<void> {
+        const retry = this.channelHistoryRetry;
+        await store.ensureTables();
+        // Stopped, or configured anew, meanwhile.
+        if (this.channelHistoryRetry !== retry || this.channelHistory !== store) return;
+        this.channelHistoryRetry = undefined;
+        if (!store.unanswered) return;
+        if (!retry) {
+            logger.warn(
+                "⚠️ [ChannelHistory] The database did not answer about the tables of the retained channels. " +
+                "If they are still to be made, broadcasts on those channels fail until it does."
+            );
+        }
+        this.channelHistoryRetry = setTimeout(() => {
+            this.openChannelHistory(store).catch((error: unknown) => {
+                logger.warn("⚠️ [ChannelHistory] Could not prepare the tables of the retained channels", { error });
+            });
+        }, RealtimeService.UNANSWERED_RETRY_MS);
+        unref(this.channelHistoryRetry);
     }
 
     /** Whether any channel is configured to retain messages. */
@@ -3540,7 +4174,8 @@ lastSeen: Date.now() });
 
         // Refresh the shared roster on every heartbeat — that timestamp is what
         // tells other instances this client is still here.
-        void this.presenceStoreOp(clientId, (store) => store.track(channel, clientId, state), "track");
+        let inserted = false;
+        const written = this.presenceStoreOp(clientId, async (store) => { inserted = await store.track(channel, clientId, state); }, "track");
 
         // Announce a join or a state change, here and to the other instances —
         // and nothing else. An unchanged heartbeat used to be delivered to
@@ -3548,7 +4183,13 @@ lastSeen: Date.now() });
         // copying the roster on the client, to change no roster anywhere.
         if (changed) {
             this.deliverPresenceDiff(channel, { [clientId]: state }, {});
-            this.publishPresenceDiff(channel, { [clientId]: state }, {});
+            this.publishPresenceDiff(channel, { [clientId]: state }, {}, written);
+        } else {
+            // Its row was gone: another instance took this one for dead, and
+            // told everyone that its clients had left.
+            void written.then(() => {
+                if (inserted) this.publishPresenceDiff(channel, { [clientId]: state }, {});
+            });
         }
 
         // Start cleanup interval if not running
@@ -3571,10 +4212,10 @@ lastSeen: Date.now() });
             channelPresence.delete(clientId);
             this.unindexClientChannel(this.presenceByClient, clientId, channel);
             this.deliverPresenceDiff(channel, {}, { [clientId]: entry.state });
-            this.publishPresenceDiff(channel, {}, { [clientId]: entry.state });
-            if (!options?.skipStore) {
-                void this.presenceStoreOp(clientId, (store) => store.remove(channel, clientId), "remove");
-            }
+            const written = options?.skipStore
+                ? undefined
+                : this.presenceStoreOp(clientId, (store) => store.remove(channel, clientId), "remove");
+            this.publishPresenceDiff(channel, {}, { [clientId]: entry.state }, written);
         }
 
         if (channelPresence.size === 0) {
@@ -3585,28 +4226,18 @@ lastSeen: Date.now() });
     /**
      * Send the full roster for a channel to one client.
      *
-     * Answered from the shared table when there is one, because "who is in this
+     * Answered with the shared table when there is one, because "who is in this
      * document?" has a single answer that must not depend on which replica the
      * asker happens to be connected to. Without a bus there is nothing to share
      * and the local map *is* the roster — that path stays synchronous, which is
      * what it always was.
      */
     sendPresenceState(clientId: string, channel: string): void {
-        if (!this.presenceStore) {
-            this.sendPresenceStateMessage(clientId, channel, this.localPresences(channel));
-            return;
-        }
-
-        void this.presenceStore.roster(channel)
-            .then((presences) => {
-                this.sendPresenceStateMessage(clientId, channel, presences);
-            })
-            .catch((error) => {
-                // A roster the asker can act on beats none: fall back to the
-                // clients we can see rather than leaving the request unanswered.
-                logger.warn(`⚠️ [Presence] Could not read the shared roster for "${channel}" — answering with this instance's clients only.`, { error });
-                this.sendPresenceStateMessage(clientId, channel, this.localPresences(channel));
-            });
+        void this.withRoster(channel, (presences) => this.sendPresenceStateMessage(clientId, channel, presences), (error) => {
+            // A roster the asker can act on beats none: fall back to the
+            // clients we can see rather than leaving the request unanswered.
+            logger.warn(`⚠️ [Presence] Could not read the shared roster for "${channel}" — answering with this instance's clients only.`, { error });
+        });
     }
 
     /** Presence of the clients connected to this instance. */
@@ -3633,12 +4264,38 @@ lastSeen: Date.now() });
         }));
     }
 
+    /**
+     * What another instance says left, without the clients that are here. It
+     * reaped them while this instance was frozen or cut off, and is told that
+     * they are present; one that is gone after all goes with the next sweep.
+     */
+    private withoutOwn(channel: string, leaves: Record<string, Record<string, unknown>>): Record<string, Record<string, unknown>> {
+        const present = this.presence.get(channel);
+        const left: Record<string, Record<string, unknown>> = {};
+        for (const [clientId, last] of Object.entries(leaves)) {
+            const own = present?.get(clientId);
+            // One whose socket has closed waits for its rows to go.
+            if (!own || !this.presenceTrackers.has(clientId)) {
+                left[clientId] = last;
+                continue;
+            }
+            const written = this.presenceStoreOp(clientId, async (store) => { await store.track(channel, clientId, own.state); }, "track");
+            this.publishPresenceDiff(channel, { [clientId]: own.state }, {}, written);
+        }
+        return left;
+    }
+
     /** Deliver a presence diff to this instance's members of the channel. */
     private deliverPresenceDiff(
         channel: string,
         joins: Record<string, Record<string, unknown>>,
         leaves: Record<string, Record<string, unknown>>
     ): void {
+        for (const meanwhile of this.presenceDuringRead.get(channel) ?? []) {
+            for (const [clientId, state] of Object.entries(joins)) meanwhile.set(clientId, state);
+            for (const clientId of Object.keys(leaves)) meanwhile.set(clientId, null);
+        }
+
         const members = this.channels.get(channel);
         if (!members) return;
 
@@ -3654,18 +4311,53 @@ lastSeen: Date.now() });
         }
     }
 
-    /** Tell the other instances about a presence change. */
+    /**
+     * Tell the other instances about a presence change, once it is `written`
+     * to the shared roster: one that reads the roster before that must hear of
+     * the change after.
+     */
     private publishPresenceDiff(
         channel: string,
         joins: Record<string, Record<string, unknown>>,
-        leaves: Record<string, Record<string, unknown>>
+        leaves: Record<string, Record<string, unknown>>,
+        written?: Promise<void>
     ): void {
         if (this.bus.kind === "memory") return;
-        if (!this.hasRemoteMembers(channel)) {
-            this.busFramesSkipped++;
+        if (written && this.presenceStore) {
+            void written.then(() => this.publishPresenceDiff(channel, joins, leaves));
             return;
         }
-        void this.publishFrame({ kind: "presence_diff", sid: this.instanceId, channel, joins, leaves });
+        const published = this.hasRemoteMembers(channel);
+        const now = Date.now();
+        for (const [change, clients] of [["joins", joins], ["leaves", leaves]] as const) {
+            for (const [clientId, state] of Object.entries(clients)) {
+                const key = JSON.stringify([channel, clientId]);
+                this.unpublishedPresence.delete(key);
+                if (!published) this.unpublishedPresence.set(key, { at: now, channel, clientId, change, state });
+            }
+        }
+        if (published) {
+            void this.publishFrame({ kind: "presence_diff", sid: this.instanceId, channel, joins, leaves });
+            return;
+        }
+        this.busFramesSkipped++;
+        for (const [key, { at }] of this.unpublishedPresence) {
+            if (now - at <= RealtimeService.UNPUBLISHED_PRESENCE_MS) break;
+            this.unpublishedPresence.delete(key);
+        }
+    }
+
+    /**
+     * Another instance has just said that it serves `channel` — or, with none
+     * named, that it is there: tell it what its first roster may have missed.
+     */
+    private publishUnpublished(channel?: string): void {
+        const oldest = Date.now() - RealtimeService.UNPUBLISHED_PRESENCE_MS;
+        for (const kept of [...this.unpublishedPresence.values()]) {
+            if (kept.at < oldest || (channel !== undefined && kept.channel !== channel)) continue;
+            const client = { [kept.clientId]: kept.state };
+            this.publishPresenceDiff(kept.channel, kept.change === "joins" ? client : {}, kept.change === "leaves" ? client : {});
+        }
     }
 
     // ---------------------------------------------------------------- publishing on demand
@@ -3683,12 +4375,17 @@ lastSeen: Date.now() });
     private static readonly BUS_GOSSIP_INTERVAL_MS = 15_000;
     private static readonly BUS_PEER_TTL_MS = 45_000;
     private static readonly BUS_WARMUP_MS = 60_000;
+    /** Longer than a frame takes from one instance to another. */
+    private static readonly UNPUBLISHED_PRESENCE_MS = 10_000;
     /** The frames' `channel`: a transport drops a frame without one. */
     private static readonly BUS_PEERS_CHANNEL = "__peers";
 
     /** Whether a frame on `channel` may have a reader on another instance. */
     private hasRemoteMembers(channel: string): boolean {
         if (!this.bus.publishesOnDemand) return true;
+        // Not listening, it hears no peer: they are not gone, and they still
+        // hear what is published here.
+        if (this.bus instanceof PostgresChannelBus && !this.bus.status()?.connected) return true;
         const now = Date.now();
         if (now - this.busStartedAt < RealtimeService.BUS_WARMUP_MS) return true;
         for (const [sid, peer] of this.busPeers) {
@@ -3731,6 +4428,7 @@ lastSeen: Date.now() });
         if (peer) { peer.heardAt = Date.now(); return; }
         this.busPeers.set(sid, { heardAt: Date.now(), channels: null });
         this.announceChannels();
+        this.publishUnpublished();
     }
 
     private readPeerChannels(frame: Extract<ChannelBusFrame, { kind: "channels" }>): void {
@@ -3739,7 +4437,10 @@ lastSeen: Date.now() });
         if (frame.hello) this.announceChannels();
         if (frame.add) {
             peer.channels ??= new Set();
-            for (const channel of frame.add) peer.channels.add(channel);
+            for (const channel of frame.add) {
+                peer.channels.add(channel);
+                this.publishUnpublished(channel);
+            }
         }
         if (frame.list) {
             peer.incoming ??= new Set();
@@ -3751,11 +4452,16 @@ lastSeen: Date.now() });
         }
     }
 
+    /** Ask the others what they serve, and publish everything until they have had time to say. */
+    private introduceToBus(): void {
+        this.busStartedAt = Date.now();
+        void this.publishFrame({ kind: "channels", sid: this.instanceId, channel: RealtimeService.BUS_PEERS_CHANNEL, hello: true });
+    }
+
     /** Start gossiping on a bus that publishes on demand. */
     private startBusGossip(): void {
         if (!this.bus.publishesOnDemand) return;
-        this.busStartedAt = Date.now();
-        void this.publishFrame({ kind: "channels", sid: this.instanceId, channel: RealtimeService.BUS_PEERS_CHANNEL, hello: true });
+        this.introduceToBus();
         this.busGossipInterval = setInterval(() => {
             if (this.busPeers.size) this.announceChannels();
         }, RealtimeService.BUS_GOSSIP_INTERVAL_MS);
@@ -3863,8 +4569,12 @@ lastSeen: Date.now() });
      *  3. The dedicated LISTEN client (outside the pool) is disconnected.
      *  4. All WebSocket clients are closed with 1001 ("going away"); one that
      *     does not answer the close frame is dropped after a short grace.
+     *  5. The index builds the boot left for later are stopped: they run on
+     *     the pool that closes next.
      */
     async destroy(): Promise<void> {
+        const indexBuildsStopped = stopIndexBuilds(this);
+
         // 1. Cancel every pending debounced refetch timer
         for (const group of this.groups.values()) {
             if (group.timer) clearTimeout(group.timer);
@@ -3886,25 +4596,34 @@ lastSeen: Date.now() });
         this.collectionGroupsByPath.clear();
         this.singleGroupsByAddress.clear();
         this.singleGroupsByPath.clear();
+        this.groupsUnderRow.clear();
         this.inProcessKeysById.clear();
         this.subscribedPaths.clear();
 
         // 3. Clear broadcast channels and presence
+        const departed = [...this.presence.keys()].map(channel => ({ channel, leaves: this.localPresences(channel) }));
         this.channels.clear();
         this.presence.clear();
+        this.unpublishedPresence.clear();
         this.channelsByClient.clear();
         this.presenceByClient.clear();
         this.presenceTrackers.clear();
         // Pending history writes hold the pool open; let them settle before the
         // caller closes it, but never let a rejected one break shutdown.
+        this.channelResync = undefined;
         await Promise.allSettled([...this.channelSendQueues.values(), ...this.channelReceiveQueues.values()]);
         this.channelSendQueues.clear();
         this.channelReceiveQueues.clear();
+        this.channelReached.clear();
         this.channelHistory?.clear();
         if (this.presenceInterval) {
             clearInterval(this.presenceInterval);
             this.presenceInterval = undefined;
         }
+        clearTimeout(this.presenceRetry);
+        this.presenceRetry = undefined;
+        clearTimeout(this.channelHistoryRetry);
+        this.channelHistoryRetry = undefined;
         if (this.presenceSweepInterval) {
             clearInterval(this.presenceSweepInterval);
             this.presenceSweepInterval = undefined;
@@ -3928,6 +4647,10 @@ lastSeen: Date.now() });
                 logger.warn("⚠️ [Presence] Could not clear this instance's roster rows on shutdown", { error });
             }
             this.presenceStore = undefined;
+            // Their rows are gone, so no sweep will ever say it.
+            await Promise.all(departed.map(({ channel, leaves }) => this.bus.kind !== "memory" && this.hasRemoteMembers(channel)
+                ? this.publishFrame({ kind: "presence_diff", sid: this.instanceId, channel, joins: {}, leaves })
+                : undefined));
         }
 
         // 4. Disconnect the dedicated LISTEN client(s), once any changes still
@@ -3947,6 +4670,7 @@ lastSeen: Date.now() });
         this.clients.clear();
         closeWebSockets(sockets, WEBSOCKET_CLOSE_GRACE_MS);
 
+        await indexBuildsStopped;
         this.debugLog("🧹 [RealtimeService] destroy() complete — all resources released.");
     }
 
@@ -4058,20 +4782,21 @@ lastSeen: Date.now() });
             return;
         }
         this.cdcTableMap = this.buildCdcTableMap();
-        this.junctionLinkMap = buildJunctionLinkMap(this.registry);
-        this.cdcListener = create();
+        const listener = create();
+        this.cdcListener = listener;
         try {
             // start() validates the initial connection; if it can't be established
             // it rejects here, and we leave CDC inactive so the caller can fall
             // back to app-level realtime rather than silently dropping events.
-            await this.cdcListener.start();
+            await listener.start();
         } catch (err) {
-            await this.cdcListener.stop().catch(() => { /* best effort */ });
+            await listener.stop().catch(() => { /* best effort */ });
             this.cdcListener = undefined;
             this.cdcTableMap = undefined;
-            this.junctionLinkMap = undefined;
             throw err;
         }
+        // Stopped while it was starting.
+        if (this.cdcListener !== listener) return;
         this.cdcActive = true;
         // The bootstrapper says the same thing one line later, in the
         // vocabulary of the setting that produced it (REALTIME_CDC).
@@ -4089,10 +4814,15 @@ lastSeen: Date.now() });
      * session that is not listening, so every change committed while it was
      * down — by another instance, psql, a cron — reached nobody here, and a
      * subscriber held its pre-gap rows until some later change to the same
-     * collection happened to arrive. Each refetch runs under the
-     * subscription's own scope, so this decides only who looks again.
+     * collection happened to arrive. And called when the tables or their
+     * policies changed, which is a change to what each list shows that no row
+     * announces. Each refetch runs under the subscription's own scope, so
+     * this decides only who looks again; they take their turns in the refetch
+     * queue, one read per group.
+     *
+     * @outsidePromise Between the driver's own parts.
      */
-    private resyncSubscriptions(): void {
+    resyncSubscriptions(): void {
         for (const group of this.groups.values()) {
             this.scheduleGroupRefetch(group);
         }
@@ -4101,22 +4831,42 @@ lastSeen: Date.now() });
     /**
      * Read the served tables again into the maps a captured change is routed
      * by (table → served table, junction → the lists it links), after the
-     * registry's tables changed (a live schema apply). Nothing to do while
-     * change capture is off: the maps are built when it starts.
+     * registry's tables changed (a live schema apply, a push), and have every
+     * subscription look at the tables as they are now. The first is left while
+     * change capture is off: it is built when that starts.
      */
     refreshTableMaps(): void {
+        // A column the apply made private is one a subscription may no longer
+        // filter or sort by. Its next read would be refused, but when that
+        // came would tell of a row that matches. (An in-process listener is
+        // trusted code: its next read tells it.)
+        for (const [clientId, keys] of this.subscriptionsByClient) {
+            if (!this.clients.has(clientId)) continue;
+            for (const key of [...keys]) {
+                const subscription = this._subscriptions.get(key);
+                if (!subscription) continue;
+                this.endIfUnreadable(clientId, subscription, subscription.authContext).catch((error) => {
+                    // Its path is gone with the edit: its next read is refused.
+                    this.debugLog(`Could not check subscription ${subscription.subscriptionId} against the edited schema`, error);
+                });
+            }
+        }
         // A list's pre-filter read its table's columns and hooks, which the
         // apply may have changed: compiled again, against the new tables.
         for (const group of this.groups.values()) {
+            this.unindexUnderRows(group);
+            this.indexUnderRows(group);
             if (group.type !== "collection") continue;
             this.unindexPrefilter(group);
             this.unscheduledPlainListGroups.get(group.path)?.delete(group);
             this.indexPrefilter(group);
             if (this.unscheduledListGroups.get(group.path)?.has(group)) this.markListGroupUnscheduled(group);
         }
-        if (!this.cdcTableMap) return;
-        this.cdcTableMap = this.buildCdcTableMap();
-        this.junctionLinkMap = buildJunctionLinkMap(this.registry);
+        // One that failed over what the change put right has nothing else to
+        // ask it again, and the others may show a column that is gone.
+        this.resyncSubscriptions();
+        this.junctionLinkMap = undefined;
+        if (this.cdcTableMap) this.cdcTableMap = this.buildCdcTableMap();
     }
 
     /**
@@ -4158,7 +4908,9 @@ lastSeen: Date.now() });
         this.cdcTableMap = undefined;
         this.junctionLinkMap = undefined;
         this.recentAppEmits.clear();
+        this.unpairedCdc.clear();
         this.cdcBacklog = [];
+        this.commitVisibility.clear();
     }
 
     /**
@@ -4206,6 +4958,7 @@ lastSeen: Date.now() });
      */
     private handleCdcEvents(events: CdcChangeEvent[]): void {
         if (events.length === 0) return;
+        this.commitVisibility.note(events);
         this.cdcBacklog.push(events);
         this.drainCdcBacklog();
     }
@@ -4254,6 +5007,14 @@ lastSeen: Date.now() });
         const row = event.op === "DELETE" || event.op === "TRUNCATE" ? null : { _corabase_invalidated: true };
 
         await this.notifyUpdate(path, id, row, undefined, /* broadcast */ false, /* origin */ "cdc", this.cdcChangeImage(served, event));
+        // A junction table a project serves is a table of rows and of links.
+        await this.handleJunctionCdcEvent(event, true);
+    }
+
+    /** The relations whose links are the rows of this table. */
+    private linksHeldBy(schema: string | undefined, table: string): JunctionLink[] {
+        this.junctionLinkMap ??= buildJunctionLinkMap(this.registry);
+        return this.junctionLinkMap.get(`${schema}.${table}`) ?? this.junctionLinkMap.get(table) ?? [];
     }
 
     /**
@@ -4298,27 +5059,35 @@ lastSeen: Date.now() });
      * invalidation walks *parent* paths and never child ones: telling `tags` it
      * changed would not reach a subscription on `posts/1/tags`.
      *
+     * `served`: the table is also served at its own address, where a link can
+     * be pointed at another row.
+     *
      * Returns whether the table was recognised as a junction.
      */
-    private async handleJunctionCdcEvent(event: CdcChangeEvent): Promise<boolean> {
-        const links = this.junctionLinkMap?.get(`${event.schema}.${event.table}`)
-            ?? this.junctionLinkMap?.get(event.table);
-        if (!links?.length) return false;
+    private async handleJunctionCdcEvent(event: CdcChangeEvent, served = false): Promise<boolean> {
+        const links = this.linksHeldBy(event.schema, event.table);
+        if (!links.length) return false;
 
         if (event.op === "TRUNCATE") {
             // Every link is gone, so every list of this relation that is
             // subscribed to has changed — whichever parent it belongs to.
-            for (const link of links) await this.notifyEveryListOf(link, null);
+            for (const link of links) {
+                await this.notifyEveryListOf(link, null);
+                this.notifyRowsIncluding(link);
+            }
             return true;
         }
 
         for (const link of links) {
-            const sourceId = event.row?.[link.sourceColumn];
+            // A trigger names an updated link as it is now, not the list it left.
+            const mayHaveLeft = served && event.op === "UPDATE" && !event.values;
+            const sourceId = mayHaveLeft ? undefined : event.row?.[link.sourceColumn];
             const targetId = event.row?.[link.targetColumn];
             if (sourceId === undefined || sourceId === null || targetId === undefined || targetId === null) {
-                // The change cannot say which list it belongs to: a key too
-                // large to notify, or a WAL delete whose old tuple carries a
-                // surrogate key and not the two ids. Every list of the
+                // The change cannot say which lists it belongs to: a key too
+                // large to notify, a link that may have been pointed at another
+                // row, or a WAL delete whose old tuple carries a surrogate key
+                // and not the two ids. Every list of the
                 // relation may have changed, so every subscribed one looks
                 // again — it used to be skipped, and that link or unlink
                 // reached nobody.
@@ -4326,10 +5095,11 @@ lastSeen: Date.now() });
                     `📡 [CDC] Junction row on ${event.table} does not name '${link.sourceColumn}'/'${link.targetColumn}' — refreshing every list of ${link.parentSlug}.${link.relationKey}.`
                 );
                 await this.notifyEveryListOf(link, { _corabase_invalidated: true });
+                this.notifyRowsIncluding(link);
                 continue;
             }
 
-            const path = `${link.parentSlug}/${String(sourceId)}/${link.relationKey}`;
+            const path = joinDataPath([link.parentSlug, String(sourceId), link.relationKey]);
             // An unlink removes the target from this list; a link invalidates it
             // so each subscriber refetches under its own RLS context.
             const row = event.op === "DELETE" ? null : { _corabase_invalidated: true };
@@ -4342,9 +5112,45 @@ lastSeen: Date.now() });
                 /* broadcast */ false,
                 /* origin */ "cdc"
             );
+            this.notifyRowsIncluding(link, String(sourceId));
         }
 
         return true;
+    }
+
+    /**
+     * Ask the single-row subscriptions that include `link`'s relation to look
+     * again: `listenById(1, …, { include: ["tags"] })` shows the links of row
+     * 1, and a link writes the junction table only. `id` is the row at the
+     * link's source end, or absent when the change does not say.
+     */
+    private notifyRowsIncluding(link: JunctionLink, id?: string): void {
+        const rows = id === undefined
+            ? this.singleGroupsByPath.get(link.parentSlug)
+            : this.singleGroupsByAddress.get(`${link.parentSlug}\u0000${id}`);
+        for (const group of rows ?? []) {
+            if (this.includesRelation(group.include, link.relationKey)) this.scheduleGroupRefetch(group);
+        }
+    }
+
+    private includesRelation(include: IncludeSpec | undefined, relation: string): boolean {
+        try {
+            const asked = normalizeInclude(include);
+            return asked !== undefined && (asked.wildcard || Object.hasOwn(asked.tree, relation));
+        } catch {
+            return false; // Not an include: its own read says so.
+        }
+    }
+
+    /** Ask every list of the relations `path`'s table holds the links of, when it is a junction table. */
+    private async notifyListsLinkedAt(path: string): Promise<void> {
+        const slug = this.collectionSlugAt(path);
+        const table = slug === undefined ? undefined : this.registry.tableAt(slug)?.descriptor;
+        if (!table) return;
+        for (const link of this.linksHeldBy(table.schema, table.table)) {
+            await this.notifyEveryListOf(link, { _corabase_invalidated: true });
+            this.notifyRowsIncluding(link);
+        }
     }
 
     /**
@@ -4353,10 +5159,10 @@ lastSeen: Date.now() });
      * single list.
      */
     private async notifyEveryListOf(link: JunctionLink, row: Record<string, unknown> | null): Promise<void> {
-        const prefix = `${link.parentSlug}/`;
         const suffix = `/${link.relationKey}`;
+        // `posts/1/tags`, and `authors/2/posts/1/tags` too.
         const lists = [...this.subscribedPaths.keys()].filter((path) =>
-            path.startsWith(prefix) && path.endsWith(suffix) && path.split("/").length === 3);
+            path.endsWith(suffix) && this.collectionSlugAt(path.split("/").slice(0, -2).join("/")) === link.parentSlug);
         for (const path of lists) {
             await this.notifyUpdate(path, ANY_ROW, row, undefined, /* broadcast */ false, /* origin */ "cdc");
         }
@@ -4398,34 +5204,83 @@ lastSeen: Date.now() });
     }
 
     /**
-     * Record that this instance just delivered `key` via the app path.
+     * Whether change capture will still report the write just announced.
      *
-     * Expired entries are purged so the map cannot grow unbounded under write
-     * load — once it holds over 1,000, and at most once per dedup window. The
-     * purge walks the whole map, and it used to run on every write past 1,000:
-     * inside one window nothing has expired yet, so a burst of writes walked
-     * all of it each time (703 ms of event loop for 20,000 marks). Once a
-     * window, the map holds at most two windows' writes.
+     * Not when it left the row as it was — a save of a to-many relation alone
+     * updates no row — and not when a change to that row was captured moments
+     * ago with nothing to pair it with: that was this write's echo, arrived
+     * first. A mark without an echo to come would take the next change anyone
+     * makes to the row for one. Wrong the other way costs a refetch.
      */
-    private markAppEmit(key: string): void {
+    private expectsEcho(key: string, image?: RowChangeImage): boolean {
+        if (image?.before && image.after && isDeepStrictEqual(image.before, image.after)) return false;
         const now = Date.now();
-        this.recentAppEmits.set(key, now + RealtimeService.CDC_DEDUP_WINDOW_MS);
-        if (this.recentAppEmits.size > 1000 && now >= this.nextAppEmitPurgeAt) {
-            this.nextAppEmitPurgeAt = now + RealtimeService.CDC_DEDUP_WINDOW_MS;
-            for (const [k, expiry] of this.recentAppEmits) {
-                if (expiry <= now) this.recentAppEmits.delete(k);
+        const until = this.unpairedCdc.get(key);
+        if (until !== undefined) {
+            this.unpairedCdc.delete(key);
+            if (until > now) return false;
+        }
+        return now >= this.unpairedCdcOverflowUntil;
+    }
+
+    /** Remember a captured change delivered with no mark — see {@link unpairedCdc}. */
+    private noteUnpairedCdc(key: string): void {
+        const now = Date.now();
+        if (now < this.unpairedCdcOverflowUntil) return;
+        const until = now + RealtimeService.CDC_DEDUP_WINDOW_MS;
+        if (this.unpairedCdc.size >= RealtimeService.UNPAIRED_CDC_MAX) {
+            const live = [...this.unpairedCdc].filter(([, expiry]) => expiry > now);
+            this.unpairedCdc = new Map(live);
+            if (live.length >= RealtimeService.UNPAIRED_CDC_MAX) {
+                this.unpairedCdc.clear();
+                this.unpairedCdcOverflowUntil = until;
+                return;
             }
         }
+        this.unpairedCdc.set(key, until);
     }
-    /** When {@link markAppEmit} may next purge expired entries. */
-    private nextAppEmitPurgeAt = 0;
 
-    /** Consume a matching app-emit record if present and unexpired; true ⇒ suppress the CDC echo. */
-    private consumeAppEmit(key: string): boolean {
-        const expiry = this.recentAppEmits.get(key);
-        if (expiry === undefined) return false;
+    /**
+     * Record that this instance just delivered `key` via the app path.
+     *
+     * Each carries the row it left, so one whose echo never comes is let go of
+     * once it has expired, not only when many more follow it: the last
+     * thousand rows written used to stay for good. One timer does it for all,
+     * once a dedup window while there are any, so the map holds at most two
+     * windows' writes, and a burst does not walk it on every one of them.
+     */
+    private markAppEmit(key: string, image?: RowChangeImage): void {
+        const expiry = Date.now() + RealtimeService.CDC_DEDUP_WINDOW_MS;
+        // Taken out first, so that the oldest are at the front.
         this.recentAppEmits.delete(key);
-        return expiry > Date.now();
+        this.recentAppEmits.set(key, image?.before === undefined || image.after === undefined
+            ? { expiry, judged: false }
+            : { expiry, judged: true, after: image.after });
+        this.appEmitPurge ??= this.purgeAppEmitsLater();
+    }
+
+    /** Set while {@link recentAppEmits} holds any. */
+    private appEmitPurge: ReturnType<typeof setTimeout> | undefined;
+
+    private purgeAppEmitsLater(): ReturnType<typeof setTimeout> {
+        const timer = setTimeout(() => {
+            const now = Date.now();
+            for (const [key, { expiry }] of this.recentAppEmits) {
+                if (expiry > now) break;
+                this.recentAppEmits.delete(key);
+            }
+            this.appEmitPurge = this.recentAppEmits.size > 0 ? this.purgeAppEmitsLater() : undefined;
+        }, RealtimeService.CDC_DEDUP_WINDOW_MS);
+        timer.unref?.();
+        return timer;
+    }
+
+    /** Take the unexpired record of an app write announced under `key`, if there is one. */
+    private consumeAppEmit(key: string): AppEmit | undefined {
+        const emit = this.recentAppEmits.get(key);
+        if (!emit) return undefined;
+        this.recentAppEmits.delete(key);
+        return emit.expiry > Date.now() ? emit : undefined;
     }
 
     // =============================================================================

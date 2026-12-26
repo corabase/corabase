@@ -17,6 +17,7 @@ import { errorHandler } from "../src/api/errors";
 import { LocalStorageController } from "../src/storage/LocalStorageController";
 import { createStorageRoutes, type StorageRoutesConfig } from "../src/storage/routes";
 import { fakeAuthAdapter } from "./helpers/server-b-g1-auth-adapter";
+import { fakeStorageController } from "./helpers/server-b-g1-storage";
 import { configureJwt } from "../src/auth/jwt";
 import type { StorageAuthorizeContext } from "../src/storage/types";
 import type { AuthenticatedUser } from "@corabase/types";
@@ -65,6 +66,39 @@ describe("storage per-object authorization", () => {
 
     afterEach(async () => {
         await fs.promises.rm(tempDir, { recursive: true, force: true });
+    });
+
+    // On an object store a key may also be the "folder" of others, which a
+    // filesystem cannot hold: `docs/private` and `docs/private/secret.txt`.
+    it("spends the download token of an object on that object, not on the keys under it", async () => {
+        const stored: Record<string, string> = { "docs/private": "mine", "docs/private/secret.txt": "SECRET" };
+        const objectStore = fakeStorageController({
+            getType: () => "s3",
+            getMetadata: async (key) => key in stored
+                ? { bucket: "b", fullPath: key, name: key, size: stored[key].length, contentType: "text/plain", customMetadata: {} }
+                : null,
+            getObject: async (key) => key in stored
+                ? new File([stored[key]], key, { type: "text/plain", lastModified: 1 })
+                : null
+        });
+        app = new Hono<HonoEnv>();
+        app.onError(errorHandler);
+        app.route("/api/storage", createStorageRoutes({
+            controller: objectStore,
+            requireAuth: false,
+            authorize: async ({ key }) => key === "docs/private"
+        }));
+
+        const described = await (await app.request("/api/storage/metadata/docs/private")).json();
+        const token: string = described.data.token;
+
+        const own = await app.request(`/api/storage/file/docs/private?token=${token}`);
+        expect(own.status).toBe(200);
+        expect(await own.text()).toBe("mine");
+
+        const under = await app.request(`/api/storage/file/docs/private/secret.txt?token=${token}`);
+        expect(under.status).toBe(403);
+        expect(await under.text()).not.toContain("SECRET");
     });
 
     describe("reads", () => {

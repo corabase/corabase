@@ -1,6 +1,6 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { BooleanProperty } from "@corabase/cms-types";
-import React from "react";
+import React, { useId } from "react";
 
 ;
 import { getIconForProperty } from "../../util/property_utils";
@@ -28,6 +28,8 @@ export const SwitchFieldBinding = function SwitchFieldBinding({
                                                                   includeDescription,
                                                                   hideLabel
                                                               }: FieldProps<BooleanProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     return (
         <>
@@ -48,6 +50,7 @@ export const SwitchFieldBinding = function SwitchFieldBinding({
                 // labels, and FieldBlock's label is not tied to the control —
                 // so the switch names itself, as the date field does.
                 aria-label={hideLabel ? (property.name ?? propertyKey) : undefined}
+                aria-describedby={describedBy}
                 disabled={disabled}
                 autoFocus={autoFocus}
                 size={size}
@@ -58,7 +61,8 @@ export const SwitchFieldBinding = function SwitchFieldBinding({
                 className={!hideLabel && size === "large" ? "min-h-[66px]" : undefined}
             />
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                              showError={showError}
                              error={error}
                              disabled={disabled}

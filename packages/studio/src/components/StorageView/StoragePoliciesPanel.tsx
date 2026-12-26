@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useId, useState } from "react";
 import {
     Alert,
     BooleanSwitch,
@@ -13,6 +13,7 @@ import {
     DialogActions,
     DialogContent,
     DialogTitle,
+    FilterChip,
     PencilIcon,
     IconButton,
     iconSize,
@@ -31,7 +32,7 @@ import {
     Trash2Icon,
     Typography
 } from "@corabase/ui";
-import { useSnackbarController, useTranslation } from "@corabase/app";
+import { ConfirmationDialog, useSnackbarController, useTranslation } from "@corabase/app";
 import {
     asBoolean,
     asNumber,
@@ -93,6 +94,17 @@ function describeRule(rule: Record<string, unknown>, none: string): string {
     return kind;
 }
 
+/** A rule as the dialog's fields show it. */
+function ruleFields(rule: Record<string, unknown>) {
+    return {
+        kind: asString(rule.kind, "authenticated"),
+        roles: asStringArray(rule.roles).join(", "),
+        ownerParam: asString(rule.param, "uid"),
+        claim: asString(rule.claim, "org_id"),
+        claimValue: String(rule.equals ?? "")
+    };
+}
+
 export function StoragePoliciesPanel() {
     const { requestJson } = useAdminFetch();
     const snackbar = useSnackbarController();
@@ -114,8 +126,12 @@ export function StoragePoliciesPanel() {
     const [ruleClaim, setRuleClaim] = useState("org_id");
     const [ruleClaimValue, setRuleClaimValue] = useState("");
     const [priority, setPriority] = useState("100");
+    const priorityErrorId = useId();
     const [enabled, setEnabled] = useState(true);
     const [saving, setSaving] = useState(false);
+    /** The one waiting for "Delete" to be confirmed: the row as it was when asked, whatever the list says by then. */
+    const [pendingDelete, setPendingDelete] = useState<StoragePolicyRow | null>(null);
+    const [deleting, setDeleting] = useState(false);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -157,12 +173,12 @@ export function StoragePoliciesPanel() {
         setBucket(p.bucket);
         setPathPattern(p.pathPattern);
         setOperations([...p.operations]);
-        const kind = asString(p.rule.kind, "authenticated");
-        setRuleKind(kind);
-        setRuleRoles(asStringArray(p.rule.roles).join(", "));
-        setRuleOwnerParam(asString(p.rule.param, "uid"));
-        setRuleClaim(asString(p.rule.claim, "org_id"));
-        setRuleClaimValue(String(p.rule.equals ?? ""));
+        const shown = ruleFields(p.rule);
+        setRuleKind(shown.kind);
+        setRuleRoles(shown.roles);
+        setRuleOwnerParam(shown.ownerParam);
+        setRuleClaim(shown.claim);
+        setRuleClaimValue(shown.claimValue);
         setPriority(String(p.priority));
         setEnabled(p.enabled);
         setDialogOpen(true);
@@ -173,17 +189,28 @@ export function StoragePoliciesPanel() {
     };
 
     const buildRule = (): Record<string, unknown> => {
+        // A field that was not touched says what the stored rule does, which can
+        // be more than the field shows: a role with a comma in its name, a
+        // claim compared with a segment of the path.
+        const stored = editing?.rule.kind === ruleKind ? editing.rule : undefined;
+        const shown = stored && ruleFields(stored);
         if (ruleKind === "roles") {
+            if (stored && ruleRoles === shown?.roles) return stored;
             return { kind: "roles", roles: ruleRoles.split(",").map((s) => s.trim()).filter(Boolean) };
         }
         if (ruleKind === "owner") {
             return { kind: "owner", param: ruleOwnerParam.trim() || "uid" };
         }
         if (ruleKind === "claim") {
+            if (stored && ruleClaimValue === shown?.claimValue) return { ...stored, claim: ruleClaim.trim() };
             return { kind: "claim", claim: ruleClaim.trim(), equals: ruleClaimValue };
         }
         return { kind: ruleKind };
     };
+
+    const priorityError = /^\s*(-?\d+)?\s*$/.test(priority)
+        ? undefined
+        : t("validation_integer", { field: t("studio_storage_policies_priority") });
 
     const handleSave = async () => {
         setSaving(true);
@@ -196,7 +223,7 @@ export function StoragePoliciesPanel() {
                 pathPattern: trimmedPattern,
                 operations,
                 rule: buildRule(),
-                priority: Number(priority) || 100,
+                priority: priority.trim() === "" ? 100 : Number(priority),
                 enabled
             };
             if (editing) {
@@ -234,12 +261,16 @@ export function StoragePoliciesPanel() {
     };
 
     const handleDelete = async (p: StoragePolicyRow) => {
+        setDeleting(true);
         try {
             await requestJson(`/admin/storage/policies/${encodeURIComponent(p.id)}`, { method: "DELETE" });
             snackbar.open({ type: "success", message: t("studio_storage_policies_deleted") });
             await load();
         } catch (err: unknown) {
             snackbar.open({ type: "error", message: err instanceof Error ? err.message : t("studio_storage_policies_delete_failed") });
+        } finally {
+            setDeleting(false);
+            setPendingDelete(null);
         }
     };
 
@@ -272,7 +303,7 @@ export function StoragePoliciesPanel() {
                 <div className="flex justify-center py-12"><CircularProgress size="small" /></div>
             ) : policies.length === 0 ? (
                 <Card className="p-8 text-center flex flex-col items-center gap-3">
-                    <ShieldIcon className="w-8 h-8 text-text-disabled" />
+                    <ShieldIcon className="w-8 h-8 text-text-disabled dark:text-text-disabled-dark" />
                     <Typography variant="body2" color="secondary">
                         {t("studio_storage_policies_empty")}
                     </Typography>
@@ -311,6 +342,7 @@ export function StoragePoliciesPanel() {
                                     <TableCell>
                                         <BooleanSwitch
                                             size="small"
+                                            aria-label={`${p.name}: ${t("studio_enabled")}`}
                                             value={p.enabled}
                                             onValueChange={(v) => void handleToggle(p, v)}
                                         />
@@ -319,8 +351,8 @@ export function StoragePoliciesPanel() {
                                         <IconButton size="small" aria-label={t("studio_storage_policies_edit_aria")} onClick={() => openEdit(p)}>
                                             <PencilIcon size={iconSize.small} />
                                         </IconButton>
-                                        <IconButton size="small" aria-label={t("studio_storage_policies_delete_aria")} onClick={() => void handleDelete(p)}>
-                                            <Trash2Icon size={iconSize.smallest} className={"text-text-secondary hover:text-red-500 transition-colors"} />
+                                        <IconButton size="small" aria-label={t("studio_storage_policies_delete_aria")} onClick={() => setPendingDelete(p)}>
+                                            <Trash2Icon size={iconSize.smallest} className={"text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500 transition-colors"} />
                                         </IconButton>
                                     </TableCell>
                                 </TableRow>
@@ -341,7 +373,16 @@ export function StoragePoliciesPanel() {
                     />
                     <div className="grid grid-cols-2 gap-3">
                         <TextField label={t("studio_storage_policies_bucket")} value={bucket} onChange={(e) => setBucket(e.target.value)} placeholder="default" />
-                        <TextField label={t("studio_storage_policies_priority_label")} value={priority} onChange={(e) => setPriority(e.target.value)} />
+                        <div>
+                            <TextField
+                                label={t("studio_storage_policies_priority_label")}
+                                value={priority}
+                                onChange={(e) => setPriority(e.target.value)}
+                                error={priorityError !== undefined}
+                                aria-describedby={priorityError ? priorityErrorId : undefined}
+                            />
+                            {priorityError && <Typography id={priorityErrorId} variant="caption" color="error" component="div" role="alert">{priorityError}</Typography>}
+                        </div>
                     </div>
                     <TextField
                         label={t("studio_storage_policies_path_pattern")}
@@ -351,16 +392,16 @@ export function StoragePoliciesPanel() {
                     />
                     <div className="flex flex-col gap-1.5">
                         <Typography variant="subtitle2">{t("studio_storage_policies_allowed_operations")}</Typography>
-                        <div className="flex items-center gap-1.5 flex-wrap">
+                        <div role="group" aria-label={t("studio_storage_policies_allowed_operations")} className="flex items-center gap-1.5 flex-wrap">
                             {OPERATIONS.map((op) => (
-                                <Chip
+                                <FilterChip
                                     key={op}
                                     size="small"
-                                    colorScheme={operations.includes(op) ? "blueLight" : "grayLight"}
+                                    active={operations.includes(op)}
                                     onClick={() => toggleOp(op)}
                                 >
                                     {op}
-                                </Chip>
+                                </FilterChip>
                             ))}
                         </div>
                     </div>
@@ -385,11 +426,23 @@ export function StoragePoliciesPanel() {
                 </DialogContent>
                 <DialogActions>
                     <Button variant="text" onClick={() => setDialogOpen(false)}>{t("cancel")}</Button>
-                    <Button variant="filled" disabled={saving || operations.length === 0 || !pathPattern.trim()} onClick={() => void handleSave()}>
+                    <Button variant="filled" disabled={saving || operations.length === 0 || !pathPattern.trim() || priorityError !== undefined} onClick={() => void handleSave()}>
                         {saving ? t("saving") : t("studio_policy_save")}
                     </Button>
                 </DialogActions>
             </Dialog>
+
+            {pendingDelete && (
+                <ConfirmationDialog
+                    open
+                    loading={deleting}
+                    title={`${t("studio_storage_policies_delete_aria")}: ${pendingDelete.name}`}
+                    body={<Typography variant="body2">{t("studio_rls_confirm_delete_body")}</Typography>}
+                    acceptLabel={t("delete")}
+                    onAccept={() => void handleDelete(pendingDelete)}
+                    onCancel={() => setPendingDelete(null)}
+                />
+            )}
         </div>
     );
 }

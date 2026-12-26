@@ -194,8 +194,8 @@ describe("provisionTriggerCdc", () => {
                     columns: [{ name: "post_id", primary: true }, { name: "tag_id", primary: true }],
                     triggers: currentTriggers("post_id", "tag_id")
                 },
-                // A partitioned table is current with the row trigger.
-                "public.events": { relkind: "p", columns: idColumn, triggers: [rowTrigger("id")] }
+                // A partitioned table is current with the row trigger, and the one for TRUNCATE.
+                "public.events": { relkind: "p", columns: idColumn, triggers: [rowTrigger("id"), ...currentTriggers("id").filter(({ name }) => /truncate/.test(name))] }
             });
             const result = await provisionTriggerCdc(run, [
                 { schema: "public", table: "posts" },
@@ -299,7 +299,8 @@ describe("provisionTriggerCdc", () => {
             const ddl = calls.filter((c) => /DROP TRIGGER|CREATE TRIGGER/.test(c));
             expect(ddl).toHaveLength(1);
             expect(ddl[0]).toContain(`CREATE TRIGGER "${CDC_TRIGGER_NAME}" AFTER INSERT OR UPDATE OR DELETE ON "public"."events" FOR EACH ROW EXECUTE FUNCTION ${CDC_TRIGGER_FUNCTION}('id');`);
-            expect(ddl[0]).not.toContain("FOR EACH STATEMENT");
+            // A TRUNCATE fires no row trigger.
+            expect(ddl[0].match(/.*FOR EACH STATEMENT.*/g)).toEqual([expect.stringContaining("AFTER TRUNCATE ON \"public\".\"events\"")]);
         });
 
         it("retries a table whose lock is held, then reports it skipped", async () => {

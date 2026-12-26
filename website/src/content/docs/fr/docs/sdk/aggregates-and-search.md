@@ -1,5 +1,5 @@
 ---
-sourceHash: 94d8da3a93467955
+sourceHash: 07118cc4ee35d78c
 title: Agrégats et recherche
 sidebar_label: Agrégats & recherche
 description: "Comptez, additionnez et regroupez avec le SDK, filtrez dans les colonnes JSON, et exécutez des recherches plein texte et vectorielles depuis le client."
@@ -236,7 +236,7 @@ Avec un `threshold`, le résultat ne comporte pas de `meta.total` — compter le
 
 ### Ce que vous devez fournir
 
-- **pgvector.** Une propriété `vector` se compile en une colonne `VECTOR(n)`, et ce type provient de l'extension `vector`. Corabase l'installera pour vous, mais seulement si vous l'y autorisez :
+- **pgvector.** Une colonne `vector` se compile en une colonne `VECTOR(n)`, et ce type provient de l'extension `vector`. Corabase l'installera pour vous, mais seulement si vous l'y autorisez :
 
   ```ts
   // backend/resources.ts
@@ -249,26 +249,25 @@ Avec un `threshold`, le résultat ne comporte pas de `meta.total` — compter le
 
 La colonne, son index ANN et ce `CREATE EXTENSION` sont générés dans `.corabase/sql/vector.sql`, aux côtés de `schema.sql` et `policies.sql`, et `cora db push` les applique pour vous. Ils disposent de leur propre fichier car Atlas — le moteur derrière `db push` — calcule son diff en matérialisant `schema.sql` dans une base de données temporaire qu'il réinitialise au début de chaque exécution ; ainsi, un `VECTOR(n)` s'y trouverait résolu sur une base qui ne peut jamais disposer de pgvector.
 
-`cora db generate` ajoute ce fichier à la migration qu'il écrit, de sorte qu'une migration réexécutée sur une nouvelle base de données crée également la colonne. Une modification apportée uniquement à la propriété vectorielle ne produit aucune migration, car le schéma comparé par Atlas est inchangé — `db generate` le signale lorsque cela se produit.
+`cora db generate` ajoute ce fichier à la migration qu'il écrit, de sorte qu'une migration réexécutée sur une nouvelle base de données crée également la colonne. Une modification apportée uniquement à la colonne vectorielle ne produit aucune migration, car le schéma comparé par Atlas est inchangé — `db generate` le signale lorsque cela se produit.
 
 ### L'index
 
 Chaque colonne vectorielle reçoit un index HNSW pour la distance cosinus, créé avec la table et signalé au démarrage. Le cosinus est retenu car c'est la mesure utilisée par `vectorSearch`, à moins que vous ne transmettiez `distance` — un index ne servant qu'un seul opérateur, une requête `l2` exécutée contre un index cosinus bascule silencieusement sur un scan complet.
 
-Ajustez-le ou désactivez-le sur la propriété :
+Ajustez-le ou désactivez-le sur la colonne :
 
 ```ts
-embedding: {
-    type: "vector",
+embedding: col.vector({
     dimensions: 1536,
     // Defaults: one HNSW index, cosine. Any of these may be omitted.
     index: {
-        method: "hnsw",              // or "ivfflat"
-        distance: ["cosine", "l2"],  // one index each
-        m: 24,                       // hnsw
-        efConstruction: 128          // hnsw
+        method: "hnsw",            // or "ivfflat"
+        metric: ["cosine", "l2"],  // one index each
+        m: 24,                     // hnsw
+        efConstruction: 128        // hnsw
     }
-}
+}),
 ```
 
 `index: false` conserve délibérément le scan exact. Au-delà de 2000 dimensions, pgvector ne peut construire aucun des deux types d'index : la colonne est donc créée sans index, ce que le démarrage indique — `vectorSearch` répond toujours, sous la forme d'un scan exact.

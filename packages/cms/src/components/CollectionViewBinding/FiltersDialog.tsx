@@ -116,6 +116,17 @@ export function FiltersDialog({
         onOpenChange(false);
     }, [localFilters, setFilterValues, fixedFilter, onOpenChange]);
 
+    // Enter in a field applies, as it does in the filter of a column's header.
+    // Not in a list opened from a field, which is drawn outside this element,
+    // nor on a key the field has used itself.
+    const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLElement>) => {
+        if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (!(event.target instanceof HTMLInputElement) || event.target.type === "checkbox") return;
+        if (!event.currentTarget.contains(event.target)) return;
+        event.preventDefault();
+        handleApply();
+    }, [handleApply]);
+
     const handleClearAll = useCallback(() => {
         setLocalFilters({});
         setFieldsGeneration(generation => generation + 1);
@@ -173,15 +184,17 @@ export function FiltersDialog({
                         {t("no_filterable_properties")}
                     </Typography>
                 ) : (
-                    <div className="grid grid-cols-[160px_minmax(0,1fr)] items-start">
+                    <div className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[160px_minmax(0,1fr)] items-start"
+                        onKeyDown={handleKeyDown}>
                         {filterableProperties.map(([propertyKey, property], index) => {
                             const hasFilter = propertyKey in localFilters;
                             const rowBorder = index > 0 && cls("border-t", defaultBorderMixin);
                             return (
                                 <React.Fragment key={propertyKey}>
                                     {/* Property name on the left — top-aligned so tall/wrapping
-                                        filter controls never push the label off-baseline. */}
-                                    <div className={cls("py-3 pr-4 pt-4 self-stretch flex items-start gap-1.5 min-w-0", rowBorder)}>
+                                        filter controls never push the label off-baseline — or
+                                        above the field, where the two do not fit side by side. */}
+                                    <div className={cls("pt-4 pb-0 sm:pb-3 pr-4 self-stretch flex items-start gap-1.5 min-w-0", rowBorder)}>
                                         {hasFilter && (
                                             <span
                                                 aria-hidden="true"
@@ -202,7 +215,7 @@ export function FiltersDialog({
                                     </div>
 
                                     {/* The filter field on the right */}
-                                    <div className={cls("py-3", rowBorder)}>
+                                    <div className={cls("pt-1 pb-3 sm:pt-3", index > 0 && cls("sm:border-t", defaultBorderMixin))}>
                                         {renderFilterField(propertyKey, property)}
                                     </div>
                                 </React.Fragment>

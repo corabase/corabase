@@ -14,6 +14,8 @@ jest.mock("@corabase/server", () => ({
         info: jest.fn(),
         debug: jest.fn()
     },
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    ApiError: require("../../server/src/api/errors").ApiError,
     // The real predicate: what this file pins is that a subscription error is
     // recognised the way the REST handler recognises it.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -237,7 +239,43 @@ describe("pg-error-utils", () => {
         });
     });
 
+    describe("a value the column cannot hold", () => {
+        // Postgres names the column of neither.
+        it.each([
+            ["22001", "value too long for type character varying(5)", "Value too long for a column of \"prices\""],
+            ["22003", "numeric field overflow", "Numeric value out of range for a column of \"prices\""]
+        ])("%s names no column that nobody knows", (code, message, said) => {
+            const friendly = pgErrorToFriendlyMessage(Object.assign(new Error(message), { code }), "prices");
+            expect(JSON.stringify(friendly)).not.toContain("unknown");
+            expect(JSON.stringify(friendly)).toContain(JSON.stringify(said).slice(1, -1));
+        });
+    });
+
     describe("sanitizeErrorForClient", () => {
+        // What REST answers 503 for, in the same words and codes.
+        it.each([
+            ["25006", "DATABASE_READ_ONLY"],
+            ["53100", "DATABASE_DISK_FULL"],
+            ["55P03", "DATABASE_LOCK_TIMEOUT"],
+            ["57014", "DATABASE_STATEMENT_TIMEOUT"],
+            ["40P01", "DATABASE_DEADLOCK"],
+            ["40001", "DATABASE_SERIALIZATION_FAILURE"],
+            ["53300", "DB_CONNECTIONS_EXHAUSTED"]
+        ])("says %s as %s, without the database's text", (sqlState, code) => {
+            const cause = Object.assign(new Error("could not extend file \"base/1/2\""), { code: sqlState });
+            const answer = sanitizeErrorForClient(Object.assign(new Error("Failed query: insert"), { query: "insert", cause }), "clients");
+            expect(answer.code).toBe(code);
+            expect(answer.message).not.toMatch(/base\/1|Failed query/);
+        });
+
+        it.each([
+            ["timeout exceeded when trying to connect", "DB_POOL_EXHAUSTED"],
+            ["Connection terminated due to connection timeout", "DB_CONNECT_TIMEOUT"]
+        ])("says a request the pool had no connection for (%s) as %s", (message, code) => {
+            const answer = sanitizeErrorForClient(Object.assign(new Error("Failed query: insert"), { query: "insert", cause: new Error(message) }), "clients");
+            expect(answer).toEqual({ code, message: "The database is busy: no connection was free in time. Retry shortly." });
+        });
+
         // A subscription whose read met a stopped database says so, as every
         // HTTP door does — not "Could not load data … Check server logs", and
         // not the `57P01` a shutdown arrives as.
@@ -315,6 +353,18 @@ describe("pg-error-utils", () => {
             outer.cause = inner;
             const result = sanitizeErrorForClient(outer, "clients");
             expect(result.message).toContain("connection refused");
+        });
+
+        it("keeps a cause's message to the log in production", () => {
+            const nodeEnv = process.env.NODE_ENV;
+            process.env.NODE_ENV = "production";
+            try {
+                const failed = new Error("fetch failed", { cause: new Error("connect ECONNREFUSED 10.0.0.4:8080") });
+                expect(sanitizeErrorForClient(failed, "clients").message)
+                    .toBe("Could not load data for \"clients\". Check server logs for details.");
+            } finally {
+                process.env.NODE_ENV = nodeEnv;
+            }
         });
 
         // A subscription failure is sanitized on the same path as a query

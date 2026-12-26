@@ -1,5 +1,5 @@
 ---
-sourceHash: 2293d54d01a089d4
+sourceHash: 7024e5d59b1ae0cb
 title: API-Schlüssel
 sidebar_label: API-Schlüssel
 description: "Langlebige Schlüssel für Skripte, CI, Agenten und Integrationen: Service-Schlüssel und persönliche Schlüssel, die Scopes, die sie besitzen, wie sie mit Row-Level Security zusammenspielen und die Routen, die sie verwalten."
@@ -216,15 +216,16 @@ Anschließend verwaltet ein angemeldetes Konto seine eigenen Schlüssel:
 const { key } = await client.personalKeys.createKey({
     name: "My laptop",
     scopes: ["data:read", "functions:invoke:export"]
-});
+}, { password });
 console.log(key.key); // shown once
 
 const { keys } = await client.personalKeys.listKeys();
 await client.personalKeys.revokeKey(keys[0].id);
 ```
 
-Dasselbe über REST. `$ACCESS_TOKEN` ist das eigene Access-Token des Kontos aus der
-Anmeldung:
+Ein Schlüssel überdauert die Sitzung, in der er erstellt wurde. Deshalb erfordert das Erstellen eine Anmeldung innerhalb der letzten 10 Minuten oder das aktuelle Passwort (sonst `403 REAUTHENTICATION_REQUIRED`) und bei einem Konto mit zweitem Faktor eine Sitzung, die ihn verwendet hat. Die Anmeldung auf einem neuen Gerät mit einem Code von einem anderen zählt als Anmeldung.
+
+Dasselbe über REST, wo `password` in den Body gehört. `$ACCESS_TOKEN` ist das eigene Access-Token des Kontos aus der Anmeldung:
 
 ```bash
 curl -X POST "$API_URL/api/auth/keys" \
@@ -237,16 +238,7 @@ Ein persönlicher Schlüssel akzeptiert `name`, `scopes` und `expires_at`. Er en
 keine `roles`, da er mit den Rollen seines Eigentümers ausgeführt wird, und kein
 `rate_limit`. Das Senden von beidem führt zu einem `400 INVALID_INPUT`.
 
-Was ein persönlicher Schlüssel besitzt, sind seine Scopes, reduziert auf das, was sein
-Eigentümer **im Moment** besitzt. Entzieht man dem Eigentümer eine Rolle, wird jeder
-von ihm erstellte Schlüssel entsprechend eingeschränkt. Wird das Konto gelöscht,
-funktionieren auch seine Schlüssel nicht mehr. Wird `personalKeys` deaktiviert,
-funktionieren alle persönlichen Schlüssel ebenfalls nicht mehr. Und bei einem Konto,
-dessen E-Mail-Adresse noch nicht verifiziert wurde, widerruft der erste Nachweis der
-Adresse (ein Magic Link, ein E-Mail-Code, ein Passwort-Reset, ein Authentifizierungsanbieter,
-der dafür bürgt) jeden zuvor erstellten Schlüssel: Jemand anderes könnte die Adresse
-registriert haben. Siehe
-[Konto-Verknüpfung](/docs/backend/authentication/#account-linking-across-sign-in-methods).
+Was ein persönlicher Schlüssel besitzt, sind seine Scopes, reduziert auf das, was sein Eigentümer **im Moment** besitzt. Entzieht man dem Eigentümer eine Rolle, wird jeder von ihm erstellte Schlüssel entsprechend eingeschränkt. Wird das Konto gelöscht, funktionieren auch seine Schlüssel nicht mehr. Wird `personalKeys` deaktiviert, funktionieren alle persönlichen Schlüssel ebenfalls nicht mehr. Ein neues Passwort beendet die Sitzungen des Kontos, aber nicht seine Schlüssel: Widerrufen Sie diese hier. Und bei einem Konto, dessen E-Mail-Adresse noch nicht verifiziert wurde, widerruft der erste Nachweis der Adresse (ein Magic Link, ein E-Mail-Code, ein Passwort-Reset, ein Authentifizierungsanbieter, der dafür bürgt) jeden zuvor erstellten Schlüssel: Jemand anderes könnte die Adresse registriert haben. Siehe [Konto-Verknüpfung](/docs/backend/authentication/#account-linking-across-sign-in-methods).
 
 Nur ein Konto kann persönliche Schlüssel besitzen. Ein API-Schlüssel, der
 Service-Schlüssel und eine Gastsitzung werden abgelehnt:
@@ -340,6 +332,7 @@ beiden Routen auf dieselbe Weise:
 |---|---|
 | `400 INVALID_SCOPES` | Ein Scope ist fehlerhaft, unbekannt oder enthält ein Ziel, das er nicht unterstützt. `details.validScopes` listet die Scopes auf, die ein Schlüssel besitzen darf. `keys:*` ist ausgenommen, da kein Schlüssel diesen besitzen darf |
 | `400 UNKNOWN_SCOPE_TARGET` | Ein Ziel benennt eine Tabelle, eine Storage-Quelle oder eine Funktion, die von diesem Backend nicht bereitgestellt wird |
+| `400 INVALID_INPUT` | Ein Feld, das ein neuer Schlüssel nicht hat, etwa ein falsch geschriebenes `expires_at`; die Meldung nennt es. Auch ein fehlender Name oder ein Feld vom falschen Typ |
 | `400 KEY_MANAGEMENT_SCOPE` | `keys:read` oder `keys:write` wurde angefordert |
 | `403 SCOPE_EXCEEDS_CREATOR` | Ein Scope, den der Ersteller nicht besitzt. Ein Schlüssel besitzt niemals mehr Rechte als das Konto, das ihn erstellt hat |
 | `403 ROLE_EXCEEDS_CREATOR` | Eine Service-Schlüssel-Rolle, die der Ersteller nicht besitzt, wenn der Ersteller kein Administrator ist |

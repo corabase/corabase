@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from "react";
 import "./index.css";
 import { useAuth, useTable, useOfflineStatus, rowId, type Row } from "./hooks";
 import { client, isNetworkDown, onNetworkChange, setNetworkDown } from "./client";
+import { TABLES } from "./tables";
 
 /** What to show for a caught error: its message, or `fallback` when it has none. */
 function errorMessage(err: unknown, fallback: string): string {
@@ -304,7 +305,7 @@ function AuthScreen({ onAuth }: { onAuth: () => void }) {
 }
 
 // ===== Table View =====
-function TableView({ slug, label }: { slug: string; label: string }) {
+function TableView({ slug, label, columns }: { slug: string; label: string; columns: string[] }) {
   const [page, setPage] = useState(1);
   const { data, meta, loading, fromCache, hasPendingWrites, refetch } = useTable(slug, { limit: 15,
 page });
@@ -319,11 +320,6 @@ message,
 type }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3000);
   }, []);
-
-  // Rows are flat: the columns are the row's own keys, minus the id.
-  const columns = data.length > 0
-    ? Object.keys(data[0]).filter((key) => key !== "id").slice(0, 6)
-    : [];
 
   const handleDelete = async (id: string | number) => {
     if (!confirm("Delete this record?")) return;
@@ -425,7 +421,7 @@ type }]);
         <EntityDialog
           row={editingEntity}
           slug={slug}
-          columns={editingEntity ? Object.keys(editingEntity).filter((key) => key !== "id") : columns}
+          columns={columns}
           onSave={handleSave}
           onClose={() => { setEditingEntity(null); setShowCreate(false); }}
         />
@@ -463,9 +459,7 @@ function EntityDialog({
 }) {
   const [values, setValues] = useState<Row>(() => {
     if (!row) return {};
-    const editable = { ...row };
-    delete editable.id;
-    return editable;
+    return Object.fromEntries(columns.map((col) => [col, row[col]]));
   });
   const [saving, setSaving] = useState(false);
 
@@ -498,7 +492,7 @@ function EntityDialog({
                     <option value="true">Yes</option>
                     <option value="false">No</option>
                   </select>
-                ) : col === "content" || col === "bio" ? (
+                ) : col === "excerpt" || col === "bio" ? (
                   <textarea
                     className="form-textarea"
                     value={String(values[col] ?? "")}
@@ -532,18 +526,6 @@ function EntityDialog({
 }
 
 // ===== Main App =====
-const TABLES = [
-  { slug: "authors",
-label: "Authors",
-icon: "👤" },
-  { slug: "posts",
-label: "Posts",
-icon: "📝" },
-  { slug: "tags",
-label: "Tags",
-icon: "🏷️" }
-];
-
 /**
  * The offline engine, made visible: what the client believes about the
  * connection, how many writes are still local, and a switch to cut the network
@@ -655,7 +637,7 @@ color: "var(--danger)" }}>
 
       {/* Main Content */}
       <main className="main-content">
-        <TableView key={activeSlug} slug={activeTable.slug} label={activeTable.label}/>
+        <TableView key={activeSlug} slug={activeTable.slug} label={activeTable.label} columns={activeTable.fields}/>
       </main>
     </div>
   );

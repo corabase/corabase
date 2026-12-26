@@ -4,6 +4,7 @@ import type { CallerSqlOptions } from "@corabase/types";
 import { defineRpc, json } from "../src/schema/index";
 import { createRpcRouter } from "../src/rpc/rpc-routes";
 import type { HonoEnv } from "../src/api/types";
+import { LEAVES_WITH_CLIENT } from "../src/utils/leave-with-client";
 import { fakeDataDriver } from "./helpers/server-a-fakes";
 
 /**
@@ -17,6 +18,8 @@ interface SqlCall {
     params?: unknown[];
     write?: boolean;
     uid: string;
+    /** Whether it is given up when the caller goes while it waits for a connection. */
+    leaves: boolean;
 }
 
 const catalogueRow = (overrides: Record<string, unknown> = {}) => ({
@@ -41,14 +44,15 @@ function harness(rpc: Parameters<typeof createRpcRouter>[0]["rpc"], answer: (cal
         if (bearer) c.set("user", { uid: bearer, roles: ["user"] });
         const scopes = c.req.header("x-scopes");
         if (scopes !== undefined) c.set("scopes", scopes.split(",").filter(Boolean));
-        c.set("driver", fakeDataDriver({
+        let leaves = false;
+        c.set("driver", Object.assign(fakeDataDriver({
             key: "default",
             sql: async (query: string, options?: CallerSqlOptions) => {
-                const call = { query, params: options?.params, write: options?.write, uid };
+                const call = { query, params: options?.params, write: options?.write, uid, leaves };
                 calls.push(call);
                 return answer(call);
             }
-        }));
+        }), { [LEAVES_WITH_CLIENT]: (signal?: () => AbortSignal) => { leaves = signal !== undefined; } }));
         return next();
     };
     const app = new Hono<HonoEnv>();
@@ -83,6 +87,26 @@ describe("the RPC router", () => {
             params: ["{\"token\":\"t-1\"}"],
             write: false
         });
+    });
+
+    it("gives up the call when its caller goes, and never the catalogue read, which others wait for too", async () => {
+        const { post, calls } = harness([getPublicProposal], call => {
+            if (call.query.includes("pg_catalog.pg_proc")) return [catalogueRow()];
+            // The function changed since the catalogue was read.
+            if (calls.length === 3) throw Object.assign(new Error("function does not exist"), { code: "42883" });
+            return [];
+        });
+        await post("get_public_proposal", { token: "a" });
+        await post("get_public_proposal", { token: "a" });
+        expect(calls.map(call => [call.query.includes("pg_catalog.pg_proc") ? "catalogue" : "call", call.leaves])).toEqual([
+            ["catalogue", false], ["call", true], ["call", true], ["catalogue", false], ["call", true]
+        ]);
+    });
+
+    it("makes a call that writes whether or not its caller waits for the answer", async () => {
+        const { post, calls } = harness([defineRpc("get_public_proposal", { access: "public", args: { token: json.string().required() }, write: true })], catalogueThen(catalogueRow(), []));
+        await post("get_public_proposal", { token: "a" });
+        expect(calls.map(call => [call.write, call.leaves])).toEqual([[undefined, false], [true, false]]);
     });
 
     it("reads the catalogue once, and answers a scalar function with its value", async () => {
@@ -171,6 +195,16 @@ describe("the RPC router", () => {
         expect((await post("get_public_proposal", { token: "x" })).status).toBe(404);
     });
 
+    it.each(["PT101", "PT200", "PT204", "PT304", "PT302"])("answers %s, which is no status of an error, with 400", async (code) => {
+        const { post } = harness([getPublicProposal], (call) => {
+            if (call.query.includes("pg_proc")) return [catalogueRow()];
+            throw Object.assign(new Error("Failed query: …"), { cause: Object.assign(new Error("No such proposal"), { code }) });
+        });
+        const res = await post("get_public_proposal", { token: "x" });
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toMatchObject({ code: "RPC_EXCEPTION", message: "No such proposal", details: { sqlState: code } });
+    });
+
     it("says to declare write: true when a read-only RPC writes", async () => {
         const { post } = harness([getPublicProposal], (call) => {
             if (call.query.includes("pg_proc")) return [catalogueRow()];
@@ -179,6 +213,16 @@ describe("the RPC router", () => {
         const res = await post("get_public_proposal", { token: "x" });
         expect(res.status).toBe(500);
         expect((await res.json()).error).toMatchObject({ code: "RPC_READ_ONLY", message: expect.stringContaining("write: true") });
+    });
+
+    it("does not tell an RPC declared write: true to declare it", async () => {
+        const writes = defineRpc("get_public_proposal", { ...getPublicProposal.config, write: true });
+        const { post } = harness([writes], (call) => {
+            if (call.query.includes("pg_proc")) return [catalogueRow()];
+            throw Object.assign(new Error("Failed query"), { cause: Object.assign(new Error("cannot execute INSERT in a read-only transaction"), { code: "25006" }) });
+        });
+        const res = await post("get_public_proposal", { token: "x" });
+        expect((await res.json()).error).toMatchObject({ code: "DATABASE_READ_ONLY", message: expect.stringMatching(/^The database/) });
     });
 
     it("answers a bad value for the function's type with 400", async () => {

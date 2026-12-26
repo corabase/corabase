@@ -1,6 +1,6 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { StringProperty } from "@corabase/cms-types";
-import React from "react";
+import React, { useId } from "react";
 
 import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
@@ -32,6 +32,8 @@ export function UserSelectFieldBinding({
                                            hideLabel,
                                            size = "large"
                                        }: UserSelectProps) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     // Passed straight through. Mapping the form's `large` onto the selector's
     // `medium` produced a 56px box next to 48px text fields — the labels lined
@@ -49,6 +51,8 @@ export function UserSelectFieldBinding({
             />}
 
             <UserSelector
+                aria-label={property.name ?? propertyKey}
+                aria-describedby={describedBy}
                 value={value as string | null | undefined}
                 onValueChange={(userId) => {
                     setValue(userId);
@@ -58,7 +62,8 @@ export function UserSelectFieldBinding({
                 size={selectorSize}
             />
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                              showError={showError}
                              error={error}
                              disabled={disabled}

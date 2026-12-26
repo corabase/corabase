@@ -35,7 +35,7 @@ const find = jest.fn(async (params?: FindParams) => {
 const findById = jest.fn(async (id: string | number) => missing.has(String(id)) ? undefined : tag(String(id)));
 const accessor = { find, findById };
 /** What the dialog hands its table to show first: the rows it opened with. */
-const useDataTableController = jest.fn((_props: { entitiesDisplayedFirst?: AdminRow<Tag>[] }) => ({}));
+const useDataTableController = jest.fn((_props: { rowsDisplayedFirst?: AdminRow<Tag>[] }) => ({}));
 
 jest.mock("../../src/hooks/useSidePanel", () => {
     const controller = { open: () => undefined, close: () => undefined, replace: () => undefined };
@@ -174,7 +174,7 @@ describe("the relation picker dialog, opened with rows already linked", () => {
 
         const shownFirst = () => {
             const calls = useDataTableController.mock.calls;
-            return (calls[calls.length - 1][0].entitiesDisplayedFirst ?? []).map(e => e.id);
+            return (calls[calls.length - 1][0].rowsDisplayedFirst ?? []).map(e => e.id);
         };
         await waitFor(() => expect(shownFirst()).toEqual(["3", "1"]));
         expect(find).toHaveBeenCalledTimes(1);

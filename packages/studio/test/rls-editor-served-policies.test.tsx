@@ -4,7 +4,7 @@
 import { en } from "../../app/src/locales/en";
 import type { TablePatch } from "@corabase/types";
 import React from "react";
-import { describe, expect, it, jest, beforeEach } from "@jest/globals";
+import { afterEach, describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { col, defineTable, rel } from "@corabase/types";
 import type { TableDescriptorsState } from "@corabase/app";
@@ -61,6 +61,7 @@ jest.mock("@corabase/app", () => ({
     useStudioCapabilities: () => ({ codebase: true }),
     useApiBase: () => "http://api.test/api",
     useApiConfig: () => ({ getAuthToken: async () => "token" }),
+    useAuthController: () => ({ getAuthToken: async () => "token" }),
     useCorabaseContext: () => ({ databaseAdmin }),
     useSnackbarController: () => ({ open: snackbarOpen }),
     useModeController: () => ({ mode: "light", setMode: jest.fn() }),
@@ -124,6 +125,26 @@ describe("the policies the server serves", () => {
         expect(within(baseline).getByText(label("studio_rls_unapplied"))).toBeTruthy();
     });
 
+    it("lists the policies of one rule together, the database's own next, and Corabase's last", async () => {
+        const books = defineTable("posts", {
+            columns: { id: col.serial().primaryKey(), title: col.text() },
+            rls: [
+                { name: "zz_staff_write", operations: ["insert", "update", "delete"], using: "true" },
+                { name: "aa_public_read", operation: "select", using: "true" }
+            ]
+        });
+        tables = readyTables(servedTables([books, tags]));
+        livePolicies = [live("posts", "made_by_a_dba")];
+        render(<RLSEditor/>);
+        await rowOf("made_by_a_dba");
+
+        const headings = screen.getAllByText(/^(Rule .+|Only in the database|Added by Corabase)$/);
+        expect(headings.map(heading => heading.textContent)).toEqual(["Rule zz_staff_write", "Rule aa_public_read", "Only in the database", "Added by Corabase"]);
+        const staff = screen.getByText("Rule zz_staff_write").closest("section");
+        if (!staff) throw new Error("no section");
+        expect(within(staff).getAllByRole("button", { name: label("studio_rls_edit") })).toHaveLength(3);
+    });
+
     it("lists a junction's derived policies, served under the table that declares the relation", async () => {
         livePolicies = [live("posts_tags", "posts_tags_default_admin_read", { roles: "{cora_admin}", qual: "(cora.uid() IS NULL)" })];
         render(<RLSEditor/>);
@@ -138,6 +159,24 @@ describe("the policies the server serves", () => {
         expect(screen.queryByText(/^posts_tags_default_admin_read_ar_/)).toBeNull();
         // The junction is the platform's: the server re-applies it.
         expect(screen.getByText(label("studio_rls_reapplied_on_start").replace("{{table}}", "posts_tags"))).toBeTruthy();
+    });
+
+    it("lists nothing to apply for a junction between tables whose policies are someone else's", async () => {
+        const labels = defineTable("labels", { columns: { id: col.serial().primaryKey() }, rls: "unmanaged" });
+        const notes = defineTable("notes", {
+            columns: { id: col.serial().primaryKey() },
+            relations: { labels: rel.manyToMany(() => labels, { through: "posts_tags" }) },
+            rls: "external"
+        });
+        tables = readyTables(servedTables([notes, labels]));
+        livePolicies = [live("posts_tags", "made_by_a_dba")];
+        render(<RLSEditor/>);
+        await screen.findAllByText("posts_tags");
+        selectTable("posts_tags");
+
+        await rowOf("made_by_a_dba");
+        expect(screen.queryByText(label("studio_rls_unapplied"))).toBeNull();
+        expect(screen.queryByText(label("studio_rls_reapplied_on_start").replace("{{table}}", "posts_tags"))).toBeNull();
     });
 
     it("refuses to edit a junction's derived policy: no declared rule holds it", async () => {
@@ -167,7 +206,28 @@ describe("the policies the server serves", () => {
 
         await waitFor(() => expect(applyTablePatches).toHaveBeenCalled());
         // One rule replaced, at the index the server served it at.
-        expect(applyTablePatches.mock.calls[0]).toEqual(["posts", [{ op: "replaceRule", table: "posts", index: 0, rule: { name: "everyone_reads", operation: "select", using: "true" } }]]);
+        expect(applyTablePatches.mock.calls[0]).toEqual(["posts", [{ op: "replaceRule", table: "posts", index: 0, rule: { name: "everyone_reads", operation: "select", using: "true" }, expected: { name: "posts_raw_read", operation: "select", using: "true" } }]]);
+    });
+});
+
+describe("the policies of the database itself", () => {
+    const originalFetch = globalThis.fetch;
+    afterEach(() => {
+        Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: originalFetch });
+    });
+
+    it("open on the table picked beside them", async () => {
+        const body = { tables: ["posts", "tags"].map(name => ({ schema: "public", name, rlsEnabled: true, policies: [] })) };
+        Object.defineProperty(globalThis, "fetch", {
+            configurable: true,
+            writable: true,
+            value: async () => ({ ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body), json: async () => body })
+        });
+        render(<RLSEditor/>);
+        await screen.findAllByText("tags");
+        selectTable("tags");
+        fireEvent.click(screen.getByRole("tab", { name: label("studio_rls_tab_direct") }));
+        expect(await screen.findByText("public.tags")).toBeTruthy();
     });
 });
 
@@ -217,5 +277,72 @@ describe("a runtime that does not serve its schema", () => {
         await rowOf("hand_written");
         expect(screen.getByText(label("studio_schema_outdated_title"))).toBeTruthy();
         expect(screen.getByText(label("studio_schema_outdated_body"))).toBeTruthy();
+    });
+});
+
+describe("the info tab's warning about tables without RLS", () => {
+
+    async function openInfo(rows: { schemaname: string; tablename: string; rowsecurity: boolean }[]): Promise<void> {
+        executeSql.mockImplementationOnce(async () => ({ rows }));
+        render(<RLSEditor/>);
+        await screen.findAllByText("posts");
+        const tab = screen.getByRole("tab", { name: label("studio_rls_sidebar_info") });
+        fireEvent.mouseDown(tab);
+        fireEvent.click(tab);
+        await screen.findByText(label("studio_rls_info_title"));
+    }
+
+    it("does not count the tables Corabase keeps for itself: no request reaches them", async () => {
+        await openInfo([
+            { schemaname: "public", tablename: "posts", rowsecurity: true },
+            { schemaname: "cora", tablename: "sessions", rowsecurity: false },
+            { schemaname: "cora", tablename: "jobs", rowsecurity: false }
+        ]);
+        expect(screen.queryByText(label("studio_rls_without_rls_body"))).toBeNull();
+    });
+
+    it("counts a table in Corabase's schema that a request can reach: the project's, or ours with a grant left open", async () => {
+        const asked = executeSql.getMockImplementation();
+        executeSql.mockImplementation(async (sql: string) => sql.includes("has_table_privilege")
+            ? { rows: [{ reachable: "invoices" }, { reachable: "api_keys" }] }
+            : { rows: [] });
+        try {
+            await openInfo([
+                { schemaname: "public", tablename: "posts", rowsecurity: true },
+                { schemaname: "cora", tablename: "invoices", rowsecurity: false },
+                { schemaname: "cora", tablename: "api_keys", rowsecurity: false },
+                { schemaname: "cora", tablename: "jobs", rowsecurity: false }
+            ]);
+            expect(await screen.findByText(label("studio_rls_without_rls").replace("{{count}}", "2"))).toBeTruthy();
+        } finally {
+            if (asked) executeSql.mockImplementation(asked);
+        }
+    });
+
+    it("counts them all when the database does not say who reaches them", async () => {
+        const asked = executeSql.getMockImplementation();
+        executeSql.mockImplementation(async (sql: string) => {
+            if (sql.includes("has_table_privilege")) throw new Error("permission denied");
+            return { rows: [] };
+        });
+        try {
+            await openInfo([
+                { schemaname: "public", tablename: "posts", rowsecurity: true },
+                { schemaname: "cora", tablename: "invoices", rowsecurity: false },
+                { schemaname: "cora", tablename: "jobs", rowsecurity: false }
+            ]);
+            expect(await screen.findByText(label("studio_rls_without_rls").replace("{{count}}", "2"))).toBeTruthy();
+        } finally {
+            if (asked) executeSql.mockImplementation(asked);
+        }
+    });
+
+    it("still counts the project's own", async () => {
+        await openInfo([
+            { schemaname: "public", tablename: "posts", rowsecurity: false },
+            { schemaname: "public", tablename: "tags", rowsecurity: false },
+            { schemaname: "cora", tablename: "jobs", rowsecurity: false }
+        ]);
+        expect(screen.getByText(label("studio_rls_without_rls").replace("{{count}}", "2"))).toBeTruthy();
     });
 });

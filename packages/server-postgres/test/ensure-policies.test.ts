@@ -74,7 +74,7 @@ function fakeDb(present: string[], failOn?: RegExp): { queryable: Queryable; ran
     const ran: string[] = [];
     const queryable: Queryable = {
         async query<T>(text: string): Promise<{ rows: T[] }> {
-            if (/information_schema\.columns/i.test(text)) {
+            if (/nspname AS table_schema/i.test(text)) {
                 const rows = present.map(t => {
                     const [table_schema, table_name] = t.split(".");
                     return { table_schema, table_name, column_name: "id" };
@@ -246,7 +246,7 @@ describe("a table whose RLS is already on", () => {
         const ran: string[] = [];
         const queryable: Queryable = {
             async query<T>(text: string): Promise<{ rows: T[] }> {
-                if (/information_schema\.columns/i.test(text)) {
+                if (/nspname AS table_schema/i.test(text)) {
                     const rows = Object.entries(tables).map(([qualified, rls]) => {
                         const [table_schema, table_name] = qualified.split(".");
                         return { table_schema, table_name, rls };
@@ -384,7 +384,7 @@ describe("one transaction per table", () => {
         const ran: string[] = [];
         const queryable: Queryable = {
             async query<T>(text: string): Promise<{ rows: T[] }> {
-                if (/information_schema\.columns/i.test(text)) {
+                if (/nspname AS table_schema/i.test(text)) {
                     const rows = tables.map(t => {
                         const [table_schema, table_name] = t.split(".");
                         return { table_schema, table_name, rls: !rlsOff.includes(t) };

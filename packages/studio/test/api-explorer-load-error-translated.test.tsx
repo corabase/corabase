@@ -4,7 +4,7 @@
 import React from "react";
 import { FakeResponse } from "./helpers/fakeResponse";
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 /**
  * The API explorer's load-failure screen speaks the admin's language.
@@ -15,6 +15,7 @@ import { render, screen } from "@testing-library/react";
  * pastes into a bug report.
  */
 
+jest.mock("../src/components/ApiExplorer/TryItPanel", () => ({ TryItPanel: () => <p>request form</p> }));
 jest.mock("@corabase/app", () => {
     const { es } = jest.requireActual<{ es: Record<string, string> }>("../../app/src/locales/es");
     const apiConfig = { apiUrl: "http://api.test" };
@@ -95,5 +96,30 @@ describe("the API explorer's load failure, in Spanish", () => {
         expect(await screen.findByText("No se pudo cargar la especificación de la API")).toBeTruthy();
         expect(screen.getByText(/El proyecto respondió, pero no con una especificación/)).toBeTruthy();
         expect(screen.queryByText("Could not load the API specification")).toBeNull();
+    });
+});
+
+describe("the API explorer's endpoints", () => {
+    // Which one is shown, and whether its request form is open, was said by
+    // the colour of a button and nothing else.
+    it("say which one is shown, and the form's button whether it is open", async () => {
+        const operation = (summary: string) => ({ get: { summary, tags: ["posts"], responses: {} } });
+        global.fetch = async () => new FakeResponse({
+            ok: true,
+            status: 200,
+            json: { info: { title: "API" }, paths: { "/posts": operation("List posts"), "/posts/{id}": operation("Read a post") } }
+        });
+        renderInSpanish();
+        const list = await screen.findByRole("button", { name: /List posts/ });
+        const read = screen.getByRole("button", { name: /Read a post/ });
+        await waitFor(() => expect([list, read].map(row => row.getAttribute("aria-current"))).toEqual(["true", null]));
+        fireEvent.click(read);
+        expect([list, read].map(row => row.getAttribute("aria-current"))).toEqual([null, "true"]);
+
+        const form = screen.getByRole("button", { name: "Probar" });
+        expect(form.getAttribute("aria-pressed")).toBe("false");
+        fireEvent.click(form);
+        expect(screen.getByText("request form")).toBeTruthy();
+        expect(form.getAttribute("aria-pressed")).toBe("true");
     });
 });

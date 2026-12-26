@@ -730,14 +730,26 @@ export interface QueueOptions extends DeclareOptions {
     maxAttempts?: number;
 }
 
-/**
- * What a queue's handler receives. `attempt` counts from 1; `signal` is
- * aborted when the attempt runs past the job queue's `timeoutMs`.
- */
-export type QueueHandler<T> = (
-    payload: T,
-    context: { attempt: number; queue: string; jobId: string; signal: AbortSignal }
-) => Promise<void> | void;
+/** What a queue's handler receives beside the payload: the names a job handler's context has. */
+export interface QueueJobContext {
+    /** The job's id, the one `enqueue` answered. */
+    id: string;
+    /** The task name the job is recorded under: `queue:<name>`. */
+    task: string;
+    /** The queue it came from. */
+    queue: string;
+    /** Which attempt this is, counting from 1. */
+    attempt: number;
+    /** The attempt after which the job is left failed. */
+    maxAttempts: number;
+    /** Aborted when the attempt runs past the job queue's `timeoutMs`. */
+    signal: AbortSignal;
+    /** @deprecated Use `id`. */
+    readonly jobId: string;
+}
+
+/** What a queue runs each of its jobs with. */
+export type QueueHandler<T> = (payload: T, context: QueueJobContext) => Promise<void> | void;
 
 /** Per-job options at enqueue time. */
 export interface QueueEnqueueOptions {

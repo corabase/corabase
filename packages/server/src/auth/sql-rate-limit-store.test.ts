@@ -33,12 +33,12 @@ function fakeSqlAdmin(options: { failDdl?: boolean; failCounts?: boolean } = {})
                 const params = opts?.params ?? [];
 
                 if (/^CREATE (SCHEMA|TABLE|INDEX)/i.test(sql.trim())) {
-                    if (options.failDdl) throw new Error("permission denied");
+                    if (options.failDdl) throw Object.assign(new Error("permission denied"), { code: "42501" });
                     return [];
                 }
                 // `isReadable` probes with a SELECT against the table.
                 if (/SELECT\s+1\s+FROM/i.test(sql) || /to_regclass/i.test(sql)) {
-                    if (!readable) throw new Error("relation does not exist");
+                    if (!readable) throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
                     return [];
                 }
                 if (/^DO \$rebase_revoke\$/i.test(sql.trim())) return [];
@@ -196,6 +196,32 @@ describe("createSqlRateLimitStore", () => {
         await store.hit("k", WINDOW, 1);
 
         expect(fake.statements.length).toBe(afterFirst);
+    });
+
+    it.each<[name: string, error: Error]>([
+        ["lost its connection", new Error("Connection terminated unexpectedly")],
+        ["gave no answer in time", new Error("Query read timeout")],
+        ...["57014", "55P03", "25006", "53100", "XX000", "58030", "28000", "28P01", "3D000", "25P02", "26000", "42P05"].map((code): [string, Error] => [`refused with ${code}`, Object.assign(new Error("…"), { code })])
+    ])("shares the count again once a database that %s answers", async (_name, error) => {
+        const at = { now: 1_000 * WINDOW };
+        const fake = fakeSqlAdmin();
+        const answering = fake.admin.executeSql;
+        let away: Error | undefined = error;
+        fake.admin.executeSql = async (sql, opts) => {
+            if (away) throw away;
+            return answering(sql, opts);
+        };
+        const { store } = storeWithClock(() => at.now, fake);
+
+        expect((await store.hit("k", WINDOW, 1)).allowed).toBe(true);
+        away = undefined;
+        expect((await store.hit("k", WINDOW, 1)).allowed).toBe(false);
+        expect(fake.buckets.size).toBe(0);
+
+        at.now += 5_000;
+        await store.hit("k", WINDOW, 1);
+        expect([...fake.buckets.values()]).toEqual([1]);
+        store.dispose?.();
     });
 
     it("disposes its sweep timer", async () => {

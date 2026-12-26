@@ -26,8 +26,9 @@ a documented extension point, so you can take only the parts you need:
 | Two publications in one install | [Tenancy](/docs/collections/tenancy/) |
 
 It extends the role model of the [Blog CMS recipe](/docs/recipes/blog-cms/):
-`writer` and `editor` are entries in a user's `roles`. If you started from the
-scaffold, add `writer` to the role options in `backend/schema/users.ts`.
+`writer` and `editor` are entries in a user's `roles`. Add its tables to the
+project that recipe builds: the default template has a `posts` table of its
+own. Add `writer` to the role options in `backend/schema/users.ts`.
 
 Each table is a file in `backend/schema/`, exported from its `index.ts`; how
 the admin panel presents it — the board, the buttons, the previews — is a
@@ -251,7 +252,8 @@ them in a second table with the same columns:
 
 ```ts
 // backend/schema/post_drafts.ts
-import { defineTable, col } from "@corabase/server/schema";
+import { defineTable, col, rel } from "@corabase/server/schema";
+import { media } from "./media";
 import { posts } from "./posts";
 
 export const postDrafts = defineTable("post_drafts", {
@@ -259,6 +261,7 @@ export const postDrafts = defineTable("post_drafts", {
         ...posts.config.columns,
         postId: col.text().notNull(),
     },
+    relations: { hero: rel.belongsTo(() => media) },
     rls: [
         { operations: ["select", "insert", "update"], ownerField: "createdBy", roles: ["writer"] },
         { operations: ["select", "insert", "update", "delete"], roles: ["editor"] },
@@ -285,7 +288,8 @@ export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
             onClick: async ({ id, row, context }) => {
                 if (id === undefined || !row || !context) return;
                 // Copy everything except the draft's own bookkeeping onto the live post.
-                const { id: _draftId, postId, status: _status, createdBy: _createdBy, __order: _order, ...changes } = row;
+                const { id: _draftId, postId, status: _status, createdBy: _createdBy, __order: _order, ...rest } = row;
+                const { hero: _hero, release: _release, releaseId: _releaseId, ...changes } = rest;
                 await context.data.table("posts").update(String(postId), changes);
                 await context.data.table("post_drafts").delete(id);
                 context.snackbarController?.open({ type: "success", message: "The live post is updated." });
@@ -308,7 +312,8 @@ export const draftChanges: TableRowAction = {
     isEnabled: ({ row }) => row?.status === "published",
     onClick: async ({ id, row, context }) => {
         if (id === undefined || !row || !context) return;
-        const { id: _postId, __order: _order, ...fields } = row;
+        // `hero` is the loaded image; `heroId` is the column that is copied.
+        const { id: _postId, __order: _order, hero: _hero, ...fields } = row;
         await context.data.table("post_drafts").create({ ...fields, postId: String(id) });
         context.snackbarController?.open({ type: "success", message: "Draft created in Post drafts." });
     }
@@ -342,13 +347,10 @@ export const releases = defineTable("releases", {
 });
 ```
 
-In `backend/schema/post_drafts.ts`, give the drafts the relation (`rel` comes
-from the same `@corabase/server/schema` import):
+In `backend/schema/post_drafts.ts`, add the release to the relations:
 
 ```ts
-relations: {
-    release: rel.belongsTo(() => releases),
-},
+relations: { hero: rel.belongsTo(() => media), release: rel.belongsTo(() => releases) },
 ```
 
 The draft's form now has a release picker, and the rows carry the release as

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import { FindParams, isUnsupported } from "@corabase/types";
+import { isConnectionLostError } from "../../util/realtime";
 import { messageOf, useSdkData } from "./sdkData";
 import { useStableFilterValues } from "./useStableFilterValues";
 
@@ -11,6 +12,12 @@ export interface UseRowCountResult {
     count?: number;
     loading: boolean;
     error?: string;
+}
+
+interface CountState extends UseRowCountResult {
+    /** What the count is of: another collection's, or another filter's, is never shown as this one's. */
+    accessor: unknown;
+    filter: unknown;
 }
 
 /**
@@ -36,16 +43,24 @@ export function useRowCount<M extends Record<string, unknown> = Record<string, u
     const [version, recount] = useReducer((n: number) => n + 1, 0);
     useEffect(() => live ? undefined : changes.subscribe(collection, recount), [live, changes, collection]);
 
-    const [state, setState] = useState<UseRowCountResult>({ loading: true });
+    const [state, setState] = useState<CountState>({ accessor, filter, loading: true });
 
     useEffect(() => {
-        setState((current) => current.loading ? current : { ...current, loading: true });
+        setState((current) => current.accessor !== accessor || current.filter !== filter
+            ? { accessor, filter, loading: true }
+            : current.loading ? current : { ...current, loading: true });
         let cancelled = false;
         const onCount = (count: number) => {
-            if (!cancelled) setState({ count, loading: false });
+            if (!cancelled) setState({ accessor, filter, count, loading: false });
         };
         const onError = (error: unknown) => {
-            if (!cancelled) setState({ loading: false, error: messageOf(error) });
+            if (cancelled) return;
+            // The connection is down, not the table: the last count stays until
+            // the subscription's next one.
+            setState((current) => isConnectionLostError(error)
+                && current.count !== undefined && current.accessor === accessor && current.filter === filter
+                ? { ...current, loading: false }
+                : { accessor, filter, loading: false, error: messageOf(error) });
         };
 
         const params: FindParams<M> = filter !== undefined ? { where: filter } : {};
@@ -67,5 +82,11 @@ export function useRowCount<M extends Record<string, unknown> = Record<string, u
         };
     }, [accessor, live, filter, version]);
 
-    return state;
+    // Until the effect catches up with new arguments, the state is the old count's.
+    const current = state.accessor === accessor && state.filter === filter;
+    return useMemo(() => {
+        if (!current) return { loading: true };
+        const { count, loading, error } = state;
+        return { ...(count !== undefined && { count }), loading, ...(error !== undefined && { error }) };
+    }, [current, state]);
 }

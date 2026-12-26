@@ -275,7 +275,7 @@ describe("one record's form in a page of the host app", () => {
 
     it("says so when no scope registers the path it names", async () => {
         render(<Page><RowForm collection={"nowhere"} id={"p1"}/></Page>);
-        await waitFor(() => expect(screen.getByText("Entity not found")).toBeTruthy());
+        await waitFor(() => expect(screen.getByText("Record not found")).toBeTruthy());
     });
 
     it("creates the record under its id when no record has that id yet", async () => {
@@ -327,7 +327,7 @@ describe("one record's form in a page of the host app", () => {
     it("loads a subcollection's record by its full path, under a scope that holds its parent", async () => {
         // The documented `path` of a subcollection record. The panel compared
         // the scope's top-level slugs to the whole path, mounted a scope of
-        // its own holding only `comments`, and said "Entity not found".
+        // its own holding only `comments`, and said "Record not found".
         rows["posts/p1/comments"] = [{ id: "c1", body: "Nice post" }];
         render(
             <Page>

@@ -225,6 +225,23 @@ describe("find() asks the driver the same thing in-process as over HTTP", () => 
     });
 });
 
+describe("a page with no rows", () => {
+    // A vector index holds no row without a vector, and the count has them:
+    // `offset += data.length` read this page for ever.
+    it("says that nothing follows it, whatever the count, at both doors", async () => {
+        const { driver } = recordingDriver();
+        const read = driver.restFetchService;
+        if (!read) throw new Error("the recording driver reads through its REST pipeline");
+        read.fetchCollectionForRest = async () => [];
+        const params: FindParams = { vectorSearch: { property: "embedding", vector: [0.1, 0.2, 0.3] }, limit: 2, offset: 40 };
+
+        for (const posts of [overHttp(driver), buildSdkData(driver).table("posts")]) {
+            const { data, meta } = await posts.find(params);
+            expect({ data, meta }).toMatchObject({ data: [], meta: { total: 42, hasMore: false } });
+        }
+    });
+});
+
 describe("count() counts the same rows in-process as over HTTP", () => {
     it.each([
         ["no parameters", {}],

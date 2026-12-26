@@ -10,7 +10,7 @@
  */
 import { JUNCTION_PIVOT_KEY } from "@corabase/types";
 import { RowReference, RowRelation, GeoPoint, Vector } from "../types/entity_values";
-import { type CollectionConfig } from "../types/collections";
+import { type CollectionConfig, isPostgresCollectionConfig } from "../types/collections";
 import { toWireKey } from "@corabase/utils";
 import {
     buildCompositeId,
@@ -266,8 +266,11 @@ function createViewModelConverter(resolveCollection: CollectionResolver) {
             // A reference to a record of another data source is stored as
             // its id; in the view model it is a reference routed to that
             // source (see `routeCrossSourceReferences`).
+            // One to a row of the same database is stored as its id too, and
+            // there is nobody else to say so: Firestore reads its own.
+            const converted = toViewModelValues(values, collection.properties, collection, resolveCollection);
             return routeCrossSourceReferences(
-                toViewModelValues(values, collection.properties, collection, resolveCollection),
+                isPostgresCollectionConfig(collection) ? withReferences(converted, collection.properties) : converted,
                 collection,
                 resolveCollection
             );

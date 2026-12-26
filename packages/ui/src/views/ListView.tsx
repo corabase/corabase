@@ -7,6 +7,7 @@ import {
 import { cls } from "../util";
 import { useUiLabels } from "../hooks/UiLabelsContext";
 import { getScrollParent, useScrollParentRestoration, type ViewScrollEvent } from "./useScrollParentRestoration";
+import { warnRenamedProp } from "../util/deprecation";
 
 export type CollectionSize = "xs" | "s" | "m" | "l" | "xl";
 
@@ -56,6 +57,8 @@ export type ListViewProps<T> = {
     onRowsRendered?: (range: { start: number; end: number }) => void;
 
     size?: CollectionSize;
+    selectedRowId?: string | number;
+    /** @deprecated Use `selectedRowId` instead. */
     selectedEntityId?: string | number;
 
     /**
@@ -113,10 +116,15 @@ export function ListView<T>({
     initialScroll,
     onRowsRendered,
     size = "m",
+    selectedRowId: selectedRowIdProp,
     selectedEntityId,
     header,
     renderRow
 }: ListViewProps<T>) {
+    const selectedRowId = selectedRowIdProp ?? selectedEntityId;
+    if (selectedEntityId !== undefined && selectedEntityId !== selectedRowIdProp) {
+        warnRenamedProp("ListView", "selectedEntityId", "selectedRowId");
+    }
     const labels = useUiLabels();
     const containerRef = useRef<HTMLDivElement>(null);
     // The rows' own box, which a header shifts down from the container's top.
@@ -235,7 +243,7 @@ export function ListView<T>({
             ref={containerRef}
             className={cls(
                 "w-full",
-                selectedEntityId === undefined && `rounded-lg overflow-hidden border ${borderMixinClass}`
+                selectedRowId === undefined && `rounded-lg overflow-hidden border ${borderMixinClass}`
             )}
         >
             {dataLoadingError && data.length === 0 ? (

@@ -1,5 +1,5 @@
 ---
-sourceHash: 9acafa0b28b6dc92
+sourceHash: 08a517bcf510d119
 title: "Recette : Publication éditoriale"
 sidebar_label: Publication éditoriale
 description: "Gérez un blog ou une salle de rédaction sur Corabase : rédacteurs et éditeurs, révision, publication planifiée, brouillons d'articles en ligne, lots de publication, prévisualisations, traductions, médiathèque, blocs de contenu, flux, notes éditoriales et import WordPress."
@@ -25,7 +25,7 @@ Cette recette met en place le volet éditorial d'une publication sur Corabase. C
 | Un import WordPress | Un [script](/docs/recipes/import-from-wordpress/) |
 | Deux publications dans une seule instance | [Multi-tenance (Tenancy)](/docs/collections/tenancy/) |
 
-Elle étend le modèle de rôles de la [recette CMS de blog](/docs/recipes/blog-cms/) : `writer` et `editor` sont des entrées dans le tableau `roles` d'un utilisateur. Si vous êtes parti du scaffold de base, ajoutez `writer` aux options de rôle dans `backend/schema/users.ts`.
+Elle étend le modèle de rôles de la [recette CMS de blog](/docs/recipes/blog-cms/) : `writer` et `editor` sont des entrées dans le tableau `roles` d'un utilisateur. Ajoutez ses tables au projet que construit cette recette : le modèle par défaut a sa propre table `posts`. Ajoutez `writer` aux options de rôle dans `backend/schema/users.ts`.
 
 Chaque table est un fichier dans `backend/schema/`, exporté depuis son fichier `index.ts` ; la façon dont le panneau d'administration la présente — le tableau, les boutons, les prévisualisations — est définie par un `customizeTable` dans `frontend/src/cms/`, transmis à `<CorabaseCMS tableCustomizations>`.
 
@@ -228,7 +228,8 @@ Modifier un article publié le modifie directement en production, et les règles
 
 ```ts
 // backend/schema/post_drafts.ts
-import { defineTable, col } from "@corabase/server/schema";
+import { defineTable, col, rel } from "@corabase/server/schema";
+import { media } from "./media";
 import { posts } from "./posts";
 
 export const postDrafts = defineTable("post_drafts", {
@@ -236,6 +237,7 @@ export const postDrafts = defineTable("post_drafts", {
         ...posts.config.columns,
         postId: col.text().notNull(),
     },
+    relations: { hero: rel.belongsTo(() => media) },
     rls: [
         { operations: ["select", "insert", "update"], ownerField: "createdBy", roles: ["writer"] },
         { operations: ["select", "insert", "update", "delete"], roles: ["editor"] },
@@ -262,7 +264,8 @@ export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
             onClick: async ({ id, row, context }) => {
                 if (id === undefined || !row || !context) return;
                 // Copy everything except the draft's own bookkeeping onto the live post.
-                const { id: _draftId, postId, status: _status, createdBy: _createdBy, __order: _order, ...changes } = row;
+                const { id: _draftId, postId, status: _status, createdBy: _createdBy, __order: _order, ...rest } = row;
+                const { hero: _hero, release: _release, releaseId: _releaseId, ...changes } = rest;
                 await context.data.table("posts").update(String(postId), changes);
                 await context.data.table("post_drafts").delete(id);
                 context.snackbarController?.open({ type: "success", message: "The live post is updated." });
@@ -284,7 +287,8 @@ export const draftChanges: TableRowAction = {
     isEnabled: ({ row }) => row?.status === "published",
     onClick: async ({ id, row, context }) => {
         if (id === undefined || !row || !context) return;
-        const { id: _postId, __order: _order, ...fields } = row;
+        // `hero` is the loaded image; `heroId` is the column that is copied.
+        const { id: _postId, __order: _order, hero: _hero, ...fields } = row;
         await context.data.table("post_drafts").create({ ...fields, postId: String(id) });
         context.snackbarController?.open({ type: "success", message: "Draft created in Post drafts." });
     }
@@ -314,12 +318,10 @@ export const releases = defineTable("releases", {
 });
 ```
 
-Dans `backend/schema/post_drafts.ts`, donnez la relation aux brouillons (`rel` vient du même import de `@corabase/server/schema`) :
+Dans `backend/schema/post_drafts.ts`, ajoutez le lot aux relations :
 
 ```ts
-relations: {
-    release: rel.belongsTo(() => releases),
-},
+relations: { hero: rel.belongsTo(() => media), release: rel.belongsTo(() => releases) },
 ```
 
 Le formulaire du brouillon propose maintenant un sélecteur de lot, et les lignes portent le lot sous `releaseId`. Un éditeur remplit un lot en le choisissant sur chaque brouillon, puis fixe son `publishAt` et passe son statut à `scheduled`. Un second cron applique chaque lot arrivé à échéance :

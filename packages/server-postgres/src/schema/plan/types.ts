@@ -424,6 +424,12 @@ export interface PlanOptions {
      * the right default for a planner given no configuration at all.
      */
     databaseExtensions?: readonly string[];
+    /**
+     * Columns, as `schema.table.column`, whose policies compare them with the
+     * caller's id or a claim as text whatever type the table declares: the
+     * database holds them as another type, and `text = uuid` is no operator.
+     */
+    comparedAsText?: ReadonlySet<string>;
 }
 
 /** A table's SQL view, as `views.sql` creates it (`defineView`). */

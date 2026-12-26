@@ -1,5 +1,7 @@
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
+import { deepEqual } from "fast-equals";
+import { joinDataPath } from "@corabase/common";
 import { User } from "@corabase/types";
 import { CorabaseContext, AdminCollection, AdminRow } from "@corabase/cms-types";
 import { useData } from "./useData";
@@ -86,7 +88,7 @@ function writeCache(key: string, entity: AdminRow<any> | undefined): void {
  */
 export function populateFetchCache<M extends Record<string, any>>(path: string, entities: AdminRow<M>[]): void {
     for (const entity of entities) {
-        writeCache(`${path}/${entity.id}`, entity);
+        writeCache(`${path}/${joinDataPath([entity.id])}`, entity);
     }
 }
 
@@ -176,7 +178,7 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
     // Seed initial state from the cache to avoid skeleton flashes.
     // Even when useCache is false, we show cached data instantly while
     // the background fetch/listener brings in fresh data.
-    const cacheKey = entityId ? `${path}/${entityId}` : undefined;
+    const cacheKey = entityId ? `${path}/${joinDataPath([entityId])}` : undefined;
     // Read once per mount, not per render: a read also marks the entry used.
     const [cachedEntity] = useState<AdminRow<M> | undefined>(() => cacheKey ? readCache<M>(cacheKey) : undefined);
 
@@ -197,9 +199,12 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
         setDataLoadingError(undefined);
     }
 
+    // The record a read or a frame has arrived for already.
+    const deliveredKey = useRef<string | undefined>(undefined);
+
     useEffect(() => {
 
-        const key = `${path}/${entityId}`;
+        const key = `${path}/${joinDataPath([String(entityId)])}`;
         const cached = readCache<M>(key);
 
         // Only show loading state if we have no cached entity to display
@@ -213,7 +218,15 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
         let shown: AdminRow<M> | undefined = cached;
 
         const onEntityUpdate = async (delivered?: AdminRow<M> | null) => {
-            const updatedEntity = delivered && collection ? keepUndeliveredRelations(shown, delivered, collection) : delivered;
+            const current = delivered && collection ? keepUndeliveredRelations(shown, delivered, collection) : delivered;
+            // The record as it is on screen already, in another object: the
+            // first frame of one opened from a list. The form keeps the one it
+            // has, and draws nothing. Only the first: a form that has saved
+            // since shows other values than `shown`, and a later frame that
+            // holds these again says that they were put back.
+            const first = deliveredKey.current !== key;
+            deliveredKey.current = key;
+            const updatedEntity = first && shown && deepEqual(shown, current) ? shown : current;
             shown = updatedEntity ?? undefined;
             showingEntity = Boolean(updatedEntity);
             writeCache(key, updatedEntity ?? undefined);

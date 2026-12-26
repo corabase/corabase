@@ -28,6 +28,7 @@ import type {
     UserCreationPrepareResult
 } from "@corabase/types";
 import type { FieldViewer } from "@corabase/common";
+import { threadPoolWidth } from "../../utils/thread-pool";
 import { completeUserCreation } from "../../auth/admin-user-ops";
 import { ApiError } from "../errors";
 import { assertKnownWriteFields, assertWriteValuesValid, type RelatedTableLookup } from "./write-validation";
@@ -60,7 +61,7 @@ export function createsUsers(
  * row is already there, and on the auth table the two follow different
  * rules: a create sets the password and sends the invitation
  * ({@link createUserThroughAuthTable}), an update may not demote the last
- * administrator and normalizes the email ({@link prepareAuthTableUpdates}).
+ * administrator and normalizes the email ({@link updatingAuthTableUsers}).
  * Neither can be applied before the branch is known, so an upsert took
  * neither — `{ id: <the last admin>, roles: ["viewer"] }` demoted them.
  *
@@ -165,12 +166,6 @@ function withRowIndex(error: unknown, rowIndex: number): unknown {
     return named;
 }
 
-/** libuv's thread pool size: how many hashes can actually run at once. */
-function threadPoolWidth(): number {
-    const configured = Number(process.env.UV_THREADPOOL_SIZE);
-    return Number.isInteger(configured) && configured > 0 ? configured : 4;
-}
-
 /** `items` through `fn`, at most `limit` at a time, answered in the order given. */
 async function mapInOrder<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
     const results = new Array<R>(items.length);
@@ -246,21 +241,26 @@ export async function createUserThroughAuthTable(
 }
 
 /**
- * Updates to rows of the auth table, checked and put in stored form by
- * the adapter's `prepareUserUpdates`: judged together, so a bulk demotion of
- * every administrator is refused although each row alone would pass.
+ * Update rows of the auth table as user administration: the values checked and
+ * put in stored form by the adapter's `prepareUserUpdates` — judged together,
+ * so a bulk demotion of every administrator is refused although each row alone
+ * would pass — then written, then `finalizeUserUpdates`.
  *
- * @returns Each update's values, as they should be written, in order.
+ * `write` is handed each update's values, as they should be written, in order.
  */
-export async function prepareAuthTableUpdates(
+export async function updatingAuthTableUsers<T>(
     adapter: AuthAdapter | undefined,
-    table: TableDescriptor,
-    updates: { uid: string; values: Record<string, unknown> }[]
-): Promise<Record<string, unknown>[]> {
-    if (updates.length === 0 || !adapter?.prepareUserUpdates || !isAuthTable(table)) {
-        return updates.map(update => update.values);
+    table: TableDescriptor | undefined,
+    updates: { uid: string; values: Record<string, unknown> }[],
+    write: (values: Record<string, unknown>[]) => Promise<T>
+): Promise<T> {
+    if (updates.length === 0 || !adapter?.prepareUserUpdates || !table || !isAuthTable(table)) {
+        return write(updates.map(update => update.values));
     }
-    return adapter.prepareUserUpdates(updates);
+    const prepared = await adapter.prepareUserUpdates(updates);
+    const result = await write(prepared);
+    await adapter.finalizeUserUpdates?.(updates.map(({ uid }, index) => ({ uid, values: prepared[index] })));
+    return result;
 }
 
 /**

@@ -1,5 +1,5 @@
 ---
-sourceHash: 7b8d135a2052885d
+sourceHash: 13cad5ccb54807d6
 title: Scrittura dei dati
 sidebar_label: Scrittura dei dati
 description: create, upsert, update e delete con l'SDK — operazioni sui campi, scritture condizionali, chiavi di idempotenza, scritture batch e scrittura tra tabelle in un'unica transazione.
@@ -50,7 +50,7 @@ Il server decide quale operazione eseguire all'interno di una singola transazion
 
 Quando la riga è presente, l'upsert è un aggiornamento della stessa. I campi inviati vengono
 scritti e quelli tralasciati mantengono i valori memorizzati — non vengono reimpostati
-al loro `defaultValue`. `beforeSave` e `afterSave` ricevono `status: "existing"`
+al loro valore predefinito. `beforeSave` e `afterSave` ricevono `status: "existing"`
 con i valori precedenti e la cronologia registra un aggiornamento. Una chiave che identifica una riga
 al di fuori dell'ambito `beforeQuery` del chiamante genera un errore 404.
 
@@ -63,7 +63,7 @@ sulla colonna, o le colonne di un [indice](/docs/backend/indexes/) `unique: true
 e qualsiasi altra cosa restituirà un errore 400 che elenca le destinazioni valide esistenti,
 anziché un errore sollevato dall'interno di una transazione.
 
-Il timestamp `on_create` e il creatore `user_on_create` di una riga già
+L'ora di `.onCreateNow()` e l'id di `.onCreateUser()` di una riga già
 esistente non vengono toccati: un conflitto significa che la sua creazione è un fatto avvenuto nel passato.
 
 #### Mantenere la riga memorizzata: `where` e `ignoreDuplicates`
@@ -121,12 +121,12 @@ await client.data.posts.update(postId, {
 });
 ```
 
-| Operatore | Tipo di proprietà | Significato |
+| Operatore | Tipo di colonna | Significato |
 |-----------|-------------------|-------------|
-| `$inc` | `number` | aggiunge (negativo per sottrarre) |
-| `$push` | `array` | accoda un valore, o ciascun elemento di un array di valori |
-| `$pull` | `array` | rimuove ogni occorrenza di un valore |
-| `$merge` | `map` | esegue un merge superficiale (shallow-merge) di un oggetto |
+| `$inc` | numero | aggiunge (negativo per sottrarre) |
+| `$push` | array | accoda un valore, o ciascun elemento di un array di valori |
+| `$pull` | array | rimuove ogni occorrenza di un valore |
+| `$merge` | oggetto JSON | esegue un merge superficiale (shallow-merge) di un oggetto |
 
 Il motivo per utilizzarle è la lettura che non è più necessario effettuare, e la race condition che
 tale lettura aprirebbe. `views = current + 1` implica prima il recupero di `current`, e due
@@ -136,15 +136,15 @@ blocco (row lock) della riga.
 
 Esattamente un operatore per campo, e solo in un aggiornamento: su una riga che non
 esiste ancora non c'è nulla su cui operare, quindi un'operazione in un `create`,
-`createMany` o `upsert` genera un errore 400. Un operatore applicato al tipo di proprietà sbagliato, o un
+`createMany` o `upsert` genera un errore 400. Un operatore applicato al tipo di colonna sbagliato, o un
 `$operator` scritto male, restituisce un errore 400 che specifica il campo — mai un documento JSON
 scritto nella colonna.
 
-Un'operazione rispetta la `validation` della proprietà esattamente come un valore normale, e ciò
+Un'operazione rispetta le regole `.validate()` della colonna esattamente come un valore normale, e ciò
 include il valore che produce. `{ stock: { $inc: -1 } }` su un campo `stock` con
-`validation: { min: 0 }` ha successo finché lo stock è almeno 1 e viene rifiutata a 0 con lo stesso
+`.validate({ min: 0 })` ha successo finché lo stock è almeno 1 e viene rifiutata a 0 con lo stesso
 errore 400 (`VALIDATION_CONSTRAINT`) restituito da `{ stock: -1 }`. Lo stesso vale per `max`,
-`moreThan`, `lessThan`, `positive` e `negative`, e per gli elementi `min` e `max` di un array dopo
+`moreThan`, `lessThan`, `positive` e `negative`, e per `minItems` e `maxItems` di un array dopo
 un `$push` o `$pull`. La verifica fa parte dell'istruzione di aggiornamento, quindi due decrementi concorrenti
 di uno stock pari a 1 non possono riuscire entrambi, e un aggiornamento rifiutato non scrive nulla.
 
@@ -320,6 +320,8 @@ const [saved] = await client.data.saves.updateWhere(
     { body, rev: { $inc: 1 } }
 );
 ```
+
+Le righe che il chiamante non può scrivere vengono saltate e non contate, su ogni tabella. Un hook che rifiuta una delle righe rifiuta l'intera richiesta, e non viene scritto nulla.
 
 Un filtro senza alcuna condizione viene rifiutato con `FILTER_REQUIRED` anziché essere eseguito —
 poiché modificherebbe ogni riga — e un campo che non corrisponde a una colonna viene rifiutato come avverrebbe

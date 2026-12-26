@@ -6,6 +6,7 @@ import type { PreviewSize } from "../../types/components/PropertyPreviewProps";
 import { cls, ExternalLinkIcon, FileTextIcon, Tooltip, Typography } from "@corabase/ui";
 import { EmptyValue } from "./EmptyValue";
 import { getThumbnailMeasure, sanitizeUrl } from "../util";
+import { useTranslation } from "@corabase/app";
 
 export { sanitizeUrl };
 
@@ -31,6 +32,7 @@ export function UrlComponentPreview({
     interactive?: boolean,
     fill?: boolean
 }): React.ReactElement {
+    const { t } = useTranslation();
 
     if (!previewType) {
         if (!url || !url.trim()) return <EmptyValue/>;
@@ -57,8 +59,7 @@ export function UrlComponentPreview({
         return <audio controls
             className={"max-w-100%"}
             src={url}>
-            Your browser does not support the
-            <code>audio</code> element.
+            {t("browser_cannot_play_audio")}
         </audio>;
     } else if (previewType === "video") {
         return <VideoPreview size={size} src={url} interactive={interactive}/>;

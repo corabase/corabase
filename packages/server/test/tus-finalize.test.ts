@@ -3,6 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { Hono } from "hono";
+import { uploadResumable } from "@corabase/common";
 import { errorHandler } from "../src/api/errors";
 import type { HonoEnv } from "../src/api/types";
 import { TusHandler } from "../src/storage/tus-handler";
@@ -178,5 +179,114 @@ describe("a TUS upload that cannot be stored", () => {
         // Still 502 — the store is still refusing — but *reachable*, which is
         // what "not completed" buys. It is not a 400 about a finished upload.
         expect(retry.status).toBe(502);
+    });
+
+    describe("asked for its offset once every byte is in", () => {
+        /** The routes over a store that refuses its first `failures` writes. */
+        function server(failures: number, putDelayMs = 0) {
+            const stored: string[] = [];
+            const handler = new TusHandler(scratch, fakeStorageController({
+                putObject: async ({ key, file }) => {
+                    if (putDelayMs) await new Promise(resolve => setTimeout(resolve, putDelayMs));
+                    if (failures-- > 0) throw new Error("bucket is full");
+                    stored.push(`${key}=${await file.text()}`);
+                    return storedAt(key);
+                }
+            }));
+            const app = new Hono<HonoEnv>();
+            app.onError(errorHandler);
+            app.post("/tus", (c) => handler.create(c));
+            app.get("/tus/:id", (c) => handler.head(c, c.req.param("id")));
+            app.patch("/tus/:id", (c) => handler.patch(c, c.req.param("id")));
+            app.delete("/tus/:id", (c) => handler.delete(c, c.req.param("id")));
+            const create = async () => (await app.request("/tus", {
+                method: "POST",
+                headers: { "Upload-Length": "5", "Upload-Metadata": `key ${Buffer.from("note.txt").toString("base64")}` }
+            })).headers.get("Location")!;
+            const patch = (location: string, offset: number, body: string) => app.request(location, {
+                method: "PATCH",
+                headers: { "Upload-Offset": String(offset), "Content-Type": "application/offset+octet-stream" },
+                body
+            });
+            const head = (location: string) => app.request(location, { method: "HEAD" });
+            /** The SDK's own resumable upload, against these routes. */
+            const sdk = () => uploadResumable({
+                file: new Blob(["hello"]),
+                metadata: { key: "note.txt" },
+                retryDelaysMs: [0, 0, 0],
+                send: async (method, path, headers, body) => {
+                    const res = await app.request(`/tus${path}`, { method, headers, body });
+                    const answer: { error?: { message: string } } = res.ok || method === "HEAD" ? {} : await res.json();
+                    return {
+                        status: res.status,
+                        header: (name) => res.headers.get(name),
+                        ...(res.ok ? {} : { error: new Error(answer.error?.message ?? `status ${res.status}`) })
+                    };
+                }
+            });
+            return { stored, create, patch, head, sdk };
+        }
+
+        // tus-js-client asks after a failed PATCH, and reads an offset equal to
+        // the length as "the server has the file".
+        it("stores the file before it says the upload is complete", async () => {
+            const { stored, create, patch, head } = server(1);
+            const location = await create();
+            expect((await patch(location, 0, "hello")).status).toBe(502);
+
+            const answer = await head(location);
+
+            expect(answer.status).toBe(200);
+            expect(answer.headers.get("Upload-Offset")).toBe("5");
+            expect(stored).toEqual(["note.txt=hello"]);
+            expect(JSON.parse(decodeURIComponent(answer.headers.get("Corabase-Upload-Result")!))).toMatchObject({ key: "note.txt" });
+            expect(tempFiles()).toEqual([]);
+
+            // Asked again, and sent the empty chunk that used to be the only
+            // retry: the same answer, and nothing stored twice.
+            expect((await head(location)).headers.get("Upload-Offset")).toBe("5");
+            const late = await patch(location, 5, "");
+            expect(late.status).toBe(204);
+            expect(late.headers.get("Corabase-Upload-Result")).toBe(answer.headers.get("Corabase-Upload-Result"));
+            expect(stored).toHaveLength(1);
+        });
+
+        it("answers the store's refusal while it still refuses, never the full offset", async () => {
+            const { stored, create, patch, head } = server(3);
+            const location = await create();
+            await patch(location, 0, "hello");
+
+            for (let i = 0; i < 2; i++) {
+                const answer = await head(location);
+                expect(answer.status).toBe(502);
+                expect(answer.headers.get("Upload-Offset")).toBeNull();
+            }
+            expect(stored).toEqual([]);
+            expect((await head(location)).status).toBe(200);
+            expect(stored).toHaveLength(1);
+        });
+
+        it("is locked while the last chunk is being stored", async () => {
+            const { stored, create, patch, head } = server(0, 1_000);
+            const location = await create();
+            const last = patch(location, 0, "hello");
+            await new Promise(resolve => setTimeout(resolve, 100));
+
+            expect((await head(location)).status).toBe(423);
+            expect((await last).status).toBe(204);
+            expect(stored).toHaveLength(1);
+        });
+
+        it("lets the SDK recover from a store that refused once, without sending the file again", async () => {
+            const { stored, sdk } = server(1);
+            expect(await sdk()).toEqual({ stored: { key: "note.txt", bucket: "default", storageUrl: "fake://default/note.txt" } });
+            expect(stored).toHaveLength(1);
+        });
+
+        it("tells the SDK why the store refused, once its retries are spent", async () => {
+            const { stored, sdk } = server(Infinity);
+            await expect(sdk()).rejects.toThrow("bucket is full");
+            expect(stored).toEqual([]);
+        });
     });
 });

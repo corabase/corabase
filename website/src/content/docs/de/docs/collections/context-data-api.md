@@ -1,5 +1,5 @@
 ---
-sourceHash: 01f61888e06fe309
+sourceHash: 535254db455717e0
 title: Die context.data-API
 sidebar_label: context.data-API
 description: Lesen und schreiben Sie andere Tabellen aus einem Tabellen-Hook heraus mit context.data – seine Methoden, die Berechtigungen, mit denen er ausgeführt wird, Transaktionssemantiken und die Verbindung, die ein Hook hält.
@@ -135,9 +135,11 @@ Der auslösende Schreibvorgang und alles, was seine Hooks geschrieben haben, wer
 - Ein Hook hält die Transaktion während seiner Ausführung offen; ein langsamer Hook bedeutet also eine gehaltene Sperre und eine gebundene gepoolte Verbindung – `beforeSave` und `beforeDelete` ebenso wie die `after`-Hooks. Siehe [Ein Hook hält eine Verbindung](#ein-hook-hält-eine-verbindung).
 - Ein `context.data`-Schreibvorgang führt auch die Hooks der Zieltabelle aus; ein `afterSave`, das seine eigene Zeile aktualisiert, führt sich also selbst erneut aus. Schreibvorgänge, die tiefer als 16 Ebenen verschachtelt sind, werden mit **500 `CALLBACK_RECURSION`** unter Nennung des Hooks und der Tabelle abgewiesen, und der gesamte Schreibvorgang wird zurückgerollt. Machen Sie solche Schreibvorgänge von Bedingungen abhängig, wie im folgenden Beispiel gezeigt.
 
-Lassen Sie einen Fehler werfen (throw), wenn der auslösende Schreibvorgang ihn nicht überstehen soll. Fangen Sie ihn ab (catch), wenn er es soll, aber nur um einen `context.data`-**Schreibvorgang** herum: Ein Erstellen, Aktualisieren oder Löschen, das die Datenbank verweigert (eine Unique- oder Foreign-Key-Verletzung, ein Trigger), wird isoliert rückgängig gemacht, und der Rest wird committet.
+Lassen Sie einen Fehler werfen (throw), wenn der auslösende Schreibvorgang ihn nicht überstehen soll. Fangen Sie ihn ab (catch), wenn er es soll, aber nur um einen `context.data`-**Schreibvorgang** herum: Ein Erstellen, Aktualisieren oder Löschen, das verweigert wird, von der Datenbank (eine Unique- oder Foreign-Key-Verletzung, ein Trigger) oder von einem Hook der eigenen Tabelle, wird isoliert rückgängig gemacht: seine Zeile, sein Verlauf, seine Jobs, seine Webhooks und seine Realtime-Ereignisse. Der Rest wird committet.
 
-Jede andere Anweisung, die in der Transaktion des Schreibvorgangs fehlschlägt – ein Nachschlagen (Lookup), das Lesen, das ein Update oder Delete durchführt, um seine Zeile zu finden (eine ID, die die Schlüsselspalte nicht aufnehmen kann), das Einreihen eines Jobs, das die Datenbank verweigert hat –, bricht diese Transaktion in Postgres ab, und das Abfangen des Fehlers in JavaScript macht dies nicht rückgängig. Der Schreibvorgang wird mit **500 `TRANSACTION_ABORTED`** abgewiesen und nichts wird gespeichert, anstatt einen Erfolg für einen Schreibvorgang zu melden, der zurückgerollt wurde. Lassen Sie einen solchen Fehler werfen oder prüfen Sie die Bedingung vor dem Ausführen der Anweisung.
+Schreibvorgänge, die ein Hook zusammen startet, etwa mit `Promise.all`, laufen nacheinander, und einer, der fehlschlägt, macht die anderen nicht rückgängig. Lassen Sie keinen davon auf einen anderen warten: Keiner könnte enden, und nach einer Minute wird der zweite mit **500 `WRITES_WAIT_FOR_EACH_OTHER`** abgelehnt.
+
+Jede andere Anweisung, die in der Transaktion des Schreibvorgangs fehlschlägt – ein Nachschlagen (Lookup), das Einreihen eines Jobs, das die Datenbank verweigert hat –, bricht diese Transaktion in Postgres ab, und das Abfangen des Fehlers in JavaScript macht dies nicht rückgängig. Der Schreibvorgang wird mit **500 `TRANSACTION_ABORTED`** abgewiesen und nichts wird gespeichert, anstatt einen Erfolg für einen Schreibvorgang zu melden, der zurückgerollt wurde. Konnte die Datenbank die Anweisung gar nicht annehmen (Festplatte voll, Deadlock, Zeitüberschreitung), antwortet der Schreibvorgang stattdessen mit diesem 503. Lassen Sie einen solchen Fehler werfen oder prüfen Sie die Bedingung vor dem Ausführen der Anweisung.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

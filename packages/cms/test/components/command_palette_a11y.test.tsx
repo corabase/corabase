@@ -3,7 +3,7 @@
  */
 import React from "react";
 import { beforeAll, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 /**
  * The command palette speaks the app's language and is a combobox.
@@ -90,6 +90,19 @@ describe("the command palette", () => {
         expect(input.getAttribute("aria-activedescendant")).toBe(options[1].id);
         expect(options[1].getAttribute("aria-selected")).toBe("true");
         expect(options[0].getAttribute("aria-selected")).toBe("false");
+    });
+
+    it("leaves the keys of an input method to it", async () => {
+        const input = openPalette();
+        const reached = input.getAttribute("aria-activedescendant");
+        fireEvent.keyDown(input, { key: "ArrowDown", isComposing: true });
+        expect(input.getAttribute("aria-activedescendant")).toBe(reached);
+        // Enter picks the characters; it used to open the first result.
+        fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+        fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+        expect(screen.queryByRole("listbox")).not.toBeNull();
+        fireEvent.keyDown(input, { key: "Enter" });
+        await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     });
 
     it("groups its options under labelled groups", () => {

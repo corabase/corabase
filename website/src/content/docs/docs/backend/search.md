@@ -330,9 +330,25 @@ The generated column is added by the boot-time schema ensure, like any other
 column. Its index is built after the server is serving, in the background, with
 `CREATE INDEX CONCURRENTLY` so writes are not blocked (see
 [Indexes](/docs/backend/indexes#when-they-are-created)). Until the index is
-built, a search works but reads the whole table. Adding a *stored* generated
-column does rewrite the table, so on a large one, plan it like any other
-rewrite.
+built, a search works but reads the whole table.
+
+<span class="since-badge" data-since="0.44">Since 0.44</span> Adding a *stored* generated column rewrites the table, and nobody can read or
+write it meanwhile. The boot's connection allows one statement 30 s, so the boot
+first times the values of 1,000 rows, without a lock:
+
+- **The table fits.** The boot adds the column. It warns before it does so on a
+  table of about 100,000 rows or more.
+- **The table does not fit.** The server starts without the column and says so.
+  Everything else serves. A search of that table answers `503`
+  `SERVICE_UNAVAILABLE` and names the command to run.
+- **Only the `fuzzy` column is missing.** Search works without it until it is
+  added.
+- **Under `CORABASE_PROVISION_ONLY`** the run fails instead, before it takes the
+  lock.
+
+`cora db push` has no such limit: run it at a time when the table may be locked,
+then restart the server. Before 0.44 a start that ran out of time failed, on every attempt. `cora db push --dry-run` lists the search columns and
+search indexes a push would add, and warns when their table is large.
 
 ## Related
 

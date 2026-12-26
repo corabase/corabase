@@ -26,8 +26,9 @@ pnpm add @corabase/client
 
 `cora dev` derives a free port from the project's path rather than using a
 fixed one, so **read `baseUrl` from the URL it printed** — there is no port
-every project shares. In a Vite frontend that is the `VITE_API_URL` the scaffold
-writes into `.env`; in a script, an environment variable of your own.
+every project shares. In a Vite frontend that `cora dev` starts, it is
+`VITE_API_URL`, which `cora dev` sets (leave it empty in `.env`); in a script, an
+environment variable of your own.
 
 ```typescript
 import { createCorabaseClient } from "@corabase/client";
@@ -119,7 +120,13 @@ A column key *you* wrote is your key, whatever its shape — nothing renames a n
 
 ## Quick Example
 
+The API answers 401 to a caller who is not signed in, unless the server runs with
+`AUTH_REQUIRE=false`. Sign in first. A script on a server of your own passes the
+service key as `token` instead, which must never reach a browser.
+
 ```typescript
+await client.auth.signInWithEmail(email, password);
+
 // Create
 const product = await client.data.products.create({
     name: "Camera",

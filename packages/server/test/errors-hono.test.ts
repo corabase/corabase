@@ -194,7 +194,7 @@ describe("Error Handler (Hono)", () => {
         function createDbApp(err: Error) {
             const app = new Hono<HonoEnv>();
             app.onError(errorHandler);
-            app.get("/boom", () => { throw err; });
+            app.all("/boom", () => { throw err; });
             return app;
         }
 
@@ -296,6 +296,40 @@ describe("Error Handler (Hono)", () => {
             expect(body.error.details?.dbCode).toBe("25006");
             // The 4xx arm must not echo the driver's own "Failed query: …" text.
             expect(body.error.message).not.toContain("Failed query");
+        });
+
+        it("blames the database, not a callback, when it refuses a request that writes (25006)", async () => {
+            const app = createDbApp(nestedDbError({ code: "25006", message: "cannot execute INSERT in a read-only transaction" }));
+            const res = await app.request("/boom", { method: "POST" });
+            expect(res.status).toBe(503);
+            expect(res.headers.get("Retry-After")).toBe("5");
+            const body: ErrorBody = await res.json();
+            expect(body.error.code).toBe("DATABASE_READ_ONLY");
+            expect(body.error.message).toMatch(/^The database accepts no writes/);
+        });
+
+        // Postgres undid the whole transaction so that another could go on.
+        it.each([
+            ["40P01", "deadlock detected", "DATABASE_DEADLOCK"],
+            ["40001", "could not serialize access due to concurrent update", "DATABASE_SERIALIZATION_FAILURE"]
+        ])("asks for a transaction the database undid for another's sake to be sent again (%s)", async (sqlState, message, code) => {
+            const app = createDbApp(nestedDbError({ code: sqlState, message, detail: "Process 1 waits for ShareLock" }));
+            const res = await app.request("/boom", { method: "POST" });
+            expect(res.status).toBe(503);
+            expect(res.headers.get("Retry-After")).toBe("1");
+            const body: ErrorBody = await res.json();
+            expect(body.error.code).toBe(code);
+            expect(body.error.message).not.toMatch(/Failed query|ShareLock/);
+        });
+
+        it("goes by what the driver noted of the transaction before the method (25006)", async () => {
+            const noted = (access: string) => {
+                const refused = Object.assign(new Error("cannot execute INSERT in a read-only transaction"), { code: "25006" });
+                Reflect.defineProperty(refused, Symbol.for("corabase.db.transactionAccess"), { value: access });
+                return createDbApp(new Error("Failed query: insert", { cause: refused }));
+            };
+            expect((await noted("read only").request("/boom", { method: "POST" })).status).toBe(409);
+            expect((await noted("read write").request("/boom")).status).toBe(503);
         });
 
         it("does not treat non-SQLSTATE codes as database errors", async () => {

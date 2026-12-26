@@ -17,6 +17,9 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { AccessModel } from "@corabase/types";
 import { ApiError, errorHandler } from "../../api/errors";
 import { createRequireAuth } from "../middleware";
+import type { AccessTokenPayload } from "../jwt";
+import type { AccountProof } from "../reauthentication";
+import { assertNotEndedMeanwhile } from "../token-revocation";
 import { accessOf, requireScopeByMethod } from "../access";
 import { getScopes } from "../../functions/context";
 import type { HonoEnv } from "../../api/types";
@@ -121,6 +124,18 @@ async function readBody(c: Parameters<MiddlewareHandler<HonoEnv>>[0]): Promise<R
 }
 
 /**
+ * A new key takes these fields and no other: a misspelt `expires_at` that was
+ * dropped made a key that never expires. An update takes a key read back
+ * whole, so there the others are still let through.
+ */
+function refuseUnknownFields(body: Record<string, unknown>, known: readonly string[]): void {
+    const unknown = Object.keys(body).filter(field => !known.includes(field));
+    if (unknown.length === 0) return;
+    const named = (fields: readonly string[]) => fields.map(field => `\`${field}\``).join(", ");
+    throw ApiError.badRequest(`A new key has no field ${named(unknown)}. It takes ${named(known)}.`, "INVALID_INPUT");
+}
+
+/**
  * The project's service keys: `GET` needs `keys:read`, everything else
  * `keys:write`.
  */
@@ -153,6 +168,7 @@ export function createApiKeyRoutes(options: ApiKeyRouteOptions): Hono<HonoEnv> {
 
     router.post("/", async (c) => {
         const body = await readBody(c);
+        refuseUnknownFields(body, ["name", "scopes", "roles", "rate_limit", "expires_at"]);
         const name = readName(body.name);
         const scopes = readScopesField(body.scopes);
         const roles = body.roles === undefined ? [] : readRolesField(body.roles);
@@ -239,6 +255,14 @@ export interface PersonalKeyRouteOptions {
     accessModel?: () => AccessModel;
     /** See {@link ApiKeyRouteOptions.require}. */
     require?: MiddlewareHandler<HonoEnv>;
+    /**
+     * Ask who is creating a key: the second factor where the account has one,
+     * and a recent sign-in or the current password. A key works on after the
+     * session that made it is ended. Left out, a session is enough: for an
+     * auth adapter that keeps its accounts elsewhere, where there is no
+     * password or sign-in here to judge.
+     */
+    proof?: AccountProof;
 }
 
 /**
@@ -292,7 +316,14 @@ export function createPersonalKeyRoutes(options: PersonalKeyRouteOptions): Hono<
         return c.json({ keys });
     });
 
-    router.post("/", async (c) => {
+    const requireProof: MiddlewareHandler<HonoEnv> = options.proof?.require({
+        action: "create an API key",
+        recentSignInIsEnough: true,
+        // `cora login` signs a terminal in this way, and creates keys there.
+        deviceSignInCounts: true
+    }) ?? ((_c, next) => next());
+
+    router.post("/", requireProof, async (c) => {
         const body = await readBody(c);
         if (body.roles !== undefined) {
             throw ApiError.badRequest(
@@ -306,6 +337,8 @@ export function createPersonalKeyRoutes(options: PersonalKeyRouteOptions): Hono<
                 "INVALID_INPUT"
             );
         }
+        // `password` is the proof's, read before this.
+        refuseUnknownFields(body, ["name", "scopes", "expires_at", "password"]);
         const name = readName(body.name);
         const scopes = readScopesField(body.scopes);
         const expires_at = readExpiresAt(body.expires_at, true) ?? null;
@@ -322,6 +355,10 @@ export function createPersonalKeyRoutes(options: PersonalKeyRouteOptions): Hono<
             rate_limit: null,
             expires_at
         }, me.uid);
+        const session = c.get("user") as AccessTokenPayload | undefined;
+        if (revocationRepo && session) {
+            await assertNotEndedMeanwhile(revocationRepo, session, () => store.revokeApiKey(key.id, me.uid));
+        }
 
         return c.json({ key }, 201);
     });

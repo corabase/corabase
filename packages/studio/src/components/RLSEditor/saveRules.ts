@@ -13,7 +13,9 @@ import type { PolicyRule } from "./policyRules";
  * table declares, compared with the rules it should declare, by
  * {@link rulePatches} — one `replaceRule` for an edited rule, one `addRule`
  * for an imported one. A policy's name is a hash of its rule as written, so a
- * rule the edit did not touch is never rewritten. A posture is `setRls`:
+ * rule the edit did not touch is never rewritten; each operation carries the
+ * rule it was made against, so the server refuses it when the rules changed
+ * since they were loaded ({@link isStaleEdit}). A posture is `setRls`:
  * removing the last rule is `"admin-only"`, never an empty list.
  *
  * A table whose rules are inherited from `defaultRls` keeps `"inherit"`
@@ -121,4 +123,16 @@ export async function rlsEdit(
  */
 export function isCancellation(err: unknown): boolean {
     return err instanceof Error && err.name === "SchemaChangeCancelled";
+}
+
+/**
+ * Did the server refuse the edit because the rules, or their file, are not the
+ * ones it was made against any more? What is on screen has to be loaded again
+ * before the edit means anything.
+ *
+ * By its code, for the reason {@link isCancellation} goes by a name: the error
+ * comes from `@corabase/cms` when a collection editor is mounted.
+ */
+export function isStaleEdit(err: unknown): boolean {
+    return err instanceof Error && "code" in err && err.code === "SCHEMA_EDIT_STALE_FILE";
 }

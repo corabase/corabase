@@ -1,0 +1,16 @@
+---
+/**
+ * The foot of the docs menu on a phone: Starlight's, without its theme picker.
+ * The docs are dark only (Head.astro sets the theme on every load), so picking
+ * "Light" there gave a page styled for neither, until the next one put it back.
+ */
+import LanguageSelect from "virtual:starlight/components/LanguageSelect";
+import SocialIcons from "virtual:starlight/components/SocialIcons";
+---
+
+<div class="flex flex-wrap items-center justify-between gap-x-6 border-t border-white/10 py-2">
+    <div class="flex items-center gap-4 py-2">
+        <SocialIcons/>
+    </div>
+    <LanguageSelect/>
+</div>

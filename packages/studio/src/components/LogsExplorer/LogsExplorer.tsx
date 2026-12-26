@@ -225,6 +225,7 @@ export function LogsExplorer() {
                 defaultBorderMixin
             )}>
                 <Select
+                    aria-label={t("studio_logs_level")}
                     value={level}
                     onValueChange={setLevel}
                     size="small"
@@ -234,6 +235,7 @@ export function LogsExplorer() {
                     {LEVEL_FLOORS.map(floor => <SelectItem key={floor.value} value={floor.value}>{t(floor.label)}</SelectItem>)}
                 </Select>
                 <Select
+                    aria-label={t("studio_logs_source")}
                     value={source}
                     onValueChange={setSource}
                     size="small"
@@ -265,7 +267,7 @@ export function LogsExplorer() {
                     active={hideNoise}
                     onClick={() => setHideNoise((prev) => !prev)}
                 >
-                    <span>Hide noise</span>
+                    <span>{t("studio_logs_hide_noise")}</span>
                     {hiddenNoiseCount > 0 && (
                         <span className="ml-1 font-mono tabular-nums text-[11px] opacity-75">
                             -{hiddenNoiseCount}
@@ -348,10 +350,10 @@ export function LogsExplorer() {
                             deniedHint={t("studio_logs_denied_hint")}
                         />
                     )}
-                    {logs.length === 0 && !error && (
+                    {visibleLogs.length === 0 && (logs.length > 0 || !error) && (
                         <div className="p-8 text-center">
                             <Typography variant="body2" color="secondary">
-                                {t("studio_logs_empty")}
+                                {t(logs.length > 0 ? "studio_logs_only_noise" : "studio_logs_empty")}
                             </Typography>
                         </div>
                     )}
@@ -421,7 +423,7 @@ const LogRow = React.memo(function LogRow({ entry, expanded, onToggle }: LogRowP
                     }
                     : {})}
                 className={cls(
-                    "flex gap-3 px-4 py-[6px]",
+                    "flex flex-wrap gap-x-3 px-4 py-[6px]",
                     expandable && "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 )}
             >
@@ -444,7 +446,9 @@ const LogRow = React.memo(function LogRow({ entry, expanded, onToggle }: LogRowP
                 <Typography variant="body2" component="span" className={cls("w-[80px] shrink-0 font-mono", SOURCE_COLORS[entry.source] || "text-surface-500")}>
                     [{entry.source}]
                 </Typography>
-                <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+                {/* On a line of its own where the columns leave it less than
+                    240px: a phone broke each path over four lines. */}
+                <div className="grow basis-60 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
                     {request ? (
                         <Typography variant="body2" component="span" className="font-mono break-all whitespace-pre-wrap text-surface-900 dark:text-surface-100">
                             <Typography variant="body2" component="span" color="secondary" className="font-mono">{request.method}</Typography>

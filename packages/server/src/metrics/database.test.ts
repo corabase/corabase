@@ -68,6 +68,22 @@ describe("database metrics", () => {
         expect(text).not.toContain('corabase_db_size_bytes{source="analytics"}');
     });
 
+    it("drops a connection state to zero when no connection is in it any more", () => {
+        const registry = new MetricsRegistry();
+        applyHealthSample(registry, "a", { connections: { idle: 5, "idle in transaction": 4 } });
+        applyHealthSample(registry, "b", { connections: { "idle in transaction": 2 } });
+
+        applyHealthSample(registry, "a", { connections: { idle: 9 } });
+
+        const text = registry.render();
+        expect(text).toContain('corabase_db_connections{source="a",state="idle in transaction"} 0');
+        expect(text).toContain('corabase_db_connections{source="a",state="idle"} 9');
+        // Another source's, and a sample that could not count connections, are left alone.
+        expect(text).toContain('corabase_db_connections{source="b",state="idle in transaction"} 2');
+        applyHealthSample(registry, "a", { maxConnections: 100 });
+        expect(registry.render()).toContain('corabase_db_connections{source="a",state="idle"} 9');
+    });
+
     it("samples every source with a sampleHealth on start and on each interval, and stops", async () => {
         jest.useFakeTimers();
         try {

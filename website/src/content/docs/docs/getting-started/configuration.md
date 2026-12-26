@@ -167,7 +167,7 @@ answers.
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | Confirm-first registration: no password sign-in until the address is verified. Needs email; the boot refuses it without. | `false` |
 | `CAPTCHA_PROVIDER` | Turn on captcha verification on the auth routes: `turnstile` or `hcaptcha`. Unset means no captcha. | — |
 | `CAPTCHA_SECRET` | The provider's secret, used server-side to verify the token the browser sends. Required once `CAPTCHA_PROVIDER` is set. | — |
-| `CAPTCHA_ROUTES` | Comma-separated auth routes to protect (for example `register,login`). Unset protects the provider's default set. | — |
+| `CAPTCHA_ROUTES` | Comma-separated auth routes to protect, from `register`, `login`, `forgotPassword`, `magicLink` and `emailOtp`. Unset protects all of them but `login`. Another name stops the boot. | — |
 
 ### Storage
 
@@ -203,7 +203,6 @@ ships), `STORAGE_POLICIES`, `STORAGE_PUBLIC_READ`, or `STORAGE_ALLOW_ANY_AUTHENT
 | `STORAGE_RENDITION_CACHE` | Cache generated image renditions (resizes, format conversions) instead of producing them per request. | `false` |
 
 ### Email (Optional)
-`MAGIC_LINK_URL`.
 
 | Variable | Description |
 |----------|-------------|
@@ -226,10 +225,10 @@ ships), `STORAGE_POLICIES`, `STORAGE_PUBLIC_READ`, or `STORAGE_ALLOW_ANY_AUTHENT
 | `DB_POOL_IDLE_TIMEOUT` | Milliseconds an idle connection is kept | `30000` |
 | `DB_POOL_CONNECT_TIMEOUT` | Milliseconds to wait for a connection | `10000` |
 | `DATABASE_DIRECT_URL` | Direct (non-pooled) connection. [Realtime](/docs/backend/realtime) needs one: `LISTEN`/`NOTIFY` does not survive a transaction pooler such as PgBouncer, and without it change notifications are disabled with a warning rather than silently lost. The [job worker](/docs/backend/jobs) holds its wake-up `LISTEN` on it too. Fills the Postgres adapter's `directConnectionString` when that is unset. | — |
-| `DATABASE_READ_URL` | Read replica, such as a hot standby. When it names another server, signed-in reads (lists, single rows, counts, aggregates) are served there under the same row-level security; writes, sign-in, realtime, crons, jobs, the SQL console and `corabase.sql` stay on the primary. A reader who just wrote reads from the primary for `CORABASE_READ_STICKY_MS`, and everyone does while the replica is more than `CORABASE_READ_MAX_LAG_MS` behind or failing. Fills the Postgres adapter's `readConnectionString` when that is unset; up to and including 0.28 the replica's pool was opened and never read from. | — |
+| `DATABASE_READ_URL` | Read replica, such as a hot standby. When it names another server, signed-in reads (lists, single rows, counts, aggregates) are served there under the same row-level security; writes, sign-in, realtime, crons, jobs, the SQL console and `corabase.sql` stay on the primary. A reader who just wrote reads from the primary for `CORABASE_READ_STICKY_MS`, and everyone does while the replica is more than `CORABASE_READ_MAX_LAG_MS` behind or failing. Fills the Postgres adapter's `readConnectionString` when that is unset. | — |
 | `CORABASE_READ_STICKY_MS` | After a write, how long the same user's reads go to the primary, so a save followed by a list shows the save. Per server instance. | `5000` |
 | `CORABASE_READ_MAX_LAG_MS` | Replica lag past which every read goes to the primary. | `1000` |
-| `DATABASE_POOLED` | `true` when `DATABASE_URL` goes through a transaction-mode pooler such as PgBouncer. The pool then sends no `search_path` or `statement_timeout` at connect (the pooler would refuse or drop them) and sets both in each transaction; the boot gives the database role a default `search_path` of `public` for statements outside one. `DATABASE_DIRECT_URL` becomes required, and realtime, the job worker's wake-up, index builds, branching and the SQL console all use it. The replica's URL is taken to be pooled too. `DATABASE_POOLED__<KEY>` for another data source. | — |
+| `DATABASE_POOLED` | `true` when `DATABASE_URL` goes through a transaction-mode pooler such as PgBouncer. The pool then sends no `search_path` or `statement_timeout` at connect (the pooler would refuse or drop them) and sets both in each transaction; the boot gives the database role a default `search_path` of `public` for statements outside one. The date and number formats the server reads travel with each statement when the role has others; the role keeps its own. `DATABASE_DIRECT_URL` becomes required, and realtime, the job worker's wake-up, index builds, branching and the SQL console all use it. The replica's URL is taken to be pooled too. `DATABASE_POOLED__<KEY>` for another data source. | — |
 | `CORABASE_DB_POOL_MAX` | A ceiling on every pool in the process, applied whatever each one asked for. Plain digits only: a malformed value is ignored rather than silently serializing the server. | — |
 
 ### Runtime behaviour
@@ -284,7 +283,7 @@ image. A project that has ejected owns these decisions in its own code instead.
 | `CORABASE_FUNCTIONS_MAX_TIMEOUT_MS` | The longest timeout a function may declare for itself with `defineFunction(…, { timeoutMs })`, in ms; one that asks for more gets this. A positive number; anything else reads as unset. | `300000` |
 | `CORABASE_EXIT_ON_UNHANDLED_REJECTION` | `true` makes an unhandled promise rejection terminate the process instead of logging it. On under an orchestrator that will restart you; off where a restart is worse than a leak. | `false` |
 | `CORABASE_CRON_ALWAYS_ON` | Silences the boot warning on a platform the runtime detects as scale-to-zero, where a timer that fires in an idle instance fires in no instance. It changes nothing else: set it when you keep at least one instance running. | — |
-| `TRUSTED_PROXY_HOPS` | How many proxies sit in front of this server, so the rate limiter can read the real client address out of `X-Forwarded-For`. Fail-safe default `0`: with no proxy, trusting the header would let any caller forge an identity. | `0` |
+| `TRUSTED_PROXY_HOPS` | How many proxies sit in front of this server, so the rate limiter can read the real client address out of `X-Forwarded-For`. Fail-safe default `0`: with no proxy, trusting the header would let any caller forge an identity. In a server you write, `rateLimit.trustedProxyHops` is the same setting. | `0` |
 
 :::note[Boot provisioning is additive, and is not a migration tool]
 The boot pass runs unattended with nobody reading a diff, so it will never drop
@@ -399,8 +398,7 @@ Every database, bucket and topic a project declares in `backend/resources.ts` is
 bound by environment variables named after it. The base names are below; a
 non-default resource appends `__` and its key in upper case, so a bucket called
 `media` reads `S3_BUCKET__MEDIA`. `cora status`
- prints, per resource,
-the exact variable it is reading and whether it is set.
+prints, per resource, the exact variable it is reading and whether it is set.
 
 | Variable | Description | Default |
 |----------|-------------|---------|

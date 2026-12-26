@@ -47,7 +47,7 @@ Three things are worth reading off this example before anything else:
 :::note[Coming from collections?]
 Tables replace the `config/collections` files of earlier releases. The CMS
 reads its defaults from the tables; its own customizations live in the
-frontend. The upgrade guide for this release covers the move.
+frontend. [Upgrading 0.30 → 0.31](/docs/upgrading/0-30-to-0-31/) covers the move.
 :::
 
 ## The `backend/schema` directory
@@ -151,7 +151,7 @@ The pipeline from declaration to database is described in
 | `search` | Ranked full-text search over the columns named. See [Search](/docs/backend/search/). |
 | `indexes` | Indexes, each with the query it serves. See [Indexes](/docs/backend/indexes/). |
 | `hooks` | Server-side lifecycle hooks. See [Table hooks](/docs/collections/callbacks/). |
-| `strictWrites` | A write naming a column the table does not declare is a 400. `false` accepts it, for a column that exists in the database without being declared (filled by a trigger, say). The column still has to exist. |
+| `strictWrites` | A write naming a column the table does not declare is a 400. `false` accepts it, for a column that exists in the database without being declared (filled by a trigger, say). The column still has to exist. No read returns it until you declare it. |
 | `metadata` | Any data you want served with the table's descriptor. Corabase does not read it. |
 
 Two more definitions share most of these keys:
@@ -182,6 +182,10 @@ share a name, a slug or a SQL table. The slug matters beyond the URL: foreign
 key and junction column names are derived from it, so changing the slug of a
 table that is already deployed can rename columns. Set `slug` explicitly when it
 should differ from the table's name, and leave it alone afterwards.
+
+A table whose SQL name begins with `drizzle_` or `rebase_` is not served: the
+server takes it for internal bookkeeping, and a request for it answers 500.
+Give the table another SQL name.
 
 ## Primary keys
 

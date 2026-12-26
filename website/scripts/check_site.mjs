@@ -144,6 +144,20 @@ for (const [route, file] of [...linkPages].sort()) {
     }
 }
 
+// 1d. A translated page links to translated pages. A link to `/pricing/` on
+//     `/de/security/` works, and leaves the German reader on the English site
+//     from there on: 60 links did on 2026-12-24, most of them inside
+//     translated strings (see `localiseLinks` in src/i18n/utils.ts).
+for (const [route, file] of linkPages) {
+    const lang = route.match(/^\/(es|de|fr)(?=\/|$)/)?.[1];
+    if (!lang || /^\/[a-z]{2}\/docs(\/|$)/.test(route)) continue;
+    const body = readFileSync(file, "utf8").replace(/<script[\s\S]*?<\/script>/g, "");
+    for (const m of body.matchAll(/<a\b[^>]*?\shref="(\/[^"#?]*)/g)) {
+        const path = m[1].replace(/\/$/, "");
+        if (linkPages.has(`/${lang}${path}`)) fail(route, "link-leaves-the-language", m[1]);
+    }
+}
+
 // 1c. firebase.json redirects land on a built page in one hop. Firebase reads
 //     `source` as a glob with `:name` segments and has no `:name(a|b)` form:
 //     every `/:lang(es|de|fr)/…` rule matched nothing, from July until

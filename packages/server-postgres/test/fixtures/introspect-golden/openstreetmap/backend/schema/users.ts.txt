@@ -24,18 +24,6 @@ import { userRoles } from "./user_roles";
 const userStatusEnum = pgEnum("user_status_enum", ["pending", "active", "confirmed", "suspended", "deleted"]);
 const formatEnum = pgEnum("format_enum", ["html", "markdown", "text"]);
 
-// ⚠ Not reproduced exactly by `cora db push` — read before pushing:
-//   - "email" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "pass_crypt" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "display_name" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "pass_salt" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "new_email" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "languages" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "auth_uid" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "preferred_editor" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "auth_provider" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "home_location_name" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "company" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
 export const users = defineTable("users", {
     columns: {
         email: col.text().notNull().unique(),
@@ -106,15 +94,18 @@ export const users = defineTable("users", {
         changesets_via_changesets_subscribers: rel.manyToMany(() => changesets, {
             through: "changesets_subscribers",
             sourceKey: "subscriber_id",
-            targetKey: "changeset_id"
+            targetKey: "changeset_id",
+            onDelete: "no action"
         }),
         diary_entries_via_diary_entry_subscriptions: rel.manyToMany(() => diaryEntries, {
             through: "diary_entry_subscriptions",
-            targetKey: "diary_entry_id"
+            targetKey: "diary_entry_id",
+            onDelete: "no action"
         }),
         notes_via_note_subscriptions: rel.manyToMany(() => notes, {
             through: "note_subscriptions",
-            targetKey: "note_id"
+            targetKey: "note_id",
+            onDelete: "no action"
         })
     },
     rls: "admin-only"

@@ -25,6 +25,7 @@
 import { parseEnvBoolean } from "@corabase/types";
 
 import { switchOn } from "../../utils/args";
+import { signInAgainHint } from "../../utils/sign-in-again";
 
 /** What a Kubernetes API refusal carries, once it is found. */
 export interface KubernetesStatus {
@@ -190,6 +191,7 @@ export function summarizeError(error: unknown, context: string): ErrorSummary {
     const trimmed = trimTransportNoise(raw);
     return {
         message: `${context}${err?.status ? ` (${err.status})` : ""}: ${truncate(trimmed || raw)}`,
+        hint: signInAgainHint(err?.code, "cora cloud login"),
         code: err?.code ?? (err?.status ? `http_${err.status}` : "request_failed"),
         platform: false,
         raw

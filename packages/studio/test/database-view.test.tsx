@@ -3,7 +3,7 @@
  */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEnTranslation } from "./en-translation";
 
 /**
@@ -74,7 +74,7 @@ const ADVISORS = {
             id: "fk-without-index:public.books:books_author_id_fkey",
             check: "fk-without-index",
             category: "performance",
-            severity: "low",
+            severity: "info",
             title: "Foreign key books_author_id_fkey on public.books (author_id) has no index",
             detail: "Joins read the whole table.",
             table: "public.books",
@@ -153,6 +153,8 @@ describe("Database view", () => {
 
         expect(await screen.findByText("public.notes has RLS disabled")).toBeTruthy();
         expect(screen.getByText("All (2)")).toBeTruthy();
+        // One number for one list: the section's badge left the notes out and said 1.
+        expect(within(screen.getByRole("button", { name: /^Advisors/ })).getByText("2")).toBeTruthy();
         expect(screen.getByText("Security (1)")).toBeTruthy();
 
         fireEvent.click(screen.getAllByText("Details")[0]);

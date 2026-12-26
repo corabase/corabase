@@ -6,7 +6,7 @@ import { PreviewSize } from "../../types/components/PropertyPreviewProps";
 import { getPropertyInPath } from "../../util/property_utils";
 import { PropertyPreview } from "../../preview/PropertyPreview";
 import { SkeletonPropertyComponent } from "../../preview/property_previews/SkeletonPropertyComponent";
-import { useAuthController } from "@corabase/app";
+import { useAuthController, useTranslation } from "@corabase/app";
 import { UserChip } from "./UserChip";
 import { HistoryEntryData } from "../../hooks";
 import { getValueInPath } from "@corabase/utils";
@@ -55,20 +55,21 @@ function PreviousValueView({
     childProperty: Property;
     propertyKey: string;
 }) {
+    const { t } = useTranslation();
     if (typeof previousValueInPath === "string" || typeof previousValueInPath === "number") {
         return <Typography variant={"caption"} color={"secondary"} className="line-through">
             {previousValueInPath}
         </Typography>;
     } else if (typeof previousValueInPath === "boolean") {
         return <Typography variant={"caption"} color={"secondary"} className="line-through">
-            {previousValueInPath ? "true" : "false"}
+            {String(previousValueInPath)}
         </Typography>;
     } else {
         return <Tooltip
             side={"left"}
             title={<div className={"flex flex-col gap-2"}>
                 <Typography variant={"caption"} color={"secondary"}>
-                    Previous value
+                    {t("previous_value")}
                 </Typography>
                 <PropertyPreview
                     propertyKey={propertyKey as string}
@@ -92,6 +93,7 @@ export function EntityHistoryEntry({
     size,
     entry
 }: EntityHistoryEntryProps) {
+    const { t } = useTranslation();
 
     const authController = useAuthController();
 
@@ -191,8 +193,8 @@ export function EntityHistoryEntry({
 
                 {(!changedFields || changedFields.length === 0) && (
                     <Typography variant={"caption"} color={"secondary"}>
-                        {entry.action === "create" ? "Entity created" :
-                            entry.action === "delete" ? "Entity deleted" : "No field changes recorded"}
+                        {entry.action === "create" ? t("history_created") :
+                            entry.action === "delete" ? t("history_deleted") : t("history_no_changes")}
                     </Typography>
                 )}
 

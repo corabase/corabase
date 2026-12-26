@@ -17,7 +17,7 @@ import {
     softDeleteColumn,
     softDeleteCondition
 } from "../src/services/soft-delete";
-import { unusedDb } from "./helpers/spg-c-db";
+import { openTransaction, unusedDb } from "./helpers/spg-c-db";
 
 /**
  * Soft delete: a delete becomes a timestamp, and every read hides the stamped
@@ -180,7 +180,7 @@ describe("PostgresBackendDriver.delete — soft delete", () => {
     let notifyUpdate: jest.SpyInstance;
 
     const stand = () => {
-        const db = unusedDb();
+        const db = openTransaction(unusedDb());
         const realtime = new RealtimeService(db, registry);
         notifyUpdate = jest.spyOn(realtime, "notifyUpdate").mockResolvedValue(undefined);
         const history = new HistoryService(db);
@@ -218,7 +218,7 @@ describe("PostgresBackendDriver.delete — soft delete", () => {
         await stand().delete({
             row: { id: "7", path: "posts" },
         });
-        expect(notifyUpdate).toHaveBeenCalledWith("posts", "7", null, undefined);
+        expect(notifyUpdate).toHaveBeenCalledWith("posts", "7", null, undefined, true, "app", undefined);
     });
 
     it("still runs beforeDelete, and a veto still blocks it", async () => {

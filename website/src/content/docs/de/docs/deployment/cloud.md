@@ -1,5 +1,5 @@
 ---
-sourceHash: bc381737a21d93b9
+sourceHash: b57da66f0cf36e07
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud ist dasselbe Corabase, für Sie betrieben. Was es ist, wie ein Projekt verknüpft und bereitgestellt wird und was die Private Beta noch nicht enthält.
@@ -396,17 +396,7 @@ dass die wiederhergestellte Version Anfragen bedient, bevor der Erfolg gemeldet 
 
 ## Datenbank auf einen Zeitpunkt wiederherstellen (PITR)
 
-Eine verwaltete Datenbank kann auf jede beliebige Minute innerhalb ihres Wiederherstellungsfensters
-wiederhergestellt werden, entweder über **Database → Backups** in der Konsole oder über die CLI:
-`cora cloud db pitr status | restore --target <ISO> | cutover | discard`.
-Dies geschieht in zwei Schritten. Zuerst wird eine wiederhergestellte Kopie neben der Produktivdatenbank bereitgestellt;
-Ihre App läuft auf der Produktivdatenbank weiter, und der Speicherplatz der Kopie wird abgerechnet, bis
-Sie umschalten (Cutover) oder sie verwerfen.
-Sobald die Kopie bereit ist, wird die App durch das Umschalten auf die neue Datenbank verwiesen und neu gestartet.
-Daten, die nach dem Zielzeitpunkt geschrieben wurden, sind in der Kopie nicht enthalten. Die ursprüngliche
-Datenbank bleibt als Rückkehroption erhalten und wird weiterhin für den Speicherplatz berechnet; ein Zurückwechseln,
-das Löschen oder eine zweite Wiederherstellung erfolgt über den Support. Nur ein Eigentümer oder Administrator
-kann bereitstellen, umschalten oder verwerfen, und die Konsole fragt vor dem Umschalten nach dem Namen des Projekts.
+Eine verwaltete Datenbank kann auf jede beliebige Minute innerhalb ihres Wiederherstellungsfensters wiederhergestellt werden, entweder über **Database → Backups** in der Konsole oder über die CLI: `cora cloud db pitr status | restore --target <ISO> | cutover | discard`. Dies geschieht in zwei Schritten. Zuerst wird eine wiederhergestellte Kopie neben der Produktivdatenbank bereitgestellt; Ihre App läuft auf der Produktivdatenbank weiter, bis Sie umschalten (Cutover) oder die Kopie verwerfen. Sobald die Kopie bereit ist, wird die App durch das Umschalten auf die neue Datenbank verwiesen und neu gestartet. Daten, die nach dem Zielzeitpunkt geschrieben wurden, sind in der Kopie nicht enthalten. Die ursprüngliche Datenbank bleibt als Rückkehroption erhalten; ein Zurückwechseln, das Löschen oder eine zweite Wiederherstellung erfolgt über den Support. Nur ein Eigentümer oder Administrator kann bereitstellen, umschalten oder verwerfen, und die Konsole fragt vor dem Umschalten nach dem Namen des Projekts.
 
 ## Konto absichern
 
@@ -448,7 +438,7 @@ darauf hinweist, falls für die Adresse kein Konto existiert.
 
 ## Cloud-Zugriff und die Benutzer Ihrer App
 
-Es sind zwei voneinander getrennte Personenkreise beteiligt, ähnlich wie bei Firebase und Supabase:
+Es sind zwei voneinander getrennte Personenkreise beteiligt:
 
 - **Cloud-Zugriff** bestimmt, wer im Corabase Cloud-Projekt arbeiten kann. Die Eigentümer
   und Administratoren einer Organisation sind `admin` in jedem Projekt, das sie besitzt, und

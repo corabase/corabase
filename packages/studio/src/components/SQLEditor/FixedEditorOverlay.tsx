@@ -8,10 +8,13 @@ import { TextareaAutosize } from "@corabase/ui";
  * is not a second answer, which made Enter save twice and Escape save at all.
  */
 export const FixedEditorOverlay = ({
+    column,
     displayValue,
     onSave,
     onCancel
 }: {
+    /** The column the cell is in, which names the box. */
+    column: string,
     displayValue: string,
     /** What the box holds when it closes — the text as typed. */
     onSave: (val: string) => void,
@@ -81,6 +84,7 @@ height: window.innerHeight });
                     }}
                 >
                     <TextareaAutosize
+                        aria-label={column}
                         className="w-full h-full bg-transparent outline-none border-none ring-0 font-mono text-[13px] text-text-primary dark:text-text-primary-dark px-4 py-1.5 resize-none overflow-y-auto"
                         defaultValue={displayValue}
                         autoFocus
@@ -93,6 +97,10 @@ maxHeight: resolvedMaxHeight }}
                         }}
                         onBlur={(e) => close(e.target.value)}
                         onKeyDown={(e) => {
+                            // An input method's own Enter and Escape: they pick
+                            // the characters or drop them. Not `isKeyHandled`: a
+                            // tooltip that is open claims Escape too.
+                            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                             if (e.key === "Enter" && !e.shiftKey) {
                                 e.preventDefault();
                                 close(e.currentTarget.value);

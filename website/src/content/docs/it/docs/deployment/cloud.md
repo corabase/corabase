@@ -1,5 +1,5 @@
 ---
-sourceHash: bc381737a21d93b9
+sourceHash: b57da66f0cf36e07
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud è lo stesso Corabase, gestito per te. Cos'è, come collegare ed eseguire il deploy di un progetto, e cosa la beta privata non include ancora.
@@ -396,18 +396,7 @@ la versione ripristinata sia operativa prima di confermare il successo dell'oper
 
 ## Ripristino del database a un momento specifico (Point-in-time recovery)
 
-Un database gestito può essere ripristinato a qualsiasi minuto all'interno della finestra di conservazione,
-dalla sezione **Database → Backups** nella console o tramite la CLI:
-`cora cloud db pitr status | restore --target <ISO> | cutover | discard`.
-La procedura si articola in due passaggi. Dapprima viene allestita una copia ripristinata accanto al database attivo;
-l'applicazione continua a funzionare su quest'ultimo, e lo storage della copia viene fatturato fino
-al cutover o allo scarto.
-Successivamente, una volta pronta la copia, il cutover reindirizza l'applicazione verso di essa e la
-riavvia. Qualsiasi dato scritto dopo l'orario di riferimento non sarà presente nella copia. Il database
-originale viene conservato come procedura di emergenza per tornare indietro e continua a occupare storage fatturato;
-il ripristino all'originale, la sua rimozione o un secondo restore richiedono l'intervento dell'assistenza. Solo un proprietario o un amministratore
-può predisporre, eseguire il cutover o scartare la copia, e la console richiede il nome del progetto
-prima di autorizzare il cutover.
+Un database gestito può essere ripristinato a qualsiasi minuto all'interno della finestra di conservazione, dalla sezione **Database → Backups** nella console o tramite la CLI: `cora cloud db pitr status | restore --target <ISO> | cutover | discard`. La procedura si articola in due passaggi. Dapprima viene allestita una copia ripristinata accanto al database attivo; l'applicazione continua a funzionare su quest'ultimo fino al cutover o allo scarto della copia. Successivamente, una volta pronta la copia, il cutover reindirizza l'applicazione verso di essa e la riavvia. Qualsiasi dato scritto dopo l'orario di riferimento non sarà presente nella copia. Il database originale viene conservato come procedura di emergenza per tornare indietro; il ripristino all'originale, la sua rimozione o un secondo restore richiedono l'intervento dell'assistenza. Solo un proprietario o un amministratore può predisporre, eseguire il cutover o scartare la copia, e la console richiede il nome del progetto prima di autorizzare il cutover.
 
 ## Proteggere il proprio account
 
@@ -449,7 +438,7 @@ segnalerà se l'indirizzo non corrisponde ad alcun account esistente.
 
 ## Accesso al Cloud e utenti dell'applicazione
 
-Sono coinvolti due gruppi di persone distinti, analogamente a Firebase e Supabase:
+Sono coinvolti due gruppi di persone distinti:
 
 - **Cloud access** definisce chi può operare sul progetto all'interno di Corabase Cloud. I
   proprietari e gli amministratori di un'organizzazione sono `admin` su ogni progetto di sua proprietà, e

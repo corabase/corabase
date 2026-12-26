@@ -42,9 +42,11 @@ export function VirtualTableDateField(props: {
     const draftRef = useRef<{ value: Date | null } | null>(null);
     const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const updateValueRef = useRef(updateValue);
+    const internalValueRef = useRef(internalValue);
     useEffect(() => {
         updateValueRef.current = updateValue;
-    }, [updateValue]);
+        internalValueRef.current = internalValue;
+    }, [updateValue, internalValue]);
 
     const commit = useCallback(() => {
         clearTimeout(timerRef.current);
@@ -52,10 +54,16 @@ export function VirtualTableDateField(props: {
         if (!pending) return;
         draftRef.current = null;
         setDraft(null);
+        // Typed over and put back: nothing was edited.
+        if (pending.value?.getTime() === internalValueRef.current?.getTime()) return;
         updateValueRef.current(pending.value);
     }, []);
 
+    /** Escape was pressed on what is typed: the field, as it is left, has nothing to report of it. */
+    const cancelled = useRef(false);
+
     const onDateChange = (dateValue: Date | null) => {
+        if (cancelled.current) return;
         const pending = { value: dateValue ?? null };
         draftRef.current = pending;
         setDraft(pending);
@@ -77,8 +85,20 @@ export function VirtualTableDateField(props: {
 
     return (
         <div className={"w-full h-full flex items-center"}
+            onKeyDown={(event) => {
+                // Cancels: what is typed and not written yet is not.
+                if (event.key !== "Escape") return;
+                cancelled.current = true;
+                clearTimeout(timerRef.current);
+                draftRef.current = null;
+                setDraft(null);
+            }}
+            onInputCapture={() => {
+                cancelled.current = false;
+            }}
             onFocus={() => {
                 focusedRef.current = true;
+                cancelled.current = false;
                 setFocused(true);
             }}
             onBlur={() => {

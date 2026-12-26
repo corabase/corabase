@@ -81,24 +81,20 @@ describe("policy-anonymous-tautology", () => {
             expect(f.impact).toContain("unauthenticated");
         });
 
-        it("stays `low` on Supabase for the calls a signed-out request leaves NULL", () => {
-            for (const using of [
-                "(auth.uid() IS NOT NULL)",
-                "(current_setting('request.jwt.claim.sub'::text, true) IS NOT NULL)"
-            ]) {
-                const [f] = policyAnonymousTautology.run(withPolicy(using, "supabase"));
-                expect(f.severity, using).toBe("low");
-                expect(f.impact, using).toContain("not an anonymous-access hole");
-            }
-        });
-
-        it("says which call it means when it explains the NULL", () => {
+        /**
+         * It was `low`, "anonymous callers are correctly excluded". The setting is
+         * NULL only on a connection that never held it, and `''` on one that did:
+         * `open-predicates.test.ts` shows a signed-out caller reading the table.
+         */
+        it("is `medium` on Supabase for the bare `sub` setting, which can be the empty string", () => {
             const [f] = policyAnonymousTautology.run(
                 withPolicy("(current_setting('request.jwt.claim.sub'::text, true) IS NOT NULL)", "supabase")
             );
 
+            expect(f.severity).toBe("medium");
             expect(f.detail).toContain("current_setting('request.jwt.claim.sub')");
-            expect(f.detail).not.toContain("`auth.uid()` returns NULL");
+            expect(f.detail).toContain("empty string");
+            expect(f.impact).not.toContain("correctly excluded");
         });
 
         it("is `medium` on Supabase for a setting Supabase does not define", () => {
@@ -362,10 +358,12 @@ describe("policy-anonymous-tautology", () => {
 });
 
 describe("policy-anonymous-tautology: the printed fix", () => {
-    const on = (columns: string[], platform: ReturnType<typeof snapshot>["platform"] = "supabase") =>
+    // An owner column is a uuid: `auth.uid()` returns one, and a text column
+    // compares with it only through a cast.
+    const on = (names: string[], platform: ReturnType<typeof snapshot>["platform"] = "supabase") =>
         policyAnonymousTautology.run(snapshot({
             platform,
-            relations: [table("public", "orders", { columns })],
+            relations: [table("public", "orders", { columns: names.map((name) => ({ name, type: "uuid" })) })],
             policies: [policy("public", "orders", "orders_read", { using: "(auth.uid() IS NOT NULL)", roles: ["authenticated"] })]
         }))[0];
 

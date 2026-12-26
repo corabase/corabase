@@ -4,6 +4,7 @@ import type { ApiKeyMasked } from "@corabase/types";
 import type { HonoEnv } from "../src/api/types";
 import { createDataRateLimiter, createDataRateLimitCheck } from "../src/auth/rate-limiter";
 import { MemoryRateLimitStore, RateLimitStore } from "../src/auth/rate-limit-store";
+import { markServiceKeyCaller } from "../src/auth/rls-scope";
 
 /** A whole masked key, as the API-key middleware leaves it on the context. */
 function maskedKey(id: string, rateLimit: number | null): ApiKeyMasked {
@@ -72,11 +73,19 @@ describe("createDataRateLimiter", () => {
      * `rateLimit` surface to raise.
      */
     it("never limits the service identity", async () => {
-        const app = appWith((c) => c.set("user", { uid: "service", roles: ["admin"] }), { user: 2 });
+        const app = appWith((c) => { c.set("user", { uid: "service", roles: ["admin"] }); markServiceKeyCaller(c); }, { user: 2 });
 
         for (let i = 0; i < 25; i += 1) {
             expect((await hit(app)).status).toBe(200);
         }
+    });
+
+    it("limits a caller who has the service identity's uid and not its key", async () => {
+        const app = appWith((c) => c.set("user", { uid: "service", roles: ["admin"] }), { user: 2 });
+
+        expect((await hit(app)).status).toBe(200);
+        expect((await hit(app)).status).toBe(200);
+        expect((await hit(app)).status).toBe(429);
     });
 
     it("does not let the service identity spend another bucket's allowance", async () => {
@@ -86,6 +95,7 @@ describe("createDataRateLimiter", () => {
         const app = new Hono<HonoEnv>();
         app.use("/*", async (c, next) => {
             c.set("user", c.req.header("x-as-service") ? { uid: "service", roles: ["admin"] } : { uid: "user-1" });
+            if (c.req.header("x-as-service")) markServiceKeyCaller(c);
             await next();
         });
         app.use("/*", createDataRateLimiter({ store, user: 2 }));

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2347005ef0057d66
+sourceHash: 32a1be549f7d535e
 title: Histórico de Entidades
 sidebar_label: Histórico de Entidades
 description: Rastreie cada alteração em suas entidades com uma trilha de auditoria completa — quem alterou o quê, quando e a entidade completa antes/depois.
@@ -113,7 +113,7 @@ indica qual é:
 | `2` | Apenas os `changed_fields`, cada um como a linha inteira continha |
 
 A visualização de histórico do admin e uma reversão leem ambos da mesma forma: a visualização mostra o
-valor anterior de cada campo alterado, e uma reversão grava os `values` da entrada escolhida,
+valor anterior de cada campo alterado, e uma reversão volta aos `values` da entrada escolhida,
 que são completos em ambos os formatos. Para reconstruir a linha como era antes de uma
 alteração com `format: 2`, pegue `values` e recoloque cada campo que
 `previous_values` contém.
@@ -175,6 +175,17 @@ possui mais são ocultadas. Qualquer pessoa autorizada a ler a linha agora pode 
 em vez de servi-la sem máscara, e o histórico de uma linha excluída permanentemente (hard-deleted) responde
 404 ("No row with id '…' in table '…'").
 
+O que se vê é o histórico da linha armazenada agora. Quando uma linha é excluída permanentemente e
+outra é criada com a mesma chave, seus leitores veem as entradas desde então, e reverter para uma
+mais antiga responde 404. Uma exclusão lógica e uma restauração não começam um histórico novo;
+expurgar a linha, sim. Uma exclusão que o Corabase não registrou (SQL, uma cascata) só aparece no
+próximo `create` registrado: uma linha excluída e criada de novo por SQL ainda mostra as entradas
+anteriores.
+
+A chave de serviço recebe todas as entradas guardadas sob a chave. O mesmo vale para um administrador
+que as regras da tabela deixam ler todas as linhas, a menos que um hook `beforeQuery` rode na tabela
+ou que as políticas dela no banco de dados sejam diferentes das declaradas.
+
 O driver do Postgres faz isso; um driver personalizado serve o histórico implementando
 `DataDriver.serveStoredRows(path, rows)`, e sem isso as rotas de histórico
 respondem 501. Antes da versão 0.31, as entradas eram servidas exatamente como armazenadas.
@@ -184,19 +195,15 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
 Grava os `values` da entrada de volta na linha por meio do fluxo normal de salvamento, de modo que a
-reversão é ela própria registrada como um `update`. Ela responde a linha salva sob `data`
+reversão é ela própria registrada como um `update`. Ela grava somente os campos que diferem da linha atual. Ela responde a linha salva sob `data`
 e `meta.reverted_from`, o id da entrada. Uma reversão nunca grava uma coluna que o chamador
 não possa ler: essas mantêm seu valor atual.
 
-Entradas gravadas por versões mais antigas podem conter chaves para as quais a linha não tem coluna: um
-campo computado por um `afterRead` (antes de 0.24, um salvamento registrava a linha conforme
-o `afterRead` a exibia), ou uma relação armazenada como a visualização dela no painel administrativo.
-Uma reversão grava as colunas da linha e omite essas chaves, com uma relação proprietária
-retornando como sua chave estrangeira, e indica o que foi omitido em
-`meta.dropped_fields`. Um valor mascarado por um `afterRead` antigo (`********`) possui uma
-coluna, portanto é gravado de volta como foi registrado. O mesmo vale para uma entrada da
-versão 0.42 ou anterior cujo autor recebe uma coluna mascarada (`.access({ mask })`): ela
-contém a máscara. Verifique o valor antes de reverter para uma delas.
+Uma entrada contém um `numeric` como a API o serve: um número exato até cerca de 15 dígitos
+significativos. Reverter um valor mais longo grava o valor arredondado: para restaurá-lo com exatidão, grave
+seus dígitos na linha como uma string.
+
+Entradas gravadas por versões mais antigas podem conter chaves para as quais a linha não tem coluna: um campo computado por um `afterRead` (antes de 0.24, um salvamento registrava a linha conforme o `afterRead` a exibia), ou uma relação armazenada como a visualização dela no painel administrativo. Uma reversão grava as colunas da linha e omite essas chaves, com uma relação proprietária retornando como sua chave estrangeira, e indica o que foi omitido em `meta.dropped_fields`. Uma coluna somente leitura mantém seu valor atual e é citada ali quando a entrada contém outro. Colunas geradas, de rollup e carimbadas também mantêm o seu. Um valor mascarado por um `afterRead` antigo (`********`) possui uma coluna, portanto é gravado de volta como foi registrado. O mesmo vale para uma entrada da versão 0.42 ou anterior cujo autor recebe uma coluna mascarada (`.access({ mask })`): ela contém a máscara. Verifique o valor antes de reverter para uma delas.
 
 ## Configuração de Retenção
 

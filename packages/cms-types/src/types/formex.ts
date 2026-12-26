@@ -42,4 +42,10 @@ export type FormexResetProps<T = unknown> = {
     submitCount?: number;
     errors?: Record<string, string>;
     touched?: Record<string, boolean>;
+    /**
+     * Keep the state being replaced on the undo history, so `undo()` brings it
+     * back: for a "Discard changes" the user pressed. Without it a reset clears
+     * the history.
+     */
+    undoable?: boolean;
 };

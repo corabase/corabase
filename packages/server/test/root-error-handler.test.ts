@@ -7,6 +7,7 @@ import {
     installUnmatchedApiEnvelope
 } from "../src/api/root-error-handler";
 import type { HonoEnv } from "../src/api/types";
+import { responseCompression } from "../src/utils/compression";
 import { requestId, REQUEST_ID_HEADER } from "../src/utils/request-id";
 
 /**
@@ -114,6 +115,21 @@ describe("an unmatched route answers the envelope", () => {
             expect(body.error.requestId).toBe(res.headers.get(REQUEST_ID_HEADER));
         }
     );
+
+    it("sends the whole envelope to a client that accepts gzip", async () => {
+        // Compression, which runs inside, measures the text this replaces and
+        // names its 13 bytes: over a socket the envelope ended there, at
+        // `{"error":{"me`, and every client failed to parse it.
+        const a = new Hono<HonoEnv>();
+        installRootErrorHandler(a);
+        installUnmatchedApiEnvelope(a, "/api");
+        a.use("/api/*", responseCompression());
+
+        const res = await a.request("/api/nope", { headers: { "Accept-Encoding": "gzip" } });
+        const body = await res.text();
+        expect(JSON.parse(body)).toMatchObject({ error: { code: "NOT_FOUND" } });
+        expect(Number(res.headers.get("content-length") ?? body.length)).toBe(body.length);
+    });
 
     it("names the method as well as the path", async () => {
         const res = await app().request("/api/data/posts", { method: "DELETE" });

@@ -97,6 +97,7 @@ describe("a scheduled backup whose dump fails validation", () => {
         const dump = mockValidateDump.mock.calls[0][0] as string;
         expect(fs.existsSync(dump)).toBe(false);
         expect(fs.existsSync(dump.replace(/\.dump$/, ".globals.sql"))).toBe(false);
+        expect(fs.existsSync(path.dirname(dump))).toBe(false);
         expect(mockUploadBackup).not.toHaveBeenCalled();
     });
 
@@ -120,5 +121,21 @@ describe("a scheduled backup whose dump fails validation", () => {
         // Scoped to this database, so a destination shared with another one
         // never ranks that one's backups in this retention.
         expect(mockPruneBackups.mock.calls[0][1]).toEqual(expect.objectContaining({ database: "app" }));
+    });
+
+    it("uploads the roles sidecar before the dump, so a dump in the bucket always has its roles", async () => {
+        mockValidateDump.mockResolvedValue({ ok: true });
+        mockUploadBackup.mockRejectedValueOnce(new Error("connection reset"));
+        const job = createBackupCron({
+            schedule: "0 3 * * *",
+            connectionString: "postgres://u:p@localhost:5432/app",
+            destination: { kind: "s3", bucket: "backups", prefix: "app" },
+            storage: {} as StorageController
+        });
+
+        await expect(job.handler(context)).rejects.toThrow("connection reset");
+
+        expect(mockUploadBackup.mock.calls.map(([, file]) => path.extname(String(file)))).toEqual([".sql"]);
+        expect(mockPruneBackups).not.toHaveBeenCalled();
     });
 });

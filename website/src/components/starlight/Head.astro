@@ -1,7 +1,7 @@
 ---
 import type { Props } from '@astrojs/starlight/props';
 import Default from '@astrojs/starlight/components/Head.astro';
-import GaOptOut from '../GaOptOut.astro';
+import Analytics from '../Analytics.astro';
 import { organizationSchema } from '../../data/organization';
 import interLatinUrl from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import instrumentSansLatinUrl from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
@@ -70,49 +70,7 @@ const organizationLd = { "@context": "https://schema.org", ...organizationSchema
 <!-- Force dark mode - override Starlight's theme detection -->
 <script is:inline>document.documentElement.setAttribute('data-theme', 'dark');localStorage.setItem('starlight-theme', 'dark');</script>
 
-<GaOptOut />
-
-<!-- Google tag (gtag.js) - Load the library -->
-<script async is:inline src="https://www.googletagmanager.com/gtag/js?id=G-715WKXSHF3"/>
-
-<script is:inline>
-
-    // Initialize dataLayer and gtag function
-    window.dataLayer = window.dataLayer || [];
-
-    function gtag() {
-        dataLayer.push(arguments);
-    }
-
-    // Set default consents - only once
-    window.gtag("consent", "default", {
-        ad_storage: "denied",
-        ad_user_data: "denied",
-        ad_personalization: "denied",
-        analytics_storage: "denied",
-    });
-
-
-    // Check if user has already consented via root domain cookie
-    const match = document.cookie.match(/(^|;)\s*cookie-consent\s*=\s*([^;]+)/);
-    const cookieConsent = match ? match[2] : null;
-    if (cookieConsent === "accepted") {
-        window.gtag("consent", "update", {
-            ad_storage: "granted",
-            ad_user_data: "granted",
-            ad_personalization: "granted",
-            analytics_storage: "granted",
-        });
-    }
-
-    // Set timestamp - only once
-    window.gtag("js", new Date());
-
-    // Initialize GA4
-    window.gtag("config", "G-715WKXSHF3");
-
-
-</script>
+<Analytics />
 
 <!-- Breadcrumb Schema for SEO -->
 <script type="application/ld+json" set:html={JSON.stringify(breadcrumbSchema)} />

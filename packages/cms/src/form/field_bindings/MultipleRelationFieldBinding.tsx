@@ -2,8 +2,9 @@ import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
 import type { FieldProps } from "@corabase/cms-types";
 import type { RelationProperty } from "@corabase/cms-types";
 import { getDataSourceCapabilities } from "@corabase/types";
-import React, { useCallback } from "react";
+import React, { useCallback, useId } from "react";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { ArrayContainer, ArrayEntryParams } from "../../components/ArrayContainer";
 import { getIconForProperty } from "../../util/property_utils";
@@ -27,13 +28,14 @@ export function MultipleRelationFieldBinding({
     error,
     showError,
     disabled,
-    isSubmitting,
     property,
     includeDescription,
     setValue,
     setFieldValue,
     context
 }: FieldProps<RelationProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const value = Array.isArray(valueProp) ? valueProp : [];
     const { t } = useTranslation();
@@ -85,7 +87,7 @@ export function MultipleRelationFieldBinding({
 
     const onEntryClick = (e: React.SyntheticEvent) => {
         e.preventDefault();
-        if (disabled || isSubmitting) return;
+        if (disabled) return;
         referenceDialogController.open();
     };
 
@@ -97,7 +99,7 @@ export function MultipleRelationFieldBinding({
     }: ArrayEntryParams) => {
         const entryValue = value && Array.isArray(value) && value.length > index ? value[index] : undefined;
         if (!entryValue)
-            return <div>Internal ERROR</div>;
+            return <div>{t("internal_error")}</div>;
         return (
             <RelationPreview
                 key={internalId}
@@ -110,7 +112,7 @@ export function MultipleRelationFieldBinding({
                 includeRowLink={property.admin?.includeRowLink}
             />
         );
-    }, [relation, property.admin?.previewProperties, value, disabled, isSubmitting]);
+    }, [relation, property.admin?.previewProperties, value, disabled, t]);
 
     const title = (<>
         <LabelWithIcon
@@ -124,13 +126,13 @@ export function MultipleRelationFieldBinding({
 
     const body = <>
         {!collection && <ErrorView
-            error={"The specified collection does not exist. Check console"}/>}
+            error={t("collection_does_not_exist")}/>}
 
         {collection && <div className={"group"}>
 
             <ArrayContainer droppableId={propertyKey}
                 value={value}
-                disabled={disabled || isSubmitting}
+                disabled={disabled}
                 buildEntry={buildEntry}
                 canAddElements={false}
                 addLabel={property.name ? t("add_reference_to", { name: property.name }) : t("add_reference")}
@@ -142,7 +144,7 @@ export function MultipleRelationFieldBinding({
                 className="ml-3.5 my-4 justify-center text-left"
                 variant="text"
                 color="primary"
-                disabled={disabled || isSubmitting}
+                disabled={disabled}
                 onClick={onEntryClick}
                 startIcon={<PencilIcon/>}>
                 {t("edit_name", { name: property.name ?? propertyKey })}
@@ -153,14 +155,17 @@ export function MultipleRelationFieldBinding({
     return (
         <>
 
-            <ExpandablePanel
-                titleClassName={fieldBackgroundMixin}
-                innerClassName={cls("px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2", fieldBackgroundMixin)}
-                title={title}>
-                {body}
-            </ExpandablePanel>
+            <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
+                <ExpandablePanel
+                    titleClassName={fieldBackgroundMixin}
+                    innerClassName={cls("px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2", fieldBackgroundMixin)}
+                    title={title}>
+                    {body}
+                </ExpandablePanel>
+            </FieldGroup>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}

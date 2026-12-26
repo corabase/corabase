@@ -31,28 +31,31 @@ import {
     useAuthController,
     useCustomizationController,
     useData,
+    useDataChangeVersion,
     useCorabaseContext,
     useSnackbarController,
     useTranslation,
     useSlot
 } from "@corabase/app";
-import { useAnalyticsController } from "@corabase/app";
+import { rowOfAdminRow, useAnalyticsController } from "@corabase/app";
 import { setIn } from "@corabase/forms";
 import { useBoardDataController } from "./useBoardDataController";
 import { isValidOrderKey, ORDER_KEY_DIGITS, useKanbanDragAndDrop } from "./hooks/useKanbanDragAndDrop";
 import { useSidePanel } from "../../hooks/useSidePanel";
 import { generateNKeysBetween } from "fractional-indexing";
+import { withOldNames } from "@corabase/cms-types";
+import { PARENT_ROW_IDS } from "../../util/old_names";
 
 export type CollectionBoardViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
     tableController: AdminTableController<M>;
     fullPath: string;
-    parentCollectionSlugs?: string[], parentEntityIds?: string[];
+    parentCollectionSlugs?: string[], parentRowIds?: string[];
     columnProperty: string;
-    onEntityClick?: (entity: AdminRow<M>) => void;
+    onRowClick?: (row: Record<string, unknown>, id: string) => void;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
-    highlightedEntities?: AdminRow<M>[];
+    highlightedRows?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
     /** Called when entities are deleted - used for optimistic count updates */
     deletedEntities?: AdminRow<M>[];
@@ -74,12 +77,12 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
     tableController,
     fullPath,
     parentCollectionSlugs = [],
-    parentEntityIds = [],
+    parentRowIds = [],
     columnProperty,
-    onEntityClick,
+    onRowClick,
     selectionController,
     selectionEnabled = true,
-    highlightedEntities,
+    highlightedRows,
     emptyComponent,
     deletedEntities,
     cardCollection,
@@ -252,16 +255,16 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
         plugins
             .filter(plugin => plugin.hooks?.onKanbanColumnsReorder)
             .forEach(plugin => {
-                plugin.hooks!.onKanbanColumnsReorder!({
+                plugin.hooks!.onKanbanColumnsReorder!(withOldNames("onKanbanColumnsReorder", {
                     fullPath,
                     parentCollectionSlugs,
-parentEntityIds,
+                    parentRowIds,
                     collection,
                     kanbanColumnProperty: columnProperty,
                     newColumnsOrder: newColumns
-                });
+                }, PARENT_ROW_IDS));
             });
-    }, [plugins, fullPath, parentCollectionSlugs, parentEntityIds, collection, columnProperty, analyticsController]);
+    }, [plugins, fullPath, parentCollectionSlugs, parentRowIds, collection, columnProperty, analyticsController]);
 
     // Collection-level count queries to detect missing order property
     // Just TWO counts: total and ordered (for the entire collection, not per column)
@@ -305,6 +308,32 @@ parentEntityIds,
             }
         }).catch(e => console.warn("Failed to get ordered count:", e));
     }, [orderProperty, fullPath]); // Only re-run when these primitives change
+
+    // A row with nothing in the board's column belongs to none of its columns,
+    // so the board says how many of the rows it was asked for are not on it.
+    const [withoutColumnCount, setWithoutColumnCount] = useState(0);
+    const { filterValues, searchString } = tableController;
+    const filterKey = JSON.stringify(filterValues ?? {});
+    const filterValuesRef = useRef(filterValues);
+    filterValuesRef.current = filterValues;
+    const changeVersion = useDataChangeVersion(fullPath, true);
+    useEffect(() => {
+        let current = true;
+        const accessor = dataClientRef.current.table(fullPath);
+        const asked = filterValuesRef.current;
+        // Filtered by the column itself, they are not what was asked for.
+        if (!accessor.count || asked?.[columnProperty]) {
+            setWithoutColumnCount(0);
+            return;
+        }
+        accessor.count({
+            where: { ...asked, [columnProperty]: ["==", null] },
+            searchString
+        }).then(count => {
+            if (current) setWithoutColumnCount(count);
+        }).catch(e => console.warn("Failed to count the rows without a column:", e));
+        return () => { current = false; };
+    }, [fullPath, columnProperty, filterKey, searchString, changeVersion]);
 
     // Check if items need backfill (have no orderProperty values)
     const itemsNeedBackfill = useMemo(() => {
@@ -428,7 +457,11 @@ parentEntityIds,
             const keys = generateNKeysBetween(highest, null, entitiesToUpdate.length, ORDER_KEY_DIGITS);
             const updates: Promise<void>[] = [];
             entitiesToUpdate.forEach((entity: AdminRow<M>, index: number) => {
-                const updatedValues = setIn({ ...entity.values }, orderProperty, keys[index]);
+                // The key alone, as a drag sends it. The rest of the row is
+                // whatever was read before the write: sent along, it undid a
+                // change made since, stored long numbers rounded, and a table
+                // with a read-only column refused every row.
+                const updatedValues = setIn({}, orderProperty, keys[index]);
 
                 const saveProps: SaveRowWithCallbacksProps<Record<string, unknown>> = {
                     path: entity.path,
@@ -476,8 +509,8 @@ parentEntityIds,
     }, [orderProperty, fullPath, collection, dataClient, context, boardDataController, analyticsController, snackbarController, t]);
 
     const handleEntityClick = useCallback((entity: AdminRow<M>) => {
-        onEntityClick?.(entity);
-    }, [onEntityClick]);
+        onRowClick?.(rowOfAdminRow(entity, collection), String(entity.id));
+    }, [onRowClick, collection]);
 
     const handleSelectionChange = useCallback((entity: AdminRow<M>, selected: boolean) => {
         selectionController?.toggleEntitySelection(entity, selected);
@@ -535,7 +568,7 @@ parentEntityIds,
         collection,
         fullPath,
         parentCollectionSlugs,
-        parentEntityIds
+        parentRowIds
     });
 
     // Get AddKanbanColumnComponent from plugin slots
@@ -543,7 +576,7 @@ parentEntityIds,
         collection,
         fullPath,
         parentCollectionSlugs,
-parentEntityIds,
+parentRowIds,
         columnProperty
     });
 
@@ -641,6 +674,19 @@ parentEntityIds,
                             {t("initialize")}
                         </Button>}>
                         {t("items_need_backfill")}
+                    </Alert>
+                </div>
+            )}
+
+            {withoutColumnCount > 0 && !dataLoading && (
+                <div className="px-4 pt-2 flex-shrink-0">
+                    <Alert color="info"
+                        size="small"
+                        role={"status"}>
+                        {t("kanban_rows_without_column", {
+                            field: getPropertyInPath(collection.properties, columnProperty)?.name ?? columnProperty,
+                            count: withoutColumnCount
+                        })}
                     </Alert>
                 </div>
             )}

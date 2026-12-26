@@ -1,4 +1,9 @@
+import type { CompiledTable } from "@corabase/types";
 import { isSyncedPlan } from "./schema/destructive-sql";
+import { planTablePolicies } from "./schema/generate-postgres-ddl-logic";
+import { prunePoliciesSql } from "./schema/prune-policies";
+import { checkPolicyDrift, partitionOrphans, type PolicyRef, type Queryable } from "./security/policy-drift";
+import type { UnprotectedTable } from "./security/rls-enforcement";
 
 /**
  * The steps `cora db push` takes once the dry-run has been read and gated.
@@ -168,4 +173,53 @@ export async function applyPoliciesFile(
         throw err;
     }
     return { stamped, stampError };
+}
+
+/**
+ * The policies step of `cora db push`: `policies.sql`, the drop of every policy
+ * Corabase wrote for a rule edited or removed since, and `pruned`
+ * (`--prune-policies`), in the one transaction of {@link applyPoliciesFile}.
+ *
+ * Dropped in a transaction after it, the policies of the old rules answered
+ * beside the new ones in between, and together two permissive policies admit an
+ * update neither admits alone: one lets the row be changed, the other lets the
+ * changed row stay. When that second transaction failed, they did so for good.
+ *
+ * @returns what was dropped for no rule making it, and `applyPoliciesFile`'s answer.
+ */
+export async function applyDeclaredPolicies(
+    client: PolicyConnection & Queryable,
+    compiledTables: readonly CompiledTable[],
+    policiesSql: string,
+    stamping: PolicyStamping,
+    options: { adminRoleAvailable: boolean; pruned?: readonly PolicyRef[] }
+): Promise<{ superseded: PolicyRef[]; stamped: number; stampError?: string }> {
+    const drift = await checkPolicyDrift(client, compiledTables, { adminRoleAvailable: options.adminRoleAvailable });
+    const superseded = partitionOrphans(drift, compiledTables).dropped;
+    const drops = [...superseded, ...options.pruned ?? []];
+    const sql = drops.length > 0 ? `${policiesSql}\n${prunePoliciesSql(drops)}\n` : policiesSql;
+    return { superseded, ...await applyPoliciesFile(client, sql, stamping) };
+}
+
+/** The steps {@link policiesBetweenGrants} puts in order. */
+export interface PolicyGrantSteps {
+    /** Provision the request roles and grant on every table but `leftOut`. */
+    provision: (leftOut: UnprotectedTable[]) => Promise<void>;
+    /** Answers whether every declared table has its policies now. */
+    applyPolicies: () => Promise<boolean>;
+    /** Grant on the tables `provision` left out. */
+    grantRest: () => Promise<void>;
+}
+
+/**
+ * The request roles, the policies, and the grants on the tables those protect.
+ *
+ * The roles come first, since where the admin policies go follows from them.
+ * The grants on tables with policies come last: a boot takes the request role
+ * off a table it could not protect, and granted again before its policies are
+ * in, that table is open while they are applied, and stays open if they fail.
+ */
+export async function policiesBetweenGrants(compiledTables: readonly CompiledTable[], steps: PolicyGrantSteps): Promise<void> {
+    await steps.provision(planTablePolicies(compiledTables).map(({ schema, table }) => ({ schema, table, always: true })));
+    if (await steps.applyPolicies()) await steps.grantRest();
 }

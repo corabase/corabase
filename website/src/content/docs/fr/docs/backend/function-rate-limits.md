@@ -1,5 +1,5 @@
 ---
-sourceHash: fc8673b7a4572c4c
+sourceHash: 5926aba32c2d932b
 title: Limites de débit dans les fonctions
 sidebar_label: Limites de débit dans les fonctions
 description: "rateLimit et checkRateLimit pour les fonctions personnalisées : réponses 429 avec Retry-After, comptabilisées dans le propre stockage du backend afin que les réplicas partagent un même quota."
@@ -19,6 +19,6 @@ export default defineFunction((app) => {
 });
 ```
 
-Les compteurs résident là où le backend conserve les siens : par processus par défaut, ou partagés entre les réplicas avec `CORABASE_RATE_LIMIT_STORE=sql` (voir [Configuration](/docs/getting-started/configuration/) et [Exécution de plusieurs instances](/docs/deployment/multiple-instances/)). Une `Map` dans la portée du module ne comptabilise toujours que par processus. La clé par défaut, `clientAddress(c)`, respecte `TRUSTED_PROXY_HOPS`, et jamais un en-tête défini par l'appelant.
+Les compteurs résident là où le backend conserve les siens : par processus par défaut, ou partagés entre les réplicas avec `CORABASE_RATE_LIMIT_STORE=sql` (voir [Configuration](/docs/getting-started/configuration/) et [Exécution de plusieurs instances](/docs/deployment/multiple-instances/)). Une `Map` dans la portée du module ne comptabilise toujours que par processus. La clé par défaut, `clientAddress(c)`, respecte `TRUSTED_PROXY_HOPS`, ou `rateLimit.trustedProxyHops` dans un serveur que vous écrivez, et jamais un en-tête défini par l'appelant. Un appelant IPv6 est compté par son réseau (les 64 premiers bits), car une personne le détient en entier.
 
 Pour découvrir tout ce qu'une fonction peut faire d'autre, consultez [Fonctions personnalisées](/docs/backend/custom-functions/).

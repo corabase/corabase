@@ -25,6 +25,7 @@ jest.mock("../../src/components/RelationSelector", () => ({
 }));
 
 import { RelationFilterField } from "../../src/components/SelectableTable/filters/RelationFilterField";
+import { InEnglish } from "../helpers/english";
 
 const target = (slug: string): CollectionConfig => ({ slug, name: slug, properties: {} });
 
@@ -50,8 +51,7 @@ function renderField(relation: Relation, value?: React.ComponentProps<typeof Rel
             hidden={false}
             setHidden={() => undefined}
             operators={RELATION_OPERATORS}
-        />
-    );
+        />, { wrapper: InEnglish });
     return setValue;
 }
 
@@ -125,8 +125,7 @@ describe("the null checkbox on a relation filter", () => {
                     hidden={false} setHidden={() => undefined} operators={RELATION_OPERATORS}/>
                 <RelationFilterField name="author" relation={belongsTo} setValue={() => undefined}
                     hidden={false} setHidden={() => undefined} operators={RELATION_OPERATORS}/>
-            </>
-        );
+            </>, { wrapper: InEnglish });
         const ids = Array.from(container.querySelectorAll("[role=checkbox]")).map(el => el.id);
         expect(ids).toHaveLength(2);
         expect(new Set(ids).size).toBe(2);

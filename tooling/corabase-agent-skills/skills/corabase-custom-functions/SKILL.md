@@ -374,7 +374,8 @@ export default defineFunction((app) => {
 
 Counts are per process by default and shared across replicas and roles with
 `CORABASE_RATE_LIMIT_STORE=sql`. The default key is `clientAddress(c)`, the
-caller's address by the `TRUSTED_PROXY_HOPS` rule the auth limiters use, never
+caller's address by the `TRUSTED_PROXY_HOPS` rule the auth limiters use
+(`rateLimit.trustedProxyHops` in a server you write; IPv6 counted per /64), never
 a header the caller wrote; pass `key` to count per user, room or anything else (a function of `c` for the middleware, a string for `checkRateLimit`). `name` namespaces the count, so two limits on the same caller never share one.
 
 ### Use the `corabase` singleton for platform services — not raw SDKs
@@ -390,7 +391,7 @@ import { corabase } from "@corabase/server/functions";
 await corabase.dataAsAdmin.table("orders").find({ where: { status: ["==", "paid"] } });
 // `storage` is undefined when the deployment configured none — check it
 // before you rely on it.
-await corabase.storage?.putObject({ key, file });  // → storageUrl (gs://|s3://|local://)
+await corabase.storage.putObject({ key, file });  // → storageUrl (gs://|s3://|local://)
 await corabase.email.send({ to, subject, html: "<p>Thanks for your order.</p>" });
 ```
 

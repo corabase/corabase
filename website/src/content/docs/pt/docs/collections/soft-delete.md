@@ -1,5 +1,5 @@
 ---
-sourceHash: 09ec9acaee45686e
+sourceHash: ef00d9d301d328f7
 title: Soft delete
 sidebar_label: Soft delete
 description: "O softDelete em uma tabela transforma a exclusão em um timestamp, oculta linhas marcadas de todas as leituras e as restaura com uma atualização comum."
@@ -68,7 +68,9 @@ curl -X PATCH /api/data/invoices/7 -d '{"deletedAt": null}'
 ```
 
 Essa atualização é a única que alcança uma linha marcada. Qualquer outra edição nela retorna
-`404`, da mesma forma que a linha responde a qualquer leitura padrão; restaure-a primeiro.
+`404`, da mesma forma que a linha responde a qualquer leitura padrão; restaure-a primeiro. De duas exclusões de uma
+linha ao mesmo tempo, uma tem sucesso e a outra é um `404`. Uma atualização que chega depois da
+exclusão também é um `404`.
 
 O inverso não é uma atualização. Definir o campo com um valor é recusado com `400`
 `FIELD_NOT_WRITABLE` — em vez disso, exclua a linha — para que a permissão de `delete`,

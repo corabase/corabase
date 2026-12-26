@@ -9,7 +9,7 @@ import { DEFAULT_PAGE_SIZE, DataCollectionTableController, OnCellValueChange, On
 import { FilterFormFieldProps } from "@corabase/ui";
 import { isKeyHandled, useOutsideAlerter } from "@corabase/ui";
 import { SelectableTableContext } from "./SelectableTableContext";
-import { getRowHeight } from "@corabase/app";
+import { getRowHeight, rowOfAdminRow, useCollectionScope, useRowClick } from "@corabase/app";
 import { FilterFieldBinding } from "./filters/FilterFieldBinding";
 
 export type SelectableTableProps<M extends Record<string, unknown>> = {
@@ -25,10 +25,11 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
 
     /**
      * Builder for creating the buttons in each row
-     * @param entity
-     * @param size
      */
     tableRowActionsBuilder?: (params: {
+        /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+        adminRow: AdminRow<M>,
+        /** @deprecated Use `adminRow` instead. */
         entity: AdminRow<M>,
         size: CollectionSize,
         width: number,
@@ -36,8 +37,10 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
     }) => React.ReactNode;
 
     /**
-     * Callback when anywhere on the table is clicked
+     * A row was clicked: handed the row as the server sends it, and its id.
      */
+    onRowClick?: (row: Record<string, unknown>, id: string) => void;
+    /** @deprecated Use `onRowClick` instead: it is handed the row and its id, where this is handed the admin's view model of the record. */
     onEntityClick?(entity: AdminRow<M>): void;
 
     /**
@@ -125,10 +128,10 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
  * @group Components
  */
 export const SelectableTable = function SelectableTable<M extends Record<string, unknown>>
-    ({
+    (props: SelectableTableProps<M>) {
+    const {
         onValueChange,
         cellRenderer,
-        onEntityClick,
         onColumnResize,
         hoverRow = true,
         size = "m",
@@ -163,7 +166,9 @@ export const SelectableTable = function SelectableTable<M extends Record<string,
         AddColumnComponent,
         onColumnsOrderChange,
         extraData
-    }: SelectableTableProps<M>) {
+    } = props;
+    const collection = useCollectionScope();
+    const onRowClick = useRowClick("SelectableTable", props, collection);
 
     const ref = useRef<HTMLDivElement>(null);
 
@@ -183,11 +188,11 @@ export const SelectableTable = function SelectableTable<M extends Record<string,
         setItemCount?.(pageSize);
     }, [pageSize]);
 
-    const onRowClick = useCallback(({ rowData }: OnRowClickParams<AdminRow<M>>) => {
+    const onTableRowClick = useCallback(({ rowData }: OnRowClickParams<AdminRow<M>>) => {
         if (inlineEditing)
             return;
-        return onEntityClick && onEntityClick(rowData);
-    }, [onEntityClick, inlineEditing]);
+        onRowClick?.(rowOfAdminRow(rowData, collection), String(rowData.id));
+    }, [onRowClick, inlineEditing, collection]);
 
     const select = useCallback((cell?: SelectedCellProps<M>) => {
         setLocalSelectedCell(cell);
@@ -289,7 +294,7 @@ export const SelectableTable = function SelectableTable<M extends Record<string,
                     onRowsRendered={onRowsRendered}
                     columns={columns}
                     cellRenderer={cellRenderer}
-                    onRowClick={inlineEditing ? undefined : (onEntityClick ? onRowClick : undefined)}
+                    onRowClick={inlineEditing ? undefined : (onRowClick ? onTableRowClick : undefined)}
                     onEndReached={loadNextPage}
                     onResetPagination={resetPagination}
                     error={dataLoadingError}

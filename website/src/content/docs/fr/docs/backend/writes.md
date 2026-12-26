@@ -1,5 +1,5 @@
 ---
-sourceHash: 805038b41829e7a9
+sourceHash: a1952b6b50c7ac95
 title: Écriture via REST
 sidebar_label: Écriture via REST
 description: Clés d'idempotence, écritures conditionnelles avec ETag et If-Match, opérations de champ, upserts sur clé naturelle, return=minimal et lots multi-tables.
@@ -13,7 +13,9 @@ Au-delà des verbes, les routes d'écriture acceptent cinq éléments qui modifi
 
 Le corps d'une écriture doit être un objet JSON. `null`, un nombre, une chaîne ou un tableau renvoie un `400 BAD_REQUEST`.
 
-Une écriture accepte les valeurs documentées par l'API REST et rien d'autre — la même structure que celle renvoyée par une lecture : une relation to-one (`belongsTo`, `hasOne`, un `via` to-one) sous la forme de la clé de la ligne liée ou `null`, une relation to-many sous la forme d'une liste de clés ou d'objets `{ id, _pivot? }`, une date sous forme de texte ISO, un vecteur sous forme de liste de nombres, un géopoint sous la forme `{ latitude, longitude }`, un `bytea` sous la forme d'une URL `data:application/octet-stream;base64,`. Une relation to-one écrite sous forme d'objet (`{ "author": { "id": 5 } }`) renvoie une erreur `400 VALIDATION_INVALID_VALUE` ("'posts.author' links one 'authors' row: write that row's key …"), tout comme un vecteur écrit sous la forme `{ "value": [...] }`. En processus, `corabase.data` accepte également un `Date` et un `Buffer` / `Uint8Array`.
+Une écriture accepte les valeurs documentées par l'API REST et rien d'autre — la même structure que celle renvoyée par une lecture : une relation to-one (`belongsTo`, `hasOne`, un `via` to-one) sous la forme de la clé de la ligne liée ou `null`, une relation to-many sous la forme d'une liste de clés ou d'objets `{ id, _pivot? }`, une date sous forme de texte ISO, un vecteur sous forme de liste de nombres, un géopoint sous la forme `{ latitude, longitude }`, un `bytea` sous forme de texte base64 (une URL `data:` est également acceptée). Une relation to-one écrite sous forme d'objet (`{ "author": { "id": 5 } }`) renvoie une erreur `400 VALIDATION_INVALID_VALUE` ("'posts.author' links one 'authors' row: write that row's key …"), tout comme un vecteur écrit sous la forme `{ "value": [...] }`. En processus, `corabase.data` accepte également un `Date` et un `Buffer` / `Uint8Array`.
+
+N'envoyez que les champs que vous modifiez. JSON ne peut pas transporter toutes les valeurs qu'une colonne peut contenir : `NaN` et l'infini, un décimal de plus d'environ 17 chiffres, les microsecondes d'un horodatage, et un `null` JSON stocké dans une colonne JSON. Une ligne lue puis réécrite en entier les perd, même dans des champs que personne n'a modifiés.
 
 Écrire une relation `hasMany` ou `hasOne` depuis le parent (`{ "replies": [1, 2] }` sur un thread) définit la clé étrangère sur les lignes enfants, et est donc soumis aux règles de cette clé : une colonne clé qui est `.readOnly()`, `.private()` ou restreinte par `access.write` la refuse (`400 VALIDATION_EXCLUDED_FIELDS` / `FIELD_NOT_WRITABLE`, "Writing 'replies' on 'threads' sets 'threadId' on the rows of 'replies'"), tout comme le ferait une écriture de la clé directement sur l'enfant.
 
@@ -33,7 +35,11 @@ Un client qui ne reçoit jamais de réponse ne peut pas savoir si l'écriture a 
 
 Une clé désigne **une seule requête** : elle enregistre la méthode, le chemin, la chaîne de requête (query string) et le corps pour lesquels elle a été revendiquée. Renvoyez cette requête exacte et sa réponse sera rejouée ; envoyez-en une différente sous la même clé et elle sera refusée avec `IDEMPOTENCY_KEY_REUSED` (422) au lieu de recevoir le résultat de la première. Une nouvelle tentative qui arrive alors que la première est toujours en cours reçoit `IDEMPOTENCY_KEY_IN_PROGRESS` (409) — renvoyez-la une fois la première terminée. La chaîne de requête compte car elle modifie l'action de la requête : `DELETE /api/data/posts/5?hard=true` sous la clé d'une suppression réversible antérieure est une requête différente, pas un rejeu. L'ordre de ses paramètres n'a pas d'importance.
 
-Pris en charge sur `POST`, `PATCH`, `DELETE`, sur les trois routes `/bulk` et sur `/_batch`. Les clés ont une durée de vie de 24 heures et sont limitées à l'appelant connecté ; une requête non authentifiée n'ayant pas d'entité principale à laquelle s'associer, l'en-tête y est ignoré. Un backend incapable de stocker des clés ignore l'en-tête plutôt que de refuser l'écriture.
+Pris en charge sur `POST`, `PATCH`, `DELETE`, sur les trois routes `/bulk` et sur `/_batch`. Quand aucune réponse n'est arrivée, renvoyez la même clé : l'écriture est faite une seule fois, avec ce que ses hooks ont écrit via `context.data`. Après `504 WRITE_OUTCOME_UNKNOWN`, renvoyez l'écriture avec la clé de `details.idempotencyKey`, qui s'y trouve même quand le SDK l'a créée pour vous. Si elle n'y est pas, vérifiez si l'écriture a été enregistrée avant de la renvoyer : aucune clé n'a été envoyée, ou elle n'a pas été conservée, comme pour un appelant qui n'est pas connecté et pour une écriture qui crée des utilisateurs. (Une table d'[une autre base de données](/docs/backend/multiple-sources/#what-a-second-database-does-not-share) a une lacune.)
+
+Ce qu'un hook écrit dans une transaction à lui (`db.transaction`, et non `context.data`) sort de cette promesse. Quand son issue n'est pas connue, le `504` ne nomme aucune clé, et renvoyer la requête, même sous la même clé, exécute le hook une nouvelle fois. Le [client hors ligne](/docs/sdk/offline/) la renvoie, lui : faites donc en sorte qu'un tel hook puisse s'exécuter deux fois sans risque.
+
+Les clés ont une durée de vie de 24 heures et sont limitées à l'appelant connecté ; une requête non authentifiée n'ayant pas d'entité principale à laquelle s'associer, l'en-tête y est ignoré. Quand la base de données ne peut pas dire si une clé a servi, l'écriture est refusée avec un `503` : renvoyez-la avec la même clé. Si une base de données n'a jamais conservé de clé pour ce serveur, et refuse de le faire, l'en-tête est ignoré ; le log le dit une fois. Une clé de 255 caractères au plus tient toujours. Une clé plus longue que ce que la base de données peut conserver est refusée avec `IDEMPOTENCY_KEY_TOO_LONG` (400), et rien n'est écrit.
 
 `DELETE` est le cas qui mérite une double lecture. Rejouée sans clé, la deuxième tentative constate que la ligne n'existe plus et renvoie `404` — ce qu'un client qui réessaie interprète comme un échec définitif pour une suppression qui a en réalité réussi. Avec une clé, elle rejoue le `204`.
 
@@ -65,7 +71,7 @@ Le tag est comparé au sein de la transaction propre à l'écriture, après le v
 
 ### Opérations sur les champs
 
-La valeur d'une propriété dans le corps d'un `PATCH` peut être une opération sur la valeur stockée plutôt qu'une valeur brute :
+La valeur d'une colonne dans le corps d'un `PATCH` peut être une opération sur la valeur stockée plutôt qu'une valeur brute :
 
 ```bash
 curl -X PATCH /api/data/posts/p1 -d '{
@@ -75,22 +81,22 @@ curl -X PATCH /api/data/posts/p1 -d '{
 }'
 ```
 
-| Opérateur | Type de propriété | Devient |
+| Opérateur | Type de colonne | Devient |
 |----------|---------------|---------|
-| `$inc` | `number` | `SET col = COALESCE(col, 0) + n` |
-| `$push` | `array` | `array_append(col, …)`, ou une concaténation jsonb |
-| `$pull` | `array` | `array_remove(col, …)`, ou une ré-agrégation jsonb |
-| `$merge` | `map` | `col || '…'::jsonb` (une fusion **superficielle**) |
+| `$inc` | nombre | `SET col = COALESCE(col, 0) + n` |
+| `$push` | tableau | `array_append(col, …)`, ou une concaténation jsonb |
+| `$pull` | tableau | `array_remove(col, …)`, ou une ré-agrégation jsonb |
+| `$merge` | objet JSON | `col || '…'::jsonb` (une fusion **superficielle**) |
 
 L'intérêt réside dans la lecture que l'appelant n'a plus besoin d'effectuer. Exprimer `views + 1` sous forme de valeur implique de la lire au préalable, et deux requêtes qui lisent chacune `4`, ajoutent un et écrivent `5` finissent à `5` — sans que rien dans aucune réponse n'indique qu'un incrément a été perdu. Compilée dans l'instruction, l'opération arithmétique a lieu sous le verrou de la ligne et ne peut rien perdre.
 
-Exactement un opérateur par champ. Un opérateur sur un type de propriété pour lequel il n'est pas défini, un `$operator` inconnu ou un opérande au format incorrect renvoie un `400` (`INVALID_FIELD_OPERATION`) indiquant le champ concerné — une faute de frappe n'est jamais écrite dans la colonne sous forme de document JSON.
+Exactement un opérateur par champ. Un opérateur sur un type de colonne pour lequel il n'est pas défini, un `$operator` inconnu ou un opérande au format incorrect renvoie un `400` (`INVALID_FIELD_OPERATION`) indiquant le champ concerné — une faute de frappe n'est jamais écrite dans la colonne sous forme de document JSON.
 
-Le type `map` fait exception, car sa valeur *est* un document JSON et peut comporter ses propres clés en `$` — le `$schema` et `$id` d'un schéma JSON, un document exporté depuis une autre base de données. Sur un `map`, seul un objet comportant exactement une clé correspondant à l'un des opérateurs ci-dessus est une opération ; tout autre objet est stocké tel qu'envoyé, clés en `$` incluses. Ainsi, `{ "meta": { "$merge": { … } } }` fusionne, et `{ "meta": { "$schema": "https://json-schema.org/draft/2020-12/schema" } }` est stocké. Un opérateur mal orthographié sur un `map` est donc également stocké ; sur tous les autres types, il reste refusé. Le client hors ligne n'ayant pas de schéma pour distinguer un `map` d'autre chose, il refuse hors ligne une telle valeur en tant qu'opération de champ ; envoyez-la une fois la connexion rétablie.
+Une colonne d'objet JSON fait exception, car sa valeur *est* un document JSON et peut comporter ses propres clés en `$` — le `$schema` et `$id` d'un schéma JSON, un document exporté depuis une autre base de données. Sur une telle colonne, seul un objet comportant exactement une clé correspondant à l'un des opérateurs ci-dessus est une opération ; tout autre objet est stocké tel qu'envoyé, clés en `$` incluses. Ainsi, `{ "meta": { "$merge": { … } } }` fusionne, et `{ "meta": { "$schema": "https://json-schema.org/draft/2020-12/schema" } }` est stocké. Un opérateur mal orthographié y est donc également stocké ; sur tous les autres types, il reste refusé. Le client hors ligne n'ayant pas de schéma pour distinguer une telle colonne d'une autre, il refuse hors ligne une telle valeur en tant qu'opération de champ ; envoyez-la une fois la connexion rétablie.
 
 Les opérations s'appliquent uniquement aux mises à jour : sur une ligne qui n'existe pas encore, il n'y a rien sur quoi opérer, elles sont donc refusées sur `POST`, sur les créations `/bulk` et sur les upserts.
 
-Une opération est soumise à la `validation` de la propriété tout comme le serait une valeur. Les éléments ajoutés par push sont évalués selon les règles applicables aux éléments, les clés fusionnées selon les propriétés de la map, et la valeur *produite* par une opération selon les limites déclarées : `min`, `max`, `moreThan`, `lessThan`, `positive` et `negative` pour un nombre, nombre `min` et `max` d'éléments pour un tableau. Cette dernière vérification est une condition sur le même `UPDATE`, et non une lecture préalable. Sur `stock: { validation: { min: 0 } }`, `{ "stock": { "$inc": -1 } }` réussit tant que le stock est d'au moins 1 et est refusé à 0 avec le `400` (`VALIDATION_CONSTRAINT`) que recevrait `{ "stock": -1 }`, en nommant le champ et la contrainte. Deux décrémentations concurrentes d'un stock de 1 ne peuvent pas réussir toutes les deux, car la seconde est évaluée par rapport à la ligne validée par la première. Un nombre non défini équivaut à `0` et un tableau non défini à un tableau vide. Une opération refusée n'écrit rien, pas même les valeurs simples situées à côté dans le corps. Comme la vérification fait partie de l'instruction, elle s'applique également aux écritures en processus via `corabase.data`, qui contournent la validation au niveau de la requête.
+Une opération est soumise aux règles `.validate()` de la colonne tout comme le serait une valeur. Les éléments ajoutés par push sont évalués selon les règles applicables aux éléments, les clés fusionnées selon les colonnes propres de l'objet, et la valeur *produite* par une opération selon les limites déclarées : `min`, `max`, `moreThan`, `lessThan`, `positive` et `negative` pour un nombre, `minItems` et `maxItems` pour un tableau. Cette dernière vérification est une condition sur le même `UPDATE`, et non une lecture préalable. Sur `stock: col.integer().validate({ min: 0 })`, `{ "stock": { "$inc": -1 } }` réussit tant que le stock est d'au moins 1 et est refusé à 0 avec le `400` (`VALIDATION_CONSTRAINT`) que recevrait `{ "stock": -1 }`, en nommant le champ et la contrainte. Deux décrémentations concurrentes d'un stock de 1 ne peuvent pas réussir toutes les deux, car la seconde est évaluée par rapport à la ligne validée par la première. Un nombre non défini équivaut à `0` et un tableau non défini à un tableau vide. Une opération refusée n'écrit rien, pas même les valeurs simples situées à côté dans le corps. Comme la vérification fait partie de l'instruction, elle s'applique également aux écritures en processus via `corabase.data`, qui contournent la validation au niveau de la requête.
 
 ### Upsert sur une clé naturelle
 
@@ -110,6 +116,8 @@ curl -X POST /api/data/products/bulk -d '{
 La cible doit comporter une garantie d'unicité sur laquelle la base de données peut faire correspondre les enregistrements : la clé primaire (valeur par défaut si aucune n'est spécifiée), une colonne déclarée `.unique()`, ou les colonnes d'un [index](/docs/backend/indexes/) `unique: true`. Tout autre élément renvoie un `400` (`INVALID_CONFLICT_TARGET`) listant les cibles existantes — sinon, Postgres répondrait *there is no unique or exclusion constraint matching the ON CONFLICT specification* depuis l'intérieur d'une transaction qui a déjà commencé à s'exécuter.
 
 Nommer une cible sans `upsert: true` lors d'une écriture bulk renvoie également un `400` : l'ignorer silencieusement transformerait un import rejouable en un import créant des doublons.
+
+Sur une table avec un historique ou des hooks d'enregistrement, un trigger `BEFORE INSERT` de votre main peut s'exécuter deux fois lors d'un upsert d'une ligne déjà présente.
 
 `?onConflict=` est refusé lors d'une création imbriquée (`INVALID_CONFLICT_TARGET`). La ligne correspondante pourrait appartenir à un autre parent, et l'upsert la déplacerait sous celui-ci. Envoyez l'upsert sur la route propre à la table.
 
@@ -164,7 +172,7 @@ POST /api/data/_batch
     { "op": "create", "table": "orders",
       "values": { "total": 40 }, "ref": "order" },
     { "op": "create", "table": "order_items",
-      "values": { "order_id": { "$ref": "order.id" }, "sku": "A-1" } },
+      "values": { "orderId": { "$ref": "order.id" }, "sku": "A-1" } },
     { "op": "update", "table": "stock",
       "id": "A-1", "values": { "count": { "$inc": -1 } } },
     { "op": "delete", "table": "carts", "id": "c-9" }

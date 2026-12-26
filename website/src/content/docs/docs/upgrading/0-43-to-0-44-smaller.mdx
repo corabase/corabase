@@ -1,0 +1,446 @@
+---
+slug: docs/upgrading/0-43-to-0-44-smaller
+title: "Upgrading 0.43 to 0.44: the smaller changes"
+sidebar_label: "0.44 smaller changes"
+description: "What else is different in 0.44 for an app on 0.43, beside the numbered sections of the upgrade guide: sessions and accounts, the database and its commands, offline, hooks, types and names with a successor."
+---
+
+# The smaller changes of 0.44
+
+These come beside [the numbered sections](/docs/upgrading/0-43-to-0-44/) of the upgrade guide, which ask
+more of you. Read the headings and stop where one is about you.
+
+## Sign-in sets a second cookie
+
+**Who this hits:** a browser app in cookie mode, the default, that has a proxy or a CDN in
+front of its API, that signs in with its own `fetch` from another origin, or that shares
+its domain with other apps.
+
+The refresh token is also set in `__Host-corabase_refresh`. No other host can set that
+cookie, and the server goes by it first. Before, an app on a neighbouring host could sign a
+visitor in to an account of its own.
+
+- **A proxy that forwards cookies by name** must let `__Host-corabase_refresh` and
+  `__Host-corabase_refresh_trial` through before you upgrade, or every reload is signed
+  out. If you set a `cookieName`, the names are `__Host-` and yours.
+- **A sign-in of your own from another origin** has to send `Content-Type:
+  application/json`, or it answers `403 CSRF_REFUSED`. The SDK does.
+- **`cookieAuth.domain` and `secure: false`** mean there is no second cookie. Leave `domain`
+  unset unless you trust every app under that domain. Removing either, or changing
+  `cookieAuth.path`, signs browsers out once.
+- **A browser that has only the old cookie** gets one or two `307`s from `POST
+  /api/auth/refresh`, to the same address. Browsers follow them by themselves.
+
+The protection is complete when the refresh tokens of 0.43 have expired: 30 days after the
+upgrade, unless you set `JWT_REFRESH_EXPIRES_IN`. To have it at once, revoke the open
+sessions as in the next section.
+
+Keep the time in which both versions run short, and upgrade apps on neighbouring hosts close
+together: while a 0.43 server still answers, a neighbouring host can do what it could before.
+
+## A database whose time zone is not UTC
+
+**Who this hits:** a database where `SHOW timezone` does not say `UTC`.
+
+Session times were read with the database's offset, so sessions could outlive "sign out
+everywhere", or end early. New sessions are right. The start times already stored are not:
+revoke the open sessions once after you upgrade. People sign in again within the hour, when
+their access token runs out.
+
+```sql
+UPDATE cora.refresh_tokens SET revoked = true WHERE NOT revoked;
+```
+
+## Mailed links and codes end with the sessions
+
+A password change or reset and "sign out everywhere" also end the magic links, email codes
+and reset links that are waiting in an inbox. A sign-in that was under way while the
+password changed answers 401.
+
+With `requireEmailVerification`, registering an address again mails its link at most once a
+minute, and too many requests for one address answer 429. Give 429 a message in your form.
+
+## A wrong password takes at least a second
+
+It is refused after the same time whether or not the address has an account. Tests that
+sign in with a wrong password get slower. `POST /api/auth/login` can answer 429 while many
+imported passwords wait to be checked.
+
+## A provider no longer changes a name or photo
+
+Google, GitHub and the others fill a name or photo that is empty, and never overwrite one.
+Before, every sign-in put the provider's back over what the person had chosen.
+
+## A sign-in is refused when `transformAuthResponse` fails
+
+The unchanged answer used to be sent. Now a hook that throws, or that returns something
+without `tokens.accessToken`, makes the request a 500 (or the answer of the `ApiError` it
+threw). Return the response you were given, changed or not: a flat `{ accessToken }` is
+refused. A hook that only adds extras should catch its own errors and return the response
+unchanged. When the hook fails on a registration or a password change, the account or the new
+password stands, and the person signs in again. A failed refresh keeps the session.
+
+## Google sign-in needs the `email` scope
+
+An ID token without an email address answers 401 `OAUTH_ERROR`, also for an account that is
+already linked. It used to make an account with an empty address. If you ask Google for the
+token yourself, request `openid email`. A provider you wrote may leave the email out for an
+identity that is already linked, not for a new one.
+
+## An administrator who changes an email starts the new address from nothing
+
+The new address is unverified unless the same request says `emailVerified: true`.
+Invitations, reset links and codes mailed to the old address stop working, and provider
+sign-ins that the old address vouched for are detached. Sessions stay. Send the invitation
+again after you correct an address.
+
+## Your own auth repository or device store
+
+`updatePassword` gets a third argument, `replacing`: write the new hash only while that one
+is still stored, and resolve `false` when it is not. `decide` of a device sign-in store may
+get `at`, the time to date the approval by. Both work when you ignore them, but then two
+changes at the same moment can undo each other.
+
+`photoUrl` in the `CreateUserData` your repository is given may be `null`, for no photo. If your code
+reads it as `string | undefined`, the type-check fails there: allow `null`, and store it.
+
+## The service key of your own auth adapter
+
+**Who this hits:** an `AuthAdapter` or `createCustomAuthAdapter` that answers with the uid
+`service` for a secret of its own, or that takes such a secret in another header.
+
+Pass the secret as `serviceKey`, and send it as `Authorization: Bearer <key>`. Corabase
+recognises it before it calls your adapter, and gives the request the `admin` role whatever
+the adapter would have answered. An adapter that names anybody else `service` is refused.
+
+## A user id that is reserved
+
+**Who this hits:** a database with an account whose id is `service`, `default`, `anonymous` or
+`anon`, and an app whose `beforeUserCreate` chooses ids.
+
+Hooks and policies trust `service` by that name, so only the service key may act as it. An
+account under one of these ids can no longer sign in. Find one with this (`cora.users` is
+the default table name):
+
+```sql
+SELECT id, email FROM cora.users WHERE id::text IN ('service', 'default', 'anonymous', 'anon');
+```
+
+Create the account again under another id, point its rows at it, and delete the old one. An
+administrator who is locked out can use the service key. If `beforeUserCreate` chooses one of
+these names, the answer is 400 `INVALID_ID`.
+
+## A role that reads Corabase's own tables
+
+**Who this hits:** a reporting login or a BI tool that reads a table of Corabase in `cora`
+without a grant of its own, and a database where you granted columns of `cora.users` to
+`cora_user` by hand.
+
+The first push, migrate or start that provisions takes back what PUBLIC was granted on these
+tables. Grant the role by name before you upgrade:
+
+```sql
+GRANT SELECT ON cora.jobs TO reporting;
+```
+
+A grant of columns of `cora.users` to `cora_user`, made while that table has no row-level
+security, is taken back as well. Declare `rls` on the users table instead.
+
+## The history of a row starts with that row
+
+**Who this hits:** a table with history, read by people who are not administrators.
+
+They used to see every entry kept under the key, also those of a row deleted before this one
+was created. They now see the entries since the row stored now was created. Nothing is
+deleted: the service key still gets all of them, and so do
+[administrators who may read every row](/docs/backend/history/). For everybody else, some rows
+show less than you may expect:
+
+- A row restored by 0.23 or older, or upserted by 0.22 or older, loses its older entries.
+- A row trashed or restored by SQL loses what came before that.
+- After you turn soft delete off, the soft deletes of before count as removals.
+- An entry that an `afterSave` hook wrote before the upgrade stands before its row's create,
+  and is left out.
+
+## A table the server does not serve is `TABLE_NOT_FOUND`
+
+It was `NOT_FOUND`, the code of a missing row, and `400 INVALID_BATCH_BODY` in a `_batch`.
+`findById()` now throws when the table is not there, where it returned `undefined`. If you
+handled a missing table by its code, compare with `TABLE_NOT_FOUND`.
+
+## Database trouble has codes of its own
+
+**Who this hits:** a client that is not the SDK, and alerts that count 500s.
+
+A database that is read-only, full, or gave up on a lock, a statement or a deadlock answers
+503 with a `DATABASE_…` code and `Retry-After`. Most of these were a 500. Try again later.
+
+When the connection is lost while a write is being committed, the answer is `504
+WRITE_OUTCOME_UNKNOWN`: the write may have been stored. Send it again with the
+key in `details.idempotencyKey`. If there is none, look whether it was stored, and send it
+again only if it was not. The codes are in [Error codes](/docs/backend/errors/).
+
+A `db.transaction` of your own fails with the same two errors: `WRITE_OUTCOME_UNKNOWN` when
+its `COMMIT` had gone out, `DATABASE_UNAVAILABLE` (503) when nothing was stored. Drizzle's error
+is the `cause`, and the database's own is the `cause` of that one.
+
+A constraint that is checked at `COMMIT` answers as any other does. Code that writes in a
+transaction on `backend.driver` and caught a raw `23505` there now gets an `ApiError` with the
+code `PG_23505`.
+
+## A `bytea` is a base64 string
+
+**Who this hits:** an app that reads or writes a `col.bytea()`, or an RPC with a `bytea`.
+
+A read gave `{"type":"Buffer","data":[…]}`. It now gives base64 text, everywhere:
+
+```typescript no-verify
+const bytes = Buffer.from(row.file, "base64");
+```
+
+Send base64 text too. The old form and a base64 `data:` URL are still accepted, and anything
+else is a 400. An RPC argument written as `\x…` or as plain text is refused: send base64.
+
+Base64 text sent to 0.43 or older was stored as its letters. Look at your rows, and repair
+only those:
+
+```sql
+update documents set file = decode(convert_from(file, 'UTF8'), 'base64') where id in (…);
+```
+
+## A table serves only the columns it declares
+
+**Who this hits:** an app that reads a column the database has and `backend/schema` does not,
+the users table included.
+
+The API leaves such a column out: of rows, filters, sorts, realtime, history and webhooks, and
+of `user.metadata` for a column you added to the users table with SQL. The start and
+`cora doctor` name each one. Declare the ones you read, with `.private()` or `.access()` if not
+everyone who reads the table may see them.
+
+## Hidden columns of the users table leave `user.metadata`
+
+**Who this hits:** an app that reads a column it added to the users table from
+`user.metadata`, where the column is `.private()` or has an `.access({ read })` that the
+account does not hold.
+
+Sign-in, refresh and `/api/auth/me` no longer send it. Open the column to the role with
+`.access()`, or answer it from a function of your own. Hooks still get every column.
+
+## Creating a user: `metadata` cannot set a column that auth keeps
+
+**Who this hits:** a caller of `POST /api/admin/users`, on 0.43.0.
+
+A key of `metadata` that names such a column (`roles`, `id`, `email`) is refused with 400
+`VALIDATION_EXCLUDED_FIELDS`. Send `roles` as a field of its own; the caller must be allowed to
+grant them. A `beforeUserCreate` hook can still give roles, by returning `roles`. 0.43.1 does
+this already.
+
+`GET /api/admin/users?orderBy=` sorts only by the fields it serves, and answers 400 to
+another name.
+
+## A temporary table no longer hides a table of the same name
+
+**Who this hits:** a SQL function that creates a temporary table with the name of one of your
+tables, and then reads it by that name alone.
+
+It reads your table now. Write `pg_temp.name` where you mean the temporary one.
+
+## A `bigint` past 2^53 is a string
+
+**Who this hits:** a `col.bigint({ mode: "number" })` column with values above
+9,007,199,254,740,991.
+
+Such a value was rounded, so two ids could read the same. It is now a string of its digits,
+and is accepted back as one. Smaller values are numbers as before. The generated type still
+says `number`, so check with `typeof` before you do arithmetic, or read it with
+`BigInt(value)`.
+
+## A timestamp in the years 1 to 99 keeps its year
+
+The year 0099 is served as 0099, where 0.43 served it as 1999.
+
+## Settings of a table your code does not declare
+
+`/api/admin/db/tables` answers 409 to a request that saves settings of a table, in a project
+that declares its tables in code. It used to save settings that nothing read. Declare the
+table in `backend/schema`.
+
+## A nested address under a hidden row
+
+**Who this hits:** an app that calls `/api/data/projects/5/tasks` for a project the caller may
+not see, while the policies of `tasks` do let them see the tasks.
+
+It answers as if project 5 did not exist. Address the child table directly, with a filter:
+`/api/data/tasks?projectId=eq.5`.
+
+## An SQL function that raises a success status
+
+`RAISE SQLSTATE 'PT200'` was answered as a success although the call was undone. `PT100` to
+`PT399` now answer 400. Return a value instead of raising, or raise `PT400` to `PT599`.
+
+## Tables on a second database
+
+`history: true` never recorded anything for a table on another database. The start now says so,
+and the history route of such a table answers 400 where it answered an empty list. Take
+`history` off the table, or keep your own log.
+
+## Date formats behind a pooler
+
+**Who this hits:** `DATABASE_POOLED=true` on a database whose `DateStyle` is not ISO.
+
+The server sets its own date and number formats with each statement. The role is not changed.
+If your database uses another `DateStyle`, the boot log says which statements of your own are
+not covered.
+
+## `/health` stays 200 when a newer release has moved the auth schema
+
+A running server answers 200 with `"notices": ["auth_schema_newer"]`, where it answered 503
+and left the load balancer. 0.44 has the auth schema of 0.40 to 0.43, so those instances stay at
+200 while you upgrade. Only 0.39 and older answer 503. If your deploy waits for a 503, stop the
+old instances yourself once the new ones answer 200.
+
+## Offline: queued writes wait longer
+
+**Who this hits:** an app with `offline` on.
+
+A queued write is no longer given up on because the server was unavailable, read-only or not
+set up right. A 401 keeps it until its author signs in. These writes stay in `pending()` with
+a `lastError`, where they used to disappear with a call to `onSyncError`, so show people how
+many are waiting. Ask them to reload tabs that were open during the upgrade: a tab on 0.43
+shares the queue and keeps the old rules. See
+[When the server cannot say](/docs/sdk/offline/#when-the-server-cannot-say).
+
+## Offline: rows stored under a temporary key
+
+**Who this hits:** an app with `offline` on, and a table with a `bigint` identity key.
+
+Up to 0.43, a row created offline in such a table could be stored under a temporary negative
+key. Find them with this, where `made_at` is when the row was made:
+
+```sql
+select id, to_timestamp(-id / 1e6) as made_at from orders where id < -1e15;
+```
+
+An `integer` key cannot hold such a value. Negative keys of your own, such as -1 or -500, are
+not found by the query: leave those alone.
+
+In one transaction, give each row a number from
+`nextval(pg_get_serial_sequence('orders', 'id'))`: insert a copy under the new key, point the
+referencing columns at it, and delete the old row. If the table has other unique columns,
+update the key itself instead, with the foreign keys set to `ON UPDATE CASCADE`.
+
+In a table with an `integer` key, 0.43 lost such a row. A queue that 0.43 left behind is sent
+once the app is upgraded. If you go back to 0.43, those creates are lost, so let the queue
+empty first.
+
+## `cora db push` and `cora db migrate` fail in two more cases
+
+**Who this hits:** a deploy that runs them as a role that does not own the tables.
+
+- **Callers can still reach Corabase's own tables**, as in
+  [section 198](/docs/upgrading/0-43-to-0-44/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), and the role may not
+  close them. Everything is applied, and the command ends with exit code 1. Run the SQL of
+  its last lines once, as the owner.
+- **The policy of a rule you edited, renamed or removed cannot be dropped.** `cora db push`
+  applies no policies and exits 1, where it warned and exited 0. Until the policy is gone it
+  grants what the old rule did. Drop it as its owner and run the command again.
+
+`cora db push` also stops, with nothing applied, when it cannot read its whole plan or meets a
+statement it does not know. `--allow-destructive` does not approve either.
+
+A question that asks you to type `yes` takes the whole word. A script that pipes `y` into a
+restore or a schema rename has to send `yes`.
+
+`cora db migrate` also applies the access rules only once the last migration is in, and exits
+1 when a table did not get them.
+
+## `cora doctor --policies` compares what a policy says
+
+It compared the policy's name, roles and command. It now compares the condition too, so a
+check in CI can fail on a policy that somebody edited by hand. Run `cora db push` to put the
+declared rule back, or write the condition into the table's `rls`.
+
+When it warns that a policy is `uid() IS NOT NULL`, which is true for signed-out visitors too,
+it now says what to change. If the rule is yours, replace the raw SQL and push:
+
+```typescript no-verify
+rls: [{ operation: "select", condition: policy.authenticated() }]
+```
+
+## A trigger may run twice for an upsert
+
+**Who this hits:** a table with history or save hooks and a `BEFORE INSERT` trigger of your own.
+
+An upsert of a row that is already there may run the trigger twice, because the server first
+tries to insert. Make the trigger safe to run twice if it counts or writes elsewhere.
+
+## Views need PostgreSQL 15
+
+A `defineView` that is not materialized never worked on an older server: a push failed
+half-way. It is now refused before anything is applied. Upgrade PostgreSQL, or declare the
+view `materialized: true`. Corabase is tested on PostgreSQL 18.
+
+## Postgres connections
+
+A process that runs only functions or only jobs holds one more connection, to hear about
+changes to roles, policies and webhooks. Count it if you are near your limit.
+
+## Docker Compose: give the server time to stop
+
+Docker stops a server after 10 seconds, which can cut off webhooks and requests. New projects
+give it 20. Add the line to yours:
+
+```yaml
+services:
+  api:
+    stop_grace_period: 20s
+```
+
+## Hooks: a write that is refused is undone whole
+
+**Who this hits:** a table hook that catches the error of a `context.data` write and goes on,
+and code that writes through `backend.driver` or `openPostgresDriver`.
+
+The row, history, jobs, webhooks and realtime events of the refused write are all undone. The
+row used to stay. A write on `backend.driver` is one transaction with its hooks, so an
+`afterSave` that throws takes the row with it, and a hook that catches a failed query and goes
+on writing gets `TRANSACTION_ABORTED`. Do what must survive in `afterCommit`, and let the error
+of a failed query through.
+
+## Types: what the server always has is no longer optional
+
+**Who this hits:** tests and helpers that build a `corabase` object by hand.
+
+`functions`, `storage`, `rpc`, `admin`, `cron` and the other members a server always has are
+required in the types of `corabase`, of a hook's `context.client` and of a queue handler's
+context. Your `?.` still compiles. Add the missing members to a stand-in; for a hook,
+`createCallContext()` from `@corabase/server` builds a whole context.
+
+## Names with a successor
+
+Old names keep working and warn once. `cora upgrade` rewrites those of the admin panel, with
+one exception.
+
+- `entity` is `adminRow` in the panel's components, slots and hooks: the record as the panel
+  holds it, `{ id, path, values }`. `row` is always the row the server sends.
+- `entityId` is `rowId`, `parentEntityIds` is `parentRowIds`, and `highlightedEntities` is
+  `highlightedRows`. The [changelog](/docs/changelog/) lists the rest.
+- `onEntityClick(entity)` is `onRowClick(row, id)`. **This one is yours to change**, because
+  the arguments differ. `cora upgrade` lists the places it finds.
+- If you annotate your own code with `RowViewBindingProps`, `DetailViewBindingProps` or
+  `EditViewBindingProps`, run `cora upgrade`: the types now require `adminRow`, `rowId` and
+  `parentRowIds`.
+- A wrapper that overrides only the old name, such as `<OriginalComponent {...props}
+  entity={x} />`, no longer has an effect. Override the new one.
+
+## `cora upgrade` ends in ✓ only when nothing is left to do
+
+When something is left to you, the result starts with `⚠` and the last lines list each place
+as `file:line` with what to write. The exit code is 0 in both cases. A script that looks for
+`✓ Moved` should read `--json` and fail when `nameLeftovers` or `slotLeftovers` is not empty.
+The next step that the command names is to type-check the backend and the frontend.
+
+See [`cora upgrade`](/docs/cli/#cora-upgrade) and [`cora doctor`](/docs/cli/) for the
+commands, [Row-level security](/docs/collections/security-rules/) for the conditions a rule
+can take, and [Troubleshooting](/docs/troubleshooting/) for what `/health` and `/livez` answer.

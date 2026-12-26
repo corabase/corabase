@@ -99,6 +99,23 @@ export function resolveAuthSchema(table?: TableDescriptor): string {
 }
 
 /**
+ * The tables `ensureAuthTablesExist` creates in {@link resolveAuthSchema}'s
+ * schema beside the users table. In a schema other than `cora` these are the
+ * only names that say a table is Corabase's: its other tables are always in `cora`.
+ */
+export const AUTH_SCHEMA_TABLES: readonly string[] = [
+    "user_identities",
+    "refresh_tokens",
+    "password_reset_tokens",
+    "magic_link_tokens",
+    "mfa_factors",
+    "mfa_challenges",
+    "recovery_codes",
+    "app_config",
+    "schema_meta"
+];
+
+/**
  * Read the stamped version, or `null` when the database has never been stamped.
  *
  * `null` is not an error and must not be treated as one: every database
@@ -184,14 +201,16 @@ export interface AuthSchemaProbeResult {
 /**
  * Check that the auth schema is one this runtime can actually write to.
  *
- * Two independent checks, because either alone has a blind spot:
+ * The **structure** decides: the columns token rotation writes, and no
+ * constraint it would trip over. That is what fails a login, whichever release
+ * left it that way.
  *
- *  - The **stamp** catches a runtime older than the database. It is the precise
- *    signal, but it is blind on every database provisioned before stamping
- *    existed — which today is all of them.
- *  - The **structure** catches a database older than the runtime, and works on
- *    unstamped databases. It is what makes this useful immediately rather than
- *    one upgrade cycle from now.
+ * A **stamp** above this runtime's own is returned and is not a problem. Only a
+ * boot refuses on it ({@link assertAuthSchemaCompatible}). A process that meets
+ * it here booted before the database moved: it is the old side of a rolling
+ * upgrade, and the new side could not start until the database had moved.
+ * Unhealthy, every old instance would leave the load balancer at once, before
+ * there is a new one to take its place.
  *
  * Never throws: a probe that fails to run reports unhealthy with the reason, so
  * a broken check surfaces as a degraded health response rather than a 500 from
@@ -206,13 +225,6 @@ export async function probeAuthSchema(
 
     try {
         databaseVersion = await readAuthSchemaVersion(db, authSchema);
-        if (databaseVersion !== null && databaseVersion > AUTH_SCHEMA_VERSION) {
-            problems.push(
-                `database is at auth schema version ${databaseVersion}, this runtime understands ` +
-                `${AUTH_SCHEMA_VERSION} — it was migrated by a newer framework version`
-            );
-        }
-
         const refreshTokens = `"${authSchema}"."refresh_tokens"`;
         const present = await db.execute(sql`SELECT to_regclass(${refreshTokens}) IS NOT NULL AS present`);
         if (!(present.rows[0] as { present: boolean } | undefined)?.present) {

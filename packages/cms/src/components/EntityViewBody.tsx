@@ -8,6 +8,7 @@ import { createFormexStub } from "@corabase/app";
 import type { FormContext } from "../types/fields";
 import { RowViewBinding } from "./EntityViewBinding";
 import { rowOfAdminRow } from "@corabase/app";
+import { renderBuilder } from "../util/render_builder";
 
 type OpenRowMode = "side_panel" | "full_screen" | "split" | "dialog";
 
@@ -68,7 +69,7 @@ export interface EntityViewBodyProps<M extends Record<string, unknown>> {
     fields?: string[];
     openRowMode?: OpenRowMode;
     parentCollectionSlugs?: string[];
-    parentEntityIds?: string[];
+    parentRowIds?: string[];
     className?: string;
 }
 
@@ -87,7 +88,7 @@ export function EntityViewBody<M extends Record<string, unknown>>({
     fields,
     openRowMode = "full_screen",
     parentCollectionSlugs = [],
-    parentEntityIds = [],
+    parentRowIds = [],
     className
 }: EntityViewBodyProps<M>) {
 
@@ -106,15 +107,15 @@ export function EntityViewBody<M extends Record<string, unknown>>({
             )}>
                 <ErrorBoundary>
                     <Suspense fallback={<CircularProgressCenter/>}>
-                        <FormViewBuilder
-                            collection={collection}
-                            parentCollectionSlugs={parentCollectionSlugs}
-                            parentEntityIds={parentEntityIds}
-                            row={rowOfAdminRow(entity, collection)}
-                            id={String(entity.id)}
-                            modifiedValues={entity.values}
-                            formContext={formContext as FormContext<Record<string, unknown>>}
-                        />
+                        {renderBuilder(FormViewBuilder, {
+                            collection,
+                            parentCollectionSlugs,
+                            parentRowIds,
+                            row: rowOfAdminRow(entity, collection),
+                            id: String(entity.id),
+                            modifiedValues: entity.values,
+                            formContext: formContext as FormContext<Record<string, unknown>>
+                        })}
                     </Suspense>
                 </ErrorBoundary>
             </div>
@@ -122,7 +123,7 @@ export function EntityViewBody<M extends Record<string, unknown>>({
     }
 
     return <RowViewBinding
-        entity={entity}
+        adminRow={entity}
         collection={collection}
         path={path}
         asPage

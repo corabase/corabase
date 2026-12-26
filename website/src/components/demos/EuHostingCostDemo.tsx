@@ -336,7 +336,7 @@ export function EuHostingCostDemo({ s = {}, lang = "en" }: { s?: Record<string, 
                                         )}
                                     </span>
                                     <span className={`flex-none font-mono text-sm tabular-nums ${
-                                        item.amount > 0 && !item.always ? "text-amber-300" : shown ? "text-tone-300" : "text-tone-700"
+                                        item.amount > 0 && !item.always ? "text-amber-800 dark:text-amber-300" : shown ? "text-tone-300" : "text-tone-700"
                                     }`}>
                                         {shown ? money(item.amount, "$") : "—"}
                                     </span>
@@ -402,7 +402,7 @@ export function EuHostingCostDemo({ s = {}, lang = "en" }: { s?: Record<string, 
 
                         <p className="mb-5 text-[11px] leading-relaxed text-tone-500">
                             {sizedUp ? (
-                                <span className="text-amber-300/90">
+                                <span className="text-amber-800 dark:text-amber-300/90">
                                     {T("ehc.box.sizedup", need.disk, need.ram, need.vcpu)}
                                 </span>
                             ) : (
@@ -561,7 +561,7 @@ function Bar({ label, width, value, tone }: { label: string; width: number; valu
                 />
             </span>
             <span className={`w-24 flex-none text-right font-mono text-sm tabular-nums ${
-                tone === "amber" ? "text-amber-300" : "text-primary"
+                tone === "amber" ? "text-amber-800 dark:text-amber-300" : "text-primary"
             }`}>
                 {value}
             </span>

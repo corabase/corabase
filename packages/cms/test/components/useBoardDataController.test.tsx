@@ -97,6 +97,8 @@ describe("useBoardDataController search", () => {
 
         // Otherwise the column header counts the unsearched collection while
         // the column below it shows the searched rows.
+        await waitFor(() => expect(listen).toHaveBeenCalled());
+        await act(async () => updateFor("open")([]));
         await waitFor(() => expect(count).toHaveBeenCalled());
         expect(count.mock.calls[0][0]).toMatchObject({ searchString: "widget" });
     });
@@ -191,6 +193,7 @@ order: "a" })
             error: undefined,
             totalCount: 0
         }));
+        await act(async () => updateFor("todo")([]));
         expect(count).toHaveBeenCalledTimes(1);
     });
 
@@ -306,9 +309,36 @@ status: "todo" })]);
         expect(result.current.columnData.todo.entities).toHaveLength(0);
     });
 
+    // Both moves came in one answer: the database never had the card where it
+    // was dropped here, and the board showed it there for good.
+    it("follows a card somebody else moved on, once this move is stored", async () => {
+        const { result } = renderBoard({ columns: ["todo", "doing", "done"] });
+        await waitFor(() => expect(listen).toHaveBeenCalledTimes(3));
+        await act(async () => {
+            updateFor("todo")([entity("1", { status: "todo" })]);
+            updateFor("doing")([]);
+            updateFor("done")([]);
+        });
+        act(() => result.current.moveItemOptimistically("1", "todo", "done", { status: "done" }));
+        const shown = () => Object.entries(result.current.columnData).filter(([, column]) => column.entities.length > 0).map(([name]) => name);
+        await act(async () => {
+            updateFor("todo")([]);
+            updateFor("doing")([entity("1", { status: "doing" })]);
+        });
+        // Not told apart yet from the answer of an older read.
+        expect(shown()).toEqual(["done"]);
+        await act(async () => result.current.settleMove?.("1"));
+        expect(shown()).toEqual(["doing"]);
+    });
+
     it("decrements column counts when entities are deleted", async () => {
         count.mockResolvedValue(5);
         const { result } = renderBoard();
+        await waitFor(() => expect(listen).toHaveBeenCalledTimes(2));
+        await act(async () => {
+            updateFor("todo")([]);
+            updateFor("done")([]);
+        });
         await waitFor(() => expect(result.current.columnData.todo.totalCount).toBe(5));
 
         act(() => {
@@ -498,7 +528,12 @@ describe("useBoardDataController — refresh", () => {
     it("refreshAll re-subscribes every column and re-counts them", async () => {
         const { result } = renderBoard();
         await waitFor(() => expect(listen).toHaveBeenCalledTimes(2));
-        await waitFor(() => expect(count).toHaveBeenCalledTimes(2));
+        const answer = () => act(async () => {
+            latestUpdateFor("todo")([]);
+            latestUpdateFor("done")([]);
+        });
+        await answer();
+        expect(count).toHaveBeenCalledTimes(2);
         listen.mockClear();
         count.mockClear();
 
@@ -506,7 +541,8 @@ describe("useBoardDataController — refresh", () => {
 
         await waitFor(() => expect(listen).toHaveBeenCalledTimes(2));
         expect(listen.mock.calls.map(([params]: any[]) => params.where.status[1]).sort()).toEqual(["done", "todo"]);
-        await waitFor(() => expect(count).toHaveBeenCalledTimes(2));
+        await answer();
+        expect(count).toHaveBeenCalledTimes(2);
     });
 
     it("refreshColumn re-subscribes that column with one page, after a load-more", async () => {
@@ -610,13 +646,108 @@ describe("useBoardDataController — superseded reads", () => {
             searchString: search
         }), { initialProps: { search: "a" } });
 
-        await waitFor(() => expect(counts.a).toBeDefined());
+        await waitFor(() => expect(listen).toHaveBeenCalledTimes(1));
+        await act(async () => latestUpdateFor("todo")([]));
+        expect(counts.a).toBeDefined();
         rerender({ search: "ab" });
-        await waitFor(() => expect(counts.ab).toBeDefined());
+        await waitFor(() => expect(listen).toHaveBeenCalledTimes(2));
+        await act(async () => latestUpdateFor("todo")([]));
+        expect(counts.ab).toBeDefined();
 
         await act(async () => counts.ab(1));
         await act(async () => counts.a(40));
 
         expect(result.current.columnData.todo.totalCount).toBe(1);
+    });
+});
+
+/**
+ * Every push of a live list is counted by the server beside its rows. The
+ * board threw that number away and asked for it again: a board of four columns
+ * sent four counts it had been given.
+ */
+describe("useBoardDataController — the count that comes with the rows", () => {
+
+    beforeEach(() => {
+        listen.mockReset();
+        find.mockReset();
+        count.mockReset();
+        listen.mockReturnValue(() => undefined);
+        find.mockResolvedValue({ data: [] });
+        count.mockResolvedValue(99);
+    });
+
+    /** What the server pushes to a column: its rows and their count. */
+    const push = (column: string, ids: string[], total = ids.length) => {
+        const call = listen.mock.calls.filter(([params]) => params.where.status[1] === column).pop();
+        call![1]({
+            data: ids.map(id => entity(id, { status: column })),
+            meta: { total, limit: 2, offset: 0, hasMore: ids.length < total }
+        });
+    };
+
+    async function board() {
+        const rendered = renderHook(() => useBoardDataController<Task, "todo" | "done">({
+            fullPath: "tasks",
+            collection,
+            columnProperty: "status",
+            columns: ["todo", "done"],
+            pageSize: 2
+        }));
+        await waitFor(() => expect(listen).toHaveBeenCalledTimes(2));
+        const totals = () => [rendered.result.current.columnData.todo.totalCount, rendered.result.current.columnData.done.totalCount];
+        return { ...rendered, totals };
+    }
+
+    it("is what the header shows, and nothing else is counted", async () => {
+        const { totals } = await board();
+        await act(async () => {
+            push("todo", ["1", "2"], 40);
+            push("done", ["3"]);
+        });
+        expect(totals()).toEqual([40, 1]);
+        // A row somebody else added further down changes the count alone.
+        await act(async () => push("todo", ["1", "2"], 41));
+        expect(totals()).toEqual([41, 1]);
+        expect(count).not.toHaveBeenCalled();
+    });
+
+    it("is asked for once where the rows come without it, with the number of rows in hand for a total", async () => {
+        const { totals } = await board();
+        const call = listen.mock.calls[0];
+        const uncounted = { data: [entity("1", { status: "todo" }), entity("2", { status: "todo" })], meta: { total: 2, limit: 2, offset: 0, hasMore: true } };
+        await act(async () => call[1](uncounted));
+        await act(async () => call[1](uncounted));
+        expect(count).toHaveBeenCalledTimes(1);
+        expect(totals()[0]).toBe(99);
+    });
+
+    it("does not undo a move that is on its way, and is shown once the move is stored", async () => {
+        const { result, totals } = await board();
+        await act(async () => {
+            push("todo", ["1", "2"], 40);
+            push("done", ["3"]);
+        });
+        act(() => result.current.moveItemOptimistically("1", "todo", "done", { status: "done" }));
+        expect(totals()).toEqual([39, 2]);
+        // An answer read before the move was stored.
+        await act(async () => push("todo", ["1", "2"], 40));
+        expect(totals()).toEqual([39, 2]);
+        // Stored, and five more added by somebody else.
+        await act(async () => push("todo", ["2", "4"], 44));
+        expect(totals()).toEqual([39, 2]);
+        await act(async () => push("done", ["1", "3"]));
+        expect(totals()).toEqual([44, 2]);
+    });
+
+    it("is not lowered again for a deleted row the count already left out", async () => {
+        const { result, totals } = await board();
+        await act(async () => {
+            push("todo", ["1", "2"], 40);
+            push("done", ["3"]);
+        });
+        await act(async () => push("todo", ["2", "4"], 39));
+        act(() => result.current.decrementColumnCounts({ todo: 1, done: 0 }));
+        expect(totals()).toEqual([39, 1]);
     });
 });

@@ -48,6 +48,33 @@ describe("assertCallerSql", () => {
         refused("   ;  ");
     });
 
+    it("refuses a SELECT that creates a table, wherever its INTO stands", () => {
+        refused("SELECT 1 AS id, 'fake' AS name INTO TEMP people");
+        refused("SELECT 1 AS id INTO people");
+        refused("SELECT 1 AS id INTO TEMPORARY TABLE people");
+        refused("SELECT 1 AS id INTO pg_temp.people");
+        refused("SELECT 1 AS id INTO UNLOGGED people FROM songs");
+        refused("(SELECT * INTO TEMP people FROM songs)");
+        refused("WITH s AS (SELECT 1 AS id) SELECT id INTO TEMP people FROM s");
+        refused("SELECT id/**/into/**/temp people FROM songs");
+        refused("SELECT \"id\"INTO\"people\" FROM songs");
+        refused("SELECT $1INTO TEMP people");
+        refused("SELECT 1.5e3INTO TEMP people");
+        // The verbs are names as well.
+        refused("SELECT insert INTO TEMP people FROM (SELECT 1 AS insert) s");
+        refused("SELECT (1) merge INTO TEMP people");
+        refused("SELECT 1 AS into INTO TEMP people");
+        refused("SELECT s.into INTO TEMP people FROM s");
+    });
+
+    it("lets through an INTO that creates nothing", () => {
+        allowed("WITH s AS (SELECT 1 AS id) INSERT INTO songs (id) SELECT id FROM s");
+        allowed("WITH s AS (INSERT INTO songs (id) VALUES (1) RETURNING id) SELECT id FROM s");
+        allowed("WITH s AS (MERGE INTO songs USING (SELECT 1 AS id) v ON false WHEN NOT MATCHED THEN INSERT VALUES (v.id) RETURNING id) SELECT * FROM s");
+        allowed("INSERT INTO \"into\" SELECT 1");
+        allowed("SELECT s.into, s.into AS into, \"into\", into_date, 'INTO x' FROM s -- INTO y");
+    });
+
     it("refuses set_config and pg_settings however they are spelled", () => {
         refused("SELECT set_config('app.uid', 'bob', true)");
         refused("SELECT pg_catalog.set_config('role', 'postgres', true)");
@@ -80,6 +107,44 @@ describe("assertCallerSql", () => {
         refused("SELECT * FROM public.dblink('dbname=x', 'select 1') AS t(a int)");
         refused("SELECT dblink_exec('select 1')");
         allowed("SELECT my_query_to_xml, ts_stats FROM songs");
+    });
+
+    it("reads a line comment to a carriage return, as Postgres does", () => {
+        refused("SELECT 1 AS a --\r, set_config('app.uid', 'bob', true) AS b");
+        refused("SELECT set_config --\r('app.uid', 'bob', true)");
+        refused("SELECT 1 --\r; RESET ROLE");
+        allowed("SELECT 1 -- set_config('app.uid'\r\n, 2");
+    });
+
+    it("reads the escapes of a string that goes on after a line break", () => {
+        refused("SELECT E'a'\n'b\\'', set_config('app.uid','bob',true) AS b, '' AS z --'");
+        refused("SELECT E'a' -- c\n  -- d\r\t'b\\'', set_config('app.uid','bob',true) AS b, '' AS z --'");
+        allowed("SELECT E'a'\n'b\\'; set_config('");
+        allowed("SELECT 'a'\n'b; set_config('");
+    });
+
+    it("takes a character past ASCII for part of a name, as Postgres does", () => {
+        refused("SELECT 1 AS é$$, set_config('app.uid','bob',true) AS b, 2 AS é$$");
+        refused("SELECT 1 AS \u00a0$x$, set_config('app.uid','bob',true) AS b, 2 AS \u00a0$x$");
+        allowed("SELECT $é$; set_config('$é$");
+    });
+
+    it("refuses a text it cannot read with certainty", () => {
+        refused("SELECT 'a");
+        refused("SELECT \"a");
+        refused("SELECT $$a");
+        refused("SELECT 1 /* a");
+        refused("SELECT 1 /* /* */ a");
+        refused("SELECT 1\0");
+        refused("SELECT $1$$'$$, set_config('app.uid','bob',true), '$$'$$");
+        refused("SELECT 1$$'$$");
+        refused("SELECT 1e'\\''");
+    });
+
+    it("refuses what a database without standard_conforming_strings would run", () => {
+        refused("SELECT 'a\\' , ', set_config($$app.uid$$,$$bob$$,true) --'");
+        allowed("SELECT 'C:\\' AS drive");
+        allowed("SELECT * FROM songs WHERE title LIKE $1 ESCAPE '\\' AND artist LIKE $2 ESCAPE '\\'");
     });
 
     it("does not take a column that merely contains the name for it", () => {

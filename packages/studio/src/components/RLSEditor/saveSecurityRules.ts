@@ -1,5 +1,13 @@
 import type { TablePatch } from "@corabase/types";
 
+/** A save the server refused, with the code it answered. */
+export class SaveRulesRefused extends Error {
+    constructor(message: string, readonly code: string | undefined) {
+        super(message);
+        this.name = "SaveRulesRefused";
+    }
+}
+
 /**
  * Write a table's rule edits to its source file: `{ patches }` to the
  * source-only schema editor (`/admin/schema-editor/apply`).
@@ -37,14 +45,16 @@ export async function postTablePatches(options: {
 
     const body = await response.text().catch(() => "");
     let message: string | undefined;
+    let code: string | undefined;
     try {
         const parsed: unknown = JSON.parse(body);
         const error = typeof parsed === "object" && parsed !== null && "error" in parsed ? parsed.error : undefined;
         message = typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
             ? error.message
             : undefined;
+        code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
     } catch {
         message = body.trim() || undefined;
     }
-    throw new Error(message ?? `Failed to save policy (HTTP ${response.status}).`);
+    throw new SaveRulesRefused(message ?? `Failed to save policy (HTTP ${response.status}).`, code);
 }

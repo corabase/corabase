@@ -24,6 +24,7 @@
  */
 import type { Context, MiddlewareHandler } from "hono";
 import type { HonoEnv } from "../api/types";
+import { rateLimitAddress } from "../auth/rate-limit-address";
 import { MemoryRateLimitStore, type RateLimitDecision, type RateLimitStore } from "../auth/rate-limit-store";
 
 export type { RateLimitDecision };
@@ -43,7 +44,8 @@ export interface FunctionRateLimit {
 export interface RateLimitOptions extends FunctionRateLimit {
     /**
      * Whom the count is for. Defaults to the caller's address, read by the
-     * deployment's proxy rule (`TRUSTED_PROXY_HOPS`) — see {@link clientAddress}.
+     * deployment's proxy rule (`rateLimit.trustedProxyHops`, or
+     * `TRUSTED_PROXY_HOPS`) — see {@link clientAddress}.
      */
     key?: (c: Context<HonoEnv>) => string | Promise<string>;
     /** The 429's message. */
@@ -56,9 +58,8 @@ export interface CheckRateLimitOptions extends FunctionRateLimit {
 }
 
 /**
- * Per-window memory stores, for a backend with no shared one. One per window
- * because a memory store sweeps by a single window: a day-long count kept in a
- * store swept hourly would be forgotten after an hour.
+ * Memory stores for a backend with no shared one, one per window: each sweeps
+ * its idle keys as often as they can go idle.
  */
 const memoryStores = new Map<number, MemoryRateLimitStore>();
 
@@ -75,8 +76,8 @@ function storeFor(c: Context<HonoEnv>, windowMs: number): RateLimitStore {
 
 /**
  * The caller's address, as the backend's own limiters judge it: the socket's,
- * or behind `TRUSTED_PROXY_HOPS` proxies the one they report — never a header
- * the caller wrote. `"unknown"` outside a backend's routes, which is one
+ * or behind the proxies the deployment declares the one they report — never a
+ * header the caller wrote. `"unknown"` outside a backend's routes, which is one
  * shared bucket: callers nobody can tell apart throttle each other rather than
  * nobody.
  */
@@ -97,7 +98,7 @@ function assertLimit({ name, limit, windowMs }: FunctionRateLimit): void {
  */
 export async function checkRateLimit(c: Context<HonoEnv>, options: CheckRateLimitOptions): Promise<RateLimitDecision> {
     assertLimit(options);
-    const key = options.key ?? clientAddress(c);
+    const key = options.key ?? rateLimitAddress(clientAddress(c));
     return storeFor(c, options.windowMs).hit(`fn:${options.name}:${key}`, options.windowMs, options.limit);
 }
 
@@ -109,7 +110,7 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler<HonoEnv>
     assertLimit(options);
     const message = options.message ?? "Too many requests, please try again later.";
     return async (c, next) => {
-        const key = options.key ? await options.key(c) : clientAddress(c);
+        const key = options.key ? await options.key(c) : undefined;
         const decision = await checkRateLimit(c, { name: options.name, limit: options.limit, windowMs: options.windowMs, key });
         c.header("X-RateLimit-Limit", String(options.limit));
         c.header("X-RateLimit-Remaining", String(decision.remaining));

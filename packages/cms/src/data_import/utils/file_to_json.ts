@@ -2,6 +2,7 @@ import { getWorksheetHeaders, type SheetCell } from "./file_headers";
 import { mapJsonParse, unflattenObject } from "./transforms";
 import { parseCsvToObjects } from "./csv";
 import { isPrototypePollutingKey } from "@corabase/utils";
+import { inEnglish, type Translate } from "../../util/in_english";
 
 type ConversionResult = {
     data: object[];
@@ -96,7 +97,8 @@ function toImportRows(rows: Array<Record<string, unknown>>): object[] {
     return rows.map(mapJsonParse).map(unflattenObject);
 }
 
-export function convertFileToJson(file: File): Promise<ConversionResult> {
+/** Read a file into rows. A file that cannot be imported is refused in the words of `t`. */
+export function convertFileToJson(file: File, t: Translate = inEnglish): Promise<ConversionResult> {
     return new Promise((resolve, reject) => {
         if (isCsvFile(file)) {
             // Not the ExcelJS branch: `workbook.xlsx.load` is a zip reader, and
@@ -106,9 +108,9 @@ export function convertFileToJson(file: File): Promise<ConversionResult> {
             const reader = new FileReader();
             reader.onload = function (e) {
                 try {
-                    const { headers, data } = parseCsvToObjects(e.target?.result as string);
+                    const { headers, data } = parseCsvToObjects(e.target?.result as string, t);
                     if (headers.length === 0) {
-                        reject(new Error("The CSV file is empty"));
+                        reject(new Error(t("import_csv_empty")));
                         return;
                     }
                     resolve({
@@ -120,7 +122,7 @@ export function convertFileToJson(file: File): Promise<ConversionResult> {
                     reject(err);
                 }
             };
-            reader.onerror = () => reject(reader.error ?? new Error("Could not read the file"));
+            reader.onerror = () => reject(reader.error ?? new Error(t("import_file_unreadable")));
             // Explicit UTF-8: the pre-ExcelJS implementation passed
             // `codepage: 65001` for the same reason, and the browser's default
             // guess mangles accented and CJK text.
@@ -133,7 +135,7 @@ export function convertFileToJson(file: File): Promise<ConversionResult> {
                     const data = e.target?.result as string;
                     const jsonData = JSON.parse(data);
                     if (!Array.isArray(jsonData)) {
-                        reject(new Error("JSON file should contain an array of objects"));
+                        reject(new Error(t("import_json_not_a_list")));
                     } else {
                         const propertiesOrder = jsonData.length > 0 ? Object.keys(jsonData[0]) : [];
                         resolve({
@@ -161,10 +163,7 @@ export function convertFileToJson(file: File): Promise<ConversionResult> {
                     // branch above exists to avoid.
                     const magic = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
                     if (magic[0] !== 0x50 || magic[1] !== 0x4b) {
-                        reject(new Error(
-                            `'${file.name}' is not a readable .xlsx workbook. `
-                            + "Export it again as .xlsx, or save it as .csv."
-                        ));
+                        reject(new Error(t("import_not_a_workbook", { file: file.name })));
                         return;
                     }
 
@@ -179,27 +178,25 @@ export function convertFileToJson(file: File): Promise<ConversionResult> {
                         // is a valid zip — checked above — so the honest reading
                         // is that there is nothing in it to import.
                         console.debug("Spreadsheet reader failed", readError);
-                        reject(new Error(
-                            "No worksheets found in file — it has no sheets, or none this reader can open."
-                        ));
+                        reject(new Error(t("import_no_worksheets_readable")));
                         return;
                     }
 
                     const firstSheet = sheets[0];
                     if (!firstSheet) {
-                        reject(new Error("No worksheets found in file"));
+                        reject(new Error(t("import_no_worksheets")));
                         return;
                     }
 
                     const [headerRow, ...dataRows] = firstSheet.data;
                     if (!headerRow) {
-                        reject(new Error("The spreadsheet is empty"));
+                        reject(new Error(t("import_spreadsheet_empty")));
                         return;
                     }
 
                     const headers = getWorksheetHeaders(headerRow);
                     if (headers.order.length === 0) {
-                        reject(new Error("The spreadsheet has no column headers in its first row"));
+                        reject(new Error(t("import_spreadsheet_no_headers")));
                         return;
                     }
 

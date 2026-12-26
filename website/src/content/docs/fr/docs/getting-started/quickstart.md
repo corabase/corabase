@@ -1,5 +1,5 @@
 ---
-sourceHash: 63af3b3a779e8364
+sourceHash: f5cd9aeb412faa26
 title: Démarrage rapide
 sidebar_label: Démarrage rapide
 description: Créez un nouveau projet Corabase et lancez-le localement en moins de 2 minutes.
@@ -67,7 +67,7 @@ Fixez un port avec `cora dev --port 3001`.
 |---|---|---|
 | `--yes` | `init` | Ne jamais poser de questions. **Requis lorsqu'aucun terminal n'est disponible pour répondre**, comme dans un CI. Ignore l'initialisation de git et l'installation des dépendances — les valeurs interactives par défaut étant oui pour les deux, passez `--git` / `--install` si vous les souhaitez |
 | `--headless` | `init` | Un backend sans `backend/schema/` et sans interface graphique, exposant directement les tables de votre base de données — voir [Backend seul](/docs/getting-started/headless/) |
-| `--template <name>` | `init` | Démarrer à partir d'un autre template que celui par défaut |
+| `--template <name>` | `init` | `blog` (par défaut), `ecommerce` ou `blank` (sans tables d'exemple). Les deux premiers sont fournis avec des lignes d'exemple : `pnpm run seed` les charge |
 | `--install` / `--no-install` | `init` | Exécuter le gestionnaire de paquets à votre place, ou l'ignorer |
 | `--docker` | `dev` | Utiliser PostgreSQL dans un conteneur au lieu de l'instance managée. Les autres commandes suivent cette option jusqu'à ce que `cora dev` soit exécuté sans elle. Une variable `DATABASE_URL` est prioritaire : dans ce cas, aucun conteneur n'est démarré, et un message l'indique |
 | `--no-db` | `dev` | Ne démarrer aucune base de données — ni le conteneur ni l'instance managée. Vous devez définir `DATABASE_URL` vous-même |
@@ -100,7 +100,7 @@ Le démarrage crée déjà les tables manquantes — ainsi que leurs
 politiques [RLS](/docs/collections/security-rules/) (sécurité au niveau des lignes de PostgreSQL,
 mécanisme par lequel Corabase contrôle qui peut lire une ligne) — de manière additive.
 `db push` sert donc pour ce qui est délibérément ignoré au démarrage : tout changement qui n'est pas
-purement additif — une colonne renommée, un type restreint, un champ supprimé.
+purement additif — un type restreint ou un champ supprimé.
 
 Le template fournit également un fichier `docker-compose.yml` avec un service PostgreSQL, si vous
 préférez un conteneur plutôt qu'un PostgreSQL installé :
@@ -198,8 +198,7 @@ import { productsCms } from "./cms/products";
 
 Voir [Personnaliser une table](/docs/frontend/customize-table/).
 
-`cora db push` sert pour les modifications délibérément ignorées au démarrage — une colonne
-renommée, un type restreint, un champ supprimé :
+`cora db push` sert pour les modifications délibérément ignorées au démarrage — un type restreint ou un champ supprimé :
 
 ```bash
 pnpm run db:push
@@ -207,6 +206,8 @@ pnpm run db:push
 
 Elle fonctionne aussi bien sur la
 base de données managée que sur la vôtre.
+
+Une colonne renommée serait supprimée puis ajoutée à nouveau, sans ses données : [comment la renommer](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 ## Référence des commandes de base de données
 

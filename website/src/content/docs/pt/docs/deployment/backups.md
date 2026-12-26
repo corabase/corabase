@@ -1,5 +1,5 @@
 ---
-sourceHash: 320e902410f3e236
+sourceHash: 07d1b3b939596e86
 title: Backups e restauração
 sidebar_label: Backups
 description: Crie, agende, liste e restaure backups de banco de dados com pg_dump — o que um backup contém, o arquivo de roles que o acompanha e a única coisa que ele não cobre, seus arquivos enviados.
@@ -43,6 +43,9 @@ resolvem, na mesma ordem: `--database-url`, `DATABASE_URL` no shell, a
 no `.env`, Postgres no Docker (`--docker`, ou o último `cora dev --docker`),
 e então o banco de dados de desenvolvimento gerenciado, que o `restore` recusa.
 
+Um `--database-url` ou `--target-db` vazio, que é o que uma variável de shell não
+definida deixa, é recusado antes de executar qualquer coisa.
+
 Um `--out` relativo, o padrão `./backups` e o caminho de dump fornecido para `cora db restore`
 são todos resolvidos em relação ao diretório de onde você executa o `cora`, normalmente a raiz do projeto,
 para que `cora db backup` e `cora db backups list` se encontrem no mesmo lugar. Um
@@ -85,8 +88,10 @@ o primeiro `GRANT` para essa role falha e a restauração é interrompida.
 
 Mantenha os dois arquivos juntos. A CLI faz o upload e os restaura como um par, um
 backup agendado expurga ambos juntos, e o `cora db restore` procura pelo `.globals.sql` no mesmo
-diretório ou prefixo do `.dump`. As roles são recriadas **sem senhas**;
-defina-as novamente após uma restauração em um novo cluster. O `PG_DUMPALL_PATH` aponta para um
+diretório ou prefixo do `.dump`. As roles são recriadas **sem senhas**.
+Após uma restauração em um novo cluster, defina novamente a da aplicação antes de iniciá-la,
+como administrador: `ALTER ROLE cora_app PASSWORD '…'`, com a role e a
+senha do seu `DATABASE_URL`. O `PG_DUMPALL_PATH` aponta para um
 binário `pg_dumpall` específico.
 
 ### O que está incluído
@@ -256,7 +261,7 @@ roles podem estar faltando.
 | Opção | Descrição |
 | --- | --- |
 | `--target-db <name>` | Restaura neste banco de dados em vez daquele em `DATABASE_URL`. |
-| `--create-db` | Cria o banco de dados de destino primeiro se ele não existir. |
+| `--create-db` | Cria o banco de dados de destino primeiro se ele não existir. Ele fica com a role que era dona do banco do backup, seja quem for que execute a restauração. Se a conexão não puder cedê-lo, a restauração imprime o `ALTER DATABASE … OWNER TO …` que um administrador precisa executar: até lá, a role da aplicação não consegue criar seus schemas e o servidor não inicia. |
 | `--clean` | Substitui o que o backup contém, em uma única transação com a restauração: seus schemas por inteiro e suas tabelas em outros locais. Informa primeiro o que isso removerá além do backup. |
 | `--no-owner` | Ignora a propriedade (ownership) registrada no dump. |
 | `--continue-on-error` | Registra no log e continua após erros. **Pode deixar a RLS sem aplicação**; use apenas se souber o motivo. |

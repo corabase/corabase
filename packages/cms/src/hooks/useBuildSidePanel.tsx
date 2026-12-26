@@ -1,5 +1,6 @@
 
 import { hasRowId } from "../util/identity";
+import { joinDataPath } from "@corabase/common";
 import type { CustomizationController, SidePanelBindingProps, SideDialogPanelProps, SideDialogsController, SidePanelController, UrlController, NavigationStateController, AdminCollection, Property } from "@corabase/cms-types";
 import { useCallback, useEffect, useRef, useMemo } from "react";
 import { AuthController, CollectionRegistryController } from "@corabase/cms-types";
@@ -232,7 +233,7 @@ export function buildSidePanelsFromUrl(path: string, collections: AdminCollectio
         if (navigationEntry.type === "entity") {
             sidePanel = {
                 path: navigationEntry.slug,
-                id: navigationEntry.entityId,
+                id: navigationEntry.rowId,
                 copy: false,
                 collection: navigationEntry.parentCollection,
                 width: navigationEntry.parentCollection?.sideDialogWidth
@@ -313,7 +314,7 @@ const propsToSidePanel = (props: SidePanelBindingProps,
     // given, the record id among them, so the query and the hash go after it.
     const urlPath = shouldUpdateUrl
         ? (hasRowId(props.id)
-            ? `${buildUrlCollectionPath(`${collectionPath}/${props.id}${selectedTab ? "/" + selectedTab : ""}`)}${locationSearch}#${SIDE_URL_HASH}`
+            ? `${buildUrlCollectionPath(`${collectionPath}/${joinDataPath([props.id])}${selectedTab ? "/" + selectedTab : ""}`)}${locationSearch}#${SIDE_URL_HASH}`
             : `${buildUrlCollectionPath(collectionPath)}${locationSearch}#${NEW_URL_HASH}`)
         : undefined;
 

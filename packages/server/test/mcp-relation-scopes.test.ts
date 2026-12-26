@@ -91,3 +91,32 @@ describe("MCP tools reaching another table through a relation", () => {
         expect(text).not.toContain("not granted");
     });
 });
+
+/**
+ * A table outside the grant is "unknown" when it is asked for by name, and
+ * describe_table named it all the same: `create` listed every relation, each
+ * with a sentence naming its target.
+ */
+describe("describe_table for a connection narrowed to one table", () => {
+    const described = async (grant: string) => {
+        const { text: answered } = await call(grant, "describe_table", { table: "posts" });
+        // The schema stands in a marked block, after a sentence on whose text it is.
+        const text = answered.slice(answered.indexOf("{"), answered.lastIndexOf("}") + 1);
+        const schema: { create: { properties: Record<string, { description?: string }> } } = JSON.parse(text);
+        return { text, create: schema.create.properties };
+    };
+
+    it("names no table outside the grant, and keeps the row's own foreign key", async () => {
+        const { text, create } = await described("data:read:posts data:write:posts");
+        for (const table of ["authors", "comments", "tags"]) expect(text).not.toContain(table);
+        expect(Object.keys(create)).toEqual(expect.arrayContaining(["title", "authorId"]));
+        expect(create.authorId.description).toMatch(/not granted/);
+    });
+
+    it("describes each relation whose target it reads", async () => {
+        const { create } = await described("data:read:posts data:write:posts data:read:authors data:read:tags");
+        expect(Object.keys(create)).toEqual(expect.arrayContaining(["author", "authorId", "tags"]));
+        expect(create).not.toHaveProperty("comments");
+        expect(create.authorId.description).toContain("`authors`");
+    });
+});

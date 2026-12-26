@@ -18,7 +18,7 @@ import type { Property } from "@corabase/cms-types";
 
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
-        useTranslation: () => ({ t: (key: string) => key })
+        useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english
     };
     return new Proxy({}, {
         get: (_t, key: string | symbol) =>
@@ -73,7 +73,7 @@ describe("Filters → Clear all", () => {
         expect(titleField().value).toBe("Bernoulli");
         expect(screen.getByText("Published")).toBeTruthy();
 
-        fireEvent.click(screen.getByRole("button", { name: "clear_all" }));
+        fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
 
         expect(titleField().value).toBe("");
         expect(screen.queryByText("Published")).toBeNull();
@@ -83,12 +83,33 @@ describe("Filters → Clear all", () => {
         const setFilterValues = jest.fn<(filterValues?: FilterValues<string>) => void>();
         renderDialog(setFilterValues);
 
-        fireEvent.click(screen.getByRole("button", { name: "clear_all" }));
+        fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
         fireEvent.change(titleField(), { target: { value: "Euler" } });
-        fireEvent.click(screen.getByRole("button", { name: "apply_filters" }));
+        fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
 
         expect(setFilterValues).toHaveBeenCalledWith({ title: ["==", "Euler"] });
         expect(titleField().value).toBe("Euler");
         expect(screen.queryByText("Published")).toBeNull();
+    });
+});
+
+describe("Filters → Enter in a field", () => {
+    it("applies the filters, as in the filter of a column's header", () => {
+        const setFilterValues = jest.fn<(filterValues?: FilterValues<string>) => void>();
+        renderDialog(setFilterValues);
+
+        fireEvent.change(titleField(), { target: { value: "Euler" } });
+        fireEvent.keyDown(titleField(), { key: "Enter" });
+
+        expect(setFilterValues).toHaveBeenCalledWith({ title: ["==", "Euler"], status: ["==", "published"] });
+    });
+
+    it("leaves the key to a control that is not a text field", () => {
+        const setFilterValues = jest.fn<(filterValues?: FilterValues<string>) => void>();
+        renderDialog(setFilterValues);
+
+        fireEvent.keyDown(screen.getAllByRole("combobox")[0], { key: "Enter" });
+
+        expect(setFilterValues).not.toHaveBeenCalled();
     });
 });

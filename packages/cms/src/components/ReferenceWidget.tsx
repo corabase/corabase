@@ -11,7 +11,7 @@ import { useCollectionRegistryController } from "../hooks/navigation/contexts/Co
 import { useReferencePaths } from "../hooks/useReferencePaths";
 import { keepHeld } from "../util/keep_held";
 import type { AdminCollection } from "@corabase/cms-types";
-import { rowOfAdminRow } from "@corabase/app";
+import { rowOfAdminRow, useTranslation } from "@corabase/app";
 
 export type ReferenceWidgetProps<M extends Record<string, unknown>> = {
     name?: string,
@@ -58,6 +58,7 @@ export function ReferenceWidget<M extends Record<string, unknown>>({
     includeId,
     includeRowLink
 }: ReferenceWidgetProps<M>) {
+    const { t } = useTranslation();
 
     const collectionRegistryController = useCollectionRegistryController();
     const { targetPath, referenceTo } = useReferencePaths();
@@ -155,7 +156,7 @@ export function ReferenceWidget<M extends Record<string, unknown>>({
         {!value && <div className="justify-center text-left">
             <Button disabled={disabled}
                 onClick={onEntryClick}>
-                Edit {name}
+                {t("edit_name", { name: name ?? "" })}
             </Button>
         </div>}
 

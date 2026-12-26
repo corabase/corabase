@@ -39,6 +39,14 @@ describe("databaseUrlProblem", () => {
         }
     });
 
+    it("says how to write a password whose characters end the host early", () => {
+        for (const input of ["postgresql://app:pa/ss@db.example.com/app", "postgresql://app:pa#ss@db.example.com/app"]) {
+            expect(databaseUrlProblem(input), input).toContain("write @ # / : as %40 %23 %2F %3A");
+            expect(databaseUrlProblem(input), input).not.toContain("pa/ss");
+        }
+        expect(databaseUrlProblem("notaurl")).not.toContain("%40");
+    });
+
     it("refuses a URL for another database", () => {
         expect(databaseUrlProblem("mysql://root@localhost:3306/app")).toMatch(/mysql:/);
         expect(databaseUrlProblem("https://db.example.com")).toMatch(/https:/);
@@ -95,6 +103,9 @@ describe("cora init", () => {
     });
 
     it("refuses --database-url that is not a connection string, and scaffolds nothing", async () => {
+        // Empty is `--database-url "$DB"` with the variable unset.
+        await expect(createCorabaseApp(["node", "cora", "init", "app", "--yes", "--database-url", ""]))
+            .rejects.toThrow("exit");
         await expect(createCorabaseApp(["node", "cora", "init", "app", "--yes", "--database-url", "notaurl"]))
             .rejects.toThrow("process.exit(1)");
 

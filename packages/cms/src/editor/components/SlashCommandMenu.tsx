@@ -14,6 +14,7 @@ import {
     Heading3Icon,
     iconSize,
     ImageIcon,
+    isKeyHandled,
     ListIcon,
     ListOrderedIcon,
     QuoteIcon,
@@ -31,11 +32,13 @@ import { onFileRead, UploadFn } from "../extensions/Image";
 import { textLoadingCommands } from "../extensions/TextLoadingDecorationExtension";
 import { parser } from "../markdown";
 import { parseSanitizedHtml } from "../sanitize-html";
+import { useTranslation } from "@corabase/app";
 
 interface SuggestionItem {
-    title: string;
-    description: string;
+    titleKey: string;
+    descriptionKey: string;
     icon: ReactNode;
+    /** English words that find the item in every language, besides its title. */
     searchTerms?: string[];
     command: (
         view: EditorView,
@@ -48,9 +51,9 @@ interface SuggestionItem {
 
 const suggestionItems: SuggestionItem[] = [
     {
-        title: "Text",
-        description: "Just start typing with plain text.",
-        searchTerms: ["p", "paragraph"],
+        titleKey: "editor_text",
+        descriptionKey: "editor_text_description",
+        searchTerms: ["text", "p", "paragraph"],
         icon: <TypeIcon size={iconSize.small}/>,
         command: (view, range) => {
             view.dispatch(view.state.tr.deleteRange(range.from, range.to));
@@ -58,9 +61,9 @@ const suggestionItems: SuggestionItem[] = [
         }
     },
     {
-        title: "To-do List",
-        description: "Track tasks with a to-do list.",
-        searchTerms: ["todo", "task", "list", "check", "checkbox"],
+        titleKey: "editor_todo_list",
+        descriptionKey: "editor_todo_list_description",
+        searchTerms: ["to-do list", "todo", "task", "list", "check", "checkbox"],
         icon: <CheckSquareIcon size={iconSize.small}/>,
         command: (view, range) => {
             view.dispatch(view.state.tr.deleteRange(range.from, range.to));
@@ -68,9 +71,9 @@ const suggestionItems: SuggestionItem[] = [
         }
     },
     {
-        title: "Heading 1",
-        description: "Big section heading.",
-        searchTerms: ["title", "big", "large"],
+        titleKey: "editor_heading_1",
+        descriptionKey: "editor_heading_1_description",
+        searchTerms: ["heading 1", "title", "big", "large"],
         icon: <Heading1Icon size={iconSize.small}/>,
         command: (view, range) => {
             view.dispatch(view.state.tr.deleteRange(range.from, range.to));
@@ -78,9 +81,9 @@ const suggestionItems: SuggestionItem[] = [
         }
     },
     {
-        title: "Heading 2",
-        description: "Medium section heading.",
-        searchTerms: ["subtitle", "medium"],
+        titleKey: "editor_heading_2",
+        descriptionKey: "editor_heading_2_description",
+        searchTerms: ["heading 2", "subtitle", "medium"],
         icon: <Heading2Icon size={iconSize.small}/>,
         command: (view, range) => {
             view.dispatch(view.state.tr.deleteRange(range.from, range.to));
@@ -88,9 +91,9 @@ const suggestionItems: SuggestionItem[] = [
         }
     },
     {
-        title: "Heading 3",
-        description: "Small section heading.",
-        searchTerms: ["subtitle", "small"],
+        titleKey: "editor_heading_3",
+        descriptionKey: "editor_heading_3_description",
+        searchTerms: ["heading 3", "subtitle", "small"],
         icon: <Heading3Icon size={iconSize.small}/>,
         command: (view, range) => {
             view.dispatch(view.state.tr.deleteRange(range.from, range.to));
@@ -98,9 +101,9 @@ const suggestionItems: SuggestionItem[] = [
         }
     },
     {
-        title: "Bullet List",
-        description: "Create a simple bullet list.",
-        searchTerms: ["unordered", "point"],
+        titleKey: "editor_bullet_list",
+        descriptionKey: "editor_bullet_list_description",
+        searchTerms: ["bullet list", "unordered", "point"],
         icon: <ListIcon size={iconSize.small}/>,
         command: (view, range) => {
             view.dispatch(view.state.tr.deleteRange(range.from, range.to));
@@ -108,9 +111,9 @@ const suggestionItems: SuggestionItem[] = [
         }
     },
     {
-        title: "Numbered List",
-        description: "Create a list with numbering.",
-        searchTerms: ["ordered"],
+        titleKey: "editor_numbered_list",
+        descriptionKey: "editor_numbered_list_description",
+        searchTerms: ["numbered list", "ordered"],
         icon: <ListOrderedIcon size={iconSize.small}/>,
         command: (view, range) => {
             view.dispatch(view.state.tr.deleteRange(range.from, range.to));
@@ -118,9 +121,9 @@ const suggestionItems: SuggestionItem[] = [
         }
     },
     {
-        title: "Quote",
-        description: "Capture a quote.",
-        searchTerms: ["blockquote"],
+        titleKey: "editor_quote",
+        descriptionKey: "editor_quote_description",
+        searchTerms: ["quote", "blockquote"],
         icon: <QuoteIcon size={iconSize.small}/>,
         command: (view, range) => {
             view.dispatch(view.state.tr.deleteRange(range.from, range.to));
@@ -128,9 +131,9 @@ const suggestionItems: SuggestionItem[] = [
         }
     },
     {
-        title: "Code",
-        description: "Capture a code snippet.",
-        searchTerms: ["codeblock"],
+        titleKey: "editor_code",
+        descriptionKey: "editor_code_description",
+        searchTerms: ["code", "codeblock"],
         icon: <CodeIcon size={iconSize.small}/>,
         command: (view, range) => {
             view.dispatch(view.state.tr.deleteRange(range.from, range.to));
@@ -138,9 +141,9 @@ const suggestionItems: SuggestionItem[] = [
         }
     },
     {
-        title: "Image",
-        description: "Upload an image from your computer.",
-        searchTerms: ["photo", "picture", "media", "upload", "file"],
+        titleKey: "editor_image",
+        descriptionKey: "editor_image_description",
+        searchTerms: ["image", "photo", "picture", "media", "upload", "file"],
         icon: <ImageIcon size={iconSize.small}/>,
         command: (view, range, upload) => {
             view.dispatch(view.state.tr.deleteRange(range.from, range.to));
@@ -171,8 +174,8 @@ const suggestionItems: SuggestionItem[] = [
         }
     },
     {
-        title: "Table",
-        description: "Insert a custom grid table.",
+        titleKey: "editor_table",
+        descriptionKey: "editor_table_description",
         searchTerms: ["table", "grid", "row", "col"],
         icon: <TableIcon size={iconSize.small}/>,
         command: (view, range, upload, aiController, setSubView) => {
@@ -182,9 +185,9 @@ const suggestionItems: SuggestionItem[] = [
 ];
 
 const autocompleteSuggestionItem: SuggestionItem = {
-    title: "Autocomplete",
-    description: "Add text based on the context.",
-    searchTerms: ["ai"],
+    titleKey: "editor_autocomplete",
+    descriptionKey: "editor_autocomplete_description",
+    searchTerms: ["autocomplete", "ai"],
     icon: <Wand2Icon size={iconSize.small}/>,
     command: async (view, range, upload, aiController) => {
         if (!aiController) throw Error("No AiController");
@@ -244,6 +247,7 @@ const autocompleteSuggestionItem: SuggestionItem = {
 };
 
 export const SlashCommandMenu = ({ upload, aiController }: { upload: UploadFn, aiController?: EditorAIController }) => {
+    const { t } = useTranslation();
     const { view, state } = useProseMirrorContext();
     const menuRef = useRef<HTMLDivElement>(null);
     const [selectedIndex, setSelectedIndex] = useState(0);
@@ -262,11 +266,11 @@ c: 0 });
         if (aiController) availableItems.push(autocompleteSuggestionItem);
 
         return availableItems.filter(item => {
-            const inTitle = item.title.toLowerCase().includes(query.toLowerCase());
+            const inTitle = t(item.titleKey).toLowerCase().includes(query.toLowerCase());
             if (inTitle) return inTitle;
             return item.searchTerms?.some(term => term.toLowerCase().includes(query.toLowerCase()));
         });
-    }, [query, isActive, aiController]);
+    }, [query, isActive, aiController, t]);
 
     useEffect(() => {
         setSelectedIndex(0);
@@ -318,6 +322,8 @@ c: 0 });
         if (!isActive || !view) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
+            // An input method's own arrows and Enter pick the characters.
+            if (isKeyHandled(e)) return;
             if (subView === "table-grid") {
                 if (e.key === "Escape") {
                     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
@@ -455,7 +461,7 @@ visibility: "hidden" }}
         >
             {filteredItems.map((item, index) => (
                 <button
-                    key={item.title}
+                    key={item.titleKey}
                     ref={el => { itemRefs.current[index] = el; }}
                     onClick={(e) => {
                         e.preventDefault();
@@ -473,9 +479,9 @@ visibility: "hidden" }}
                         {item.icon}
                     </div>
                     <div className="flex flex-col overflow-hidden min-w-0">
-                        <p className="text-[13px] font-medium leading-tight truncate text-text-primary dark:text-text-primary-dark">{item.title}</p>
+                        <p className="text-[13px] font-medium leading-tight truncate text-text-primary dark:text-text-primary-dark">{t(item.titleKey)}</p>
                         <p className="text-[11px] leading-snug text-text-secondary dark:text-text-secondary-dark truncate">
-                            {item.description}
+                            {t(item.descriptionKey)}
                         </p>
                     </div>
                 </button>
@@ -511,10 +517,11 @@ const TableGridPicker = ({
     onHover: (r: number, c: number) => void;
     onSelect: (r: number, c: number) => void;
 }) => {
+    const { t } = useTranslation();
     return (
         <div className="flex flex-col gap-1 items-center justify-center p-1 w-fit">
             <span className="text-xs text-text-secondary dark:text-text-secondary-dark font-medium tabular-nums mb-1">
-                {hoveredCol + 1} × {hoveredRow + 1} Table
+                {t("editor_table_size", { columns: hoveredCol + 1, rows: hoveredRow + 1 })}
             </span>
             <div className="flex flex-col gap-1">
                 {Array.from({ length: 5 }).map((_, r) => (

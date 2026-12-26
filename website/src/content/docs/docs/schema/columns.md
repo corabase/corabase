@@ -65,7 +65,7 @@ snake_case of the key.
 | `pgEnum(name, values)`, then `status()` | a named Postgres enum type | the union of `values` | every column of it shares the one type |
 | `col.smallint()` | `SMALLINT` | `number` | |
 | `col.integer()` | `INTEGER` | `number` | |
-| `col.bigint({ mode: "number" })` | `BIGINT` | `number` | read and written as a JavaScript number |
+| `col.bigint({ mode: "number" })` | `BIGINT` | `number` | read and written as a JavaScript number; past 2⁵³ − 1 it is a string of its digits |
 | `col.smallserial()` | `SMALLSERIAL` | `number` | has a default; prefer `col.smallint().generatedByDefaultAsIdentity()` in a new schema |
 | `col.serial()` | `SERIAL` | `number` | has a default; prefer `col.integer().generatedByDefaultAsIdentity()` |
 | `col.bigserial({ mode: "number" })` | `BIGSERIAL` | `number` | has a default; prefer `col.bigint({ mode: "number" }).generatedByDefaultAsIdentity()` |
@@ -336,7 +336,9 @@ same width. See [Primary keys](/docs/schema/#primary-keys) for composite keys.
 
 `col.bigint({ mode: "number" })` is read and written as a JavaScript `number`
 (Drizzle's `mode: "bigint"` does not compile), which is exact up to
-2⁵³ − 1. `col.numeric()` is a `number` too, so it carries the precision of a
+2⁵³ − 1. A larger value is served as a string of its digits, so none is lost, and is
+accepted back as one. The generated type still says `number`: check with `typeof`
+in a column that can hold one. `col.numeric()` is a `number` too, so it carries the precision of a
 double on the wire, whatever precision Postgres stores.
 
 ## Who may read and write a column
@@ -437,7 +439,9 @@ When the schema is compiled, the table is refused for:
   values;
 - two keys that resolve to the same SQL column, including once Postgres
   truncates the names to 63 bytes;
-- a named enum type given two different lists of values.
+- a named enum type given two different lists of values;
+- a key that every JavaScript object has, such as `constructor`. Give the column
+  another key and keep its name: `constructorValue: col.text("constructor")`.
 
 Each refusal names the table, the column and what to write instead.
 

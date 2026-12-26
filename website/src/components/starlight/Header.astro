@@ -42,14 +42,17 @@ const shouldRenderSearch =
     </nav>
     <div class="flex min-w-0 flex-1 lg:hidden print:hidden"></div>
 
-    <div class="hidden items-center gap-4 md:flex print:hidden">
+    <!-- Search stays on a phone (Starlight draws it as an icon there): the sidebar
+         is 200 pages long, and without it a phone has no other way to find one. -->
+    <div class="flex items-center gap-4 print:hidden">
         <div class="lg:min-w-48">
         {shouldRenderSearch &&
                 <Search/>}
         </div>
-        <GitHubStarButton />
-        <!--<ThemeSelect/>-->
-        <LanguageSelect/>
-
+        <div class="hidden items-center gap-4 md:flex">
+            <GitHubStarButton />
+            <!--<ThemeSelect/>-->
+            <LanguageSelect/>
+        </div>
     </div>
 </div>

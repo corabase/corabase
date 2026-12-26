@@ -17,6 +17,7 @@ import {
     TableIcon,
     Typography
 } from "@corabase/ui";
+import { coveringButton } from "../../utils/covering_button";
 import type { TableInfo } from "./sql_editor_types";
 import { tableStatementTemplates } from "../../utils/sql_utils";
 import { ErrorView, useTranslation } from "@corabase/app";
@@ -61,14 +62,16 @@ export const SchemaBrowser = ({
                     </div>
                 ) : Object.entries(schemas).map(([schemaName, tables]) => (
                     <div key={schemaName} className="mb-2">
-                        <div
-                            className="flex items-center p-1 cursor-pointer hover:bg-surface-hover rounded transition-colors"
+                        <button
+                            type="button"
+                            aria-expanded={!!expandedSchemas[schemaName]}
+                            className="w-full text-left flex items-center p-1 cursor-pointer hover:bg-surface-hover rounded transition-colors"
                             onClick={() => setExpandedSchemas(prev => ({ ...prev,
 [schemaName]: !prev[schemaName] }))}
                         >
                             <ChevronRightIcon size={12} className={cls("mr-1 shrink-0 transition-transform", expandedSchemas[schemaName] ? "rotate-90" : "")}/>
                             <Typography variant="body2" className="text-text-primary dark:text-text-primary-dark font-medium text-xs truncate flex-grow">{schemaName}</Typography>
-                        </div>
+                        </button>
 
                         {expandedSchemas[schemaName] && (
                             <div className="ml-3 mt-1 space-y-1">
@@ -76,14 +79,23 @@ export const SchemaBrowser = ({
                                     <div key={table.tableName}>
                                         <div
                                             className="flex items-center p-1 cursor-pointer hover:bg-surface-hover rounded transition-colors group relative"
-                                            onClick={() => setExpandedTables(prev => ({ ...prev,
-[`${schemaName}.${table.tableName}`]: !prev[`${schemaName}.${table.tableName}`] }))}
                                         >
                                             <ChevronRightIcon size={12} className={cls("mr-1 shrink-0 transition-transform", expandedTables[`${schemaName}.${table.tableName}`] ? "rotate-90" : "")}/>
                                             <TableIcon size={14} className="mr-1 shrink-0 text-text-disabled dark:text-text-disabled-dark"/>
-                                            <Typography variant="body2" className="text-text-secondary dark:text-text-secondary-dark text-xs truncate flex-1 min-w-0">{table.tableName}</Typography>
+                                            <button
+                                                type="button"
+                                                aria-expanded={!!expandedTables[`${schemaName}.${table.tableName}`]}
+                                                className={cls(coveringButton, "flex-1 min-w-0 text-left cursor-pointer")}
+                                                onClick={() => setExpandedTables(prev => ({ ...prev,
+[`${schemaName}.${table.tableName}`]: !prev[`${schemaName}.${table.tableName}`] }))}
+                                            >
+                                                <Typography variant="body2" className="text-text-secondary dark:text-text-secondary-dark text-xs truncate">{table.tableName}</Typography>
+                                            </button>
 
-                                            <div className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100 absolute right-1 items-center bg-surface-raised px-1 gap-1 rounded transition-opacity">
+                                            {/* Over the end of the name while the pointer is on the row. A touch
+                                                screen has no pointer to show them for: there they are always
+                                                visible, so they take their own room instead of the name's. */}
+                                            <div className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 absolute right-1 [@media(hover:none)]:opacity-100 [@media(hover:none)]:relative [@media(hover:none)]:right-0 [@media(hover:none)]:bg-transparent items-center bg-surface-raised px-1 gap-1 rounded transition-opacity">
                                                 <IconButton aria-label={t("copy_table_name")}
                                                     size="small"
                                                     onClick={(e) => {
@@ -124,10 +136,11 @@ export const SchemaBrowser = ({
                                                     }}>{t("studio_schema_template_update")}</MenuItem>
                                                 </Menu>
 
+                                                {/* On a touch screen the menu's first item, to leave the name more room. */}
                                                 <Button
                                                     variant="text"
                                                     size="small"
-                                                    className="text-[10px] text-primary uppercase min-h-0 py-0.5 px-1 font-medium ml-1 flex-shrink-0 leading-none h-[22px]"
+                                                    className="[@media(hover:none)]:hidden text-[10px] text-primary uppercase min-h-0 py-0.5 px-1 font-medium ml-1 flex-shrink-0 leading-none h-[22px]"
                                                     onClick={(e) => {
                                                         e.stopPropagation();
                                                         onTableClick?.(tableStatementTemplates(schemaName, table).selectTop);
@@ -147,7 +160,7 @@ export const SchemaBrowser = ({
                                                         <Typography variant="caption" className="text-text-disabled dark:text-text-disabled-dark text-[9px] truncate mr-1 uppercase shrink-0" title={col.dataType}>{col.dataType}</Typography>
                                                         <IconButton aria-label={t("copy_column_name")}
                                                             size="smallest"
-                                                            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 absolute right-1 bg-surface-sheet transition-colors pointer-events-auto"
+                                                            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 absolute right-1 [@media(hover:none)]:opacity-100 [@media(hover:none)]:relative [@media(hover:none)]:right-0 [@media(hover:none)]:shrink-0 bg-surface-sheet transition-colors pointer-events-auto"
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
                                                                 navigator.clipboard.writeText(col.name);

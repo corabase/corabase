@@ -4,7 +4,7 @@
 import React from "react";
 import type { NavigationEntry } from "@corabase/cms-types";
 import { describe, expect, test, jest } from "@jest/globals";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 
 jest.mock("@corabase/app", () => ({
@@ -66,7 +66,7 @@ describe("DrawerNavigationGroup — a group icon decorates the header only", () 
     // `navigation.item` and passing `indented`.
     const ORIGINAL_LABEL = [
         "typography-micro", "text-text-disabled", "dark:text-text-disabled-dark",
-        "flex-grow", "truncate"
+        "truncate"
     ];
 
     test("a group with no icon renders no group icon, and its entries keep theirs", () => {
@@ -116,5 +116,37 @@ describe("DrawerNavigationGroup — a collapsed rail hides the header from the k
         const action = Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Add");
         expect(action).toBeTruthy();
         expect(action?.closest("[inert]")).toBeNull();
+    });
+});
+
+describe("DrawerNavigationGroup — a group is folded with a button", () => {
+
+    // The header was a `div` with a click handler: no tab stop, and nothing
+    // said whether the group was open. Folded, its rows kept their tab stops.
+    test("which says whether it is open, and does not hold the header's actions", () => {
+        const onToggleCollapsed = jest.fn();
+        const add = jest.fn();
+        renderGroup({ onToggleCollapsed, headerActions: <button type="button" onClick={add}>Add</button> });
+        const header = screen.getByRole("button", { name: "Content" });
+        expect(header.getAttribute("aria-expanded")).toBe("true");
+        fireEvent.click(header);
+        expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
+
+        const action = screen.getByRole("button", { name: "Add" });
+        expect(header.contains(action)).toBe(false);
+        fireEvent.click(action);
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
+    });
+
+    test("and the rows of a folded one are out of the keyboard's way", () => {
+        const container = renderGroup({ collapsed: true });
+        expect(screen.getByRole("button", { name: "Content" }).getAttribute("aria-expanded")).toBe("false");
+        expect(container.querySelector("a[href='/c/posts']")?.closest("[inert]")).toBeTruthy();
+    });
+
+    test("while those of a group with no header are not", () => {
+        const container = renderGroup({ collapsed: true, hideHeader: true });
+        expect(container.querySelector("a[href='/c/posts']")?.closest("[inert]")).toBeNull();
     });
 });

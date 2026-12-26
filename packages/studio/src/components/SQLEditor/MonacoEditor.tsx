@@ -1,8 +1,10 @@
 import React, { useEffect, useImperativeHandle, useRef } from "react";
 import Editor, { Monaco, OnMount } from "@monaco-editor/react";
-import type { editor, Position, IRange } from "monaco-editor";
-import { cls, defaultBorderMixin } from "@corabase/ui";
-import { useModeController } from "@corabase/app";
+import type { editor, IDisposable, Position, IRange } from "monaco-editor";
+import { CircularProgressCenter, cls, defaultBorderMixin } from "@corabase/ui";
+import { useModeController, useTranslation } from "@corabase/app";
+import { letEscapeLeave } from "../../utils/leave_editor";
+import { PlainCodeEditor, useCodeEditorMissing } from "./PlainCodeEditor";
 
 /**
  * What a host can ask of the editor outside its own key bindings.
@@ -47,7 +49,13 @@ export type MonacoEditorProps = {
     schemas?: Record<string, { schemaName: string, tableName: string, columns: { name: string, dataType: string }[] }[]>;
 };
 
-export const MonacoEditor = ({
+/** The code editor, or a text field in its place where its script cannot be fetched. */
+export const MonacoEditor = ({ schemas, ...props }: MonacoEditorProps) =>
+    useCodeEditorMissing()
+        ? <PlainCodeEditor {...props}/>
+        : <LoadedMonacoEditor schemas={schemas} {...props}/>;
+
+const LoadedMonacoEditor = ({
     ref,
     value,
     onChange,
@@ -57,6 +65,7 @@ export const MonacoEditor = ({
     autoFocus = true,
     schemas
 }: MonacoEditorProps) => {
+    const { t } = useTranslation();
     const { mode } = useModeController();
     const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
     const monacoRef = useRef<Monaco | null>(null);
@@ -74,9 +83,13 @@ export const MonacoEditor = ({
      * the earlier ones from the schemas of the database picked back then.
      */
     const completionProviderRef = useRef<ReturnType<Monaco["languages"]["registerCompletionItemProvider"]> | null>(null);
+    /** The run action, which Monaco keeps for the whole page too, its editor with it. */
+    const runActionRef = useRef<IDisposable | null>(null);
     useEffect(() => () => {
         completionProviderRef.current?.dispose();
         completionProviderRef.current = null;
+        runActionRef.current?.dispose();
+        runActionRef.current = null;
     }, []);
 
     useImperativeHandle(ref, () => ({
@@ -87,10 +100,12 @@ export const MonacoEditor = ({
     const handleEditorOnMount: OnMount = (editor, monaco) => {
         editorRef.current = editor;
         monacoRef.current = monaco;
+        letEscapeLeave(editor, monaco);
 
-        editor.addAction({
+        runActionRef.current?.dispose();
+        runActionRef.current = editor.addAction({
             id: "run-query",
-            label: "Run Query",
+            label: t("studio_sql_run_query"),
             keybindings: [monaco.KeyMod.CtrlCmd + monaco.KeyCode.Enter],
             contextMenuGroupId: "operation",
             contextMenuOrder: 0,
@@ -230,12 +245,14 @@ export const MonacoEditor = ({
         <div className={cls("relative w-full h-full overflow-hidden", className)}>
             <Editor
                 height="100%"
+                loading={<CircularProgressCenter/>}
                 defaultLanguage="pgsql"
                 value={value}
                 onChange={onChange}
                 onMount={handleEditorOnMount}
                 theme={mode === "dark" ? "vs-dark" : "vs"}
                 options={{
+                    ariaLabel: t("studio_editor_aria"),
                     minimap: { enabled: false },
                     fontSize: 14,
                     lineNumbers: "on",

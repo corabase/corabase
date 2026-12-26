@@ -109,7 +109,11 @@ export interface JobQueueOptions {
     enabled?: boolean;
     /** Named handlers. A job whose `task` is not here is left alone, not failed — see the worker. */
     tasks?: Record<string, JobHandler<never>>;
-    /** How many jobs one instance runs at once. Default 5. */
+    /**
+     * How many jobs one instance runs at once. Default 5. When it runs more
+     * than one task, a single task has all of these but one, so that jobs that
+     * hang leave the others a slot.
+     */
     concurrency?: number;
     /**
      * The wait after a look for work that found none — doubled after each
@@ -157,4 +161,13 @@ export interface JobQueueClient {
      * care which, and the ones that do can tell.
      */
     enqueue<P = unknown>(task: string, payload?: P, options?: EnqueueOptions): Promise<string | null>;
+    /**
+     * Whether a job enqueued now, here, commits with the write the caller is
+     * inside. `false` outside a write, in one on another database than the
+     * queue's, and where the database refused the function it goes through:
+     * such a job commits on its own. A queue without this does not say.
+     *
+     * @internal
+     */
+    joinsWrite?(): boolean;
 }

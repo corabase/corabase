@@ -1,4 +1,5 @@
 import { toDriverAggregate, toDriverAggregateGroup } from "@corabase/types";
+import { toVectorSearchParams } from "./vector-search";
 import {
     CorabaseClientError,
     DataDriver,
@@ -231,7 +232,7 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
                         // Left out, `.vectorSearch(…).find()` in a function
                         // or a cron read the newest rows in id order, with
                         // no `_distance` and no error.
-                        vectorSearch: params?.vectorSearch,
+                        vectorSearch: toVectorSearchParams(params?.vectorSearch),
                         fields: params?.fields,
                         distinct: params?.distinct,
                         ...(withDeleted ? { withDeleted } : {})
@@ -248,7 +249,7 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
                     orderBy,
                     searchString: params?.searchString,
                     searchExplain: params?.searchExplain,
-                    vectorSearch: params?.vectorSearch,
+                    vectorSearch: toVectorSearchParams(params?.vectorSearch),
                     include: params?.include,
                     fields: params?.fields,
                     distinct: params?.distinct,
@@ -264,7 +265,7 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
                     filter,
                     logical: params?.logical,
                     searchString: params?.searchString,
-                    vectorSearch: params?.vectorSearch,
+                    vectorSearch: toVectorSearchParams(params?.vectorSearch),
                     ...(withDeleted ? { withDeleted } : {})
                 })
                 : undefined;
@@ -281,7 +282,8 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
         // Without a count, the rows up to the end of this page: all a
         // driver that cannot count has ever been able to report.
         const total = counted ?? rows.length + offset;
-        const hasMore = probing ? fetched.length > limit : offset + rows.length < total;
+        // An empty page ends the list whatever the count says, as over HTTP.
+        const hasMore = probing ? fetched.length > limit : rows.length > 0 && offset + rows.length < total;
 
         // The cursor for the *next* page, from the last row served. Issued
         // by the driver, which is the only layer that knows which columns
@@ -312,7 +314,7 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
             searchString: params?.searchString,
             // A threshold drops rows, so it narrows the count as it narrows
             // the read — as `GET /count` does.
-            vectorSearch: params?.vectorSearch,
+            vectorSearch: toVectorSearchParams(params?.vectorSearch),
             ...(withDeleted ? { withDeleted } : {})
         });
     }
@@ -491,7 +493,7 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
                     // subscription is re-run on every matching write and
                     // nothing there computes distances — and the docs promise
                     // that refusal.
-                    vectorSearch: params?.vectorSearch,
+                    vectorSearch: toVectorSearchParams(params?.vectorSearch),
                     onUpdate: (rows) => {
                         onUpdate({
                             data: rows.map(row => asRow<M>(row)),

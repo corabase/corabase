@@ -1,10 +1,15 @@
 import { createHmac, randomUUID } from "crypto";
+import type { TableDescriptor } from "@corabase/types";
+import { CORABASE_INTERNAL_SCHEMAS, isCorabaseInternalTable, withheldTablesIn } from "@corabase/common";
+import { CORABASE_SCHEMA } from "@corabase/types";
+import { extractDbError, isDatabaseUnreachable } from "../api/errors";
 import { BlockedUrlError } from "./outbound-url-guard";
 import { createOutboundPost, type OutboundPost, type OutboundResponse } from "./outbound-post";
 import { logger } from "../utils/logger";
+import { timerDelay } from "../utils/timer-delay";
 import { currentAmbientTransaction } from "../db/ambient-transaction";
 import type { JobQueueClient } from "../jobs/types";
-import { PermanentJobError } from "../jobs/job-queue";
+import { JobNotMineError, PermanentJobError, RetryJobError } from "../jobs/job-queue";
 
 /**
  * The task name a queued webhook delivery is stored under.
@@ -24,9 +29,71 @@ export interface WebhookConfig {
     url: string;
     secret?: string;
     headers?: Record<string, string>;
+    /** `INSERT`, `UPDATE`, `DELETE`, or `*` for all three. */
     events: string[];
+    /** The table's slug, or `*` for every table but Corabase's own — see {@link watches}. */
     table: string;
     enabled: boolean;
+}
+
+/**
+ * What built-in auth puts beside an auth table that has a schema of its own.
+ * Every other table of Corabase's is in `cora`, so a `jobs` there is the
+ * project's. The driver creates them; its `other-applications-tables-pglite.test.ts`
+ * holds this list to what it creates.
+ */
+export const AUTH_TABLES_BESIDE_ACCOUNTS: readonly string[] = [
+    "user_identities",
+    "refresh_tokens",
+    "password_reset_tokens",
+    "magic_link_tokens",
+    "mfa_factors",
+    "mfa_challenges",
+    "recovery_codes",
+    "app_config",
+    "schema_meta"
+];
+
+/**
+ * Whether a table is one of Corabase's own, which a webhook on `*` leaves out:
+ * the accounts, wherever the project's auth table keeps them, and Corabase's
+ * bookkeeping (sessions, keys, jobs).
+ *
+ * The schema alone does not say it. `defineAuthTable` puts its table in
+ * `public` unless told otherwise, and built-in auth keeps its sessions and
+ * identities beside an auth table that has a schema of its own.
+ *
+ * A declared table is the project's, in `cora` and with a name like
+ * `drizzle_notes` too, unless `cora` holds one of Corabase's by that name. One
+ * that is not declared there is taken for Corabase's: a table of ours missing
+ * from every list must not go out.
+ *
+ * @param authTable the table built-in auth serves its accounts from.
+ * @param declared whether the project declares the table.
+ */
+export function isCorabaseOwnTable(
+    table: Pick<TableDescriptor, "schema" | "table" | "auth">,
+    authTable: Pick<TableDescriptor, "schema"> | undefined,
+    declared: boolean
+): boolean {
+    if (table.auth !== undefined) return true;
+    if (table.schema === CORABASE_SCHEMA) return !declared || withheldTablesIn(CORABASE_SCHEMA).includes(table.table);
+    return CORABASE_INTERNAL_SCHEMAS.includes(table.schema)
+        || (!declared && isCorabaseInternalTable(table.table, table.schema))
+        // In `public` these names are the project's: Corabase puts none of its own there.
+        || (table.schema !== "public" && table.schema === authTable?.schema && AUTH_TABLES_BESIDE_ACCOUNTS.includes(table.table));
+}
+
+/**
+ * Whether `webhook` listens to the table `table`; `own` when it is one of
+ * Corabase's own ({@link isCorabaseOwnTable}).
+ *
+ * `*` leaves those out. Somebody who asks for "all tables" means the
+ * project's own, and must not find out from their receiver's logs that every
+ * account's row went there too. A webhook that names such a table still gets it.
+ */
+function watches(webhook: WebhookConfig, table: string, own: boolean): boolean {
+    return webhook.table === table || (webhook.table === "*" && !own);
 }
 
 export interface WebhookDeliveryResult {
@@ -42,6 +109,11 @@ export interface WebhookDeliveryResult {
      * `statusCode: 0` and `responseBody: "queue full"`.
      */
     attemptNumber: number;
+    /**
+     * `true` on the last word about a delivery that did not arrive: nothing
+     * tries it again. Absent on a failure that is retried, and on a success.
+     */
+    givenUp?: boolean;
 }
 
 export interface WebhookDispatcherOptions {
@@ -63,7 +135,8 @@ export interface WebhookDispatcherOptions {
      * Called with the final result of every delivery, including the ones
      * started by {@link WebhookDispatcher.enqueueEntityChange} — which return
      * nothing to their caller, so this is the only place their failures
-     * surface.
+     * surface. A delivery queued on a {@link jobQueue} is reported after each
+     * attempt that was sent; `givenUp` marks the last one.
      */
     onDelivery?: (result: WebhookDeliveryResult) => void;
     /**
@@ -90,6 +163,8 @@ export interface WebhookDispatcherOptions {
 interface DeliveryAttempt {
     result: WebhookDeliveryResult;
     terminal: boolean;
+    /** The receiver did not answer within the timeout. */
+    timedOut?: boolean;
 }
 
 interface QueuedDelivery {
@@ -126,6 +201,56 @@ interface DeliveryLane {
     refused: number;
 }
 
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/**
+ * The wait after each failed attempt at a delivery queued as a job, before
+ * jitter: 24.7 hours in all, so a receiver that is down for a day still gets
+ * what it missed. The first ones ride out a restart; from the eighth on a
+ * delivery costs a receiver that stays down one request every three hours.
+ */
+const QUEUED_RETRY_DELAYS_MS = [
+    5_000, 30_000, 2 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR,
+    3 * HOUR, 3 * HOUR, 3 * HOUR, 3 * HOUR, 3 * HOUR, 3 * HOUR, 3 * HOUR
+];
+
+/** Attempts at a delivery queued as a job, whatever the queue gives its other tasks. */
+const QUEUED_MAX_ATTEMPTS = QUEUED_RETRY_DELAYS_MS.length + 1;
+
+/**
+ * After this many queued attempts in a row that ran out of time, a webhook's
+ * receiver is taken to hang: for {@link HANGING_RECEIVER_PAUSE_MS} its
+ * deliveries go back to the queue unsent, and then one of them finds out
+ * whether it answers again. Each would otherwise hold a worker for the whole
+ * timeout, and the deliveries of every other webhook wait behind them.
+ */
+const HANGING_RECEIVER_TIMEOUTS = 3;
+const HANGING_RECEIVER_PAUSE_MS = 30_000;
+
+/**
+ * Attempts at a delivery whose webhook nobody knows, about a quarter of an
+ * hour: a deploy that adds a webhook is over by then, and after that it was deleted.
+ */
+const UNKNOWN_WEBHOOK_ATTEMPTS = 5;
+
+/**
+ * For how long after its start a process does not give up on a webhook it does
+ * not know. Its worker takes jobs before the application has registered its own
+ * webhooks, and a delivery that waited out hours of its receiver's outage is
+ * past {@link UNKNOWN_WEBHOOK_ATTEMPTS} by then.
+ */
+const NEW_DISPATCHER_MS = 10 * MINUTE;
+
+/**
+ * The wait after `attempt`, a fifth longer at most: deliveries that failed
+ * together do not come back together. Never shorter, which would eat into the day.
+ */
+function queuedRetryDelay(attempt: number): number {
+    const delay = QUEUED_RETRY_DELAYS_MS[Math.min(Math.max(attempt, 1), QUEUED_RETRY_DELAYS_MS.length) - 1];
+    return Math.round(delay * (1 + Math.random() * 0.2));
+}
+
 /** Read at most this much of a response before cancelling the rest. */
 const MAX_RESPONSE_BYTES = 64 * 1024;
 
@@ -143,6 +268,10 @@ const MAX_QUEUED_DELIVERIES_PER_WEBHOOK = 10_000;
 
 export class WebhookDispatcher {
     private webhooks: WebhookConfig[] = [];
+    /** The ids it was given switched off: its own, though nothing is sent to them. */
+    private disabled = new Set<string>();
+    /** Queued attempts in a row that timed out, by webhook, and until when it is left alone. */
+    private hanging = new Map<string, { timeouts: number; until: number }>();
     /** Attempts per in-process delivery, the first included. */
     private maxRetries = 3;
     /**
@@ -152,6 +281,7 @@ export class WebhookDispatcher {
     private retryDelays = [1000, 5000];
     private readonly options: WebhookDispatcherOptions;
     private readonly timeoutMs: number;
+    private readonly createdAt = Date.now();
     /** In-process deliveries, one lane per webhook id. A lane is removed when it empties. */
     private lanes = new Map<string, DeliveryLane>();
 
@@ -170,11 +300,15 @@ export class WebhookDispatcher {
     /** Register webhooks to watch */
     setWebhooks(webhooks: WebhookConfig[]): void {
         this.webhooks = webhooks.filter(w => w.enabled);
+        this.disabled = new Set(webhooks.filter(w => !w.enabled).map(w => w.id));
     }
 
-    /** Whether any enabled webhook listens to the table `table` (by slug). */
-    watchesTable(table: string): boolean {
-        return this.webhooks.some(w => w.table === table);
+    /**
+     * Whether any enabled webhook listens to the table `table` (by slug). With
+     * `own`, for one of Corabase's own tables, a webhook on `*` does not count.
+     */
+    watchesTable(table: string, own = false): boolean {
+        return this.webhooks.some(w => watches(w, table, own));
     }
 
     /**
@@ -189,15 +323,20 @@ export class WebhookDispatcher {
      * as the slowest receiver takes to answer — up to ~36s across three
      * attempts. Use {@link enqueueEntityChange} there; this method is for a
      * custom function or a job that wants the results.
+     *
+     * `own` says the table is one of Corabase's own, such as the accounts: a
+     * webhook on `*` is then left out.
      */
     async onEntityChange(
         table: string,
         event: "INSERT" | "UPDATE" | "DELETE",
         id: string,
         entity: Record<string, unknown> | null,
-        previousEntity?: Record<string, unknown> | null
+        previousEntity?: Record<string, unknown> | null,
+        own = false,
+        schema = "public"
     ): Promise<WebhookDeliveryResult[]> {
-        const jobs = this.buildDeliveries(table, event, entity, previousEntity);
+        const jobs = this.buildDeliveries(table, event, entity, previousEntity, own, schema);
 
         // One delivery per matching webhook, so nothing here has an order to
         // keep but the results', which `Promise.all` keeps.
@@ -218,61 +357,99 @@ export class WebhookDispatcher {
      * for a third party. It also means a receiver that is down can no longer
      * fail the customer's write.
      *
-     * Called inside a write — from a callback — the deliveries are held until
-     * that write commits and dropped if it rolls back. They used to go out
-     * whatever happened to the row: a receiver could hear about a change a few
-     * milliseconds before it committed, or about one that never did.
+     * Called inside a write — from a callback — the deliveries share that
+     * write's fate: none goes out before it commits, or at all if it rolls
+     * back. With `jobQueue` set, each is a row in `cora.jobs` that the write's
+     * own transaction inserts, so it is there exactly when the change is, and
+     * survives a crash, a deploy and the pod being rescheduled. A write on
+     * another database than the queue's inserts it right after its commit,
+     * and a crash in between loses it.
      *
      * The cost, when no `jobQueue` is configured: the queue is in-process and
      * in-memory. A crash or a deploy between the commit and the delivery drops
      * the event. Use {@link flush} on shutdown, and `onDelivery` to record
-     * failures. With `jobQueue` set, the delivery becomes a row in
-     * `cora.jobs` and survives the deploy and the pod being rescheduled — the
-     * only gap left is a crash between the commit and that insert.
+     * failures.
+     *
+     * `own` is read as {@link onEntityChange} reads it.
      */
     enqueueEntityChange(
         table: string,
         event: "INSERT" | "UPDATE" | "DELETE",
         id: string,
         entity: Record<string, unknown> | null,
-        previousEntity?: Record<string, unknown> | null
+        previousEntity?: Record<string, unknown> | null,
+        own = false
     ): void {
-        const jobs = this.buildDeliveries(table, event, entity, previousEntity);
+        // A delivery that could not be inserted has undone the write it was
+        // part of, which is where that is reported.
+        this.recordEntityChange(table, event, id, entity, previousEntity, own).catch(() => undefined);
+    }
+
+    /**
+     * {@link enqueueEntityChange}, resolved once the deliveries are part of
+     * the write the caller is inside, and rejected with the database's failure
+     * when they cannot be. For the framework's own listener, which can await it.
+     *
+     * @internal
+     */
+    async recordEntityChange(
+        table: string,
+        event: "INSERT" | "UPDATE" | "DELETE",
+        _id: string,
+        entity: Record<string, unknown> | null,
+        previousEntity?: Record<string, unknown> | null,
+        own = false,
+        schema = "public"
+    ): Promise<void> {
+        const jobs = this.buildDeliveries(table, event, entity, previousEntity, own, schema);
         if (jobs.length === 0) return;
 
-        // After the commit, not on the write's transaction: a delivery is a
-        // message about a committed row, and this call is fire-and-forget, so
-        // an insert on the transaction would race the commit it depends on.
         const ambient = currentAmbientTransaction();
-        if (ambient) {
+        const queue = this.options.jobQueue;
+        if (!ambient) {
+            this.dispatchDeliveries(jobs);
+        } else if (queue?.joinsWrite?.()) {
+            await Promise.all(jobs.map(job => this.queueDelivery(queue, job).catch((error: unknown) => {
+                if (extractDbError(error) || isDatabaseUnreachable(error)) throw error;
+                // It never got to the database, so the write stands.
+                ambient.afterCommit(() => this.fallBackToMemory(job, error));
+            })));
+        } else {
             ambient.afterCommit(() => this.dispatchDeliveries(jobs));
-            return;
         }
-        this.dispatchDeliveries(jobs);
+    }
+
+    /**
+     * The webhook is referenced by id rather than embedded. Its `secret`
+     * would otherwise be written into `cora.jobs` in cleartext and sit
+     * there for as long as retention keeps the row — and a webhook edited
+     * between the enqueue and the delivery should go out as it is now, not
+     * as it was.
+     */
+    private async queueDelivery(queue: JobQueueClient, job: QueuedDelivery): Promise<void> {
+        await queue.enqueue(WEBHOOK_DELIVERY_TASK, {
+            webhookId: job.webhook.id,
+            event: job.event,
+            payload: job.payload,
+            deliveryId: job.deliveryId
+        } satisfies QueuedWebhookDelivery, { maxAttempts: QUEUED_MAX_ATTEMPTS });
+    }
+
+    /**
+     * The one case where the durable path is worse than the memory one, so it
+     * does not fail silently — and the delivery still goes out rather than
+     * being lost.
+     */
+    private fallBackToMemory(job: QueuedDelivery, error: unknown): void {
+        logger.error("[webhooks] Could not queue a delivery; falling back to in-process", { error });
+        this.enqueueInProcess([job]);
     }
 
     private dispatchDeliveries(jobs: QueuedDelivery[]): void {
-        // The webhook is referenced by id rather than embedded. Its `secret`
-        // would otherwise be written into `cora.jobs` in cleartext and sit
-        // there for as long as retention keeps the row — and a webhook edited
-        // between the enqueue and the delivery should go out as it is now, not
-        // as it was.
-        if (this.options.jobQueue) {
+        const queue = this.options.jobQueue;
+        if (queue) {
             for (const job of jobs) {
-                void this.options.jobQueue
-                    .enqueue(WEBHOOK_DELIVERY_TASK, {
-                        webhookId: job.webhook.id,
-                        event: job.event,
-                        payload: job.payload,
-                        deliveryId: job.deliveryId
-                    } satisfies QueuedWebhookDelivery)
-                    .catch((error) => {
-                        // The one case where the durable path is worse than the
-                        // memory one, so it does not fail silently — and the
-                        // delivery still goes out rather than being lost.
-                        logger.error("[webhooks] Could not queue a delivery; falling back to in-process", { error });
-                        this.enqueueInProcess([job]);
-                    });
+                this.queueDelivery(queue, job).catch((error: unknown) => this.fallBackToMemory(job, error));
             }
             return;
         }
@@ -327,13 +504,21 @@ export class WebhookDispatcher {
                 statusCode: 0,
                 responseBody: "queue full",
                 success: false,
-                attemptNumber: 0
+                attemptNumber: 0,
+                givenUp: true
             });
         } catch (error) {
             // This runs inside the caller's `enqueueEntityChange` — a
             // collection callback, or a commit hook — which must not throw.
             logger.error("[webhooks] onDelivery threw while reporting a refused delivery", { error });
         }
+    }
+
+    /** Send a single test delivery through the same SSRF guard and HMAC signer. */
+    async sendTest(webhook: WebhookConfig, payload: Record<string, unknown>): Promise<WebhookDeliveryResult> {
+        const deliveryId = randomUUID();
+        const attempt = await this.deliver(webhook, "test", payload, 1, deliveryId);
+        return attempt.result;
     }
 
     /**
@@ -343,39 +528,86 @@ export class WebhookDispatcher {
      * now: keeping both would multiply — three in-process attempts inside each
      * of three job attempts is nine deliveries and about two minutes of holding
      * a worker slot — and only the queue's retries survive a restart, which is
-     * the whole reason for moving.
+     * the whole reason for moving. They span a day, on a schedule of the
+     * delivery's own ({@link QUEUED_RETRY_DELAYS_MS}); the attempt that gives
+     * up reports it to `onDelivery` as `givenUp` and in the job's error.
      *
      * Pass the job context as the second argument —
      * `ctx => dispatcher.deliverQueuedJob(ctx.payload, ctx)` — so each attempt
-     * sends its real `X-Webhook-Attempt`, and a row queued without a delivery
+     * sends its real `X-Webhook-Attempt` and the next is scheduled by it, and a row queued without a delivery
      * id still sends the same `X-Webhook-Delivery` on every retry (the job's
      * id). Without it, every attempt says it is the first.
+     *
+     * `reload` is asked to read the webhooks again when this one is not among
+     * them: the process that queued the delivery may know a webhook this one
+     * has not heard of yet.
+     *
+     * A webhook this dispatcher still does not know may be another's — the
+     * application's own and the one behind Studio's webhooks share the task —
+     * so the queue asks the handler this one was registered over. When nobody
+     * knows it the job is retried for a few minutes, then left `failed`: it is
+     * never recorded as sent.
      */
-    /** Send a single test delivery through the same SSRF guard and HMAC signer. */
-    async sendTest(webhook: WebhookConfig, payload: Record<string, unknown>): Promise<WebhookDeliveryResult> {
-        const deliveryId = randomUUID();
-        const attempt = await this.deliver(webhook, "test", payload, 1, deliveryId);
-        return attempt.result;
-    }
-
     async deliverQueuedJob(
         job: QueuedWebhookDelivery,
-        context?: { id?: string; attempt?: number }
+        context?: { id?: string; attempt?: number; maxAttempts?: number },
+        reload?: () => Promise<void>
     ): Promise<void> {
-        const webhook = this.webhooks.find(w => w.id === job.webhookId);
+        const find = () => this.webhooks.find(w => w.id === job.webhookId);
+        let webhook = find();
+        if (!webhook && reload) {
+            await reload();
+            webhook = find();
+        }
         if (!webhook) {
-            // Deleted or disabled between the enqueue and now. Not an error:
-            // the operator's most recent instruction is that this endpoint
-            // should not be called.
-            logger.warn(`[webhooks] Dropping a queued delivery for unknown or disabled webhook "${job.webhookId}"`);
-            return;
+            // The operator's most recent instruction is that this endpoint
+            // should not be called, so there is nothing to wait for.
+            if (this.disabled.has(job.webhookId)) {
+                throw new PermanentJobError(`Webhook "${job.webhookId}" is disabled, so this delivery was not sent`);
+            }
+            const message = `No webhook "${job.webhookId}" is registered in this process, so this delivery was not sent`;
+            const attempt = context?.attempt;
+            const mayComeYet = attempt !== undefined &&
+                (attempt < UNKNOWN_WEBHOOK_ATTEMPTS || Date.now() - this.createdAt < NEW_DISPATCHER_MS);
+            throw new JobNotMineError(mayComeYet
+                ? new RetryJobError(message, queuedRetryDelay(attempt))
+                : new PermanentJobError(message));
+        }
+
+        const attempt = context?.attempt;
+        const spent = attempt !== undefined && context?.maxAttempts !== undefined && attempt >= context.maxAttempts;
+        const hangs = this.hanging.get(webhook.id);
+        if (hangs && hangs.timeouts >= HANGING_RECEIVER_TIMEOUTS) {
+            // Never the last attempt: a delivery is not given up untried.
+            if (Date.now() < hangs.until && attempt !== undefined && !spent) {
+                throw new RetryJobError(
+                    `Webhook "${webhook.id}" did not finish an answer within ${this.timeoutMs} ms just now, so this attempt was not made`,
+                    queuedRetryDelay(attempt)
+                );
+            }
+            // This attempt finds out; the others wait for what it finds.
+            hangs.until = Date.now() + this.timeoutMs + HANGING_RECEIVER_PAUSE_MS;
         }
 
         const deliveryId = job.deliveryId ?? context?.id ?? randomUUID();
-        const { result, terminal } = await this.deliver(
-            webhook, job.event, job.payload, context?.attempt ?? 1, deliveryId
+        const { result, terminal, timedOut } = await this.deliver(
+            webhook, job.event, job.payload, attempt ?? 1, deliveryId
         );
-        this.options.onDelivery?.(result);
+        if (timedOut) {
+            this.hanging.set(webhook.id, {
+                timeouts: (this.hanging.get(webhook.id)?.timeouts ?? 0) + 1,
+                until: Date.now() + HANGING_RECEIVER_PAUSE_MS
+            });
+        } else {
+            this.hanging.delete(webhook.id);
+        }
+        if (!result.success && (terminal || spent)) result.givenUp = true;
+        try {
+            this.options.onDelivery?.(result);
+        } catch (error) {
+            // Not the delivery's failure: thrown on, one that arrived would be sent again.
+            logger.error("[webhooks] onDelivery threw while reporting a delivery", { error });
+        }
 
         if (result.success) return;
 
@@ -390,9 +622,14 @@ export class WebhookDispatcher {
             );
         }
 
-        throw new Error(
-            `Webhook "${webhook.id}" responded ${result.statusCode}: ${result.responseBody.slice(0, 200)}`
-        );
+        const outcome = (result.statusCode === 0 ? "could not be reached" : `responded ${result.statusCode}`) +
+            `: ${result.responseBody.slice(0, 200)}`;
+        if (spent) {
+            throw new Error(`Webhook "${webhook.id}": delivery ${deliveryId} given up after ${attempt} attempts; the last one ${outcome}`);
+        }
+        const message = `Webhook "${webhook.id}" ${outcome}`;
+        // Without the attempt there is no place in the schedule; the queue's own backoff applies.
+        throw attempt === undefined ? new Error(message) : new RetryJobError(message, queuedRetryDelay(attempt));
     }
 
     /**
@@ -463,10 +700,12 @@ export class WebhookDispatcher {
         table: string,
         event: "INSERT" | "UPDATE" | "DELETE",
         entity: Record<string, unknown> | null,
-        previousEntity?: Record<string, unknown> | null
+        previousEntity: Record<string, unknown> | null | undefined,
+        own: boolean,
+        schema: string
     ): QueuedDelivery[] {
         const matchingWebhooks = this.webhooks.filter(
-            w => w.table === table && w.events.includes(event)
+            w => watches(w, table, own) && (w.events.includes(event) || w.events.includes("*"))
         );
 
         return matchingWebhooks.map(webhook => ({
@@ -478,7 +717,7 @@ export class WebhookDispatcher {
                 table,
                 record: entity,
                 old_record: event === "UPDATE" ? previousEntity : undefined,
-                schema: "public",
+                schema,
                 timestamp: new Date().toISOString()
             }
         }));
@@ -492,19 +731,16 @@ export class WebhookDispatcher {
     ): Promise<WebhookDeliveryResult> {
         for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
             const { result, terminal } = await this.deliver(webhook, event, payload, attempt, deliveryId);
-            if (result.success || terminal) return result;
+            if (result.success) return result;
+            if (terminal || attempt === this.maxRetries) return { ...result, givenUp: true };
 
-            if (attempt < this.maxRetries) {
-                // `maxRetries` and `retryDelays.length` have to agree, and
-                // nothing makes them. Raising the first without extending the
-                // second indexes past the end, and `setTimeout(r, undefined)`
-                // is not a pause — it is an immediate retry, against an
-                // endpoint that has just failed.
-                const backoff = this.retryDelays[attempt - 1] ?? this.retryDelays[this.retryDelays.length - 1];
-                await new Promise(r => setTimeout(r, backoff));
-            } else {
-                return result; // Final failure
-            }
+            // `maxRetries` and `retryDelays.length` have to agree, and
+            // nothing makes them. Raising the first without extending the
+            // second indexes past the end, and `setTimeout(r, undefined)`
+            // is not a pause — it is an immediate retry, against an
+            // endpoint that has just failed.
+            const backoff = this.retryDelays[attempt - 1] ?? this.retryDelays[this.retryDelays.length - 1];
+            await new Promise(r => setTimeout(r, backoff));
         }
 
         // Should never reach here, but satisfies TypeScript
@@ -515,7 +751,8 @@ export class WebhookDispatcher {
             statusCode: 0,
             responseBody: "Max retries exceeded",
             success: false,
-            attemptNumber: this.maxRetries
+            attemptNumber: this.maxRetries,
+            givenUp: true
         };
     }
 
@@ -546,7 +783,7 @@ export class WebhookDispatcher {
         }
 
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+        const timeout = setTimeout(() => controller.abort(), timerDelay(this.timeoutMs));
         try {
             // The destination is a string from a config, and configs are loaded
             // from environment *and* from databases. The guard judges it rather
@@ -587,6 +824,8 @@ export class WebhookDispatcher {
 
             return {
                 terminal: false,
+                // An answer that begins and never ends holds the worker as long as none at all.
+                timedOut: controller.signal.aborted,
                 result: {
                     webhookId: webhook.id,
                     event,
@@ -603,6 +842,7 @@ export class WebhookDispatcher {
                 // A refused destination is a decision, not an outage: the next
                 // two attempts would refuse it identically.
                 terminal: error instanceof BlockedUrlError,
+                timedOut: controller.signal.aborted,
                 result: {
                     webhookId: webhook.id,
                     event,

@@ -151,17 +151,20 @@ export async function createNodePost(
 }
 
 /**
- * A response body as the web stream the dispatcher reads, pulling from the
- * socket only as it is read. Cancelling it — the dispatcher does at 64 KB —
- * destroys the response, and with it the connection, which cannot be reused
+ * A response body as the web stream its reader wants (the dispatcher, the
+ * functions forwarder), pulling from the socket only as it is read. Cancelling
+ * it — the dispatcher does at 64 KB — destroys the response, and with it the connection, which cannot be reused
  * with a body left unread on it. A response that ends early, or is aborted by
  * the request's deadline, errors the stream.
  */
-function webStream(response: import("node:http").IncomingMessage): ReadableStream<Uint8Array> {
+export function webStream(response: import("node:http").IncomingMessage): ReadableStream<Uint8Array> {
     let settled = false;
     return new ReadableStream<Uint8Array>({
         start(controller) {
             response.on("data", (chunk: Buffer) => {
+                // A chunk already on its way when the stream was cancelled:
+                // enqueueing it throws, in an event handler nothing catches.
+                if (settled) return;
                 controller.enqueue(chunk);
                 if ((controller.desiredSize ?? 1) <= 0) response.pause();
             });

@@ -93,7 +93,10 @@ export function installUnmatchedApiEnvelope(app: Hono<HonoEnv>, basePath: string
 
         // Assignment, not a fresh return: Hono's `c.res` setter copies the
         // headers of the response being replaced onto the new one, so the
-        // `X-Request-ID` the request-ID middleware just wrote survives.
+        // `X-Request-ID` the request-ID middleware just wrote survives. So
+        // would the length compression gave the replaced text, and the
+        // envelope would be cut off at it.
+        c.res.headers.delete("Content-Length");
         c.res = errorHandler(
             new ApiError(
                 404,

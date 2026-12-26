@@ -200,8 +200,8 @@ cora api --silent Boolean
 cora api --token String
 cora api --url String
 cora api --yes Boolean
-cora api -f --field
-cora api -F --raw-field
+cora api -F --field
+cora api -f --raw-field
 cora api -H --header
 cora api -i --include
 cora api -p --project
@@ -869,8 +869,8 @@ cora functions invoke --session Boolean
 cora functions invoke --token String
 cora functions invoke --url String
 cora functions invoke --yes Boolean
-cora functions invoke -f --field
-cora functions invoke -F --raw-field
+cora functions invoke -F --field
+cora functions invoke -f --raw-field
 cora functions invoke -H --header
 cora functions invoke -i --include
 cora functions invoke -p --project

@@ -6,7 +6,7 @@
  * `File`, an `arrayBuffer()`, a `Buffer.concat`) held it three or four times
  * over per request. These helpers are what the streamed paths share instead.
  */
-import fs from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 
 /** Anything that hands over bytes a chunk at a time: a Node readable, an SDK body. */
 type ByteSource = AsyncIterable<Uint8Array>;
@@ -90,12 +90,48 @@ export function meteredChunks(
     return { chunks: read(), size: () => size };
 }
 
+const FILE_CHUNK_SIZE = 64 * 1024;
+
 /**
- * A file on disk, or an inclusive byte range of it, as a web stream. The file
- * is opened on the first read; see {@link webStreamFrom}.
+ * Closes the file of a stream that was dropped unread: an in-process caller
+ * that looked only at the status. A handle left to garbage collection is a
+ * warning in Node today and an error in later versions.
  */
-export function fileWebStream(filePath: string, range?: { start: number; end: number }): ReadableStream<Uint8Array> {
-    return webStreamFrom(() => fs.createReadStream(filePath, range ? { start: range.start, end: range.end } : {}));
+const droppedFiles = new FinalizationRegistry<FileHandle>(file => {
+    file.close().catch(() => undefined);
+});
+
+/**
+ * An inclusive byte range of a file already open, as a web stream that reads a
+ * chunk when it is asked for one. It owns the handle: closed at the end of the
+ * range, on a failure, when the reader leaves, even before the first chunk, and
+ * when the stream is dropped.
+ */
+export function openFileWebStream(file: FileHandle, range: { start: number; end: number }): ReadableStream<Uint8Array> {
+    let position = range.start;
+    const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            try {
+                const wanted = Math.min(FILE_CHUNK_SIZE, range.end + 1 - position);
+                const { bytesRead, buffer } = wanted > 0
+                    ? await file.read(new Uint8Array(wanted), 0, wanted, position)
+                    : { bytesRead: 0, buffer: new Uint8Array() };
+                if (bytesRead > 0) controller.enqueue(buffer.subarray(0, bytesRead));
+                position += bytesRead;
+                if (bytesRead > 0 && position <= range.end) return;
+                await file.close();
+                controller.close();
+            } catch (err) {
+                await file.close().catch(() => undefined);
+                controller.error(err);
+            }
+        },
+        async cancel() {
+            await file.close();
+        }
+    }, { highWaterMark: 0 });
+    droppedFiles.register(stream, file);
+    return stream;
 }
 
 /** A buffer already in memory as a web stream of views onto it, never copies. */

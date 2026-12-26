@@ -59,12 +59,32 @@ describe("the auth table's row actions", () => {
         fireEvent.click(screen.getByText("reset_mfa_confirm"));
         await waitFor(() => expect(request).toHaveBeenCalledWith("u-1/mfa", { method: "DELETE" }));
 
-        fireEvent.click(screen.getByLabelText("account_access_action"));
+        // Asked first: it ends every session the account has. The button
+        // disabled on the click, under a tooltip saying "Account disabled".
+        fireEvent.click(screen.getByLabelText("account_disable"));
+        expect(request).not.toHaveBeenCalledWith("u-1", expect.anything());
+        expect(screen.getByText("account_disabled_description")).toBeTruthy();
+        fireEvent.click(screen.getAllByText("account_disable").map(e => e.closest("button")).filter(b => b !== null)[0]!);
         await waitFor(() => expect(request).toHaveBeenCalledWith("u-1", { method: "PUT", body: { disabled: true } }));
-        expect(onChanged).toHaveBeenCalled();
+        await waitFor(() => expect(onChanged).toHaveBeenCalled());
 
         rerender(<AuthUserRowActions row={{ id: "u-1", disabled_at: "2026-11-27T00:00:00Z" }} uid="u-1" onChanged={onChanged}/>);
-        fireEvent.click(screen.getByLabelText("account_access_action"));
+        fireEvent.click(screen.getByLabelText("account_enable"));
         await waitFor(() => expect(request).toHaveBeenCalledWith("u-1", { method: "PUT", body: { disabled: false } }));
+    });
+
+    it("acts on the account the dialog was opened on, and names it, though the row holds another by then", async () => {
+        request.mockResolvedValue({});
+        const ann = { id: "u-1", email: "ann@example.com", disabled_at: null };
+        const bob = { id: "u-2", email: "bob@example.com", disabled_at: null };
+        const { rerender } = render(<AuthUserRowActions row={ann} uid="u-1" onChanged={() => undefined}/>);
+        fireEvent.click(screen.getByLabelText("account_disable"));
+        const named = screen.queryByText("ann@example.com") !== null;
+        // The list reloaded: this row of the table is Bob's now.
+        rerender(<AuthUserRowActions row={bob} uid="u-2" onChanged={() => undefined}/>);
+        fireEvent.click(screen.getAllByText("account_disable").map(e => e.closest("button")).filter(b => b !== null)[0]!);
+        await waitFor(() => expect(request).toHaveBeenCalledWith("u-1", { method: "PUT", body: { disabled: true } }));
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(named).toBe(true);
     });
 });

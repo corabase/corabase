@@ -133,8 +133,14 @@ export interface DbRole {
     superuser: boolean;
     /** BYPASSRLS — every policy is a no-op for this role. */
     bypassRls: boolean;
-    /** Roles this one is a member of, transitively resolved. */
+    /** Roles this one is a member of, transitively resolved: every role it can `SET ROLE` to. */
     memberOf: string[];
+    /**
+     * The part of {@link memberOf} whose grants and policies apply to it as it
+     * is, without a `SET ROLE`: a `NOINHERIT` membership is not in it. Absent
+     * when unknown, which reads as all of them.
+     */
+    inherits?: string[];
 }
 
 /** One privilege grant on a relation, from `information_schema.role_table_grants`. */
@@ -212,6 +218,14 @@ export interface DbSnapshot {
      * means `cora`.
      */
     frameworkSchema?: "cora" | "rebase";
+    /**
+     * Whose convention this database's `auth.uid()` follows, read from the
+     * function's own body: `supabase` returns NULL for a signed-out caller,
+     * `corabase` (what Corabase created before 1.0) returns its sentinel id.
+     * Absent when there is no such function, when its body says neither, and on
+     * a snapshot built by hand; the platform then decides.
+     */
+    authHelpers?: "supabase" | "corabase";
     relations: DbRelation[];
     policies: DbPolicy[];
     roles: DbRole[];

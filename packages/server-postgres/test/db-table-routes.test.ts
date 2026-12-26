@@ -9,7 +9,7 @@ import type { SQLAdmin } from "@corabase/types";
 import { createDbAdminRoutes } from "../../server/src/baas";
 import { ensureBaasCatalogTables } from "../../server/src/baas";
 import { buildRowsQuery, buildWhere } from "../../server/src/baas/db-table-rows";
-import type { CatalogColumn } from "../../server/src/baas/db-table-catalog";
+import type { RowColumn } from "../../server/src/baas/db-table-catalog";
 import { RLS_BOOTSTRAP_STATEMENTS } from "../src/schema/rls-bootstrap-sql";
 
 function makePgliteSqlAdmin(db: PGlite): SQLAdmin {
@@ -260,8 +260,164 @@ describe("per-table /api/admin/db routes (PGlite)", () => {
     });
 });
 
+describe("row values and row order (PGlite)", () => {
+    let db: PGlite;
+    let app: ReturnType<typeof createDbAdminRoutes>;
+
+    const message = (json: Json): string => {
+        const { error } = json;
+        return typeof error === "object" && error !== null && "message" in error ? String(error.message) : JSON.stringify(json);
+    };
+    const send = async (method: string, path: string, body?: unknown): Promise<{ status: number; json: Json }> => {
+        const res = await app.request(path, {
+            method,
+            ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+        });
+        return { status: res.status, json: await res.json() as Json };
+    };
+    const column = async (table: string, name: string, query: string): Promise<unknown[]> => {
+        const { json } = await send("GET", `/tables/${table}/rows?limit=1000&${query}`);
+        return (json.rows as Json[]).map(row => row[name]);
+    };
+    const filter = (name: string, op: string, value: unknown) =>
+        `filters=${encodeURIComponent(JSON.stringify([{ column: name, op, value }]))}`;
+
+    beforeAll(async () => {
+        db = new PGlite();
+        await db.waitReady;
+        for (const statement of RLS_BOOTSTRAP_STATEMENTS) await db.exec(statement);
+        const admin = makePgliteSqlAdmin(db);
+        await ensureBaasCatalogTables(admin);
+        await db.exec(`
+            CREATE DOMAIN short AS varchar(5);
+            CREATE DOMAIN shorter AS short;
+            CREATE DOMAIN cents AS numeric(6,2);
+            CREATE TABLE fits (
+                id int PRIMARY KEY,
+                v varchar(5), c char(5), b bit(4), vb bit varying(4), n numeric(6,2),
+                ts timestamp(0), tz timestamptz(0), t time(0), iv interval(0),
+                va varchar(5)[], na numeric(6,2)[], ba bit(4)[], d short, dd shorter, m cents, da short[], ma cents[],
+                x text, u uuid
+            );
+            CREATE TABLE codes (code varchar(5), amount cents, note text, PRIMARY KEY (code));
+            INSERT INTO codes VALUES ('ABCDE', 1.24, 'keep'), ('B', 5, 'other');
+            CREATE TABLE numbers (id int PRIMARY KEY, n int, amount numeric(10,2), day date, doc json, at point, same int);
+            INSERT INTO numbers SELECT i, i * 3 - 10, i * 1.5, date '2024-01-01' + i, '{}', point(i, i), 1 FROM generate_series(1, 12) i;
+            CREATE TABLE loose (same int, label text);
+            INSERT INTO loose SELECT 1, 'l' || i FROM generate_series(1, 40) i;
+            CREATE VIEW loose_view AS SELECT * FROM loose;
+        `);
+        app = createDbAdminRoutes({
+            admin,
+            getServedTables: () => [],
+            reloadSchema: async () => ({ tables: 0, revision: 1, unprotectedTables: [] })
+        });
+    });
+    afterAll(() => db.close());
+
+    const stored = async (id: number, name: string) =>
+        (await db.query<Json>(`SELECT "${name}"::text AS v FROM fits WHERE id = $1`, [id])).rows[0]?.v;
+
+    // Column, a value that fits (and what is stored), and one Postgres's cast would change.
+    const LIMITED: [string, string, string, string][] = [
+        ["v", "abcde", "abcde", "abcdefgh"],
+        ["v", "", "", "abcde   "],
+        ["c", "abc", "abc", "abcdefgh"],
+        ["b", "1010", "1010", "10101"],
+        ["b", "1111", "1111", "11"],
+        ["vb", "10", "10", "10101"],
+        ["n", "1.5", "1.50", "1.239"],
+        ["n", "-1", "-1.00", "12345678"],
+        ["ts", "2024-01-02 03:04:05", "2024-01-02 03:04:05", "2024-01-02 03:04:05.7"],
+        ["tz", "2024-01-02 03:04:05Z", "", "2024-01-02 03:04:05.7Z"],
+        ["t", "03:04:05", "03:04:05", "03:04:05.7"],
+        ["iv", "1 day", "1 day", "1.7 seconds"],
+        ["va", "{abc,de}", "{abc,de}", "{abc,abcdefgh}"],
+        ["na", "{1.5,2}", "{1.50,2.00}", "{1.5,1.239}"],
+        ["ba", "{1010}", "{1010}", "{10101}"],
+        ["d", "abcde", "abcde", "abcdefgh"],
+        ["dd", "abcde", "abcde", "abcdefgh"],
+        ["m", "1.5", "1.50", "1.239"],
+        ["da", "{abc}", "{abc}", "{abcdefgh}"],
+        ["ma", "{1.5}", "{1.50}", "{1.239}"]
+    ];
+
+    it.each(LIMITED)("stores a value of %s that fits (%j) and refuses one it would change", async (name, fits, text, tooLong) => {
+        await db.exec("DELETE FROM fits; INSERT INTO fits (id) VALUES (1)");
+        const saved = await send("PATCH", "/tables/fits/rows", { key: { id: "1" }, values: { [name]: fits } });
+        expect([saved.status, message(saved.json)]).toEqual([200, expect.any(String)]);
+        if (text !== "") expect(String(await stored(1, name)).trimEnd()).toBe(text);
+        const before = await stored(1, name);
+
+        const update = await send("PATCH", "/tables/fits/rows", { key: { id: "1" }, values: { x: "changed", [name]: tooLong } });
+        expect(update.status).toBe(400);
+        expect(message(update.json)).toContain(`Column "${name}"`);
+        expect(await stored(1, name)).toBe(before);
+        expect(await stored(1, "x")).toBeNull();
+
+        const insert = await send("POST", "/tables/fits/rows", { rows: [{ id: "2", [name]: fits }, { id: "3", [name]: tooLong }] });
+        expect(insert.status).toBe(400);
+        expect(message(insert.json)).toContain(`Column "${name}"`);
+        expect((await db.query("SELECT id FROM fits ORDER BY id")).rows).toEqual([{ id: 1 }]);
+    });
+
+    it("names the column of a value its type cannot read", async () => {
+        await db.exec("DELETE FROM fits; INSERT INTO fits (id) VALUES (1)");
+        const refused = await send("PATCH", "/tables/fits/rows", { key: { id: "1" }, values: { n: "lots" } });
+        expect(refused.status).toBe(400);
+        expect(message(refused.json)).toContain("Column \"n\"");
+        expect((await send("PATCH", "/tables/fits/rows", { key: { id: "1" }, values: { ts: "now", n: null } })).status).toBe(200);
+    });
+
+    it("finds, changes and deletes only the row whose key is the one sent", async () => {
+        const wrong = { code: "ABCDEzzzz" };
+        expect((await send("PATCH", "/tables/codes/rows", { key: wrong, values: { note: "lost" } })).status).toBe(404);
+        expect((await send("DELETE", "/tables/codes/rows", { keys: [wrong] })).json.deleted).toBe(0);
+        expect((await db.query("SELECT note FROM codes ORDER BY code")).rows).toEqual([{ note: "keep" }, { note: "other" }]);
+        expect((await send("PATCH", "/tables/codes/rows", { key: { code: "ABCDE" }, values: { note: "kept" } })).status).toBe(200);
+    });
+
+    it("filters by the value sent, not by what the column would cut it to", async () => {
+        expect(await column("codes", "code", filter("code", "eq", "ABCDEzzzz"))).toEqual([]);
+        expect(await column("codes", "code", filter("code", "in", ["ABCDEzzzz", "B"]))).toEqual(["B"]);
+        expect(await column("codes", "code", filter("amount", "eq", "1.239"))).toEqual([]);
+        expect(await column("codes", "code", filter("amount", "eq", "1.240"))).toEqual(["ABCDE"]);
+    });
+
+    it("sorts by the column's own order, in the grid and in the CSV", async () => {
+        const ids = Array.from({ length: 12 }, (_, i) => String(i + 1));
+        expect(await column("numbers", "id", "")).toEqual(ids);
+        expect(await column("numbers", "id", "orderBy=n")).toEqual(ids);
+        expect(await column("numbers", "id", "orderBy=amount&direction=desc")).toEqual([...ids].reverse());
+        const csv = await (await app.request("/tables/numbers/rows?format=csv&orderBy=n&direction=desc")).text();
+        expect(csv.trim().split("\r\n").slice(1).map(line => line.split(",")[0])).toEqual([...ids].reverse());
+    });
+
+    it("still sorts by a column of a type with no order, as text", async () => {
+        expect(await column("numbers", "id", "orderBy=doc")).toHaveLength(12);
+        expect((await column("numbers", "at", "orderBy=at"))[1]).toBe("(10,10)");
+    });
+
+    it.each(["numbers", "loose", "loose_view"])("pages %s without a gap or a repeat when every row sorts equal", async table => {
+        const name = table === "numbers" ? "id" : "label";
+        const seen: unknown[] = [];
+        for (let offset = 0; offset < 45; offset += 5) {
+            seen.push(...(await send("GET", `/tables/${table}/rows?orderBy=same&limit=5&offset=${offset}`).then(({ json }) => (json.rows as Json[]).map(row => row[name]))));
+        }
+        expect(new Set(seen).size).toBe(table === "numbers" ? 12 : 40);
+        expect(seen).toHaveLength(table === "numbers" ? 12 : 40);
+    });
+
+    it("describes the columns as before", async () => {
+        const { json } = await send("GET", "/tables/codes/rows");
+        expect(Object.keys((json.columns as Json[])[0]).sort()).toEqual(
+            ["category", "comment", "default", "generated", "identity", "name", "notNull", "primaryKey", "type", "udt"]
+        );
+    });
+});
+
 describe("row query builder", () => {
-    const column = (name: string, overrides: Partial<CatalogColumn> = {}): CatalogColumn => ({
+    const column = (name: string, overrides: Partial<RowColumn> = {}): RowColumn => ({
         name,
         type: "text",
         udt: "text",
@@ -272,12 +428,16 @@ describe("row query builder", () => {
         generated: null,
         primaryKey: false,
         comment: null,
+        writeAs: "text",
+        compareAs: "text",
+        limited: false,
+        sortable: true,
         ...overrides
     });
     const columns = [
-        column("id", { type: "bigint", udt: "int8", category: "N", primaryKey: true }),
+        column("id", { type: "bigint", udt: "int8", category: "N", primaryKey: true, compareAs: "bigint" }),
         column("meta", { type: "jsonb", udt: "jsonb", category: "U" }),
-        column("doc", { type: "json", udt: "json", category: "U" }),
+        column("doc", { type: "json", udt: "json", category: "U", sortable: false }),
         column("tags", { type: "text[]", udt: "_text", category: "A" })
     ];
 
@@ -297,9 +457,16 @@ describe("row query builder", () => {
 
     it("orders by the chosen column, then the primary key, and clamps the page size", () => {
         const { sql, params } = buildRowsQuery({
-            schema: "public", table: "t", columns, filters: [], orderBy: "meta", direction: "desc", limit: 50_000, offset: -3
+            schema: "public", table: "t", kind: "table", columns, filters: [], orderBy: "meta", direction: "desc", limit: 50_000, offset: -3
         });
-        expect(sql).toContain('ORDER BY "meta" DESC NULLS LAST, "id" ASC LIMIT $1 OFFSET $2');
+        expect(sql).toContain('ORDER BY "_corabase_row"."meta" DESC NULLS LAST, "_corabase_row"."id" ASC LIMIT $1 OFFSET $2');
         expect(params).toEqual([1000, 0]);
+    });
+
+    it("orders the pages of an export of a table with no key, and leaves one page as it comes", () => {
+        const input = { schema: "public", table: "t", kind: "table" as const, columns: columns.slice(1), filters: [], limit: 10, offset: 0 };
+        expect(buildRowsQuery(input).sql).not.toContain("ORDER BY");
+        expect(buildRowsQuery({ ...input, everyPage: true }).sql).toContain('ORDER BY "_corabase_row".ctid LIMIT');
+        expect(buildRowsQuery({ ...input, kind: "view", everyPage: true }).sql).not.toContain("ORDER BY");
     });
 });

@@ -1,5 +1,5 @@
 ---
-sourceHash: 8b2c831696c64cf7
+sourceHash: d9d70d1764cc7cda
 title: Colonne
 sidebar_label: Colonne
 description: "Ogni builder e modificatore col.*: il tipo Postgres creato da ciascuno, il tipo letto e scritto da un client e ciò che l'API applica — nullabilità, valori predefiniti, timestamp, validazione, insiemi chiusi di valori, accesso e archiviazione."
@@ -66,7 +66,7 @@ snake_case della chiave.
 | `pgEnum(name, values)`, poi `status()` | un tipo enum Postgres con nome | l'unione dei `values` | ogni colonna che lo usa condivide lo stesso tipo |
 | `col.smallint()` | `SMALLINT` | `number` | |
 | `col.integer()` | `INTEGER` | `number` | |
-| `col.bigint({ mode: "number" })` | `BIGINT` | `number` | letto e scritto come numero JavaScript |
+| `col.bigint({ mode: "number" })` | `BIGINT` | `number` | letto e scritto come numero JavaScript; oltre 2⁵³ − 1 è una stringa delle sue cifre |
 | `col.smallserial()` | `SMALLSERIAL` | `number` | ha un valore predefinito; preferire `col.smallint().generatedByDefaultAsIdentity()` in un nuovo schema |
 | `col.serial()` | `SERIAL` | `number` | ha un valore predefinito; preferire `col.integer().generatedByDefaultAsIdentity()` |
 | `col.bigserial({ mode: "number" })` | `BIGSERIAL` | `number` | ha un valore predefinito; preferire `col.bigint({ mode: "number" }).generatedByDefaultAsIdentity()` |
@@ -335,10 +335,7 @@ by default). I builder serial (`col.smallserial()`, `col.serial()`,
 già li utilizzano; una colonna che punta a una chiave serial corrisponde al tipo intero semplice
 della stessa dimensione. Vedi [Chiavi primarie](/docs/schema/#primary-keys) per le chiavi composite.
 
-`col.bigint({ mode: "number" })` viene letto e scritto come `number` JavaScript
-(`mode: "bigint"` di Drizzle non compila), che è esatto fino a
-2⁵³ − 1. Anche `col.numeric()` è un `number`, quindi mantiene la precisione di un
-double sul wire, indipendentemente dalla precisione memorizzata da Postgres.
+`col.bigint({ mode: "number" })` viene letto e scritto come `number` JavaScript (`mode: "bigint"` di Drizzle non compila), che è esatto fino a 2⁵³ − 1. Un valore più grande viene servito come stringa delle sue cifre, così non se ne perde nessuna, e accettato di ritorno in questa forma. Il tipo generato dice ancora `number`: controlla con `typeof` in una colonna che può contenerne uno. Anche `col.numeric()` è un `number`, quindi mantiene la precisione di un double sul wire, indipendentemente dalla precisione memorizzata da Postgres.
 
 ## Chi può leggere e scrivere una colonna
 
@@ -437,7 +434,9 @@ In fase di compilazione dello schema, la tabella viene rifiutata in presenza di:
   valori;
 - due chiavi che fanno riferimento alla medesima colonna SQL, anche dopo che Postgres
   abbia troncato i nomi a 63 byte;
-- un tipo enum con nome a cui sono stati forniti due elenchi di valori differenti.
+- un tipo enum con nome a cui sono stati forniti due elenchi di valori differenti;
+- una chiave che ogni oggetto JavaScript possiede, come `constructor`. Assegna alla colonna un'altra
+  chiave e mantieni il suo nome: `constructorValue: col.text("constructor")`.
 
 Ogni rifiuto specifica il nome della tabella, della colonna e cosa scrivere in alternativa.
 

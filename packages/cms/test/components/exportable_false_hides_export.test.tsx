@@ -45,7 +45,7 @@ function renderActions(exportable: AdminCollection["exportable"]) {
         path={"posts"}
         relativePath={"posts"}
         parentCollectionSlugs={[]}
-        parentEntityIds={[]}
+        parentRowIds={[]}
         selectionEnabled={false}
         onNewClick={() => undefined}
         onMultipleDeleteClick={() => undefined}

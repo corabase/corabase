@@ -1,9 +1,10 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { setIn } from "@corabase/forms";
 import { CorabaseContext, AnalyticsController, AdminCollection, CorabaseData, AdminRow } from "@corabase/cms-types";
 import { saveRowWithCallbacks, SaveRowWithCallbacksProps, useSnackbarController, useTranslation } from "@corabase/app";
 import { BoardItem } from "@corabase/ui";
 import { BoardDataController } from "../useBoardDataController";
+import { trackUnsavedWrite } from "../../../util/unsaved_writes";
 import { generateKeyBetween } from "fractional-indexing";
 
 /**
@@ -74,6 +75,9 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
     const snackbarController = useSnackbarController();
     const { t } = useTranslation();
 
+    /** The last move of each card that has not been stored, and whether a column is among what is not. */
+    const moves = useRef(new Map<string, { stored: Promise<void>; column: boolean }>());
+
     // Handle item reorder and column changes.
     // Uses string-based fractional indexing via `generateKeyBetween`
     // to compute a single new sort key for the moved item.
@@ -126,9 +130,11 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
             try {
                 const a = prevKey;
                 let b = nextKey;
-                if (a !== null && b !== null && a >= b) {
-                    // Handle duplicate or out-of-order keys to prevent fractional-indexing crash
-                    b = null;
+                // Two people who drop at one place at once give both cards one
+                // key. Nothing goes between those two: the card goes after
+                // them, before the next one, and not to the end of the column.
+                for (let index = movedIndex + 2; a !== null && b !== null && a >= b; index++) {
+                    b = index < targetColumnItems.length ? keyAt(index) : null;
                 }
                 const newKey = generateKeyBetween(a, b, ORDER_KEY_DIGITS);
                 updatedValues = setIn(updatedValues, orderProperty, newKey) as Record<string, unknown>;
@@ -140,8 +146,12 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
             }
         }
 
-        // Update column if it changed
-        if (isColumnChange) {
+        // Update column if it changed, or is still being stored: refused, that
+        // move would leave this one in the column the card came from.
+        const key = `${entity.path}/${entity.id}`;
+        const before = moves.current.get(key);
+        const writesColumn = isColumnChange || Boolean(before?.column);
+        if (writesColumn) {
             updatedValues = setIn(updatedValues, columnProperty, moveInfo.targetColumn) as Record<string, unknown>;
         }
 
@@ -173,13 +183,25 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
         // before the save: refreshing drops that optimistic move and paints
         // the column the database still has it in, and the snackbar says why
         // it went back.
-        try {
-            await saveRowWithCallbacks({
-                ...saveProps,
-                collection,
-                data: dataClient,
-                context
+        // Moved again before that, a card's moves are stored in the order they
+        // were made: two at once could land in the other.
+        const stored = (before?.stored ?? Promise.resolve())
+            .catch(() => undefined)
+            .then(async () => {
+                await saveRowWithCallbacks({
+                    ...saveProps,
+                    collection,
+                    data: dataClient,
+                    context
+                });
             });
+        const move = { stored, column: writesColumn };
+        moves.current.set(key, move);
+        const answered = trackUnsavedWrite();
+        const isLast = () => moves.current.get(key) === move;
+        try {
+            await stored;
+            if (isLast()) boardDataController.settleMove?.(moveInfo.itemId);
         } catch (e) {
             console.error("Failed to save entity after reorder:", e);
             snackbarController.open({
@@ -187,7 +209,11 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
                 title: t("error_saving_entity"),
                 message: e instanceof Error ? e.message : String(e)
             });
-            boardDataController.refreshAll();
+            // Moved again since, it is on its way to where it is shown.
+            if (isLast()) boardDataController.refreshAll();
+        } finally {
+            answered();
+            if (isLast()) moves.current.delete(key);
         }
     }, [collection, columnProperty, orderProperty, context, dataClient, boardDataController, analyticsController, fullPath, snackbarController, t, onOrderNotKept]);
 

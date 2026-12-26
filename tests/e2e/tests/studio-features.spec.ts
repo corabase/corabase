@@ -89,7 +89,8 @@ test.describe("Corabase Studio Features E2E", () => {
 
     // Test Role Switching in the toolbar selector
     // Click on the Database selection button which also shows the role
-    const dbSelector = page.locator('button:has-text("rebase")').first();
+    // "<database> (<role>)": a name alone also matches a schema in the list.
+    const dbSelector = page.locator("button", { hasText: /\(\w+\)$/ }).first();
     await expect(dbSelector).toBeVisible();
     await dbSelector.click();
 

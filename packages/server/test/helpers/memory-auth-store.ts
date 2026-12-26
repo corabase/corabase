@@ -120,6 +120,7 @@ export class MemoryAuthStore {
                     updatedAt: now
                 };
                 this.users.set(user.id, user);
+                if (data.roles) this.roles.set(user.id, [...data.roles]);
                 return this.snapshot(user);
             },
             getUserById: async (id) => {
@@ -151,6 +152,7 @@ export class MemoryAuthStore {
                 if (data.emailVerified !== undefined) user.emailVerified = data.emailVerified;
                 if (data.isAnonymous !== undefined) user.isAnonymous = data.isAnonymous;
                 if (data.metadata !== undefined) user.metadata = data.metadata;
+                if (data.roles) this.roles.set(id, [...data.roles]);
                 user.updatedAt = new Date();
                 return this.snapshot(user);
             },
@@ -169,9 +171,11 @@ export class MemoryAuthStore {
                 const offset = options?.offset ?? 0;
                 return { users: all.slice(offset, offset + limit).map(u => this.snapshot(u)), total: all.length, limit, offset };
             },
-            updatePassword: async (id, passwordHash) => {
+            updatePassword: async (id, passwordHash, replacing) => {
                 const user = this.users.get(id);
-                if (user) user.passwordHash = passwordHash;
+                if (!user || (replacing !== undefined && user.passwordHash !== replacing)) return false;
+                user.passwordHash = passwordHash;
+                return true;
             },
             setEmailVerified: async (id, verified) => {
                 const user = this.users.get(id);
@@ -191,8 +195,15 @@ export class MemoryAuthStore {
                 return user ? this.snapshot(user) : null;
             },
             setPendingEmailChange: async (uid, change) => {
-                if (change) this.pendingEmailChanges.set(uid, { ...change, sentAt: new Date() });
-                else this.pendingEmailChanges.delete(uid);
+                if (change) {
+                    const { passwordHash, ...pending } = change;
+                    this.pendingEmailChanges.set(uid, { ...pending, sentAt: new Date() });
+                    const user = this.users.get(uid);
+                    if (user && passwordHash !== undefined) user.passwordHash = passwordHash;
+                } else if (this.pendingEmailChanges.delete(uid)) {
+                    const user = this.users.get(uid);
+                    if (user?.isAnonymous) user.passwordHash = null;
+                }
             },
             getPendingEmailChange: async (uid) => {
                 const change = this.pendingEmailChanges.get(uid);
@@ -215,6 +226,7 @@ export class MemoryAuthStore {
                 if (this.findUserByEmail(change.email)) throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
                 user.email = change.email;
                 user.emailVerified = true;
+                user.isAnonymous = false;
                 user.emailVerificationToken = null;
                 user.updatedAt = new Date();
                 this.pendingEmailChanges.delete(uid);
@@ -260,7 +272,12 @@ export class MemoryAuthStore {
                     if (row.sessionId === sessionId) row.revoked = true;
                 }
             },
-            pruneRefreshTokens: async () => undefined,
+            pruneRefreshTokens: async (uid, sessionId, supersededBefore) => {
+                this.refreshTokens = this.refreshTokens.filter(r => r.uid !== uid || !(
+                    r.expiresAt < new Date()
+                    || (r.sessionId === sessionId && r.rotatedAt && r.rotatedAt < supersededBefore)
+                ));
+            },
             getAccountAccessState: async (uid, sessionId) => {
                 const user = this.users.get(uid);
                 if (!user) return null;
@@ -269,7 +286,8 @@ export class MemoryAuthStore {
                     roles: [...(this.roles.get(uid) ?? [])],
                     tokensValidAfter: this.validAfter.get(uid) ?? null,
                     ...(sessionId
-                        ? { sessionActive: this.refreshTokens.some(r => r.uid === uid && r.sessionId === sessionId && !r.revoked) }
+                        ? { sessionActive: this.refreshTokens.some(r => r.uid === uid && r.sessionId === sessionId && !r.revoked
+                            && (r.sessionStartedAt ?? r.createdAt) >= (this.validAfter.get(uid) ?? new Date(0))) }
                         : {})
                 };
             },

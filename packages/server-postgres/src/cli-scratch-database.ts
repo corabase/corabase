@@ -10,8 +10,9 @@
  *
  * It is dropped on every way out of the command: success, a destructive push
  * the user declined or that had no terminal to ask, and a crash. A crash that
- * kept it left it for good, because the next push finds it already there and
- * takes it for one made by hand.
+ * kept it left it for good, because the next push found it already there and
+ * took it for one made by hand. A command that was killed cannot drop it: the
+ * next one does (see `createDevDatabase`).
  *
  * Two cases keep it. An Atlas run that failed while planning against it leaves
  * the state Atlas was planning, which is the one thing worth inspecting. And
@@ -39,7 +40,8 @@ export interface ScratchDatabaseOps {
 
 /** What {@link ScratchDatabaseOps.create} did. */
 export type ScratchCreation =
-    | { kind: "created" }
+    /** `devDatabaseUrl` when it is not the one asked for, which another command is using. */
+    | { kind: "created"; devDatabaseUrl?: string }
     | { kind: "existed" }
     | { kind: "failed"; error: unknown };
 
@@ -60,7 +62,7 @@ export class DevDatabaseUnavailable extends Error {
 }
 
 export class ScratchDatabase {
-    private created: { databaseUrl: string; devDatabaseUrl: string } | undefined;
+    private created: { databaseUrl: string; asked: string; devDatabaseUrl: string } | undefined;
     /** The database the fallback supplied, used for every later Atlas call of the command. */
     private supplied: string | undefined;
     private keptAsEvidence = false;
@@ -70,14 +72,19 @@ export class ScratchDatabase {
     /**
      * Make sure there is an empty database before an Atlas call that plans
      * against it, and return its URL: `devDatabaseUrl`, or the one the
-     * fallback supplied when that could not be created.
+     * fallback supplied when that could not be created. The one this command
+     * made is used throughout: `create` takes one it finds for a leftover.
      *
      * @throws {DevDatabaseUnavailable} when neither is there.
      */
     async ensure(databaseUrl: string, devDatabaseUrl: string): Promise<string> {
         if (this.supplied) return this.supplied;
+        if (this.created?.asked === devDatabaseUrl) return this.created.devDatabaseUrl;
         const creation = await this.ops.create(databaseUrl, devDatabaseUrl);
-        if (creation.kind === "created") this.created = { databaseUrl, devDatabaseUrl };
+        if (creation.kind === "created") {
+            this.created = { databaseUrl, asked: devDatabaseUrl, devDatabaseUrl: creation.devDatabaseUrl ?? devDatabaseUrl };
+            return this.created.devDatabaseUrl;
+        }
         if (creation.kind !== "failed") return devDatabaseUrl;
 
         let supplied: string | undefined;
@@ -89,6 +96,11 @@ export class ScratchDatabase {
         if (!supplied) throw new DevDatabaseUnavailable(creation.error, devDatabaseUrl);
         this.supplied = supplied;
         return supplied;
+    }
+
+    /** Whether this command made the database at this URL. */
+    madeHere(devDatabaseUrl: string): boolean {
+        return this.created?.devDatabaseUrl === devDatabaseUrl;
     }
 
     /** An Atlas run against it failed: keep it, whatever the command does next. */

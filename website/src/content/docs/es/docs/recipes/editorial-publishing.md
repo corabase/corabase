@@ -1,5 +1,5 @@
 ---
-sourceHash: 9acafa0b28b6dc92
+sourceHash: 08a517bcf510d119
 title: "Receta: Publicación editorial"
 sidebar_label: Publicación editorial
 description: "Gestione un blog o una sala de redacción en Corabase: redactores y editores, revisión, publicación programada, borradores de publicaciones activas, lanzamientos, vistas previas, traducciones, una biblioteca de medios, bloques de contenido, feeds, notas editoriales y una importación de WordPress."
@@ -27,8 +27,9 @@ un punto de extensión documentado, por lo que puede tomar solo las partes que n
 | Dos publicaciones en una sola instalación | [Tenencia](/docs/collections/tenancy/) |
 
 Extiende el modelo de roles de la [receta Blog CMS](/docs/recipes/blog-cms/):
-`writer` y `editor` son entradas en los `roles` de un usuario. Si comenzó desde la
-estructura inicial (scaffold), agregue `writer` a las opciones de roles en `backend/schema/users.ts`.
+`writer` y `editor` son entradas en los `roles` de un usuario. Agregue sus tablas al
+proyecto que construye esa receta: la plantilla predeterminada tiene su propia tabla `posts`.
+Agregue `writer` a las opciones de roles en `backend/schema/users.ts`.
 
 Cada tabla es un archivo en `backend/schema/`, exportado desde su `index.ts`; la
 forma en que el panel de administración la presenta (el tablero, los botones, las vistas previas) es un
@@ -252,7 +253,8 @@ en una segunda tabla con las mismas columnas:
 
 ```ts
 // backend/schema/post_drafts.ts
-import { defineTable, col } from "@corabase/server/schema";
+import { defineTable, col, rel } from "@corabase/server/schema";
+import { media } from "./media";
 import { posts } from "./posts";
 
 export const postDrafts = defineTable("post_drafts", {
@@ -260,6 +262,7 @@ export const postDrafts = defineTable("post_drafts", {
         ...posts.config.columns,
         postId: col.text().notNull(),
     },
+    relations: { hero: rel.belongsTo(() => media) },
     rls: [
         { operations: ["select", "insert", "update"], ownerField: "createdBy", roles: ["writer"] },
         { operations: ["select", "insert", "update", "delete"], roles: ["editor"] },
@@ -286,7 +289,8 @@ export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
             onClick: async ({ id, row, context }) => {
                 if (id === undefined || !row || !context) return;
                 // Copy everything except the draft's own bookkeeping onto the live post.
-                const { id: _draftId, postId, status: _status, createdBy: _createdBy, __order: _order, ...changes } = row;
+                const { id: _draftId, postId, status: _status, createdBy: _createdBy, __order: _order, ...rest } = row;
+                const { hero: _hero, release: _release, releaseId: _releaseId, ...changes } = rest;
                 await context.data.table("posts").update(String(postId), changes);
                 await context.data.table("post_drafts").delete(id);
                 context.snackbarController?.open({ type: "success", message: "The live post is updated." });
@@ -309,7 +313,8 @@ export const draftChanges: TableRowAction = {
     isEnabled: ({ row }) => row?.status === "published",
     onClick: async ({ id, row, context }) => {
         if (id === undefined || !row || !context) return;
-        const { id: _postId, __order: _order, ...fields } = row;
+        // `hero` is the loaded image; `heroId` is the column that is copied.
+        const { id: _postId, __order: _order, hero: _hero, ...fields } = row;
         await context.data.table("post_drafts").create({ ...fields, postId: String(id) });
         context.snackbarController?.open({ type: "success", message: "Draft created in Post drafts." });
     }
@@ -341,12 +346,10 @@ export const releases = defineTable("releases", {
 });
 ```
 
-En `backend/schema/post_drafts.ts`, añada la relación a los borradores (`rel` viene del mismo import de `@corabase/server/schema`):
+En `backend/schema/post_drafts.ts`, añada el lanzamiento a las relaciones:
 
 ```ts
-relations: {
-    release: rel.belongsTo(() => releases),
-},
+relations: { hero: rel.belongsTo(() => media), release: rel.belongsTo(() => releases) },
 ```
 
 El formulario del borrador tiene ahora un selector de lanzamiento, y las filas llevan el lanzamiento como `releaseId`. Un editor llena un lanzamiento eligiéndolo en cada borrador, y luego fija su `publishAt` y pone su estado en `scheduled`. Un segundo cron aplica cada lanzamiento que vence:

@@ -1,6 +1,7 @@
-import { CorabaseApiError, Transport, defaultCodeForStatus, parseRetryAfter } from "./transport";
+import { CorabaseApiError, Transport, accountChangedError, defaultCodeForStatus, parseRetryAfter } from "./transport";
 import { AUTH_FLOW_HEADER, CorabaseClientError, JSON_AUTH_FLOW_HEADERS } from "@corabase/types";
 import { requestAppleAuthorization } from "./apple-sign-in";
+import { warnDeprecated } from "@corabase/common";
 import { unref } from "@corabase/utils";
 import type { AuthConfigDocument, AuthChangeEvent, CorabaseSession, AuthTokens, DeviceSession, User } from "@corabase/types";
 
@@ -32,6 +33,29 @@ function mapRawUser(raw: Record<string, unknown>): User {
 
 /** Placeholder user, used only as a last resort when none can be resolved. */
 const EMPTY_USER: User = { uid: "", email: null, displayName: null, photoURL: null, providerId: "password", isAnonymous: false };
+
+/**
+ * Whose access token this is: the server writes `uid` in it, and `sid`, the
+ * sign-in it belongs to, which every refresh of that sign-in keeps. Read
+ * without verifying it, to compare with what this client holds, never to grant
+ * anything. Empty for a token that is not a JWT, or does not say.
+ */
+function tokenIdentity(accessToken: string | undefined): { uid?: string; sid?: string } {
+    const segments = accessToken?.split(".") ?? [];
+    if (segments.length !== 3) return {};
+    try {
+        const base64 = segments[1].replace(/-/g, "+").replace(/_/g, "/");
+        const bytes = Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+        const claims: unknown = JSON.parse(new TextDecoder().decode(bytes));
+        if (typeof claims !== "object" || claims === null) return {};
+        return {
+            ...("uid" in claims && typeof claims.uid === "string" ? { uid: claims.uid } : {}),
+            ...("sid" in claims && typeof claims.sid === "string" ? { sid: claims.sid } : {})
+        };
+    } catch {
+        return {};
+    }
+}
 
 
 /**
@@ -168,6 +192,12 @@ export function resolveAuthFlowMode(options?: CreateAuthOptions): "json" | "cook
     return typeof document !== "undefined" && !options?.storage ? "cookie" : "json";
 }
 
+/** Node, Bun or Deno with no page around it. A worker of a page is none of them, and shares its tabs' cookies. */
+function isServerProcess(): boolean {
+    const { process } = globalThis as { process?: { versions?: { node?: string } } };
+    return typeof window === "undefined" && typeof document === "undefined" && typeof process?.versions?.node === "string";
+}
+
 /**
  * Finishing a sign-in that the server refused with `MFA_REQUIRED`.
  *
@@ -178,6 +208,14 @@ export function resolveAuthFlowMode(options?: CreateAuthOptions): "json" | "cook
 export interface MfaPendingOptions {
     /** `details.mfaToken` of the `MFA_REQUIRED` refusal. */
     mfaToken?: string;
+}
+
+/** Sign-ins held back while a sign-out is finished. See `holdSignIns`. */
+interface SignInHold {
+    signal: AbortSignal;
+    release: () => void;
+    /** The `/logout` being answered, which they also wait for. */
+    ending?: Promise<void>;
 }
 
 export function createAuth(transport: Transport, options?: CreateAuthOptions) {
@@ -218,7 +256,8 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
     /**
      * Which sign-in `currentSession` belongs to. Bumped whenever the session
      * is replaced by anything other than its own refresh — a sign-in, a
-     * sign-out, a revocation, a local abandon — so a refresh already in flight
+     * sign-out, a revocation, a local abandon, a refresh that answered for
+     * another account — so a refresh already in flight
      * can tell, when its answer lands, that the session it was refreshing has
      * ended. Its answer is then dropped: adopting it put a signed-out session
      * back in memory, in storage and on the transport, announced
@@ -227,8 +266,8 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      */
     let sessionEpoch = 0;
     /**
-     * Whose turn it is: bumped by a sign-in, a sign-out and an ended session,
-     * and not when the same account's session is reissued, as a password change
+     * Whose turn it is: bumped by a sign-in, a sign-out, an ended session and a
+     * refresh that answered for another account, and not when the same account's session is reissued, as a password change
      * or a guest's link does. See `reissueSession`.
      */
     let accountEpoch = 0;
@@ -282,8 +321,25 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         return { ...flowHeaders, ...headers };
     }
 
-    /** `fetch` for the auth routes: the transport's, carrying {@link flowHeaders}. */
+    /**
+     * `fetch` for the auth routes: the transport's, carrying {@link flowHeaders}.
+     * A request that can set the refresh cookie first waits for the end of a
+     * sign-out being finished (see {@link holdSignIns}), and of a refresh on
+     * its way: the cookie that brings, landing after its own, would turn the
+     * browser back to the account before it.
+     */
     function getFetch(): typeof fetch {
+        const fetchFn = sessionFetch();
+        if (authFlowMode !== "cookie") return fetchFn;
+        return async (input: RequestInfo | URL, init?: RequestInit) => {
+            if (init?.credentials !== "include") return fetchFn(input, init);
+            if (signInsHeld) await signInsHeld;
+            return withRefreshLock(() => fetchFn(input, init), inFlightRefresh);
+        };
+    }
+
+    /** {@link getFetch} for `/refresh` and `/logout`, which nothing holds back. */
+    function sessionFetch(): typeof fetch {
         const fetchFn = transport.fetchFn || globalThis.fetch;
         if (authFlowMode !== "json") return fetchFn;
         return (input: RequestInfo | URL, init?: RequestInit) => fetchFn(input, { ...init, headers: withFlowHeaders(init?.headers) });
@@ -456,6 +512,113 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
     }
 
     /**
+     * Where a cookie-mode sign-out is remembered until the server confirms it.
+     *
+     * The refresh cookie is HttpOnly: only the server's answer to `/logout`
+     * takes it away. A sign-out made offline, or during an outage, left it in
+     * the browser, and the next load restored the session from it. The entry is
+     * written before `/logout` is sent, so closing the page counts too, and
+     * while it is there a refresh does not bring that session back and
+     * `/logout` is sent again (see `requestRefresh`).
+     *
+     * It holds the `sid` of the session signed out of, for the cookie may since
+     * have become another one's: a sign-in through this client clears the
+     * entry, in whichever tab, but one made by a sibling app on a shared
+     * `cookieAuth.domain` cannot reach this storage. Without a storage that
+     * outlives the page there is nothing to remember it in, and a sign-out is
+     * then only as good as the server's answer.
+     */
+    const SIGNED_OUT_KEY = "corabase_signed_out";
+    /** The entry when the session signed out of is not known by name. */
+    const UNNAMED_SESSION = "unknown";
+
+    /** The session a sign-out has yet to be confirmed for, or `null`. */
+    function unconfirmedSignOut(): string | null {
+        if (authFlowMode !== "cookie") return null;
+        try {
+            return storage.getItem(SIGNED_OUT_KEY) || null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function rememberSignOut(): string | null {
+        // A client that restores no session on load has none to hold back.
+        if (authFlowMode !== "cookie" || !persistSession) return null;
+        const signedOut = currentSession
+            ? tokenIdentity(currentSession.accessToken).sid ?? UNNAMED_SESSION
+            : unconfirmedSignOut() ?? UNNAMED_SESSION;
+        try {
+            storage.setItem(SIGNED_OUT_KEY, signedOut);
+        } catch (e) { /* ignore */ }
+        return signedOut;
+    }
+
+    /** Forget the sign-out: any, or only that of the session named. */
+    function forgetSignOut(session?: string | null) {
+        const signedOut = unconfirmedSignOut();
+        if (signedOut === null || (session && signedOut !== session)) return;
+        try {
+            storage.removeItem(SIGNED_OUT_KEY);
+        } catch (e) { /* ignore */ }
+    }
+
+    /**
+     * POST /logout. Whether the server confirmed it.
+     *
+     * `accessToken` names the session where the refresh token no longer can:
+     * another tab has renewed it while this request was on its way.
+     */
+    async function endServerSession(signal?: AbortSignal, accessToken?: string): Promise<boolean> {
+        try {
+            const res = await sessionFetch()(authUrl("/logout"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+                body: refreshTokenBody(),
+                credentials: authFlowMode === "cookie" ? "include" : undefined,
+                ...(signal ? { signal } : {})
+            } as RequestInit);
+            return res.ok;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /** How long finishing an earlier sign-out may hold back a sign-in. */
+    const SIGN_IN_HOLD_MS = 5000;
+    /** Settles once a sign-in may go out. See {@link holdSignIns}. */
+    let signInsHeld: Promise<void> | null = null;
+
+    /**
+     * Hold sign-ins back while an unconfirmed sign-out is finished. The answer
+     * to `/logout` clears the refresh cookie, whichever one the browser holds
+     * by then: landing after a sign-in made on the same load, as on the page
+     * an OAuth provider returns to, it would take the new session's.
+     *
+     * `signal` aborts what they wait for when it takes too long.
+     */
+    function holdSignIns(): SignInHold {
+        const controller = new AbortController();
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        signInsHeld = held;
+        const giveUp = setTimeout(() => {
+            controller.abort();
+            hold.release();
+        }, SIGN_IN_HOLD_MS);
+        unref(giveUp);
+        const hold: SignInHold = {
+            signal: controller.signal,
+            release: () => {
+                clearTimeout(giveUp);
+                if (signInsHeld === held) signInsHeld = null;
+                release();
+            }
+        };
+        return hold;
+    }
+
+    /**
      * A refresh failure is only fatal if the refresh token itself is rejected
      * (expired / invalid / forbidden). Network blips, timeouts, and 5xx (e.g. a
      * backend restart mid-session) are transient and must NOT log the user out.
@@ -524,6 +687,9 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      * Transient failures (offline, 5xx, backend restarting) keep the session:
      * the scheduled refresh backs off and retries, and the token is very
      * likely still good once the backend answers again.
+     *
+     * @outsidePromise The client's own answer to a 401. An app that signs users
+     * in itself installs its own with `client.setOnUnauthorized()`.
      */
     async function handleUnauthorized(): Promise<boolean> {
         // No session to recover: the 401 is just an anonymous caller hitting a
@@ -542,8 +708,9 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         try {
             await refreshSession();
             // Retry only as the session the request was refused for. If it
-            // ended while the refresh was in flight, re-sending the request
-            // would send it as whoever signed in since — or as nobody.
+            // ended while the refresh was in flight, or the refresh answered
+            // for another account (see `requestRefresh`), re-sending the
+            // request would send it as whoever signed in since — or as nobody.
             return epoch === sessionEpoch;
         } catch (err) {
             if (epoch === sessionEpoch && isFatalRefreshError(err)) {
@@ -605,8 +772,10 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      * refused, or one whose session ended while it ran, hands back nothing, so
      * the transport sends what it holds now — no token after a sign-out or a
      * refused restore, the new account's after a sign-in — and never the
-     * token of the account that has gone. The realtime socket authenticates
-     * through this same path.
+     * token of the account that has gone. The transport refuses a request made
+     * as one account rather than send it with another's token (see
+     * `Transport.setAccount`). The realtime socket authenticates through this
+     * same path.
      */
     function tokenForRequest(): Promise<string | undefined> | undefined {
         if (refreshOwnRequests > 0) return undefined;
@@ -628,6 +797,7 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         );
     }
     transport.setTokenRefresher?.(tokenForRequest);
+    transport.setAccount?.(() => currentSession?.user.uid || undefined);
 
     async function attemptScheduledRefresh(attempt: number) {
         const epoch = sessionEpoch;
@@ -720,6 +890,9 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      * POSTs /logout and revokes the whole sign-in, which is the wrong hammer
      * (see `abandonSessionLocally`) — and a persisted session must still be
      * there for the next client to restore.
+     *
+     * @outsidePromise Part of `client.close()`, which an app calls. To have no
+     * scheduled refresh at all, create the client with `auth: { autoRefresh: false }`.
      */
     function stopAutoRefresh() {
         if (refreshTimeout) {
@@ -755,6 +928,7 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
             );
         }
         sessionEpoch++;
+        forgetSignOut();
         reportFlowMismatch(data.tokens.refreshToken, data.tokens.accessTokenExpiresAt);
         const user: User = mapRawUser(data.user);
         const session: CorabaseSession = {
@@ -990,17 +1164,10 @@ redirectUri });
         // answers: a refresh landing in between must not be adopted.
         sessionEpoch++;
         const epoch = ++accountEpoch;
-        const fetchFn = getFetch();
-        try {
-            if (authFlowMode === "cookie" || currentSession?.refreshToken) {
-                await fetchFn(authUrl("/logout"), {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: refreshTokenBody(),
-                    credentials: authFlowMode === "cookie" ? "include" : undefined
-                } as RequestInit);
-            }
-        } catch (e) { /* ignore */ }
+        if (authFlowMode === "cookie" || currentSession?.refreshToken) {
+            const signedOut = rememberSignOut();
+            if (await endServerSession(undefined, currentSession?.accessToken) && signedOut) forgetSignOut(signedOut);
+        }
         // Someone signed in while /logout was out: that session is not the one
         // this call was asked to end.
         if (epoch === accountEpoch) endSession();
@@ -1022,26 +1189,44 @@ redirectUri });
      * frozen tab must never be able to wedge sign-in — so a lock we cannot
      * take within the timeout is simply not taken, and the refresh proceeds
      * unserialised, exactly as it did before.
+     *
+     * Only where there are tabs. Node has Web Locks since version 24, and there
+     * they are the process's: a server's clients are different people, who would
+     * be refreshed one after the other.
      */
     const REFRESH_LOCK_NAME = "corabase-auth-refresh";
     const REFRESH_LOCK_TIMEOUT_MS = 5000;
 
-    async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
-        const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-        if (!locks?.request) return fn();
+    async function withRefreshLock<T>(fn: () => Promise<T>, inFlight: Promise<unknown> | null = null): Promise<T> {
+        const locks = isServerProcess() ? undefined
+            : (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
+        if (!locks?.request) {
+            // Without locks, only this tab's own refresh can be waited for.
+            if (inFlight) {
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, REFRESH_LOCK_TIMEOUT_MS); });
+                await Promise.race([inFlight.catch(() => undefined), timeout]);
+                clearTimeout(timer);
+            }
+            return fn();
+        }
 
         const controller = new AbortController();
         const giveUp = setTimeout(() => controller.abort(), REFRESH_LOCK_TIMEOUT_MS);
+        let asked = false;
         try {
             return await locks.request(
                 REFRESH_LOCK_NAME,
                 { signal: controller.signal },
-                async () => fn()
+                async () => {
+                    asked = true;
+                    return fn();
+                }
             ) as T;
         } catch (e) {
             // AbortError means only that we waited long enough for the lock.
             // Anything the callback itself threw has to keep propagating.
-            if ((e as { name?: string })?.name !== "AbortError") throw e;
+            if (asked || (e as { name?: string })?.name !== "AbortError") throw e;
             return fn();
         } finally {
             clearTimeout(giveUp);
@@ -1076,8 +1261,10 @@ redirectUri });
         // same session. One started for a session that has since ended answers
         // with nothing of use to the session that replaced it.
         if (inFlightRefresh && inFlightEpoch === sessionEpoch) return inFlightRefresh;
-        const refresh = withRefreshLock(() => doRefreshSession(probe)).finally(() => {
+        const hold = unconfirmedSignOut() === null ? undefined : holdSignIns();
+        const refresh = withRefreshLock(() => doRefreshSession(probe, hold)).finally(() => {
             if (inFlightRefresh === refresh) inFlightRefresh = null;
+            if (hold) void Promise.resolve(hold.ending).then(hold.release);
         });
         inFlightRefresh = refresh;
         inFlightEpoch = sessionEpoch;
@@ -1140,7 +1327,7 @@ redirectUri });
         return sibling;
     }
 
-    async function doRefreshSession(probe: boolean): Promise<CorabaseSession> {
+    async function doRefreshSession(probe: boolean, hold?: SignInHold): Promise<CorabaseSession> {
         const epoch = sessionEpoch;
         try {
             // Inside the refresh lock, so a sibling that held it has finished
@@ -1151,7 +1338,7 @@ redirectUri });
                 if (adopted) return adopted;
             }
             try {
-                return await requestRefresh(epoch, probe);
+                return await requestRefresh(epoch, probe, hold);
             } catch (err) {
                 // Refused as already used: a sibling rotated it while this
                 // request was on the wire (or without taking the lock).
@@ -1161,7 +1348,7 @@ redirectUri });
                     ? siblingSession()
                     : null;
                 if (!late) throw err;
-                return adoptSibling(late) ?? await requestRefresh(epoch, probe);
+                return adoptSibling(late) ?? await requestRefresh(epoch, probe, hold);
             }
         } catch (err) {
             if (epoch !== sessionEpoch) return supersededRefresh();
@@ -1169,7 +1356,33 @@ redirectUri });
         }
     }
 
-    async function requestRefresh(epoch: number, probe: boolean): Promise<CorabaseSession> {
+    /**
+     * Finish a sign-out the server never confirmed, given what a refresh was
+     * answered. Throws when the session the cookie holds is the one signed out
+     * of, or a refused one: `/logout` is sent again for it, and it is not
+     * restored. Any other answer is the caller's to read.
+     */
+    function finishSignOut(signedOut: string, res: Response, accessToken: string | undefined, hold?: SignInHold) {
+        const refused = res.status === 401 || res.status === 403;
+        if (res.status === 204) {
+            forgetSignOut(signedOut);
+            return;
+        }
+        if (!res.ok && !refused) return;
+        const { sid } = tokenIdentity(accessToken);
+        if (res.ok && sid && signedOut !== UNNAMED_SESSION && sid !== signedOut) {
+            // Someone has signed in since, out of this storage's reach.
+            forgetSignOut(signedOut);
+            return;
+        }
+        if (!hold?.signal.aborted) {
+            const ending = endServerSession(hold?.signal, accessToken).then((ended) => { if (ended) forgetSignOut(signedOut); });
+            if (hold) hold.ending = ending;
+        }
+        throw new CorabaseApiError("This browser was signed out, so there is no session to restore.", { status: 401, code: "NO_SESSION" });
+    }
+
+    async function requestRefresh(epoch: number, probe: boolean, hold?: SignInHold): Promise<CorabaseSession> {
         if (authFlowMode !== "cookie" && !currentSession?.refreshToken) {
             // A `CorabaseClientError`, not a bare `Error`: the SDK documents one
             // class a `catch` block has to check for, and this is raised before
@@ -1180,15 +1393,20 @@ redirectUri });
                 { code: "NOT_SIGNED_IN" }
             );
         }
-        const fetchFn = getFetch();
+        const fetchFn = sessionFetch();
         const res = await fetchFn(authUrl("/refresh"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: refreshTokenBody(probe),
-            credentials: authFlowMode === "cookie" ? "include" : undefined
+            credentials: authFlowMode === "cookie" ? "include" : undefined,
+            ...(hold ? { signal: hold.signal } : {})
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
         if (epoch !== sessionEpoch) return supersededRefresh();
+        // Read now rather than before asking: another tab may have signed in,
+        // or out, meanwhile.
+        const signedOut = unconfirmedSignOut();
+        if (signedOut !== null) finishSignOut(signedOut, res, body.tokens?.accessToken, hold);
         if (res.status === 204) {
             // The server's answer to a probe that presented no refresh token:
             // there is no session here to restore. See `probeSession`.
@@ -1213,6 +1431,28 @@ redirectUri });
         }
 
         const accessToken = body.tokens.accessToken;
+        const named = body.user && typeof body.user.uid === "string"
+            ? mapRawUser(body.user as Record<string, unknown>)
+            : undefined;
+
+        // The refresh cookie is the browser's, not this tab's: another tab may
+        // have signed out and in as somebody else, and then the answer is that
+        // account's session. It is a sign-in, not a refresh. Everything this
+        // tab asked for as the account it held ends here, before the new token
+        // is on the transport.
+        const heldUid = currentSession?.user.uid;
+        const uid = named?.uid ?? tokenIdentity(accessToken).uid;
+        const switched = !!heldUid && !!uid && uid !== heldUid;
+        if (switched) {
+            epoch = ++sessionEpoch;
+            accountEpoch++;
+            currentSession = {
+                accessToken,
+                refreshToken: heldRefreshToken(body.tokens.refreshToken),
+                expiresAt: body.tokens.accessTokenExpiresAt,
+                user: named ?? { ...EMPTY_USER, uid }
+            };
+        }
         transport.setToken(accessToken);
 
         // Resolve the user, in order of preference:
@@ -1220,11 +1460,10 @@ redirectUri });
         //   2. the user already in memory,
         //   3. a fetch of /me — required to restore a session from an httpOnly
         //      cookie alone (cold start in cookie mode), where there is no
-        //      in-memory user and the backend didn't echo one.
-        let user = currentSession?.user;
-        if (body.user && typeof body.user.uid === "string") {
-            user = mapRawUser(body.user as Record<string, unknown>);
-        } else if (!user || !user.uid) {
+        //      in-memory user and the backend didn't echo one, and when the
+        //      token turned out to be another account's.
+        let user = named ?? currentSession?.user;
+        if (!named && (switched || !user?.uid)) {
             refreshOwnRequests++;
             try {
                 user = await getUser();
@@ -1246,7 +1485,7 @@ redirectUri });
         saveSession(session);
         transport.setToken(session.accessToken);
         scheduleRefresh(session.expiresAt);
-        emit("TOKEN_REFRESHED", session);
+        emit(switched ? "SIGNED_IN" : "TOKEN_REFRESHED", session);
         return session;
     }
 
@@ -1321,7 +1560,9 @@ password })
         // in cookie mode the new refresh cookie the answer sets is kept — so
         // the transport's refresh-on-401 is done here, before the call.
         if (currentSession && currentSession.expiresAt <= Date.now() + 10_000) {
+            const uid = currentSession.user.uid;
             await refreshSession().catch(() => undefined);
+            if (currentSession && currentSession.user.uid !== uid) throw accountChangedError();
         }
         const asked = accountEpoch;
         const fetchFn = getFetch();
@@ -1346,6 +1587,25 @@ password })
     }
 
     /**
+     * Before sending the person to a provider to link it: show that it is
+     * them, while the page that asked for the password is still there.
+     *
+     * Answers a `linkProof` for {@link linkProvider}, good for this session
+     * and this provider until `expiresAt`, ten minutes on. Keep it with the
+     * flow's `state` across the redirect (in `sessionStorage`). It links
+     * nothing by itself.
+     *
+     * Rejects as {@link linkProvider} does, and with `INVALID_CREDENTIALS` for
+     * a wrong password.
+     */
+    async function startProviderLink(providerId: string, options?: { password?: string }) {
+        return transport.request<{ linkProof: string; expiresAt: string }>(`${authPath}/link/${providerId}/start`, {
+            method: "POST",
+            body: JSON.stringify(options?.password ? { password: options.password } : {})
+        });
+    }
+
+    /**
      * Link an OAuth provider to the **currently signed-in** account.
      *
      * Use this when `signIn*` failed with `EMAIL_NOT_VERIFIED` — an account
@@ -1363,14 +1623,26 @@ password })
      * attached to a different user. Succeeds idempotently (`alreadyLinked:
      * true`) if it is already attached to the current one.
      *
+     * The provider signs in from then on, so the server asks who is asking:
+     * pass the account's current `password`. An account without one links
+     * within ten minutes of signing in. Otherwise this rejects with
+     * `REAUTHENTICATION_REQUIRED`, whose `details.needs` says which to ask
+     * for, or `AAL2_REQUIRED` when the account has a second factor this
+     * session did not present. A flow that leaves the page for the provider
+     * calls {@link startProviderLink} first, and passes its `linkProof` here.
+     *
      * From an anonymous session the link makes the guest an account: the
      * account's session replaces the guest's and `USER_UPDATED` is emitted.
+     * A guest is asked for nothing.
      */
     async function linkProvider(
         providerId: string,
-        payload: Record<string, unknown>
+        payload: Record<string, unknown>,
+        options?: { password?: string; linkProof?: string }
     ) {
         const asked = accountEpoch;
+        const linkProof = options?.linkProof
+            ?? (options?.password ? (await startProviderLink(providerId, { password: options.password })).linkProof : undefined);
         const result = await transport.request<{
             success: boolean;
             provider: string;
@@ -1386,7 +1658,7 @@ password })
             authPath + "/link/" + providerId,
             {
                 method: "POST",
-                body: JSON.stringify(payload),
+                body: JSON.stringify(linkProof ? { ...payload, linkProof } : payload),
                 headers: flowHeaders,
                 // A guest's link answers with its new session's refresh cookie.
                 credentials: authFlowMode === "cookie" ? "include" : undefined
@@ -1454,15 +1726,21 @@ password })
      * link is followed and {@link confirmEmailChange} is called with its
      * token. A new request replaces the last.
      *
+     * Pass the account's current `password`. An account without one asks
+     * within ten minutes of signing in. Otherwise this rejects with
+     * `REAUTHENTICATION_REQUIRED`, whose `details.needs` says which of the two
+     * to ask the person for: `"password"` or `"recent_sign_in"`. A wrong
+     * password rejects with `INVALID_CREDENTIALS`.
+     *
      * Rejects with `EMAIL_EXISTS` or `UNDELIVERABLE_ADDRESS` (409),
      * `EMAIL_UNCHANGED` (400), `AAL2_REQUIRED` when the account has a second
      * factor this session did not present, and `ANONYMOUS_USER` for a guest.
      */
-    async function changeEmail(newEmail: string) {
+    async function changeEmail(newEmail: string, options?: { password?: string }) {
         const uid = currentSession?.user.uid;
         const data = await transport.request<{ success: boolean; pendingEmail: string; expiresAt: string }>(authPath + "/change-email", {
             method: "POST",
-            body: JSON.stringify({ newEmail })
+            body: JSON.stringify({ newEmail, ...(options?.password ? { password: options.password } : {}) })
         });
         // The user this client holds says a change is waiting, as `/me` does.
         if (currentSession && currentSession.user.uid === uid) {
@@ -1538,6 +1816,8 @@ refreshToken: session.refreshToken };
      * project's owner (`POST /auth/platform-signin`). The admin panel reads it
      * from its address, where the platform's console put it; see
      * `@corabase/app`'s `platform-signin.ts`.
+     *
+     * @outsidePromise Between the admin panel and the platform hosting it.
      */
     async function signInWithPlatformToken(token: string) {
         const fetchFn = getFetch();
@@ -1670,9 +1950,16 @@ refreshToken: session.refreshToken };
      * poll gets a session for it. Rejects with `DEVICE_LOGIN_EXPIRED` (410),
      * `DEVICE_LOGIN_DECIDED` (409), or `AAL2_REQUIRED` (403) when the account
      * has two-factor authentication on and this session did not use it.
+     *
+     * The person has signed in within the last ten minutes, or gives the
+     * account's current `password`; otherwise `REAUTHENTICATION_REQUIRED`
+     * (403), whose `details.needs` says what to ask for.
      */
-    async function approveDeviceLogin(userCode: string): Promise<void> {
-        await transport.request(`${authPath}/device/approve`, { method: "POST", body: JSON.stringify({ userCode }) });
+    async function approveDeviceLogin(userCode: string, options?: { password?: string }): Promise<void> {
+        await transport.request(`${authPath}/device/approve`, {
+            method: "POST",
+            body: JSON.stringify({ userCode, ...(options?.password ? { password: options.password } : {}) })
+        });
     }
 
     /** Deny a device sign-in: its next poll is told so, and it gets nothing. */
@@ -1716,10 +2003,16 @@ refreshToken: session.refreshToken };
      * Requires a live anonymous session. `NOT_ANONYMOUS` (400) if the session
      * belongs to an ordinary account, `EMAIL_EXISTS` (409) if the address is
      * taken.
+     *
+     * A backend with `requireEmailVerification` answers
+     * `confirmationRequired: true`, as {@link signUp} does, whether or not the
+     * address has an account. This client keeps the guest's session, and the
+     * guest becomes the account when {@link verifyEmail} is given the token
+     * of the link mailed to the address.
      */
     async function linkAnonymous(email: string, password: string) {
         const asked = accountEpoch;
-        const body = await transport.request<{ tokens: AuthTokens; user: Record<string, unknown> }>(
+        const body = await transport.request<{ confirmationRequired: true } | { confirmationRequired?: false; tokens: AuthTokens; user: Record<string, unknown> }>(
             authPath + "/anonymous/link",
             {
                 method: "POST",
@@ -1729,10 +2022,16 @@ refreshToken: session.refreshToken };
                 credentials: authFlowMode === "cookie" ? "include" : undefined
             }
         );
+        if (body.confirmationRequired) {
+            return { confirmationRequired: true as const, user: null, accessToken: null, refreshToken: null };
+        }
         const session = reissueSession(asked, body, "USER_UPDATED");
-        return { user: session?.user ?? mapRawUser(body.user),
-accessToken: session?.accessToken ?? body.tokens.accessToken,
-refreshToken: session?.refreshToken ?? (authFlowMode === "cookie" ? "" : body.tokens.refreshToken) };
+        return {
+            confirmationRequired: false as const,
+            user: session?.user ?? mapRawUser(body.user),
+            accessToken: session?.accessToken ?? body.tokens.accessToken,
+            refreshToken: session?.refreshToken ?? (authFlowMode === "cookie" ? "" : body.tokens.refreshToken)
+        };
     }
 
     /**
@@ -1757,16 +2056,36 @@ refreshToken: session?.refreshToken ?? (authFlowMode === "cookie" ? "" : body.to
          *
          * The factor is not usable until `verify` confirms the user's
          * authenticator produced a correct code from it.
+         *
+         * The first factor asks for the account's current `password`, or, on
+         * an account without one, a sign-in within the last ten minutes.
+         * Otherwise this rejects with `REAUTHENTICATION_REQUIRED`, whose
+         * `details.needs` says which. Another factor asks for the first
+         * (`AAL2_REQUIRED`).
          */
-        async enroll(options?: { friendlyName?: string; issuer?: string }) {
-            return transport.request<{
+        async enroll(options?: { friendlyName?: string; issuer?: string; password?: string }) {
+            const answer = await transport.request<{
                 factor: { id: string; factorType: string; friendlyName?: string };
-                totp: { secret: string; uri: string; qrUri: string };
+                totp: { secret: string; uri: string };
                 recoveryCodes: string[] | null;
             }>(authPath + "/mfa/enroll", {
                 method: "POST",
                 body: JSON.stringify(options ?? {})
             });
+            const totp: {
+                secret: string;
+                /** The `otpauth://` address an authenticator app reads: draw it as a QR code. */
+                uri: string;
+                /** @deprecated Use `uri`, which is the same address. */
+                readonly qrUri: string;
+            } = {
+                ...answer.totp,
+                get qrUri() {
+                    warnDeprecated("mfa.enroll.totp.qrUri", "`totp.qrUri` of `auth.mfa.enroll()` is deprecated; use `totp.uri`, which is the same address.");
+                    return answer.totp.uri;
+                }
+            };
+            return { ...answer, totp };
         },
 
         /** Confirm an enrolment with a code from the authenticator app. */
@@ -1884,10 +2203,21 @@ refreshToken: session.refreshToken };
         return data.sessions;
     }
 
+    /**
+     * End the session of one device. A change of email address waiting on its
+     * link is cancelled with it: that device may have asked for it.
+     */
     async function revokeSession(sessionId: string) {
-        return transport.request<{ success: boolean }>(authPath + "/sessions/" + encodeURIComponent(sessionId), {
+        const uid = currentSession?.user.uid;
+        const result = await transport.request<{ success: boolean }>(authPath + "/sessions/" + encodeURIComponent(sessionId), {
             method: "DELETE"
         });
+        if (currentSession && currentSession.user.uid === uid && currentSession.user.pendingEmail) {
+            currentSession = { ...currentSession, user: { ...currentSession.user, pendingEmail: null } };
+            saveSession(currentSession);
+            emit("USER_UPDATED", currentSession);
+        }
+        return result;
     }
 
     async function revokeAllSessions() {
@@ -1957,7 +2287,12 @@ refreshToken: session.refreshToken };
         }
     }
 
-    function onAuthStateChange(callback: (event: AuthChangeEvent, session: CorabaseSession | null) => void) {
+    /**
+     * Call `callback` on every sign-in, sign-out, token refresh and change of
+     * the user. Returns the unsubscribe, which answers whether the callback was
+     * still subscribed.
+     */
+    function onAuthStateChange(callback: (event: AuthChangeEvent, session: CorabaseSession | null) => void): () => boolean {
         listeners.add(callback);
         return () => listeners.delete(callback);
     }
@@ -2017,9 +2352,11 @@ refreshToken: session.refreshToken };
                 // "Not signed in" is the usual answer — no cookie (a 204, or a
                 // 401 from a server that predates the probe), or a refused
                 // one — and means there is nothing to restore. Only a failure
-                // to reach the server leaves the question open.
+                // to reach the server leaves the question open, unless the
+                // user signed out here and the server has yet to hear of it.
                 const answered = isFatalRefreshError(err) || isMalformedRefreshError(err)
-                    || (err instanceof CorabaseClientError && err.code === "NOT_SIGNED_IN");
+                    || (err instanceof CorabaseClientError && err.code === "NOT_SIGNED_IN")
+                    || unconfirmedSignOut() !== null;
                 settleRestore(answered
                     ? (currentSession ? "restored" : "none")
                     : (currentSession ? "restored" : "unreachable"));
@@ -2064,6 +2401,7 @@ refreshToken: session.refreshToken };
         resetPasswordForEmail,
         resetPassword,
         changePassword,
+        startProviderLink,
         linkProvider,
         sendVerificationEmail,
         verifyEmail,
@@ -2125,58 +2463,90 @@ export interface CookieStorageOptions {
     maxAge?: number;
 }
 
+/**
+ * Sessions in cookies the page can read, instead of `localStorage`.
+ *
+ * On https, unless `domain` or `secure: false` is given, a value is checked by a
+ * cookie of its name behind `__Host-`, which no other host can set. An app on a
+ * host under the same domain can set the plain one, so that is written for a
+ * server of the app to read, and read back only when it is known to be the
+ * page's own.
+ */
 export function createCookieStorage(options: CookieStorageOptions = {}): AuthStorage {
-    const defaultOptions = {
-        path: "/",
-        sameSite: "Lax" as const,
-        ...options
+    const { path = "/", domain, secure, sameSite = "Lax", maxAge = 365 * 24 * 60 * 60 } = options;
+
+    const write = (name: string, value: string, age: number, own = false) => {
+        document.cookie = [
+            `${name}=${value}`,
+            `path=${own ? "/" : path || "/"}`,
+            ...(domain ? [`domain=${domain}`] : []),
+            `max-age=${age}`,
+            ...(secure || own ? ["secure"] : []),
+            ...(sameSite ? [`samesite=${sameSite}`] : [])
+        ].join("; ");
+    };
+    /**
+     * The values the page holds under a name, as they were written. Only spaces
+     * are taken off: `trimStart()` takes others off too, and any host may set a
+     * cookie named one of those and then `__Host-…`.
+     */
+    const values = (name: string): string[] => document.cookie.split(";").map(part => part.replace(/^ +/, ""))
+        .filter(part => part.startsWith(`${name}=`)).map(part => part.slice(name.length + 1));
+    /** The name only this host can set, or undefined where a browser would refuse it. */
+    const hostName = (name: string): string | undefined => {
+        if (domain || secure === false || typeof location === "undefined" || location.protocol !== "https:") return undefined;
+        return `__Host-${name}${path && path !== "/" ? `_${encodeURIComponent(path)}` : ""}`;
+    };
+    /**
+     * The plain cookie's value when this page's host set it. A write replaces
+     * that one and leaves a cookie set on the domain, so it is the one missing
+     * afterwards.
+     */
+    const ownPlainValue = (name: string): string | undefined => {
+        const before = values(name);
+        if (before.length === 0) return undefined;
+        write(name, "-", 60);
+        const after = values(name);
+        const replaced = before.filter(value => !after.includes(value));
+        write(name, "", -1);
+        return replaced.length === 1 ? replaced[0] : undefined;
+    };
+
+    const setItem = (key: string, value: string): void => {
+        if (typeof document === "undefined") return;
+        const name = encodeURIComponent(key);
+        const own = hostName(name);
+        write(name, encodeURIComponent(value), maxAge);
+        if (own) write(own, encodeURIComponent(value), maxAge, true);
     };
 
     return {
         getItem(key: string): string | null {
             if (typeof document === "undefined") return null;
-            const nameEQ = encodeURIComponent(key) + "=";
-            const ca = document.cookie.split(";");
-            for (let i = 0; i < ca.length; i++) {
-                let c = ca[i];
-                while (c.charAt(0) === " ") c = c.substring(1, c.length);
-                if (c.indexOf(nameEQ) === 0) {
-                    return decodeURIComponent(c.substring(nameEQ.length, c.length));
-                }
+            const name = encodeURIComponent(key);
+            const own = hostName(name);
+            if (!own) {
+                const [value] = values(name);
+                return value === undefined ? null : decodeURIComponent(value);
             }
-            return null;
+            // This SDK writes the two alike. Where the plain one says something
+            // else, or is gone, a tab of an earlier SDK or a server of the app
+            // has renewed or ended the session since, or a sibling host is at it.
+            const [trusted] = values(own);
+            if (trusted !== undefined && values(name).includes(trusted)) return decodeURIComponent(trusted);
+            const plain = ownPlainValue(name);
+            if (plain === undefined) return null;
+            const value = decodeURIComponent(plain);
+            setItem(key, value);
+            return value;
         },
-        setItem(key: string, value: string): void {
-            if (typeof document === "undefined") return;
-            let cookieStr = `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
-
-            if (defaultOptions.path) {
-                cookieStr += `; path=${defaultOptions.path}`;
-            }
-            if (defaultOptions.domain) {
-                cookieStr += `; domain=${defaultOptions.domain}`;
-            }
-            if (defaultOptions.maxAge !== undefined) {
-                cookieStr += `; max-age=${defaultOptions.maxAge}`;
-            } else {
-                cookieStr += `; max-age=${365 * 24 * 60 * 60}`;
-            }
-            if (defaultOptions.secure) {
-                cookieStr += "; secure";
-            }
-            if (defaultOptions.sameSite) {
-                cookieStr += `; samesite=${defaultOptions.sameSite}`;
-            }
-
-            document.cookie = cookieStr;
-        },
+        setItem,
         removeItem(key: string): void {
             if (typeof document === "undefined") return;
-            let cookieStr = `${encodeURIComponent(key)}=; path=${defaultOptions.path || "/"}; max-age=-1`;
-            if (defaultOptions.domain) {
-                cookieStr += `; domain=${defaultOptions.domain}`;
-            }
-            document.cookie = cookieStr;
+            const name = encodeURIComponent(key);
+            const own = hostName(name);
+            write(name, "", -1);
+            if (own) write(own, "", -1, true);
         }
     };
 }

@@ -191,10 +191,7 @@ name: "Test" };
 
         it("should propagate database errors on delete", async () => {
             const dbError = new Error("Foreign key constraint");
-            // Fix: Mock the delete method since delete doesn't use returning()
-            db.delete.mockReturnValue({
-                where: jest.fn().mockRejectedValue(dbError)
-            });
+            db.returning.mockRejectedValue(dbError);
 
             await expect(
                 dataService.delete("test", 1)
@@ -349,7 +346,7 @@ table: "test_table" }
 
             await expect(
                 dataService.save("test", {})
-            ).rejects.toThrow("Missing required field: \"name\" in \"test_table\" cannot be empty.");
+            ).rejects.toThrow("Missing required field: \"name\" in \"test\" cannot be empty.");
 
             // Sent, not rejected up front: the empty row still reaches the
             // INSERT, which is what makes the database the authority here.

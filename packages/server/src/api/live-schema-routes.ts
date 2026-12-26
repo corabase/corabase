@@ -38,6 +38,7 @@ import {
     type ClassifiedSchemaChanges,
     type CompiledTable,
     type DatabaseAdmin,
+    type PolicyDescriptor,
     type SchemaChangeFile,
     type SchemaChangePlan,
     type SchemaCommitPaths,
@@ -67,6 +68,7 @@ import {
     type SchemaEditPolicy
 } from "../schema-edit/schema-edit-permissions";
 import { requireScope } from "../auth/access";
+import { compileServedPolicies } from "./schema-tables";
 import type { EditedSchema, TableSourceEditError } from "./table-source-editor";
 
 /**
@@ -128,14 +130,15 @@ export interface LiveSchemaRoutesConfig {
     /**
      * Write the RLS policies of these collections to the database: the boot
      * policy applier (the driver's `ensureTablePolicies`), called after
-     * an apply that changed some table's `rls`, with every collection the
+     * an apply that changed some table's policies, with every collection the
      * default database stores (unchanged ones are no-ops: their policies are
-     * stamped). Absent when this backend may not or cannot write policies
-     * (`provision.tables` off, a driver without the capability): the apply
-     * then reports `policies: { status: "deferred" }` and the served tables
-     * keep the `rls` the database enforces.
+     * stamped). `notApplied` names each table (`schema.table`) that did not
+     * get its policies, junctions included. Absent when this backend may not
+     * or cannot write policies (`provision.tables` off, a driver without the
+     * capability): the apply then reports `policies: { status: "deferred" }`
+     * and the served tables keep the `rls` the database enforces.
      */
-    applyPolicies?: (tables: readonly CompiledTable[]) => Promise<{ applied: number }>;
+    applyPolicies?: (tables: readonly CompiledTable[]) => Promise<{ applied: number; notApplied?: { table: string; error: string }[] }>;
     /**
      * Why {@link writeSource} is absent, when the caller knows.
      *
@@ -452,26 +455,67 @@ function filesCommittedBy(config: LiveSchemaRoutesConfig, source: PreviewedSourc
     return [...new Set([...written, ...generated])];
 }
 
-/**
- * What still has to happen after this change lands, if anything.
- *
- * Only one thing so far, and it is the one that would otherwise be silent: a
- * project that replays migrations needs this change recorded as one, or its
- * next environment is built without it.
- */
-/** What decides a table's policies: its declared rules, and whether the injected admin baseline is off. */
-function rlsIdentity(table: TableDescriptor): string {
-    const rules = table.rls.posture === "rules" ? table.rls.rules : [];
-    return JSON.stringify({ rules, off: table.rls.posture === "rules" && !table.rls.defaultPolicies });
+/** A table whose policies in the database an edit changes, and where: on the table itself, on its junctions. */
+interface PolicyChange {
+    slug: string;
+    /** `schema.table`, when the table's own policies change. */
+    own?: string;
+    /** `schema.table` of each many-to-many junction whose policies change. */
+    junctions: string[];
+}
+
+/** Whether Corabase writes a table's policies: not where the database's owner does, nor where there are none. */
+function writesPolicies(table: TableDescriptor): boolean {
+    return table.kind !== "view" && table.rls.posture !== "external" && table.rls.posture !== "unmanaged";
+}
+
+/** Policies as the database holds them: what each does, in name order, and not which rule it came from. */
+function policiesKey(policies: readonly PolicyDescriptor[]): string {
+    return JSON.stringify(policies
+        .map(({ name, operation, mode, roles, using, withCheck }) => ({ name, operation, mode, roles, using, withCheck }))
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)));
 }
 
 /**
- * The slugs of the tables whose policies an edit changes: a table it adds,
- * or one whose rules or `defaultPolicies` differ.
+ * The policies Corabase writes for these tables, by slug: the table's own, and
+ * each junction's by `schema.table`. Absent where it writes none.
  */
-export function rlsChangedSlugs(before: readonly TableDescriptor[], after: readonly TableDescriptor[]): string[] {
-    const previous = new Map(before.map(table => [table.slug, rlsIdentity(table)]));
-    return after.filter(table => previous.get(table.slug) !== rlsIdentity(table)).map(table => table.slug);
+function writtenPolicies(tables: readonly TableDescriptor[]): Map<string, { own?: string; junctions: Map<string, string> }> {
+    const compiled = compileServedPolicies(tables, new Set(tables.map(table => table.slug)));
+    // A junction follows its declaring tables: Corabase writes its policies
+    // unless every one of them is someone else's.
+    const written = new Set(tables.filter(writesPolicies).flatMap(table =>
+        (compiled.get(table.slug)?.junctions ?? []).map(junction => `${junction.schema}.${junction.table}`)));
+    return new Map(tables.map(table => {
+        const entry = compiled.get(table.slug);
+        return [table.slug, {
+            ...(writesPolicies(table) ? { own: policiesKey(entry?.policies ?? []) } : {}),
+            junctions: new Map((entry?.junctions ?? [])
+                .map((junction): [string, string] => [`${junction.schema}.${junction.table}`, policiesKey(junction.policies)])
+                .filter(([junction]) => written.has(junction)))
+        }];
+    }));
+}
+
+/**
+ * The tables an edit leaves with policies to write: compared as compiled
+ * policies, so everything that decides them counts — the rules, the posture,
+ * `defaultPolicies`, `tenant`, a table an `existsIn` reads, and the junctions
+ * of its many-to-many relations. A table moved to `"external"` or
+ * `"unmanaged"` has none to write: the policies it has stay.
+ */
+export function changedPolicies(before: readonly TableDescriptor[], after: readonly TableDescriptor[]): PolicyChange[] {
+    const previous = writtenPolicies(before);
+    const next = writtenPolicies(after);
+    return after.flatMap(table => {
+        const was = previous.get(table.slug);
+        const now = next.get(table.slug);
+        if (!now) return [];
+        const own = now.own !== undefined && now.own !== was?.own;
+        const junctions = [...now.junctions].filter(([name, key]) => was?.junctions.get(name) !== key).map(([name]) => name);
+        if (!own && junctions.length === 0) return [];
+        return [{ slug: table.slug, ...(own ? { own: `${table.schema}.${table.table}` } : {}), junctions }];
+    });
 }
 
 /** Whether the default database stores a table: the one the apply's DDL ran on. */
@@ -482,24 +526,66 @@ function onDefaultDatabase(table: CompiledTable): boolean {
 /**
  * Write the changed tables' policies through `applyPolicies` (call site of
  * the boot policy applier for a live apply), or say why they were not.
+ *
+ * `unenforced` names the tables whose own policies the database does not hold
+ * as declared. A table whose junction alone is missing its policies is not
+ * among them: its own are in force, and the driver withholds it.
  */
 async function applyChangedPolicies(
     config: LiveSchemaRoutesConfig,
     after: EditedSchema,
-    changed: string[]
-): Promise<SchemaEditPolicyOutcome> {
-    if (!config.applyPolicies) return { status: "deferred", tables: changed, message: POLICIES_DEFERRED_MESSAGE };
+    changed: readonly PolicyChange[]
+): Promise<{ outcome: SchemaEditPolicyOutcome; unenforced: string[] }> {
+    const slugs = (changes: readonly PolicyChange[]) => changes.map(change => change.slug);
+    const ownOf = (changes: readonly PolicyChange[]) => slugs(changes.filter(change => change.own !== undefined));
+    if (!config.applyPolicies) {
+        return { outcome: { status: "deferred", tables: slugs(changed), message: POLICIES_DEFERRED_MESSAGE }, unenforced: ownOf(changed) };
+    }
+    // The edited definitions compiled, as boot compiles its own: the policy
+    // applier plans from the compiled tables.
+    const here = after.tables.filter(onDefaultDatabase);
+    const reached = new Set(here.map(table => table.descriptor.slug));
+    let applied: number;
+    let refused: ReadonlyMap<string, string>;
     try {
-        // The edited definitions compiled, as boot compiles its own: the
-        // policy applier plans from the compiled tables.
-        const { applied } = await config.applyPolicies(after.tables.filter(onDefaultDatabase));
-        return { status: "applied", tables: changed, statements: applied };
+        const outcome = await config.applyPolicies(here);
+        applied = outcome.applied;
+        refused = new Map((outcome.notApplied ?? []).map(({ table, error }) => [table, error]));
     } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
-        logger.warn("[schema-edit] The applied change's RLS policies could not be written; serving the previous rules.", { tables: changed, error });
-        return { status: "failed", tables: changed, message: POLICIES_DEFERRED_MESSAGE, error };
+        logger.warn("[schema-edit] The applied change's RLS policies could not be written; serving the previous rules.", { tables: slugs(changed), error });
+        return { outcome: { status: "failed", tables: slugs(changed), message: POLICIES_DEFERRED_MESSAGE, error }, unenforced: ownOf(changed) };
     }
+
+    // The applier goes on past a table it could not finish, so each changed
+    // table is held to its own answer.
+    const missing = changed.flatMap(change => {
+        const elsewhere = !reached.has(change.slug);
+        const errors = [change.own, ...change.junctions].flatMap(table => {
+            const error = table === undefined ? undefined : refused.get(table);
+            return error === undefined ? [] : [`${table}: ${error}`];
+        });
+        if (!elsewhere && errors.length === 0) return [];
+        return [{ change, errors, own: change.own !== undefined && (elsewhere || refused.has(change.own)) }];
+    });
+    if (missing.length === 0) return { outcome: { status: "applied", tables: slugs(changed), statements: applied }, unenforced: [] };
+
+    const tables = missing.map(entry => entry.change.slug);
+    const unenforced = missing.filter(entry => entry.own).map(entry => entry.change.slug);
+    const errors = missing.flatMap(entry => entry.errors);
+    if (errors.length === 0) return { outcome: { status: "deferred", tables, message: POLICIES_DEFERRED_MESSAGE }, unenforced };
+    const error = errors.join("; ");
+    logger.warn("[schema-edit] Some of the applied change's RLS policies could not be written.", { tables, error });
+    return { outcome: { status: "failed", tables, message: POLICIES_REFUSED_MESSAGE, error }, unenforced };
 }
+
+/**
+ * What an apply says when the database took only some of its rules. Not
+ * {@link POLICIES_DEFERRED_MESSAGE}: the applier drops the grants a table no
+ * longer declares whether or not the new ones could be made.
+ */
+const POLICIES_REFUSED_MESSAGE = "Rules saved to source; not all of them are in force, and the next deploy applies them again. " +
+    "Until then the rows only a missing rule allows are refused, and a table another session was holding keeps its previous rules.";
 
 /** What the receipt says about serving the change: live now, or from the next start. */
 function servingSummary(serving: SchemaEditServing): string {
@@ -514,9 +600,9 @@ function policySummary(policies: SchemaEditPolicyOutcome): string {
 }
 
 /**
- * The edited schema with the changed tables' `rls` as the database still
- * enforces it: the previous descriptor's `rls`, or, for a table the edit
- * created, closed (RLS is on, no policy grants a row).
+ * The edited schema with the changed tables' `rls` and `tenant` as the
+ * database still enforces them: the previous descriptor's, or, for a table
+ * the edit created, closed (RLS is on, no policy grants a row).
  */
 export function keepEnforcedRls(
     schema: EditedSchema,
@@ -528,7 +614,9 @@ export function keepEnforcedRls(
     const enforced = (descriptor: TableDescriptor): TableDescriptor => {
         if (!changedSet.has(descriptor.slug)) return descriptor;
         const previous = previousTable.get(descriptor.slug);
-        return { ...descriptor, rls: previous ? previous.rls : { posture: "rules", rules: [], defaultPolicies: false } };
+        return previous
+            ? { ...descriptor, rls: previous.rls, tenant: previous.tenant }
+            : { ...descriptor, rls: { posture: "rules", rules: [], defaultPolicies: false } };
     };
     return {
         ...schema,
@@ -537,6 +625,13 @@ export function keepEnforcedRls(
     };
 }
 
+/**
+ * What still has to happen after this change lands, if anything.
+ *
+ * Only one thing so far, and it is the one that would otherwise be silent: a
+ * project that replays migrations needs this change recorded as one, or its
+ * next environment is built without it.
+ */
 function followUpFor(config: LiveSchemaRoutesConfig, statements: string[]): string[] {
     if (statements.length === 0) return [];
     if (!config.usesVersionedMigrations?.()) return [];
@@ -879,7 +974,7 @@ export function createLiveSchemaRoutes(config: LiveSchemaRoutesConfig): Hono<Hon
             // failed, leaves the database behind the source — the tables served
             // stay those the database holds.
             //
-            // A change to some table's `rls` is enforced in the same apply —
+            // A change to some table's policies is enforced in the same apply —
             // the planner's DDL carries no policies — or, where it cannot be,
             // the served tables keep the `rls` the database still enforces:
             // the panel, the Studio and MCP never report a posture Postgres
@@ -887,11 +982,12 @@ export function createLiveSchemaRoutes(config: LiveSchemaRoutesConfig): Hono<Hon
             let policies: SchemaEditPolicyOutcome | undefined;
             let serving: SchemaEditServing | undefined;
             if (!sourceOnly && result.applied) {
-                const changed = rlsChangedSlugs(compiledBefore.map(table => table.descriptor), source.schema.descriptors);
+                const changed = changedPolicies(compiledBefore.map(table => table.descriptor), source.schema.descriptors);
                 let served = source.schema;
                 if (changed.length > 0) {
-                    policies = await applyChangedPolicies(config, source.schema, changed);
-                    if (policies.status !== "applied") served = keepEnforcedRls(source.schema, changed, config.getTables?.() ?? []);
+                    const { outcome, unenforced } = await applyChangedPolicies(config, source.schema, changed);
+                    policies = outcome;
+                    if (unenforced.length > 0) served = keepEnforcedRls(source.schema, unenforced, config.getTables?.() ?? []);
                 }
                 const outcome = await config.onApplied?.(served);
                 if (outcome) serving = outcome;
@@ -940,6 +1036,13 @@ export function createLiveSchemaRoutes(config: LiveSchemaRoutesConfig): Hono<Hon
         return { plan: admin.planSchemaReconcile.bind(admin) };
     };
 
+    /**
+     * The tables of the database the reconcile reads and alters. Planned with
+     * another database's, a table that only shares its name with one of those
+     * would be relaxed, or have columns dropped, to match it.
+     */
+    const storedHere = () => config.getCompiledTables().filter(onDefaultDatabase);
+
     const readReconcileRequest = async (c: Context<HonoEnv>): Promise<{ drop: string[]; confirm?: string }> => {
         const body = await readBody(c);
         if (!isRecord(body)) throw ApiError.badRequest("Expected a JSON object.", "INVALID_RECONCILE");
@@ -953,7 +1056,7 @@ export function createLiveSchemaRoutes(config: LiveSchemaRoutesConfig): Hono<Hon
 
     router.post("/reconcile/plan", async (c) => {
         const { drop } = await readReconcileRequest(c);
-        const plan = await requireReconciler().plan(config.getCompiledTables(), { drop });
+        const plan = await requireReconciler().plan(storedHere(), { drop });
         return c.json(plan);
     });
 
@@ -977,7 +1080,7 @@ export function createLiveSchemaRoutes(config: LiveSchemaRoutesConfig): Hono<Hon
         const reconciler = requireReconciler();
 
         return oneApplyAtATime(async () => {
-            const plan = await reconciler.plan(config.getCompiledTables(), { drop });
+            const plan = await reconciler.plan(storedHere(), { drop });
             if (plan.problems.length > 0) {
                 throw ApiError.badRequest(
                     "This reconcile cannot be applied:\n" + plan.problems.map(p => `  • ${p}`).join("\n"),

@@ -23,6 +23,10 @@ import { usePermissions } from "@corabase/app";
 import { getIcon } from "@corabase/app";
 import { useAdminContext } from "../hooks/useAdminContext";
 import { useChildViewSource } from "../hooks/useChildViewSource";
+import { readRenamedProps } from "@corabase/cms-types";
+
+/** The names its props had before. */
+const ROW = { entity: "adminRow" } as const;
 
 /**
  * The entity form's footer.
@@ -30,25 +34,25 @@ import { useChildViewSource } from "../hooks/useChildViewSource";
  * It used to render in two shapes: this footer, and a `w-80 2xl:w-96` sticky
  * side rail carrying the same Save and Discard above several hundred pixels of
  * nothing. The rail is gone, and Save/Discard have moved to the identity bar
- * where they stay visible while the form scrolls — so with
- * `showDefaultActions={false}` this renders only what the bar cannot host:
- * record actions (copy, delete, custom), plugin actions, the saving error, and
- * the side-panel-only "save and close".
+ * where they stay visible while the form scrolls, with the record's actions,
+ * the plugins' and "save and close" — so with `showDefaultActions={false}` this
+ * renders only why a save was refused.
  */
-export function EditFormActions({
-    collection,
-    path,
-    entity,
-    savingError,
-    formex,
-    disabled,
-    status,
-    pluginActions,
-    openRowMode,
-    showDefaultActions = true,
-    navigateBack,
-    formContext
-}: RowFormActionsProps) {
+export function EditFormActions(given: RowFormActionsProps) {
+    const {
+        collection,
+        path,
+        adminRow: entity,
+        savingError,
+        formex,
+        disabled,
+        status,
+        pluginActions,
+        openRowMode,
+        showDefaultActions = true,
+        navigateBack,
+        formContext
+    } = readRenamedProps<RowFormActionsProps>("form.action-bar", given, ROW);
 
     const { canCreate, canDelete } = usePermissions();
     const context = useAdminContext();
@@ -153,9 +157,14 @@ function buildBottomActions<M extends Record<string, unknown>>({
     // and a delete icon is the same waste as the side rail it replaced: the
     // record actions moved into the bar's overflow menu, and Save, Discard and
     // "save and close" are buttons up there too.
-    const hasContent = showDefaultActions || Boolean(savingError);
-
-    if (!hasContent) return null;
+    // A refusal is the one thing the bar does not show.
+    if (!showDefaultActions) {
+        return savingError
+            ? <DialogActions className={className} position={"sticky"}>
+                <Typography color={"error"}>{savingError.message}</Typography>
+            </DialogActions>
+            : null;
+    }
 
     return <DialogActions
         className={className}
@@ -202,7 +211,7 @@ function buildBottomActions<M extends Record<string, unknown>>({
         {pluginActions}
 
         {hasErrors ?
-            <ErrorTooltip title={"This form has errors"}>
+            <ErrorTooltip title={t("this_form_has_errors")}>
                 <AlertCircleIcon className="ml-4 text-red-500" size={iconSize.smallest}/>
             </ErrorTooltip> : null}
 
@@ -215,27 +224,25 @@ function buildBottomActions<M extends Record<string, unknown>>({
             </Button>
         )}
 
-        {showDefaultActions && <>
-            <Button variant="text"
+        <Button variant="text"
+            color="primary"
+            disabled={disabled || formex.isSubmitting}
+            type="reset">
+            {status === "existing" ? t("discard") : t("clear")}
+        </Button>
+        <Tooltip title={hasErrors ? (t("fix_errors_before_saving") ?? "Fix highlighted errors before saving") : undefined}>
+            <Button variant={canClose ? "text" : "filled"}
                 color="primary"
+                type="submit"
                 disabled={disabled || formex.isSubmitting}
-                type="reset">
-                {status === "existing" ? t("discard") : t("clear")}
+                onClick={() => {
+                    sideDialogContext.setPendingClose(false);
+                }}>
+                {status === "existing" && t("save")}
+                {status === "copy" && t("create_copy")}
+                {status === "new" && t("create")}
             </Button>
-            <Tooltip title={hasErrors ? (t("fix_errors_before_saving") ?? "Fix highlighted errors before saving") : undefined}>
-                <Button variant={canClose ? "text" : "filled"}
-                    color="primary"
-                    type="submit"
-                    disabled={disabled || formex.isSubmitting}
-                    onClick={() => {
-                        sideDialogContext.setPendingClose(false);
-                    }}>
-                    {status === "existing" && t("save")}
-                    {status === "copy" && t("create_copy")}
-                    {status === "new" && t("create")}
-                </Button>
-            </Tooltip>
-        </>}
+        </Tooltip>
 
         {canClose && <LoadingButton variant="filled"
             color="primary"
@@ -284,14 +291,14 @@ function EntityActionButton({
                                 .catch((error) => {
                                     console.error("Error executing action", action.key, error);
                                     snackbarController.open({
-                                        message: `Error executing action: ${error.message}`,
+                                        message: t("error_executing_action", { message: error.message }),
                                         type: "error"
                                     })
                                 })
                                 .finally(() => setLoading(false));
                         } else {
                             snackbarController.open({
-                                message: `Action ${name} executed successfully`,
+                                message: t("action_executed", { name }),
                                 type: "success"
                             });
                         }
@@ -300,7 +307,7 @@ function EntityActionButton({
                 } catch (e: unknown) {
                     console.error("Error executing action", action.key, e);
                     snackbarController.open({
-                        message: `Error executing action: ${e instanceof Error ? e.message : String(e)}`,
+                        message: t("error_executing_action", { message: e instanceof Error ? e.message : String(e) }),
                         type: "error"
                     });
                 }

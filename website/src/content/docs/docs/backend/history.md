@@ -112,7 +112,7 @@ says which it is:
 | `2` | The `changed_fields` only, each as the whole row had it |
 
 The admin's history view and a revert read both alike: the view shows each
-changed field's previous value, and a revert writes the chosen entry's `values`,
+changed field's previous value, and a revert goes back to the chosen entry's `values`,
 which are whole in both formats. To rebuild the row as it was before a
 `format: 2` change, take `values` and put back each field `previous_values`
 holds.
@@ -175,6 +175,16 @@ has are withheld. Whoever may read the row now may see its history, and
 rather than serve it unmasked, and the history of a hard-deleted row answers
 404 ("No row with id '…' in table '…'").
 
+What they see is the history of the row stored now. When a row is deleted for good and
+another is created under the same key, its readers see the entries since then, and a revert
+to an older one answers 404. A soft delete and a restore do not start a new history; purging
+the row does. A deletion Corabase did not record (SQL, a cascade) shows only at the next
+recorded `create`: a row deleted and made again by SQL still shows the earlier entries.
+
+The service key gets every entry kept under the key. So does an administrator whom the
+table's rules let read every row, unless a `beforeQuery` hook runs on the table or its
+policies in the database differ from the declared ones.
+
 The Postgres driver does this; a custom driver serves history by implementing
 `DataDriver.serveStoredRows(path, rows)`, and without it the history routes
 answer 501. Before 0.31, entries were served as stored.
@@ -184,16 +194,22 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
 Writes the entry's `values` back to the row through the normal save path, so the
-revert is itself recorded as an `update`. It answers the saved row under `data`
+revert is itself recorded as an `update`. It writes only the fields that differ from the row now. It answers the saved row under `data`
 and `meta.reverted_from`, the entry's id. A revert never writes a column the caller
 cannot read: those keep their current value.
+
+An entry holds a `numeric` as the API serves it, a number exact to about 15 significant
+digits. Reverting a longer one stores the rounded value: to restore it exactly, write
+its digits to the row as a string.
 
 Entries written by older versions can hold keys the row has no column for: a
 field an `afterRead` computed (before 0.24, a save recorded the row as
 `afterRead` showed it), or a relation stored as the admin panel's view of it.
 A revert writes the row's columns and leaves those keys out, an owning
 relation going back as its foreign key, and names what it left out in
-`meta.dropped_fields`. A value an old `afterRead` masked (`********`) has a
+`meta.dropped_fields`. A read-only column keeps its current value and is named
+there when the entry holds another one. Generated, rollup and stamped columns keep
+theirs too. A value an old `afterRead` masked (`********`) has a
 column, so it is written back as it was recorded. The same goes for an entry of
 0.42 or older whose writer is served a column masked (`.access({ mask })`): it
 holds the mask. Look at the value before you revert to one.

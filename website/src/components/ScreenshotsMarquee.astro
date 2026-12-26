@@ -1,29 +1,26 @@
 ---
 import "../styles/marquee.css";
 
-const MMApp = "/img/mm_app.webp";
-const overlay = "/img/overlay.webp";
-const primeUm = "/img/prime_um.png";
-const mmDark = "/img/mm_dark.png";
-const oikosAviationDemo = "/img/oikos_aviation_demo.png";
-
+/**
+ * A strip of screenshots 288px tall, scrolling past: decoration, so a screen
+ * reader skips it. The files are 576px tall (twice the strip). The full-size
+ * originals this used to load were 3.6MB, fetched at once on every visit.
+ */
 const images = [
-    MMApp,
-    overlay,
-    primeUm,
-    mmDark,
-    oikosAviationDemo
+    { src: "/img/shots/mm_app-strip.webp", width: 282 },
+    { src: "/img/shots/overlay-strip.webp", width: 1023 },
+    { src: "/img/shots/prime_um-strip.webp", width: 1092 },
+    { src: "/img/shots/mm_dark-strip.webp", width: 998 },
+    { src: "/img/shots/oikos_aviation_demo-strip.webp", width: 1138 }
 ];
-import { imgDims } from "../utils/imageDimensions";
+// Twice over, so the strip can loop without a gap.
+const strip = [...images, ...images];
 ---
 
-<div class="marquee">
+<div class="marquee" aria-hidden="true">
     <div class="marquee-content">
-        {images.map((image) => (
-            <img src={image} {...imgDims(image)} alt="Screenshot" class="mx-4 rounded-xl w-auto h-full max-h-72 object-cover inline-block"/>
-        ))}
-         {images.map((image) => (
-            <img src={image} {...imgDims(image)} alt="Screenshot" class="mx-4 rounded-xl w-auto h-full max-h-72 object-cover inline-block"/>
+        {strip.map(({ src, width }) => (
+            <img src={src} width={width} height="576" alt="" loading="lazy" decoding="async" class="mx-4 rounded-xl w-auto h-full max-h-72 object-cover inline-block"/>
         ))}
     </div>
 </div>

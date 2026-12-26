@@ -1,5 +1,5 @@
 ---
-sourceHash: ab3c71f571077cdf
+sourceHash: d41630a7f529b416
 title: Configuración de almacenamiento
 sidebar_label: Configuración de almacenamiento
 description: Configure backends de almacenamiento en sistema de archivos local, compatibles con S3 o GCS/Firebase Storage para la subida de archivos, imágenes y contenido multimedia.
@@ -37,7 +37,7 @@ const backend = await initializeCorabaseBackend({
 });
 ```
 
-El almacenamiento local mantiene los metadatos de cada objeto junto a él, como `<key>.metadata.json`, por lo que una clave cuyo último segmento termine en `.metadata.json` se rechaza con `400 INVALID_STORAGE_KEY` en todas las rutas. S3 y GCS mantienen los metadatos en el propio objeto y almacenan cualquier clave. En un sistema de archivos que no distingue entre mayúsculas y minúsculas (macOS y Windows por defecto), `Avatar.png` y `avatar.png` son un único archivo local pero dos objetos en S3, GCS o un disco Linux, por lo que el servidor advierte al arrancar cuando la carpeta de almacenamiento se encuentra en uno de ellos.
+El almacenamiento local mantiene los metadatos de cada objeto junto a él, como `<key>.metadata.json`, por lo que una clave cuyo último segmento termine en `.metadata.json` se rechaza con `400 INVALID_STORAGE_KEY` en todas las rutas. También una clave con un nombre de archivo o carpeta de más de 241 bytes, o una que necesita una carpeta donde ya hay un archivo, o al revés. Una carpeta no es un objeto: borra sus archivos, y desaparece con el último. S3 y GCS mantienen los metadatos en el propio objeto y almacenan cualquier clave. En un sistema de archivos que no distingue entre mayúsculas y minúsculas (macOS y Windows por defecto), `Avatar.png` y `avatar.png` son un único archivo local pero dos objetos en S3, GCS o un disco Linux, por lo que el servidor advierte al arrancar cuando la carpeta de almacenamiento se encuentra en uno de ellos.
 
 ### Almacenamiento S3
 
@@ -152,14 +152,14 @@ GET /api/storage/file/products/laptop.jpg?width=300&format=webp
 
 ### Parámetros admitidos
 
-- `width`, `height`: Límites de redimensionamiento, `1`–`4096` (la imagen nunca se amplía).
+- `width`, `height`: Límites de redimensionamiento, `1`–`4096` (la imagen nunca se amplía). Cuentan la foto tal como se ve: primero se aplica la orientación EXIF de la cámara.
 - `quality`: `1`–`100`.
 - `format`: Convierte el formato de la imagen. Formatos admitidos: `webp`, `jpeg`, `png`, `avif`.
 - `fit`: `cover`, `contain`, `fill`, `inside` u `outside`.
 
 Un parámetro fuera de estos límites resulta en un **400**, no en un valor ajustado silenciosamente — `?width=99999` solía devolver una imagen de 4096px y `?format=tiff` una en webp, y ninguno lo advertía.
 
-Las miniaturas de imágenes almacenadas del panel de administración utilizan este endpoint: la vista previa de una tabla o tarjeta solicita una reproducción webp de aproximadamente el doble de su tamaño renderizado (96–800px) en lugar del original. Los archivos SVG y GIF siempre se muestran tal como son. `sharp` es opcional: sin él, una solicitud de transformación obtiene el original, y el backend advierte una vez que ejecute `pnpm add sharp` en `backend/`.
+Las miniaturas de imágenes almacenadas del panel de administración utilizan este endpoint: la vista previa de una tabla o tarjeta solicita una reproducción webp de aproximadamente el doble de su tamaño renderizado (96–800px) en lugar del original. Los archivos SVG y GIF siempre se muestran tal como son. Un archivo almacenado que está dañado, vacío, no es una imagen o supera los 50 megapíxeles responde `415 UNSUPPORTED_MEDIA_TYPE`. `sharp` es opcional: sin él, una solicitud de transformación obtiene el original, y el backend advierte una vez que ejecute `pnpm add sharp` en `backend/`.
 
 ### Rendimiento y caché LRU
 
@@ -291,11 +291,13 @@ export const voice = bucket("voice", { engine: "s3", orphanSweep: { olderThanHou
 export const media = bucket("media", { orphanSweep: true }); // a week, daily at 04:17 UTC
 ```
 
-Cada barrido declarado es un trabajo cron, `storage-orphan-sweep-<bucket>` (`storage-orphan-sweep-default` para el bucket por defecto). Ejecuta el escaneo detrás de `cora storage orphans --delete`. Ese escaneo lee cada fila de cada tabla y cada entrada del historial, y conserva:
+Cada barrido declarado es un trabajo cron, `storage-orphan-sweep-<bucket>` (`storage-orphan-sweep-default` para el bucket por defecto). Ejecuta el escaneo detrás de `cora storage orphans --delete`. Ese escaneo lee cada fila de cada tabla, incluidas las que el backend no sirve y las de Corabase, y cada entrada del historial, y conserva:
 
-- un archivo que cualquier elemento aún referencie;
+- un archivo que cualquier elemento aún referencie, también dentro de JSON, Markdown, una lista o una URL;
 - un archivo más reciente que `olderThanHours` (al menos 24, una semana por defecto);
-- todos los archivos, para esa ejecución, cuando una tabla no se pueda leer.
+- todos los archivos, para esa ejecución, cuando una tabla no se pueda leer. La ejecución nombra la tabla.
+
+No puede ver lo que está fuera de esta base de datos. Un dispositivo sin conexión puede tener una escritura que nombra un archivo nuevo, así que mantén `olderThanHours` por encima del tiempo que un dispositivo pueda estar ausente. Si otra app o una rama de la base de datos usa el mismo bucket, no actives la limpieza: sus archivos parecen sin usar desde aquí.
 
 Luego comprueba cada archivo de nuevo justo antes de eliminarlo. Establezca `schedule` con una expresión cron (UTC) para cambiar cuándo se ejecuta. Al ser un trabajo cron, se ejecuta en una instancia por intervalo. Su historial de ejecuciones registra cuántos archivos eliminó y conservó, y se puede pausar o ejecutar manualmente desde la lista cron del panel de administración. Requiere un bucket que sirva este backend: un bucket con `transport: "direct"` se rechaza en el arranque con una advertencia.
 

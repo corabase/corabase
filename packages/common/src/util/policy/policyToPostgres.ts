@@ -37,6 +37,11 @@ interface CompileScope {
      * whole body once per statement, so the helpers in it are emitted bare.
      */
     inInitPlan: boolean;
+    /**
+     * True under a `not`, where a part that is NULL admits other rows than one
+     * that is false. Not inside an `existsIn` there: a `WHERE` takes both alike.
+     */
+    negated: boolean;
 }
 
 /**
@@ -79,7 +84,8 @@ export function compilePolicyExpression(expr: PolicyExpression, table?: PolicyTa
         outerPrefix: "",
         resolveTable: options?.resolveTable,
         alias: { n: 0 },
-        inInitPlan: false
+        inInitPlan: false,
+        negated: false
     });
 }
 
@@ -173,12 +179,14 @@ function compile(expr: PolicyExpression, scope: CompileScope): string {
                 ? "false"
                 : expr.operands.map(o => `(${compile(o, scope)})`).join(" OR ");
         case "not":
-            return `NOT (${compile(expr.operand, scope)})`;
+            return `NOT (${compile(expr.operand, { ...scope, negated: true })})`;
         case "compare": {
             const nullTest = nullTestSql(expr, scope);
             if (nullTest) return nullTest;
-            // `cora.uid()` returns text; cast the column side so uuid / integer
-            // id columns compare cleanly instead of failing with
+            const ownerTest = ownerTestSql(expr, scope);
+            if (ownerTest) return ownerTest;
+            // `cora.uid()` returns text; cast the column side so every type of
+            // id column compares cleanly instead of failing with
             // "operator does not exist: uuid = text" at CREATE POLICY time.
             const castForAuthUid = (operand: PolicyOperand, sqlText: string, other: PolicyOperand): string =>
                 other.kind === "authUid" && (operand.kind === "field" || operand.kind === "outerField")
@@ -376,7 +384,9 @@ function dollarQuoteTagAt(sql: string, at: number): string | undefined {
 function compileExistsIn(expr: ExistsInPolicyExpression, scope: CompileScope): string {
     const join = scope.resolveTable?.(expr.table);
     const joinTable = join ? join.table : toSnakeCase(expr.table);
-    const joinSchema = join?.schema ?? scope.outerTable?.schema ?? "public";
+    // A declared table that states no schema is in `public`, wherever the
+    // rule's own table is. A name no table answers to is taken to be beside it.
+    const joinSchema = join ? join.schema ?? "public" : scope.outerTable?.schema ?? "public";
     const alias = `_ex${scope.alias.n++}`;
 
     // `outerField` inside the subquery must be qualified with the outer table,
@@ -390,7 +400,8 @@ function compileExistsIn(expr: ExistsInPolicyExpression, scope: CompileScope): s
         outerPrefix,
         resolveTable: scope.resolveTable,
         alias: scope.alias,
-        inInitPlan: scope.inInitPlan
+        inInitPlan: scope.inInitPlan,
+        negated: false
     };
     return `EXISTS (SELECT 1 FROM "${joinSchema}"."${joinTable}" "${alias}" WHERE ${compile(expr.where, innerScope)})`;
 }
@@ -419,6 +430,36 @@ function nullTestSql(expr: Extract<PolicyExpression, { kind: "compare" }>, scope
     return `${operandToSql(tested, scope)} IS ${expr.op === "eq" ? "" : "NOT "}NULL`;
 }
 
+/**
+ * `column = the caller's id` on a uuid or integer column, with the cast on the
+ * caller's side: `owner_id = (SELECT CASE WHEN cora.uid() ~ '…' THEN cora.uid()::uuid END)`.
+ *
+ * `(owner_id)::text = …` admits the same rows and takes every index off the
+ * column: a caller with 100 rows of 200,000 read all of them for each page, and
+ * again for its count. A text column has no cast to move.
+ *
+ * The same rows, exactly, which is what the guards are for. Only the spelling
+ * the column's own text has passes (an id in capitals equals no uuid as text,
+ * and must not start to), and an id that is no uuid, or no `bigint`, is NULL
+ * instead of an error that fails the statement. NULL admits what false does
+ * except under a `not`, where the column keeps the cast.
+ */
+function ownerTestSql(expr: Extract<PolicyExpression, { kind: "compare" }>, scope: CompileScope): string | undefined {
+    if (expr.op !== "eq" || scope.negated) return undefined;
+    const column = expr.right.kind === "authUid" ? expr.left : expr.left.kind === "authUid" ? expr.right : undefined;
+    if (!column || !readsRow(column)) return undefined;
+    const cast = claimCastType(column, scope);
+    if (cast !== "uuid" && cast !== "bigint") return undefined;
+    return `${operandToSql(column, scope)} = ${helperSql(UID_CASTS[cast], scope)}`;
+}
+
+/** The caller's id as a uuid or a `bigint` when it is spelled as Postgres prints one, else NULL. */
+const UID_CASTS = {
+    uuid: `CASE WHEN ${RLS_UID_SQL} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ${RLS_UID_SQL}::uuid END`,
+    bigint: `CASE WHEN ${RLS_UID_SQL} ~ '^(0|-?[1-9][0-9]{0,18})$' THEN `
+        + `CASE WHEN ${RLS_UID_SQL}::numeric BETWEEN -9223372036854775808 AND 9223372036854775807 THEN ${RLS_UID_SQL}::bigint END END`
+} as const;
+
 const COMPARE_SQL: Record<PolicyCompareOperator, string> = {
     eq: "=",
     neq: "!=",
@@ -441,10 +482,8 @@ function operandToSql(operand: PolicyOperand, scope: CompileScope): string {
         case "authRoles":
             return helperSql(`string_to_array(${RLS_ROLES_SQL}, ',')`, scope);
         case "authClaim":
-            // Uncast — the shape a claim has when nothing says what it is being
-            // compared against (a claim on both sides, or against a literal).
-            // The `compare` arm replaces this whenever the other operand names
-            // a typed column.
+            // Uncast — the claim's own text, which is what a null test asks
+            // about. The `compare` arm casts it to the other operand's type.
             return helperSql(authClaimSql(operand.name, "text"), scope);
     }
 }
@@ -457,12 +496,13 @@ function operandToSql(operand: PolicyOperand, scope: CompileScope): string {
  *
  * Read from the column the operand names — a `belongsTo` link's foreign key
  * column has the target's key type, which is the ordinary shape of a tenant
- * field. Unknown resolves to `"text"`, which is the safe direction: a
- * redundant `text` comparison costs nothing, while a missing `uuid` cast is a
- * `CREATE POLICY` that fails and leaves a table with RLS enabled and no
- * policy — which denies every row.
+ * field — or from the literal's own type: `text >= integer` is no operator
+ * either. Unknown resolves to `"text"`.
  */
 function claimCastType(operand: PolicyOperand, scope: CompileScope): ClaimCastType {
+    if (operand.kind === "literal") {
+        return typeof operand.value === "number" ? "numeric" : typeof operand.value === "boolean" ? "boolean" : "text";
+    }
     if (operand.kind !== "field" && operand.kind !== "outerField") return "text";
     const table = operand.kind === "field" ? scope.fieldTable : scope.outerTable;
     return columnOf(operand.name, table)?.claimCast ?? "text";
@@ -491,20 +531,48 @@ function claimCastType(operand: PolicyOperand, scope: CompileScope): ClaimCastTy
 function authClaimSql(name: string, cast: ClaimCastType): string {
     const claim = `NULLIF(${RLS_JWT_SQL} ->> ${quoteLiteral(name)}, '')`;
     if (cast === "text") return claim;
+    if (typeof cast === "object") {
+        // The labels are the database's, not a list written here: a label the
+        // type does not have is no row, and a label added to it is found
+        // without the policy changing.
+        const type = `${quoteIdentifier(cast.enum.schema)}.${quoteIdentifier(cast.enum.name)}`;
+        return `(SELECT e.label FROM unnest(enum_range(NULL::${type})) AS e(label) WHERE e.label::text = ${claim})`;
+    }
     return `CASE WHEN ${claim} ~ '${CLAIM_CAST_GUARDS[cast]}' THEN (${claim})::${cast} END`;
 }
 
 /**
+ * A day of the proleptic calendar as ISO 8601 writes it, years 0001 to 9999:
+ * `2023-02-29` matches the shape of a date and raises on the cast, so the
+ * lengths of the months and the leap years are part of the guard.
+ */
+const ISO_DAY = "(?!0000)([0-9]{4}-(0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])"
+    + "|[0-9]{4}-(0[469]|11)-(0[1-9]|[12][0-9]|30)"
+    + "|[0-9]{4}-02-(0[1-9]|1[0-9]|2[0-8])"
+    + "|([0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-02-29)";
+const ISO_TIME = "([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]([.][0-9]{1,9})?)?";
+const ISO_ZONE = "(Z|[+-](0[0-9]|1[0-4])(:?[0-5][0-9])?)";
+
+/**
  * The text a claim must match before it is cast, per target type.
  *
- * The `bigint` guard caps the digit run at 18 rather than matching any run of
- * digits: `'99999999999999999999'::bigint` is a range error, which fails the
- * statement exactly as the syntax error would have.
+ * Every text a guard admits must cast: one that raises fails the statement
+ * for the caller holding it, instead of denying. So the `bigint` guard caps
+ * the digit run at 18 rather than matching any run of digits
+ * (`'99999999999999999999'::bigint` is a range error), and the floating-point
+ * ones keep inside the type's range at both ends.
  */
-const CLAIM_CAST_GUARDS: Record<Exclude<ClaimCastType, "text">, string> = {
+const CLAIM_CAST_GUARDS: Record<Exclude<ClaimCastType, "text" | object>, string> = {
     uuid: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
     bigint: "^-?[0-9]{1,18}$",
-    numeric: "^-?[0-9]+(\\.[0-9]+)?$"
+    numeric: "^-?[0-9]+(\\.[0-9]+)?$",
+    real: "^-?[0-9]{1,37}([.][0-9]{1,37})?$",
+    "double precision": "^-?[0-9]{1,200}([.][0-9]{1,200})?$",
+    boolean: "^(true|false)$",
+    date: `^${ISO_DAY}$`,
+    time: `^${ISO_TIME}$`,
+    timestamp: `^${ISO_DAY}([T ]${ISO_TIME})?$`,
+    timestamptz: `^${ISO_DAY}([T ]${ISO_TIME}${ISO_ZONE}?)?$`
 };
 
 /**
@@ -585,8 +653,10 @@ const BARE_IDENTIFIER = /^[a-z_][a-z0-9_$]*$/;
  */
 function quoteColumnIdentifier(name: string): string {
     if (BARE_IDENTIFIER.test(name) && !RESERVED_SQL_WORDS.has(name)) return name;
-    return `"${name.replace(/"/g, "\"\"")}"`;
+    return quoteIdentifier(name);
 }
+
+const quoteIdentifier = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
 
 function quoteLiteral(value: string | number | boolean | null): string {
     if (value === null) return "NULL";

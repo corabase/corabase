@@ -25,6 +25,7 @@ import { apiBaseOf, useCorabaseClient, useAuthController, UserDisplay, useTransl
 import { EmptyValue } from "../preview";
 import { useResolvedUser } from "../hooks/useResolvedUsers";
 import { PickerTrigger } from "./PickerTrigger";
+import { useActiveOption } from "./useActiveOption";
 
 interface UserSelectorItem {
     uid: string;
@@ -51,6 +52,8 @@ function useUserSelector({ pageSize = DEFAULT_PAGE_SIZE, enabled = true }: {
     const { getAuthToken } = useAuthController();
 
     const [items, setItems] = useState<UserSelectorItem[]>([]);
+    // The search they answer: those of the one before stay while the next is read.
+    const [itemsSearch, setItemsSearch] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const [hasMore, setHasMore] = useState(true);
     // Why the list could not be loaded. Swallowed, a 403 or a 500 read as
@@ -112,6 +115,7 @@ user };
             });
             setError(undefined);
             setItems(prev => append ? [...prev, ...newItems] : newItems);
+            setItemsSearch(searchStr);
             setHasMore(newItems.length >= pageSize);
             offsetRef.current = offset + newItems.length;
         } catch (e: unknown) {
@@ -156,6 +160,7 @@ user };
     }, []);
 
     return { items,
+itemsSearch,
 error,
 isLoading,
 hasMore,
@@ -195,6 +200,10 @@ export interface UserSelectorProps {
     triggerContent?: React.ReactNode;
     /** See `RelationSelector`'s `anchorRef`. */
     anchorRef?: React.RefObject<HTMLElement | null>;
+    /** Names the field; its trigger is announced as this and what it holds. */
+    "aria-label"?: string;
+    /** The id of the text that describes the field: the error under it. */
+    "aria-describedby"?: string;
 }
 
 export const UserSelector = React.forwardRef<
@@ -212,19 +221,25 @@ export const UserSelector = React.forwardRef<
             clearable = true,
             className,
             pageSize,
-            searchPlaceholder = "Search users...",
-            noResultsText = "No users found.",
-            loadingText = "Loading...",
-            errorText = "Could not load users",
+            searchPlaceholder: searchPlaceholderProp,
+            noResultsText: noResultsTextProp,
+            loadingText: loadingTextProp,
+            errorText: errorTextProp,
             open: openProp,
             onOpenChange,
             triggerContent,
-            anchorRef
+            anchorRef,
+            "aria-label": ariaLabel,
+            "aria-describedby": ariaDescribedBy
         },
         ref
     ) => {
 
         const { t } = useTranslation();
+        const searchPlaceholder = searchPlaceholderProp ?? t("search_users_ellipsis");
+        const noResultsText = noResultsTextProp ?? t("no_users_match");
+        const loadingText = loadingTextProp ?? t("loading_ellipsis");
+        const errorText = errorTextProp ?? t("could_not_load_users");
         const [isPopoverOpen, setIsPopoverOpenState] = useState(false);
         // Latched on first open, as in `RelationSelector`: a form with three
         // user fields fetched the list three times on every open, and a table
@@ -236,6 +251,7 @@ export const UserSelector = React.forwardRef<
 
         const {
             items: availableItems,
+            itemsSearch,
             error: listError,
             isLoading: isLoadingList,
             hasMore,
@@ -246,7 +262,6 @@ export const UserSelector = React.forwardRef<
         // Open, and the first page not asked for yet: that is loading too, not
         // "no users".
         const isLoading = isLoadingList || (isPopoverOpen && !listRequested);
-
         const isPopoverOpenRef = useRef(false);
         const onOpenChangeRef = useRef(onOpenChange);
         onOpenChangeRef.current = onOpenChange;
@@ -265,12 +280,18 @@ export const UserSelector = React.forwardRef<
             setIsPopoverOpen(openProp, false);
         }, [openProp, disabled, setIsPopoverOpen]);
         const [searchString, setSearchString] = useState<string>("");
+        const activeOption = useActiveOption(availableItems.map(item => item.uid), searchString, itemsSearch);
         const contextPortalContainer = usePortalContainer();
 
         const scrollContainerRef = useRef<HTMLDivElement>(null);
         const sentinelRef = useRef<HTMLDivElement>(null);
         const observerRef = useRef<IntersectionObserver | null>(null);
         const localTriggerRef = useRef<HTMLElement | null>(null);
+        // The field's box: the trigger and, beside it, the clear button.
+        const boxRef = useRef<HTMLDivElement | null>(null);
+        const fieldId = React.useId();
+        const triggerId = `${fieldId}-trigger`;
+        const shownId = `${fieldId}-shown`;
 
         const handleButtonRef = useCallback((node: HTMLElement | null) => {
             localTriggerRef.current = node;
@@ -367,6 +388,8 @@ export const UserSelector = React.forwardRef<
             e.stopPropagation();
             e.preventDefault();
             onValueChange?.(null);
+            // The button goes away with the value, and the focus with it.
+            localTriggerRef.current?.focus();
         }, [onValueChange]);
 
         const toggleOpen = useCallback(() => {
@@ -385,7 +408,7 @@ export const UserSelector = React.forwardRef<
 
             function handlePointerDown(ev: MouseEvent) {
                 const target = ev.target as Node;
-                const triggerEl = localTriggerRef.current;
+                const triggerEl = boxRef.current ?? localTriggerRef.current;
                 const contentEl = contentRef.current;
                 if (triggerEl?.contains(target)) return;
                 if (contentEl?.contains(target)) return;
@@ -395,7 +418,7 @@ export const UserSelector = React.forwardRef<
             // A layer of its own, so capture phase — and it claims the Escape
             // it acts on, so the record view underneath leaves the record open.
             function handleKey(ev: KeyboardEvent) {
-                if (ev.key !== "Escape") return;
+                if (ev.key !== "Escape" || ev.isComposing || ev.keyCode === 229) return;
                 ev.preventDefault();
                 setIsPopoverOpen(false);
             }
@@ -416,14 +439,14 @@ export const UserSelector = React.forwardRef<
         return (
             <>
                 <PopoverPrimitive.Root open={isPopoverOpen} onOpenChange={handleRootOpenChange} modal={false}>
-                    <PickerTrigger anchorRef={anchorRef}>
-                        {triggerContent !== undefined
-                            // Bare: the caller frames it. No box, no padding,
-                            // no height of its own — the node it passed,
-                            // exactly where it would be anyway. A `div`, not a
-                            // `button`: what it wraps can hold buttons of its
-                            // own (a record card's open button, at tall rows).
-                            ? <div
+                    {triggerContent !== undefined
+                        ? <PickerTrigger anchorRef={anchorRef}>
+                            {/* Bare: the caller frames it. No box, no padding,
+                                no height of its own — the node it passed,
+                                exactly where it would be anyway. A `div`, not a
+                                `button`: what it wraps can hold buttons of its
+                                own (a record card's open button, at tall rows). */}
+                            <div
                                 ref={handleButtonRef}
                                 role="button"
                                 tabIndex={disabled ? -1 : 0}
@@ -440,64 +463,86 @@ export const UserSelector = React.forwardRef<
                                 className={cls("w-full select-none text-left text-sm relative flex items-center outline-none", className)}>
                                 {triggerContent}
                             </div>
-                            : <button
-                                ref={handleButtonRef}
-                                type="button"
-                                aria-haspopup="listbox"
-                                aria-expanded={isPopoverOpen}
-                                data-user-selector-trigger
-                                disabled={disabled}
-                                onClick={toggleOpen}
-                                className={cls(
-                                    {
-                                        "min-h-[42px] py-1 px-2": size === "small",
-                                        "min-h-[56px] py-2 px-4": size === "medium",
-                                        "min-h-[48px] py-1 px-4": size === "large"
-                                    },
-                                    // `rounded-lg` like every other field box —
-                                    // `rounded-md` made this the one control in a
-                                    // row with a different corner.
-                                    "w-full select-none rounded-lg text-sm relative flex items-center",
-                                    invisible ? fieldBackgroundInvisibleMixin : fieldBackgroundMixin,
-                                    disabled ? fieldBackgroundDisabledMixin : fieldBackgroundHoverMixin,
-                                    className
-                                )}
-                            >
-                                <div className="flex justify-between items-center w-full">
-                                    {resolvedUser ? (
-                                        <div className="flex flex-row items-center gap-1 truncate flex-1 min-w-0 mr-2">
-                                            <UserDisplay user={resolvedUser}/>
-                                        </div>
-                                    ) : value ? (
-                                        // A uid we could not resolve — deleted, or
-                                        // hidden from this viewer. Show it raw: the
-                                        // placeholder here would claim the field is
-                                        // unset, which is the one thing it is not.
-                                        <span className="text-sm truncate text-text-primary dark:text-text-primary-dark">
-                                            {value}
-                                        </span>
-                                    ) : (
-                                        <span className="text-sm text-text-secondary dark:text-text-secondary-dark">
-                                            {resolvedPlaceholder}
-                                        </span>
-                                    )}
-
-                                    <div className="flex-shrink-0 flex items-center gap-1">
-                                        {clearable && !disabled && value && (
-                                            <IconButton aria-label={t("clear")}
-                                                size="small"
-                                                onClick={handleClear}>
-                                                <XIcon size={iconSize.small}/>
-                                            </IconButton>
-                                        )}
-                                        <ChevronDownIcon
-                                            size={size === "small" ? iconSize.small : iconSize.medium}
-                                            className={cls("transition", isPopoverOpen ? "rotate-180" : "")}
-                                        />
+                        </PickerTrigger>
+                        // The trigger lies under what the field shows, not
+                        // around it: the clear button inside another button is
+                        // out of reach of a screen reader.
+                        : <div
+                            ref={boxRef}
+                            onClick={(event) => {
+                                // The trigger answers its own clicks.
+                                if (event.target !== localTriggerRef.current) toggleOpen();
+                            }}
+                            className={cls(
+                                {
+                                    "min-h-[42px] py-1 px-2": size === "small",
+                                    "min-h-[56px] py-2 px-4": size === "medium",
+                                    "min-h-[48px] py-1 px-4": size === "large"
+                                },
+                                // `rounded-lg` like every other field box —
+                                // `rounded-md` made this the one control in a
+                                // row with a different corner.
+                                "w-full select-none rounded-lg text-sm relative flex items-center",
+                                "cursor-default",
+                                invisible ? fieldBackgroundInvisibleMixin : fieldBackgroundMixin,
+                                disabled ? fieldBackgroundDisabledMixin : fieldBackgroundHoverMixin,
+                                className
+                            )}
+                        >
+                            <PickerTrigger anchorRef={anchorRef}>
+                                <button
+                                    ref={handleButtonRef}
+                                    type="button"
+                                    aria-haspopup="listbox"
+                                    aria-expanded={isPopoverOpen}
+                                    // Named by what the field shows, as the
+                                    // text inside a button would name it.
+                                    id={triggerId}
+                                    aria-label={ariaLabel}
+                                    aria-labelledby={ariaLabel ? `${triggerId} ${shownId}` : shownId}
+                                    aria-describedby={ariaDescribedBy}
+                                    data-user-selector-trigger
+                                    disabled={disabled}
+                                    onClick={toggleOpen}
+                                    // Over the border too: the focus ring and
+                                    // the list's width are the box's.
+                                    className={cls("absolute rounded-[inherit]", invisible ? "inset-0" : "-inset-px")}
+                                />
+                            </PickerTrigger>
+                            <div className="relative flex justify-between items-center w-full">
+                                {resolvedUser ? (
+                                    <div id={shownId} className="flex flex-row items-center gap-1 truncate flex-1 min-w-0 mr-2">
+                                        <UserDisplay user={resolvedUser}/>
                                     </div>
+                                ) : value ? (
+                                    // A uid we could not resolve — deleted, or
+                                    // hidden from this viewer. Show it raw: the
+                                    // placeholder here would claim the field is
+                                    // unset, which is the one thing it is not.
+                                    <span id={shownId} className="text-sm truncate text-text-primary dark:text-text-primary-dark">
+                                        {value}
+                                    </span>
+                                ) : (
+                                    <span id={shownId} className="text-sm text-text-secondary dark:text-text-secondary-dark">
+                                        {resolvedPlaceholder}
+                                    </span>
+                                )}
+
+                                <div className="flex-shrink-0 flex items-center gap-1">
+                                    {clearable && !disabled && value && (
+                                        <IconButton aria-label={t("clear")}
+                                            size="small"
+                                            onClick={handleClear}>
+                                            <XIcon size={iconSize.small}/>
+                                        </IconButton>
+                                    )}
+                                    <ChevronDownIcon
+                                        size={size === "small" ? iconSize.small : iconSize.medium}
+                                        className={cls("transition", isPopoverOpen ? "rotate-180" : "")}
+                                    />
                                 </div>
-                            </button>}
-                    </PickerTrigger>
+                            </div>
+                        </div>}
                     <PopoverPrimitive.Portal container={portalContainer}>
                         <PopoverPrimitive.Content
                             ref={contentRef}
@@ -511,16 +556,21 @@ export const UserSelector = React.forwardRef<
                             onOpenAutoFocus={(_e) => { /* leave default */ }}
                             onCloseAutoFocus={(e) => {
                                 e.preventDefault();
+                                // Closed from the list, the focus went with it.
+                                // Closed by a press elsewhere, it is where the
+                                // press put it.
+                                if (document.activeElement === document.body) localTriggerRef.current?.focus();
                             }}
                             style={{ width: "var(--radix-popover-trigger-width)" }}
                         >
-                            <CommandPrimitive shouldFilter={false}>
+                            <CommandPrimitive shouldFilter={false} label={searchPlaceholder} {...activeOption}>
                                 <div className="flex flex-row items-center">
                                     <div className="relative flex-1">
                                         <SearchIcon
                                             className="absolute left-3 top-1/2 transform -translate-y-1/2 text-text-secondary dark:text-text-secondary-dark"
                                             size={iconSize.smallest}/>
                                         <CommandPrimitive.Input
+                                            dir="auto"
                                             ref={searchInputRef}
                                             className={cls(
                                                 focusedDisabled,
@@ -594,7 +644,7 @@ export const UserSelector = React.forwardRef<
                                             <div className="flex items-center justify-center py-4">
                                                 <CircularProgress size="smallest"/>
                                                 <span
-                                                    className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">Loading...</span>
+                                                    className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">{loadingText}</span>
                                             </div>
                                         )}
                                     </CommandPrimitive.Group>

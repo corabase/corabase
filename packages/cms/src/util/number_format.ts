@@ -11,9 +11,11 @@ import type { NumberFormatOptions } from "@corabase/cms-types";
  * `Intl.NumberFormat` throws on a bad currency code or an out-of-range fraction
  * count, and a record must not blank because one property is misconfigured, so a
  * failure falls back to the raw value.
+ *
+ * @param value a number, or the digits of an integer a number cannot hold.
  */
 export function formatNumber(
-    value: number,
+    value: number | string,
     options: NumberFormatOptions | undefined,
     fallbackLocale?: string
 ): string {
@@ -39,7 +41,7 @@ export function formatNumber(
             minimumFractionDigits: options.minimumFractionDigits,
             maximumFractionDigits: options.maximumFractionDigits,
             notation: options.notation
-        }).format(value);
+        }).format(typeof value === "string" ? BigInt(value) : value);
     } catch {
         return String(value);
     }

@@ -2,7 +2,11 @@ import { CorabaseApiError, type CompiledTable, type RelationDescriptor, type Tab
 import { UNSERVED_TABLE, viaJoinTableNames, type RelatedTables } from "@corabase/common";
 import { PgEnum, PgTable } from "drizzle-orm/pg-core";
 import { Relations } from "drizzle-orm";
+import { tableSearchColumnNames } from "../schema/search-column";
 import { buildRuntimeTable, withCatalogueTable, type RuntimeTable } from "./runtime-table";
+
+const withheldError = (slug: string, message: string) =>
+    new CorabaseApiError(message, { status: 503, code: "TABLE_WITHHELD", details: { table: slug } });
 
 /**
  * The tables one Postgres driver serves.
@@ -20,7 +24,9 @@ export class PostgresTableRegistry implements TableRegistryInterface {
 
     private readonly runtimeTables = new Map<string, RuntimeTable>();
     /** Tables declared but not served, by slug: their SQL name and what a caller is told. */
-    private readonly withheldTables = new Map<string, { table: string; message: string }>();
+    private readonly withheldTables = new Map<string, { table: string; message: string; runtime: RuntimeTable; open?: string }>();
+    /** Tables whose `search` block this boot left out, by slug, with what a search is told. Kept by {@link replaceWith}. */
+    private readonly searchWithheld = new Map<string, string>();
     /** {@link tables}, built once per change: callers cache on its identity. */
     private tableList?: RuntimeTable[];
     private readonly pgTables = new Map<string, PgTable>();
@@ -60,13 +66,62 @@ export class PostgresTableRegistry implements TableRegistryInterface {
      *
      * What the boot and a live refresh do with a table the database does not
      * protect (see `security/served-table-protection`).
+     *
+     * @param open the `schema.table` whose row-level security is off, when that
+     *   is why: this table, or a junction of it.
      */
-    withhold(slug: string, message: string): void {
+    withhold(slug: string, message: string, open?: string): void {
         const table = this.runtimeTables.get(slug);
         if (!table) return;
         this.runtimeTables.delete(slug);
-        this.withheldTables.set(slug, { table: table.descriptor.table, message });
+        this.withheldTables.set(slug, { table: table.descriptor.table, message, runtime: table, open });
         this.tableList = undefined;
+    }
+
+    /**
+     * Withhold what `other` withholds.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
+    withholdAsIn(other: PostgresTableRegistry): void {
+        for (const [slug, { message, open }] of other.withheldTables) this.withhold(slug, message, open);
+    }
+
+    /**
+     * Refuse SQL that names a table withheld because its row-level security is
+     * off: nothing in the database would keep a row from the caller.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
+    refuseOpenTables(names: (table: string) => boolean): void {
+        for (const [slug, { message, open }] of this.withheldTables) {
+            if (open !== undefined && names(open)) throw withheldError(slug, message);
+        }
+    }
+
+    /**
+     * Refuse a search of the table with this slug until its search column is
+     * there, which `cora db push` adds: see `schema/search-too-large`.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
+    withholdSearch(slug: string, message: string): void {
+        this.searchWithheld.set(slug, message);
+    }
+
+    /**
+     * Refuse a search the table's missing search column would answer with less
+     * than the `search` block declares: 503, with what to run. A catalogue read
+     * again since, with the column in it, is searched as declared.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
+    refuseWithheldSearch(table: RuntimeTable): void {
+        const message = this.searchWithheld.get(table.slug);
+        if (message === undefined) return;
+        const [column] = tableSearchColumnNames(table.descriptor);
+        if (column === undefined || (table.pg && column in table.pg)) return;
+        throw new CorabaseApiError(message, { status: 503, code: "SERVICE_UNAVAILABLE", details: { table: table.slug } });
     }
 
     /** The slugs of the tables {@link withhold} took out, each with what a caller is told. */
@@ -74,12 +129,21 @@ export class PostgresTableRegistry implements TableRegistryInterface {
         return new Map([...this.withheldTables].map(([slug, { message }]) => [slug, message]));
     }
 
+    /**
+     * Every table declared to this driver: the served ones, and those {@link withhold} took out.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
+    declaredTables(): RuntimeTable[] {
+        return [...this.tables(), ...[...this.withheldTables.values()].map(({ runtime }) => runtime)];
+    }
+
     /** Throw the refusal for a withheld table `name` (slug, kebab slug or SQL name) names, if it names one. */
     private refuseWithheld(name: string): void {
         const slug = name.replace(/-/g, "_");
         for (const [key, entry] of this.withheldTables) {
             if (key === name || key === slug || entry.table === name) {
-                throw new CorabaseApiError(entry.message, { status: 503, code: "TABLE_WITHHELD", details: { table: key } });
+                throw withheldError(key, entry.message);
             }
         }
     }
@@ -156,12 +220,13 @@ export class PostgresTableRegistry implements TableRegistryInterface {
     /**
      * The runtime table a root path names: its slug, the slug spelled with
      * hyphens (`blog-posts` for `blog_posts` — URLs are kebab-case), then the
-     * table's SQL name. `undefined` when none matches.
+     * table's SQL name. `undefined` when none matches. A withheld table is
+     * refused by its slug before another is found by its SQL name.
      */
     tableNamed(name: string): RuntimeTable | undefined {
-        const table = this.getTable(name)
-            ?? (name.includes("-") ? this.getTable(name.replace(/-/g, "_")) : undefined)
-            ?? this.getTableBySqlName(name);
+        const slug = name.replace(/-/g, "_");
+        const withheld = this.withheldTables.has(name) || this.withheldTables.has(slug);
+        const table = this.getTable(name) ?? this.getTable(slug) ?? (withheld ? undefined : this.getTableBySqlName(name));
         if (!table) this.refuseWithheld(name);
         return table;
     }

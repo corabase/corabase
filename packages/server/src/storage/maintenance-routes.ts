@@ -21,6 +21,7 @@ import type { StorageController } from "./types";
 import type { StorageRegistry } from "./storage-registry";
 import type { RegisteredTable } from "../schema/table-registry";
 import { canonicalStorageId } from "./keys";
+import { storeCallsEndWithRequest } from "./store-calls";
 import { findOrphans, InvalidMaintenanceRequestError, moveObjects, storesInSamePlace, verifyMove } from "./maintenance";
 import {
     createOrphanScanService,
@@ -40,6 +41,8 @@ export interface StorageMaintenanceRoutesConfig {
      * every read hook.
      */
     driverFor: (table: TableDescriptor) => DataDriver | undefined;
+    /** The unscoped driver of every database of the server, by its key. See `ReferenceSources.databases`. */
+    databases?: () => Iterable<[string, DataDriver]>;
     /** The global table hooks, read per request: a global read hook makes every table hooked. */
     globalHooks?: () => TableHooks | undefined;
     /** Row history, when kept: a file only an entry names is restored by a revert. */
@@ -81,6 +84,7 @@ export function createStorageMaintenanceRoutes(config: StorageMaintenanceRoutesC
             controller,
             tables: config.tables(),
             driverFor: config.driverFor,
+            databases: config.databases,
             globalHooks: config.globalHooks?.(),
             history: config.history,
             olderThanMs: parseOlderThanHours(olderThan) * 3_600_000
@@ -105,7 +109,7 @@ export function createStorageMaintenanceRoutes(config: StorageMaintenanceRoutesC
     });
 
     /** @deprecated Start a scan with `POST /orphans/scans` instead. Kept for one release. */
-    router.get("/orphans", async (c) => {
+    router.get("/orphans", storeCallsEndWithRequest, async (c) => {
         deprecatedScan(c, "GET");
         const storageId = c.req.query("storageId");
         const found = await report(storageId, c.req.query("olderThanHours"));
@@ -183,7 +187,7 @@ export function createStorageMaintenanceRoutes(config: StorageMaintenanceRoutesC
         };
     };
 
-    router.post("/move", async (c) => {
+    router.post("/move", storeCallsEndWithRequest, async (c) => {
         const { fromId, toId, from, to, prefix, cursor, limit, deleteSource } = await moveRequest(c);
         // Two names for one store: every object is "already there" in the
         // target, being the same object, and deleting the source's copy
@@ -215,7 +219,7 @@ export function createStorageMaintenanceRoutes(config: StorageMaintenanceRoutesC
     // The source listed again after a move, by a walk of its own: every file
     // the move did not move. Reads only; `cora storage move` asks it once
     // the move's own pages are done.
-    router.post("/move/verify", async (c) => {
+    router.post("/move/verify", storeCallsEndWithRequest, async (c) => {
         const { fromId, toId, from, to, prefix, cursor, limit, deleteSource } = await moveRequest(c);
         try {
             const result = await verifyMove({ from, to, prefix, cursor, limit, deleteSource });

@@ -113,3 +113,23 @@ describe("a collection toolbar's labels", () => {
         expect(screen.getByText("labelled")).toBeTruthy();
     });
 });
+
+// The scroller hides its scrollbar: on a phone nothing said that Import and
+// Export were past the edge.
+describe("a collection toolbar wider than its room", () => {
+    it("fades the edge there is more behind", () => {
+        const { container } = render(<CollectionTableToolbar loading={false} actionsStart={<Probe/>}/>);
+        const scroller = container.querySelector<HTMLElement>(".overflow-x-auto")!;
+        const measure = (width: number, content: number, scrolled: number) => {
+            Object.defineProperty(scroller, "clientWidth", { value: width, configurable: true });
+            Object.defineProperty(scroller, "scrollWidth", { value: content, configurable: true });
+            scroller.scrollLeft = scrolled;
+            scroller.dispatchEvent(new Event("scroll"));
+            return scroller.style.maskImage ?? "";
+        };
+        expect(measure(300, 300, 0)).toBe("");
+        expect(measure(300, 500, 0)).toMatch(/^linear-gradient\(to right, black.*transparent\)$/);
+        expect(measure(300, 500, 100)).toMatch(/^linear-gradient\(to right, transparent.*transparent\)$/);
+        expect(measure(300, 500, 200)).toMatch(/^linear-gradient\(to right, transparent.*black\)$/);
+    });
+});

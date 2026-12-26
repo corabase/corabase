@@ -1,6 +1,7 @@
 import type { Check, DbRelation, DbSnapshot, Finding } from "../types";
 
-import { callerIdCall, finding, ownerColumnOf, policiesFor, qi, qrel, scannedTables } from "./util";
+import { commentedOut, ownerScope } from "./owner-scope";
+import { finding, policiesFor, qi, qrel, roleNamed, scannedTables } from "./util";
 
 const ID = "rls-enabled-no-policies";
 
@@ -18,7 +19,6 @@ export const rlsEnabledNoPolicies: Check = {
     description: "A table with row-level security enabled but not a single policy defined.",
 
     run(snapshot: DbSnapshot): Finding[] {
-        const uidCall = callerIdCall(snapshot);
         const findings: Finding[] = [];
 
         for (const rel of scannedTables(snapshot)) {
@@ -45,7 +45,7 @@ export const rlsEnabledNoPolicies: Check = {
                         `Reads of this table return zero rows and writes are rejected for every ` +
                         `non-owner role. No data is exposed; data is silently missing instead, and ` +
                         `an empty result is indistinguishable from a correctly filtered one.`,
-                    fix: definePolicyFix(rel, uidCall) +
+                    fix: definePolicyFix(snapshot, rel) +
                         `-- or, if this table is genuinely meant to be unreadable, drop the grants\n` +
                         `-- instead of relying on an empty policy set:\n` +
                         `-- REVOKE ALL ON ${qrel(rel.schema, rel.name)} FROM PUBLIC;`
@@ -63,12 +63,14 @@ export const rlsEnabledNoPolicies: Check = {
  * column that looks like the owner is used; otherwise the template stays a
  * comment, with the column to fill in.
  */
-function definePolicyFix(rel: DbRelation, uidCall: string): string {
-    const owner = ownerColumnOf(rel);
-    const create = (column: string) =>
+function definePolicyFix(snapshot: DbSnapshot, rel: DbRelation): string {
+    const scope = ownerScope(snapshot, rel);
+    const create =
         `CREATE POLICY ${qi(`${rel.name}_select`)} ON ${qrel(rel.schema, rel.name)}\n` +
-        `    FOR SELECT TO authenticated USING (${column} = ${uidCall});\n`;
-    if (owner) return `-- Either define the policy you intended:\n` + create(qi(owner));
+        // A role that is not there fails the statement; TO nobody means everyone,
+        // which the owner test narrows.
+        `    FOR SELECT${roleNamed(snapshot, "authenticated") ? " TO authenticated" : ""} USING (${scope.sql});`;
+    if (scope.placeholders.length === 0) return `-- Either define the policy you intended:\n${create}\n`;
     return `-- Either define the policy you intended, naming the column that holds the row's owner:\n` +
-        create("<owner_column>").split("\n").map((line) => (line ? `-- ${line}` : line)).join("\n");
+        `${commentedOut(create)}\n`;
 }

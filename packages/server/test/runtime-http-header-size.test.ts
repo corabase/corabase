@@ -3,7 +3,7 @@ import { readFileSync } from "fs";
 import path from "path";
 import type { AddressInfo } from "net";
 
-import { createRuntimeHttpServer, RUNTIME_MAX_HEADER_SIZE } from "../src/boot/http-server";
+import { createRuntimeHttpServer, IDLE_CONNECTION_MS, RUNTIME_MAX_HEADER_SIZE } from "../src/boot/http-server";
 
 /**
  * How long a URL the runtime's HTTP server takes.
@@ -97,6 +97,9 @@ describe("the runtime's HTTP server", () => {
         const source = readFileSync(path.join(__dirname, file), "utf8");
         const calls = source.match(/\bcreateServer\([^)]*\)/g) ?? [];
         expect(calls).toHaveLength(1);
-        expect(calls[0]).toContain("{ maxHeaderSize: 64 * 1024 }");
+        expect(calls[0]).toContain("maxHeaderSize: 64 * 1024");
+        // And idle connections are kept as long as the runtime keeps them.
+        expect(IDLE_CONNECTION_MS).toBe(130_000);
+        expect(calls[0]).toContain("keepAliveTimeout: 130_000");
     });
 });

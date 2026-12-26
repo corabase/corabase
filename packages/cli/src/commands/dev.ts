@@ -21,8 +21,9 @@ import {
     type CorabaseProjectManifest,
     type CorabaseStaticAppConfig
 } from "@corabase/types";
-import { execa, execaCommandSync, type ResultPromise } from "execa";
+import { execa, type ResultPromise } from "execa";
 import { BACKEND_GUARD_FIX, backendGuardMissingMessage, backendGuardStates } from "../utils/backend-guard";
+import { followChildTree, killChildTree } from "../utils/child-tree";
 
 import {
     DEV_DATABASE_KIND_ENV,
@@ -79,7 +80,8 @@ import { schemaDirArgs, resolveSchemaDir } from "../utils/schema-dir";
 import { BootRetry } from "../utils/boot-retry";
 import { ensureDevDatabase, probeTcp } from "../utils/dev-preflight";
 import { DEV_BACKEND_URL_ENV, getProjectPort } from "../utils/dev-server";
-import { forgetDevRun, preparedDatabaseUrl, recordDevBackendUrl, recordDevRun } from "../utils/dev-run";
+import { databaseUrlRefusal } from "../utils/database-url";
+import { forgetDevRun, preparedDatabaseUrl, recordDevBackendUrl, recordDevRun, secondDevRefusal } from "../utils/dev-run";
 import { freshestProjectPath, PROJECT_FILES, projectWritePath, removeProjectFile } from "../utils/project-files";
 import { DATABASE_SOURCE_ENV, runDriverDbCommand, runDriverSchemaCommand } from "./db";
 import dotenv from "dotenv";
@@ -341,6 +343,12 @@ function devSchemaDir(projectRoot: string): string {
 }
 
 /**
+ * What dev watches does not keep it running: once its servers have ended there
+ * is nothing left to restart, and `cora dev` ends with them.
+ */
+const WHILE_SERVING = { persistent: false } as const;
+
+/**
  * Call `onAppear` once, when `target` exists, and return what stops waiting.
  *
  * Watches the nearest directory above `target` that exists (no higher than
@@ -373,7 +381,7 @@ export function whenDirectoryAppears(target: string, root: string, onAppear: () 
         watcher?.close();
         watching = dir;
         try {
-            watcher = fs.watch(dir, () => arm());
+            watcher = fs.watch(dir, WHILE_SERVING, () => arm());
         } catch {
             // Unwatchable: the tables are picked up at the next start, as before.
             watcher = null;
@@ -572,7 +580,12 @@ export function resolveStartPort(
     explicitPort?: number
 ): { port: number; source: StartPortSource } {
     // 1. Explicit flag
-    if (explicitPort) return { port: explicitPort, source: "--port" };
+    if (explicitPort !== undefined) {
+        if (!Number.isInteger(explicitPort) || explicitPort < 1 || explicitPort > 65535) {
+            throw new UsageError("--port takes a port between 1 and 65535.");
+        }
+        return { port: explicitPort, source: "--port" };
+    }
 
     // 2. PORT env var. `process.env` only: the CLI does not load `.env` before
     // resolving the port, so a `PORT=` line in that file never reaches here —
@@ -1066,6 +1079,13 @@ function failedRunOutput(error: unknown): string {
         || (error instanceof Error ? error.message : String(error));
 }
 
+/** A schema module that does not import, as `loadBackendSchema` says it: where, and why. */
+function importFailure(plain: string): string[] | undefined {
+    const match = /(Could not import .+)\n+([\s\S]+?)\n+[ \t]*Every module in backend\/schema must import/.exec(plain);
+    if (!match) return undefined;
+    return [match[1], ...match[2].split("\n")].map(line => line.trim()).filter(Boolean);
+}
+
 /**
  * What dev prints when the schema or the SDK types could not be regenerated.
  *
@@ -1084,7 +1104,7 @@ export function regenerationFailureLines({ what, command, output, reported }: {
     const plain = stripVTControlCharacters(output);
     const heading = `  ${chalk.yellow("⚠")} ${chalk.gray(`Could not regenerate ${what}`)}`;
     const problems = /The schema cannot be used \(\d+ problems?\):\n((?:[ \t]*- .*(?:\n|$))+)/.exec(plain)?.[1]
-        .split("\n").map(line => line.trim()).filter(Boolean);
+        .split("\n").map(line => line.trim()).filter(Boolean) ?? importFailure(plain);
     if (problems) {
         const key = problems.join("\n");
         if (reported.has(key)) return [`${heading}${chalk.gray(", for the same reason.")}`];
@@ -1207,8 +1227,9 @@ export function schemaChangeSummary(schema: SchemaGeneration, sdk: SchemaGenerat
         chalk.green("    creates what is missing — a new table, a new column."),
         // `db push` is the remedy for what boot leaves alone, on the
         // managed database as on your own PostgreSQL.
-        chalk.gray("    For what boot leaves alone — a renamed column, a narrowed type,"),
-        chalk.gray(`    a removed field — run ${chalk.cyan("cora db push")}.`),
+        chalk.gray("    For what boot leaves alone — a removed column, a narrowed type —"),
+        chalk.gray(`    run ${chalk.cyan("cora db push")}. It plans a renamed column as dropped and added,`),
+        chalk.gray("    without its data: rename that one in the database first."),
         ""
     ];
 }
@@ -1419,30 +1440,6 @@ async function runDatabasePreflight(options: {
 }
 
 /**
- * Kill a child `cora dev` started, with everything it started in turn.
- *
- * Both servers run detached, in a process group of their own, behind a shell
- * and a package manager — so the group is what has to go, not the pid.
- */
-function killChildTree(child: ResultPromise): void {
-    if (child.killed) return;
-    try {
-        if (!child.pid) throw new Error("no pid");
-        if (process.platform === "win32") {
-            execaCommandSync(`taskkill /pid ${child.pid} /T /F`);
-        } else {
-            process.kill(-child.pid, "SIGKILL");
-        }
-    } catch {
-        try {
-            child.kill("SIGKILL");
-        } catch {
-            // Already gone.
-        }
-    }
-}
-
-/**
  * The port the last `cora dev` backend landed on, from `.corabase-dev-port`.
  *
  * Read the way the server reads it (`listenWithPortRetry`): the first number,
@@ -1580,6 +1577,12 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         console.log("");
         console.log(chalk.bold("  🚀 Corabase Zero-Code BaaS Dev Server"));
         console.log("");
+        if (!zeroCodeFlag) {
+            console.log(chalk.yellow(`  No Corabase project in ${process.cwd()}.`));
+            console.log(chalk.gray("  This serves the tables of a database, with no code of yours. For a project of your own,"));
+            console.log(chalk.gray(`  run ${chalk.cyan("cora dev")} inside its folder, or create one with ${chalk.cyan("cora init")}.`));
+            console.log("");
+        }
 
         const prepared = noDb
             ? null
@@ -1629,11 +1632,11 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         ? Number(pinnedFrontendPort)
         : getProjectFrontendPort(projectRoot);
 
-    // Before the banner, and before anything is started: a pinned port that is
-    // already answering is a refusal, not a warning, and the developer should
+    // Before the banner, and before anything is started: a `cora dev` that runs
+    // here already, or a pinned port that is answering, is a refusal, not a warning, and the developer should
     // get it in the first second rather than after a database and a schema push.
     if (!frontendOnly) {
-        const refusal = await pinnedPortRefusal(startPort, portIsPinned);
+        const refusal = secondDevRefusal(projectRoot) ?? await pinnedPortRefusal(startPort, portIsPinned);
         if (refusal) {
             console.error(chalk.red(`  ✗ ${refusal}`));
             process.exit(ExitCode.Failure);
@@ -1651,6 +1654,13 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             console.error(chalk.red(`  ✗ ${refusal}`));
             process.exit(ExitCode.Failure);
         }
+    }
+
+    // Before the generators, whose output would bury it.
+    if (!frontendOnly && !noDb) {
+        const named = resolveProjectDatabase(projectRoot, { flagUrl, flagDocker: Boolean(args["--docker"]), followLastDev: false });
+        const refusal = named.kind === "external" ? databaseUrlRefusal(named.url, named.source) : null;
+        if (refusal) throw new Refusal(refusal);
     }
 
     const startsBackend = !frontendOnly && Boolean(backendDir);
@@ -1897,6 +1907,13 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
     };
     process.on("SIGINT", cleanup);
     process.on("SIGTERM", cleanup);
+    // The terminal was closed. The servers have process groups of their own,
+    // so the hangup reaches this process only: without this they stayed up,
+    // holding the ports the next `cora dev` asks for.
+    process.on("SIGHUP", cleanup);
+    // Any other way out: an uncaught error, or output nothing reads any more
+    // (`cora dev | head`).
+    process.on("exit", () => children.forEach(killChildTree));
 
     /** The running admin panel, and the backend port it was told (`VITE_API_URL`). */
     let frontendChild: ResultPromise | null = null;
@@ -1982,6 +1999,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         });
 
         children.push(child);
+        followChildTree(child);
     }
 
     /**
@@ -2213,7 +2231,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         // would have followed.
         if (envFileForDev && usableTrigger) {
             let envDebounce: NodeJS.Timeout | null = null;
-            fs.watch(path.dirname(envFileForDev), (_event, filename) => {
+            fs.watch(path.dirname(envFileForDev), WHILE_SERVING, (_event, filename) => {
                 if (filename !== path.basename(envFileForDev)) return;
                 if (envDebounce) clearTimeout(envDebounce);
                 envDebounce = setTimeout(() => {
@@ -2291,7 +2309,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
                 }, 500);
             };
             const watchSchema = (): void => {
-                fs.watch(schemaDir, { recursive: true }, (_eventType, filename) => {
+                fs.watch(schemaDir, { ...WHILE_SERVING, recursive: true }, (_eventType, filename) => {
                     if (!filename || filename.startsWith(".") || filename.endsWith(".tmp")) return;
                     schemaChanged(filename, isSchemaSourceFile(filename));
                 });
@@ -2371,12 +2389,12 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             console.log("");
             if (backendOnly) process.exitCode = ExitCode.Failure;
         };
-        const reportBackendDown = (headline: string) => {
+        const reportBackendDown = (headline: string, next = "Fix the error above; the watcher restarts it on the next change.") => {
             if (shuttingDown || backendDownReported) return;
             backendDownReported = true;
             console.log("");
             console.error(chalk.red(`  ✗ ${headline}`));
-            console.error(chalk.gray("    Fix the error above; the watcher restarts it on the next change."));
+            console.error(chalk.gray(`    ${next}`));
             console.log("");
             // With a frontend still running there is a server to keep serving,
             // so the run continues and only the message is owed. `--backend-only`
@@ -2498,7 +2516,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             backendDownReported = false;
             reportBackendDown(signal
                 ? `Backend was killed by ${signal}.`
-                : `Backend exited with code ${code ?? 1}.`);
+                : `Backend exited with code ${code ?? 1}.`, "Its watcher ended too: fix the error above, then run `cora dev` again.");
             if (backendOnly) process.exitCode = code ?? ExitCode.Failure;
         });
 
@@ -2597,6 +2615,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         });
 
         children.push(backendChild);
+        followChildTree(backendChild);
     } else if (!frontendOnly && !backendDir) {
         console.warn(chalk.yellow("  ⚠ No backend/ directory found, skipping backend."));
     }

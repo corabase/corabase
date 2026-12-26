@@ -69,6 +69,11 @@ describe("DeleteEntityDialog — dismissing a bulk delete", () => {
         pending.length = 0;
     });
 
+    it("opens on Cancel, so Enter pressed by habit deletes nothing", () => {
+        renderDialog(jest.fn());
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+    });
+
     it("Escape stops the queue: no row is deleted after the dialog is dismissed", async () => {
         const onClose = jest.fn();
         renderDialog(onClose);

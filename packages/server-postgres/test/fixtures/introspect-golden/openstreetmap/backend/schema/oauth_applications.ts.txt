@@ -3,12 +3,6 @@ import { users } from "./users";
 import { oauthAccessGrants } from "./oauth_access_grants";
 import { oauthAccessTokens } from "./oauth_access_tokens";
 
-// ⚠ Not reproduced exactly by `cora db push` — read before pushing:
-//   - "owner_type" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "name" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "uid" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "secret" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "scopes" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
 export const oauthApplications = defineTable("oauth_applications", {
     columns: {
         id: col.bigserial({ mode: "number" }).primaryKey(),

@@ -1,5 +1,5 @@
 ---
-sourceHash: 0ebbc96b763a48a4
+sourceHash: d4f26bc0ecb29385
 title: Funciones SQL como RPC
 sidebar_label: Funciones SQL (RPC)
 description: "Exponga una función de Postgres en POST /api/rpc/<name> con defineRpc: declarada por función, argumentos validados, ejecutada como el invocador bajo seguridad a nivel de fila, con límite de peticiones para las públicas."
@@ -116,8 +116,7 @@ enviado como `null` se pasa como `NULL`.
 
 Los valores llegan a la función como un único parámetro vinculado, un objeto JSON
 que Postgres convierte a los tipos de parámetro de la función (`json_to_record`),
-por lo que un arreglo se convierte en un `integer[]`, un objeto en un `jsonb`, una
-cadena ISO en un `timestamptz`. Nunca se escriben dentro del texto de la sentencia.
+por lo que un arreglo se convierte en un `integer[]`, un objeto en un `jsonb`, una cadena ISO en un `timestamptz`, un texto base64 en un `bytea`. Nunca se escriben dentro del texto de la sentencia.
 Un valor que Postgres no pueda interpretar como el tipo del parámetro genera un
 `400 RPC_INVALID_ARGUMENT`.
 
@@ -133,8 +132,12 @@ La respuesta sigue el tipo de retorno de la función, al igual que PostgREST:
 | un valor individual (`bigint`, `text`, `jsonb`, …) | el valor |
 | `void` | `null` |
 
-Los valores se representan tal como los representa `/api/data`: un `timestamptz`
-en RFC 3339, un `bigint` como número cuando cabe.
+Los valores se representan tal como los representa `/api/data`: un `timestamptz` en RFC 3339, un `bigint` como número cuando cabe, un `numeric` como número, un array como array, un `bytea` como texto base64. `NaN` y un `numeric` demasiado grande para un double son `null`. Devuelve `text` cuando cada dígito importe. [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) conserva un `numeric` como texto.
+
+Una fila de una tabla que declaras tiene las columnas que esa tabla sirve a quien llama, con sus nombres SQL: ninguna
+columna `.private()`, ninguna cerrada a su rol y ninguna que la tabla no declare. Una función que deba dar más devuelve
+`TABLE (…)` o un tipo propio. La que devuelve una tabla que el servidor retiene responde `503 TABLE_WITHHELD`, antes de
+ejecutarse.
 
 ## Como quién se ejecuta
 
@@ -173,7 +176,7 @@ solo se limita cuando declara `rateLimit`.
 
 `RAISE EXCEPTION 'This proposal has expired'` responde con `400 RPC_EXCEPTION`
 con ese mensaje, y `details.sqlState`, `detail` e `hint`.
-`RAISE SQLSTATE 'PT404'` responde con el código de estado posterior a `PT`, como en PostgREST.
+`RAISE SQLSTATE 'PT404'` responde con el código de estado posterior a `PT`, como en PostgREST. Solo `PT400` a `PT599` lo hacen; `PT100` a `PT399` responden 400, ya que la llamada se deshizo.
 Cada código de RPC se encuentra listado en [Errores](/docs/backend/errors/#sql-functions-as-rpc).
 
 ## En el entorno de ejecución administrado y Corabase Cloud

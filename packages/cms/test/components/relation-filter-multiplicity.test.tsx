@@ -59,6 +59,7 @@ jest.mock("../../src/components/RelationSelector", () => ({
 }));
 
 import { RelationFilterField } from "../../src/components/SelectableTable/filters/RelationFilterField";
+import { InEnglish } from "../helpers/english";
 
 const target = (slug: string): CollectionConfig => ({ slug, name: slug, properties: {} });
 
@@ -82,8 +83,7 @@ function renderField(relation: Relation, value?: React.ComponentProps<typeof Rel
             hidden={false}
             setHidden={() => undefined}
             operators={OPERATORS}
-        />
-    );
+        />, { wrapper: InEnglish });
     return setValue;
 }
 

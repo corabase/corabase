@@ -27,18 +27,18 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
     const {
         path,
         parentCollectionSlugs,
-        parentEntityIds,
+        parentRowIds,
         collection,
         resolvedCollection,
         tableController,
         activeCustomView,
         viewMode,
-        onEntityClick,
+        onRowClick,
         onNewClick,
         canCreateEntities,
         usedSelectionController,
         selectionEnabled,
-        highlightedEntities,
+        highlightedRows,
         deletedEntities,
         emptyComponent,
         customViewSize,
@@ -46,7 +46,7 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
         cardSize,
         listSize,
         tableSize,
-        selectedEntityId,
+        selectedRowId,
         getActionsForEntity,
         openRowMode,
         pluginAddColumnComponents,
@@ -93,13 +93,13 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
                 tableController={tableController}
                 path={path}
                 parentCollectionSlugs={parentCollectionSlugs}
-                parentEntityIds={parentEntityIds}
-                onEntityClick={onEntityClick}
+                parentRowIds={parentRowIds}
+                onRowClick={onRowClick}
                 onNewClick={canCreateEntities ? onNewClick : undefined}
                 canCreate={canCreateEntities}
                 selectionController={usedSelectionController}
                 selectionEnabled={selectionEnabled}
-                highlightedEntities={highlightedEntities}
+                highlightedRows={highlightedRows}
                 deletedEntities={deletedEntities}
                 emptyComponent={emptyComponent}
                 size={activeCustomView!.sizeable ? customViewSize : undefined}
@@ -114,12 +114,12 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
             renderActions={renderCollectionEntityActions}
             tableController={tableController}
             fullPath={path}
-            parentCollectionSlugs={parentCollectionSlugs} parentEntityIds={parentEntityIds}
+            parentCollectionSlugs={parentCollectionSlugs} parentRowIds={parentRowIds}
             columnProperty={selectedKanbanProperty}
-            onEntityClick={onEntityClick}
+            onRowClick={onRowClick}
             selectionController={usedSelectionController}
             selectionEnabled={selectionEnabled}
-            highlightedEntities={highlightedEntities}
+            highlightedRows={highlightedRows}
             deletedEntities={deletedEntities}
             emptyComponent={emptyComponent}
         />
@@ -129,10 +129,10 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
             collection={viewCollection}
             renderActions={renderCollectionEntityActions}
             tableController={tableController}
-            onEntityClick={onEntityClick}
+            onRowClick={onRowClick}
             selectionController={usedSelectionController}
             selectionEnabled={selectionEnabled}
-            highlightedEntities={highlightedEntities}
+            highlightedRows={highlightedRows}
             onScroll={tableController.onScroll}
             initialScroll={tableController.initialScroll}
             size={cardSize}
@@ -143,13 +143,13 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
             key={`list-view-${path}`}
             collection={viewCollection}
             tableController={tableController}
-            onEntityClick={onEntityClick}
+            onRowClick={onRowClick}
             selectionController={usedSelectionController}
             selectionEnabled={selectionEnabled}
-            highlightedEntities={highlightedEntities}
+            highlightedRows={highlightedRows}
             size={listSize}
             emptyComponent={emptyComponent}
-            selectedEntityId={selectedEntityId}
+            selectedRowId={selectedRowId}
             getActionsForEntity={getActionsForEntity}
             path={path}
             openRowMode={openRowMode}
@@ -166,13 +166,13 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
                     enablePopupIcon={true}
                     displayedColumnIds={displayedColumnIds}
                     onSizeChanged={onTableSizeChanged}
-                    onEntityClick={onEntityClick}
+                    onRowClick={onRowClick}
                     onColumnResize={onColumnResize}
                     onValueChange={onValueChange}
                     tableRowActionsBuilder={tableRowActionsBuilder}
                     uniqueFieldValidator={uniqueFieldValidator}
                     selectionController={usedSelectionController}
-                    highlightedEntities={highlightedEntities}
+                    highlightedRows={highlightedRows}
                     defaultSize={tableSize}
                     properties={resolvedCollection.properties}
                     getPropertyFor={getPropertyFor}
@@ -203,7 +203,7 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
 
     if (viewMode !== "list") return withActions;
 
-    const detailOpen = selectedEntityId !== undefined;
+    const detailOpen = selectedRowId !== undefined;
 
     // List view gets a centered, titled reading surface. Opening a detail
     // panel collapses the title and drops the centering so the list can

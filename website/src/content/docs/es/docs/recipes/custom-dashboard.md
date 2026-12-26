@@ -1,5 +1,5 @@
 ---
-sourceHash: 4174685dd01974fa
+sourceHash: 624c1b311c5df5ea
 title: "Receta: Dashboard personalizado"
 sidebar_label: Dashboard personalizado
 description: "Cree una página de dashboard con mosaicos de KPI y gráficos: números calculados en SQL, dibujados con los bloques de @corabase/ui."
@@ -23,8 +23,12 @@ ejecuta la consulta como el usuario con sesión iniciada, para que la seguridad 
 también se aplique a las cifras. `corabase.sql()` no serviría: se ejecuta como el propietario de
 la base de datos y cuenta todas las filas, sin importar quién pregunte.
 
+Las consultas leen la tabla `orders` de la plantilla `ecommerce`
+(`cora init my-shop --template ecommerce`); ponga en su lugar su propia tabla y
+sus columnas.
+
 ```ts
-// functions/dashboard.ts
+// backend/functions/dashboard.ts
 import { defineFunction, getSql, requireAuth } from "@corabase/server/functions";
 
 export default defineFunction((app) => {
@@ -34,10 +38,10 @@ export default defineFunction((app) => {
     app.get("/summary", async (c) => {
         const [row] = await getSql(c)(`
             SELECT
-                COUNT(*) FILTER (WHERE order_date >= now() - interval '30 days')                       AS orders,
-                COUNT(*) FILTER (WHERE order_date >= now() - interval '60 days'
-                                   AND order_date <  now() - interval '30 days')                       AS previous_orders,
-                COALESCE(SUM(total) FILTER (WHERE order_date >= now() - interval '30 days'), 0)        AS revenue
+                COUNT(*) FILTER (WHERE created_at >= now() - interval '30 days')                       AS orders,
+                COUNT(*) FILTER (WHERE created_at >= now() - interval '60 days'
+                                   AND created_at <  now() - interval '30 days')                       AS previous_orders,
+                COALESCE(SUM(total) FILTER (WHERE created_at >= now() - interval '30 days'), 0)        AS revenue
             FROM orders
         `);
         return c.json({
@@ -52,7 +56,7 @@ export default defineFunction((app) => {
         const rows = await getSql(c)(`
             SELECT to_char(days.day, 'YYYY-MM-DD') AS day, COALESCE(SUM(o.total), 0) AS revenue
             FROM generate_series(current_date - 29, current_date, interval '1 day') AS days(day)
-            LEFT JOIN orders o ON o.order_date >= days.day AND o.order_date < days.day + interval '1 day'
+            LEFT JOIN orders o ON o.created_at >= days.day AND o.created_at < days.day + interval '1 day'
             GROUP BY days.day
             ORDER BY days.day
         `);

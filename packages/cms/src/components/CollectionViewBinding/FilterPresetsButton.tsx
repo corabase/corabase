@@ -387,7 +387,7 @@ export function FilterPresetsButton<M extends Record<string, unknown>>({
                             </FilterChip>
                         );
                         return truncated
-                            ? <Tooltip key={index} title={rawLabel}>{chip}</Tooltip>
+                            ? <Tooltip key={index} title={rawLabel} className="flex shrink-0">{chip}</Tooltip>
                             : chip;
                     })}
                     {visibleCount < filterPresets.length && (

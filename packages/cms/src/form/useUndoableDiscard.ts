@@ -1,7 +1,8 @@
 import { useCallback } from "react";
-import type { EntityStatus } from "@corabase/types";
+import type { RowStatus } from "@corabase/types";
 import type { FormexController } from "@corabase/forms";
 import { useSafeSnackbarController } from "../collection_editor/useSafeSnackbarController";
+import { useTranslation } from "@corabase/app";
 
 /**
  * Throw away everything the user has typed, reversibly.
@@ -16,12 +17,13 @@ import { useSafeSnackbarController } from "../collection_editor/useSafeSnackbarC
  * Pass `values` to reset to something other than the form's current baseline.
  */
 export function useUndoableDiscard() {
+    const { t } = useTranslation();
 
     const snackbarController = useSafeSnackbarController();
 
     return useCallback((
         formex: FormexController<any>,
-        status: EntityStatus,
+        status: RowStatus,
         values?: unknown
     ) => {
         formex.resetForm(values !== undefined
@@ -29,11 +31,11 @@ export function useUndoableDiscard() {
             : { undoable: true });
         snackbarController?.open({
             type: "info",
-            message: status === "existing" ? "Changes discarded" : "Form cleared",
+            message: status === "existing" ? t("changes_discarded") : t("form_cleared"),
             action: {
-                label: "Undo",
+                label: t("undo"),
                 onClick: () => formex.undo()
             }
         });
-    }, [snackbarController]);
+    }, [snackbarController, t]);
 }

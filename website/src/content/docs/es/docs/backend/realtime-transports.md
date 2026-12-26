@@ -1,5 +1,5 @@
 ---
-sourceHash: 95d959d8becea7d5
+sourceHash: 76d95bf35293d5c4
 title: Tiempo real entre instancias
 sidebar_label: Tiempo real entre instancias
 description: "Cómo los canales de broadcast y presencia sobreviven a más de un proceso de servidor: el bus LISTEN/NOTIFY, qué posee cada instancia y cómo escribir tu propio transporte."
@@ -164,6 +164,9 @@ export class MyChannelBus implements ChannelBus {
     }
 }
 ```
+
+Un miembro que se añada a `ChannelBus` antes de la 2.0 es opcional, así que tu implementación
+sigue compilando.
 
 Pasa la instancia donde iría el nombre integrado:
 

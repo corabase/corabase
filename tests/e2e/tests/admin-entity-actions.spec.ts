@@ -36,11 +36,11 @@ test.beforeEach(({ request }) => {
 test.afterEach(() => rows.cleanUp());
 
 /**
- * The line under a fully loaded list or grid, "All 2 entries loaded": the
+ * The line under a fully loaded list or grid, "All 2 records loaded": the
  * count of the rows matching the search, which the toolbar does not show
  * while one is applied.
  */
-const loadedCount = (page: Page) => page.getByRole("main").getByText(/^(1 entry|All \d+ entries) loaded$/);
+const loadedCount = (page: Page) => page.getByRole("main").getByText(/^(1 record|All \d+ records) loaded$/);
 
 /** Opens orders as a table filtered to the one order numbered `orderNumber`. */
 async function findOrderRow(page: Page, orderNumber: string) {
@@ -103,7 +103,7 @@ test.describe("entity actions", () => {
         await openCollection(page, "products", "Cards");
         await searchBox(page).fill(name);
         await expect(items(page)).toHaveCount(2, { timeout: 15_000 });
-        await expect(loadedCount(page)).toHaveText("All 2 entries loaded");
+        await expect(loadedCount(page)).toHaveText("All 2 records loaded");
     });
 
     test("Delete removes the row and the count goes down", async ({ page }) => {
@@ -114,7 +114,7 @@ test.describe("entity actions", () => {
         await openCollection(page, "products", "Cards");
         await searchBox(page).fill(name);
         await expect(items(page)).toHaveCount(2, { timeout: 15_000 });
-        await expect(loadedCount(page)).toHaveText("All 2 entries loaded");
+        await expect(loadedCount(page)).toHaveText("All 2 records loaded");
 
         await itemFor(page, doomed.id).getByRole("button", { name: "More actions", exact: true }).click();
         await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
@@ -128,7 +128,7 @@ test.describe("entity actions", () => {
 
         await expect(itemFor(page, doomed.id)).toHaveCount(0, { timeout: 15_000 });
         await expect(itemFor(page, kept.id)).toBeVisible();
-        await expect(loadedCount(page)).toHaveText("1 entry loaded");
+        await expect(loadedCount(page)).toHaveText("1 record loaded");
     });
 
     test("an order's Mark as shipped, on its table row, ships it", async ({ page, request }) => {
@@ -239,8 +239,8 @@ test.describe("entity actions", () => {
         await openCollection(page, "tickets", "Board");
         await searchForOne(page, subject);
         const card = itemFor(page, ticket.id);
-        const openColumn = page.getByRole("button").filter({ has: page.getByRole("heading", { name: "Open item list" }) });
-        const resolvedColumn = page.getByRole("button").filter({ has: page.getByRole("heading", { name: "Resolved item list" }) });
+        const openColumn = page.getByRole("main").getByRole("group", { name: "Open", exact: true });
+        const resolvedColumn = page.getByRole("main").getByRole("group", { name: "Resolved", exact: true });
         await expect(openColumn.locator(card)).toBeVisible({ timeout: 15_000 });
 
         await card.getByRole("button", { name: "Resolve", exact: true }).click();

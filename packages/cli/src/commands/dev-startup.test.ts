@@ -8,6 +8,7 @@
  * that must stay: the `--docker` preflight pushes the schema the generators
  * have just written.
  */
+import { spawn } from "child_process";
 import { EventEmitter } from "events";
 import fs from "fs";
 import os from "os";
@@ -163,7 +164,18 @@ const managedDatabase: PreparedDatabase = {
     description: "test database"
 } as PreparedDatabase;
 
-let listeners: { SIGINT: number; SIGTERM: number };
+/** What `devCommand` installs on the real process, taken off after each test. */
+const PROCESS_EVENTS = ["SIGINT", "SIGTERM", "SIGHUP", "exit"] as const;
+let listeners: Map<string, readonly unknown[]>;
+
+type ProcessListener = (...args: unknown[]) => void;
+const isListener = (value: unknown): value is ProcessListener => typeof value === "function";
+
+/** What this test's `devCommand` put on the real process for `event`. */
+function installedOn(event: typeof PROCESS_EVENTS[number]): ProcessListener[] {
+    const before = listeners.get(event) ?? [];
+    return process.rawListeners(event).filter(isListener).filter(listener => !before.includes(listener));
+}
 
 beforeEach(() => {
     scratch = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-dev-startup-"));
@@ -187,15 +199,13 @@ beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     // The schema watcher would outlive the test.
     vi.spyOn(fs, "watch").mockReturnValue(new StubWatcher());
-    listeners = { SIGINT: process.listenerCount("SIGINT"), SIGTERM: process.listenerCount("SIGTERM") };
+    listeners = new Map(PROCESS_EVENTS.map(event => [event, process.rawListeners(event)]));
 });
 
 afterEach(() => {
     vi.restoreAllMocks();
-    // `devCommand` installs its Ctrl+C handlers on the real process.
-    for (const signal of ["SIGINT", "SIGTERM"] as const) {
-        const extra = process.listeners(signal).slice(listeners[signal]);
-        for (const listener of extra) process.removeListener(signal, listener);
+    for (const event of PROCESS_EVENTS) {
+        for (const listener of installedOn(event)) process.removeListener(event, listener);
     }
     process.exitCode = undefined;
     fs.rmSync(scratch, { recursive: true, force: true });
@@ -274,6 +284,50 @@ describe("cora dev's start-up", () => {
 
         for (const child of spawned) child.end();
         await run;
+    });
+
+    // Both servers have a process group of their own, so nothing else ends them:
+    // a closed terminal left the backend up, holding the port the next
+    // `cora dev` asked for.
+    it("stops the servers when the terminal closes", async () => {
+        const run = devCommand(["node", "cora", "dev", "--backend-only", "--port", "45131"]);
+        generation.resolve();
+        await vi.waitFor(() => expect(spawned.some(s => s.file === BACKEND_FILE)).toBe(true));
+        const exit = vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exited"); });
+
+        const onHangup = installedOn("SIGHUP");
+        expect(onHangup).toHaveLength(1);
+        expect(() => onHangup[0]("SIGHUP")).toThrow("exited");
+        expect(exit).toHaveBeenCalledTimes(1);
+        expect(spawned.find(s => s.file === BACKEND_FILE)?.killed).toBe(true);
+        await run;
+    });
+
+    it("stops the servers however it exits, a crash included", async () => {
+        const run = devCommand(["node", "cora", "dev", "--backend-only", "--port", "45132"]);
+        generation.resolve();
+        await vi.waitFor(() => expect(spawned.some(s => s.file === BACKEND_FILE)).toBe(true));
+
+        for (const listener of installedOn("exit")) listener(1);
+        expect(spawned.find(s => s.file === BACKEND_FILE)?.killed).toBe(true);
+        await run;
+    });
+
+    // The watches on the schema and on `.env` kept it up with no server left
+    // and nothing to restart one: `--backend-only` in a script never returned,
+    // under "the watcher restarts it on the next change".
+    it("ends when the backend's watcher does, and says what to do", async () => {
+        fs.mkdirSync(path.join(scratch, "backend", "schema"), { recursive: true });
+        const run = devCommand(["node", "cora", "dev", "--backend-only", "--port", "45133"]);
+        generation.resolve();
+        await vi.waitFor(() => expect(spawned.some(s => s.file === BACKEND_FILE)).toBe(true));
+        for (const child of spawned) child.end();
+        await run;
+
+        const watches = vi.mocked(fs.watch).mock.calls;
+        expect(watches.length).toBeGreaterThan(0);
+        for (const call of watches) expect(call[1]).toMatchObject({ persistent: false });
+        expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toContain("run `cora dev` again");
     });
 
     it("records the database it runs on, for the other commands to follow", async () => {
@@ -365,6 +419,35 @@ describe("cora dev's start-up", () => {
         expect(prepareDatabaseEnv).not.toHaveBeenCalled();
         expect(preflightUrls).toEqual([]);
         exit.mockRestore();
+    });
+
+    it("starts nothing on a DATABASE_URL that is no Postgres URL", async () => {
+        vi.stubEnv("DATABASE_URL", "my-database");
+        await expect(devCommand(["node", "cora", "dev", "--backend-only"])).rejects.toThrow(/^DATABASE_URL in the environment is not a PostgreSQL/);
+        vi.unstubAllEnvs();
+        expect(spawned).toEqual([]);
+    });
+
+    it("starts nothing when this project already has a `cora dev` running", async () => {
+        const other = spawn(process.execPath, ["-e", "console.log(1); setInterval(() => {}, 1000)", "cora", "dev"], { stdio: ["ignore", "pipe", "ignore"] });
+        const errors: string[] = [];
+        vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => { errors.push(parts.join(" ")); });
+        vi.spyOn(process, "exit").mockImplementation((code) => {
+            throw new Error(`exit ${code}`);
+        });
+        try {
+            await new Promise(resolve => other.stdout.once("data", resolve));
+            fs.mkdirSync(path.join(scratch, ".corabase"), { recursive: true });
+            fs.writeFileSync(path.join(scratch, ".corabase", "dev.json"), JSON.stringify({ pid: other.pid, backendUrl: "http://localhost:3100" }));
+
+            await expect(devCommand(["node", "cora", "dev"])).rejects.toThrow("exit 1");
+        } finally {
+            other.kill("SIGKILL");
+        }
+
+        expect(errors.join("\n")).toContain("http://localhost:3100");
+        expect(prepareDatabaseEnv).not.toHaveBeenCalled();
+        expect(spawned).toEqual([]);
     });
 
     it("runs on a --database-url that answers, and leaves .env's database to the preflight not at all", async () => {

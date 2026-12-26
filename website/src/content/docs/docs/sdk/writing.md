@@ -50,7 +50,7 @@ The server decides which inside one transaction, and falls back on
 
 When the row is there, the upsert is an update of it. The fields you send are
 written and the ones you leave out keep their stored values — they are not reset
-to their `defaultValue`. `beforeSave` and `afterSave` see `status: "existing"`
+to their default. `beforeSave` and `afterSave` see `status: "existing"`
 with the previous values, and history records an update. A key that names a row
 outside the caller's `beforeQuery` scope is a 404.
 
@@ -63,7 +63,7 @@ column, or the columns of a `unique: true`
 [index](/docs/backend/indexes/) — and anything else is a 400 listing the targets
 that do exist, rather than an error raised from inside a transaction.
 
-The `on_create` timestamp and the `user_on_create` creator of a row that already
+The `.onCreateNow()` time and the `.onCreateUser()` id of a row that already
 existed are left alone: a conflict means its creation is a fact about the past.
 
 #### Keeping the stored row: `where` and `ignoreDuplicates`
@@ -121,12 +121,12 @@ await client.data.posts.update(postId, {
 });
 ```
 
-| Operator | Property type | Meaning |
+| Operator | Column type | Meaning |
 |----------|---------------|---------|
-| `$inc` | `number` | add (negative to subtract) |
-| `$push` | `array` | append one value, or each of an array of values |
-| `$pull` | `array` | remove every occurrence of a value |
-| `$merge` | `map` | shallow-merge an object in |
+| `$inc` | number | add (negative to subtract) |
+| `$push` | array | append one value, or each of an array of values |
+| `$pull` | array | remove every occurrence of a value |
+| `$merge` | JSON object | shallow-merge an object in |
 
 The reason to reach for them is the read you no longer make, and the race that
 read opens. `views = current + 1` means fetching `current` first, and two
@@ -136,16 +136,16 @@ row lock.
 
 Exactly one operator per field, and only on an update: over a row that does not
 exist yet there is nothing to operate on, so an operation in a `create`,
-`createMany` or `upsert` is a 400. An operator on the wrong property type, or a
+`createMany` or `upsert` is a 400. An operator on the wrong column type, or a
 misspelled `$operator`, is a 400 naming the field — never a JSON document
 written into the column.
 
-An operation answers to the property's `validation` as a value does, and that
+An operation answers to the column's `.validate()` rules as a value does, and that
 includes the value it produces. `{ stock: { $inc: -1 } }` on a `stock` with
-`validation: { min: 0 }` succeeds while the stock is at least 1 and is refused
+`.validate({ min: 0 })` succeeds while the stock is at least 1 and is refused
 at 0 with the same 400 (`VALIDATION_CONSTRAINT`) that `{ stock: -1 }` gets. The
 same goes for `max`, `moreThan`, `lessThan`, `positive` and `negative`, and for
-an array's `min` and `max` items after a `$push` or `$pull`. The check is part
+an array's `minItems` and `maxItems` after a `$push` or `$pull`. The check is part
 of the update statement, so two concurrent decrements of a stock of 1 cannot
 both succeed, and a refused update writes nothing.
 
@@ -322,6 +322,9 @@ const [saved] = await client.data.saves.updateWhere(
     { body, rev: { $inc: 1 } }
 );
 ```
+
+Rows the caller may not write are skipped and not counted, on every table. A hook that
+refuses one of the rows refuses the whole request, and nothing is written.
 
 A filter with no condition is refused with `FILTER_REQUIRED` rather than run —
 it would address every row — and a field that is not a column is refused as it

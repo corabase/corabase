@@ -4,7 +4,7 @@ import * as React from "react";
 import { useEffect, useMemo } from "react";
 
 import type { PreviewSize } from "../types/components/PropertyPreviewProps";
-import { buildEnumLabel, getRowImagePreviewPropertyKey } from "@corabase/app";
+import { buildEnumLabel, getRowImagePreviewPropertyKey, useTranslation } from "@corabase/app";
 import { enumToObjectEntries, AdminRow } from "@corabase/cms-types";
 import {
     ArrowRightToLineIcon,
@@ -34,6 +34,10 @@ import { useSidePanel } from "../hooks/useSidePanel";
 import { RowPreviewLayout, NestedRowPreviewBoundary } from "./EntityPreviewNesting";
 import { isEmptyPreviewValue } from "../preview/util";
 import type { AdminCollection, Property } from "@corabase/cms-types";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+
+/** The names its props had before. */
+const ROW = { entity: "adminRow" } as const;
 
 export type RowPreviewBindingProps = {
     size?: PreviewSize,
@@ -42,7 +46,10 @@ export type RowPreviewBindingProps = {
     hover?: boolean;
     previewKeys?: string[],
     disabled?: boolean,
-    entity: AdminRow<any>,
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<any>,
+    /** @deprecated Use `adminRow` instead. */
+    entity?: AdminRow<any>,
     includeId?: boolean,
     includeTitle?: boolean,
     includeRowLink?: boolean,
@@ -87,6 +94,7 @@ export function EntityPreviewBindingData({
     layout = "card",
     entity
 }: EntityPreviewBindingDataProps) {
+    const { t } = useTranslation();
 
     const analyticsController = useAnalyticsController();
     const sidePanelController = useSidePanel();
@@ -99,7 +107,7 @@ export function EntityPreviewBindingData({
     // tolerates a missing collection for exactly this reason.
     const title = useRowTitle({
         collection,
-        entity
+        adminRow: entity
     });
 
     // What the card says under the title: see `usePreviewCardKeys`.
@@ -108,7 +116,7 @@ export function EntityPreviewBindingData({
     if (!collection) {
         return (
             <>
-                <ErrorView error={`Collection not found: ${entity.path}`}/>
+                <ErrorView error={t("collection_not_found_path", { path: entity.path })}/>
             </>
         );
     }
@@ -194,7 +202,8 @@ export function EntityPreviewBindingData({
                     resolver returns. */}
                 {includeTitle && (titleProperty || title.value) && (
                     <div
-                        className={"truncate my-0.5 text-sm font-medium text-text-primary dark:text-text-primary-dark"}>
+                        dir={directionOf(titleProperty ? title.source?.value : title.value)}
+                        className={"truncate my-0.5 text-left text-sm font-medium text-text-primary dark:text-text-primary-dark"}>
                         {!entity && titleProperty
                             ? <SkeletonPropertyComponent
                                 property={getPropertyInPath(collection.properties, titleProperty) as Property}
@@ -221,7 +230,8 @@ export function EntityPreviewBindingData({
                         // is capped here as well — a card that loses the tail of
                         // an unusual value beats a card the size of a document.
                         <div key={"ref_prev_" + key}
-                            className={cls("truncate min-w-0 max-h-8 overflow-hidden",
+                            dir={directionOf(valueInPath)}
+                            className={cls("truncate text-left min-w-0 max-h-8 overflow-hidden",
                                 restProperties.length > 1 ? "my-0.5" : "my-0")}>
                             {
                                 entity
@@ -242,8 +252,8 @@ export function EntityPreviewBindingData({
 
             {entity && includeRowLink &&
                 <div className="flex-shrink-0">
-                    <Tooltip title={`See details for ${entity.id}`} className={"shrink-0"}>
-                        <IconButton aria-label={`See details for ${entity.id}`}
+                    <Tooltip title={t("see_details_for", { name: String(entity.id) })} className={"shrink-0"}>
+                        <IconButton aria-label={t("see_details_for", { name: String(entity.id) })}
                             size={"small"}
                             className={size !== "small" ? "self-start" : ""}
                             onClick={(e) => {
@@ -259,6 +269,11 @@ export function EntityPreviewBindingData({
             {actions && <div className="flex-shrink-0">{actions}</div>}
         </NestedRowPreviewBoundary>
     );
+}
+
+/** A line of text is cut at its own end. Of another value, the layout would turn round. */
+function directionOf(value: unknown): "auto" | undefined {
+    return typeof value === "string" ? "auto" : undefined;
 }
 
 /**
@@ -288,6 +303,7 @@ function EntityRowPreviewContent({
     supportingKeys: string[];
     onOpen?: () => void;
 }) {
+    const { t } = useTranslation();
     const maxLines = size === "large" ? 2 : 1;
     const lines = supportingKeys
         .map(key => ({
@@ -299,7 +315,7 @@ function EntityRowPreviewContent({
             Boolean(line.property) && !isEmptyPreviewValue(line.value))
         .slice(0, maxLines);
 
-    const titleNode = <span className={"truncate"}>{title}</span>;
+    const titleNode = <span dir="auto" className={"truncate"}>{title}</span>;
 
     return (
         <NestedRowPreviewBoundary>
@@ -318,7 +334,7 @@ function EntityRowPreviewContent({
                 <div className={"flex flex-col min-w-0 flex-1"}>
                     <div className={"flex min-w-0 text-sm font-medium text-text-primary dark:text-text-primary-dark"}>
                         {onOpen
-                            ? <Tooltip title={`See details for ${title}`} asChild={true}>
+                            ? <Tooltip title={t("see_details_for", { name: title })} asChild={true}>
                                 <span role={"button"}
                                     tabIndex={0}
                                     className={"inline-flex min-w-0 max-w-full cursor-pointer hover:underline underline-offset-2"}
@@ -344,7 +360,8 @@ function EntityRowPreviewContent({
                     </div>
                     {lines.map(({ key, property, value }) =>
                         <div key={key}
-                            className={"truncate min-w-0 max-h-5 overflow-hidden text-xs text-text-secondary dark:text-text-secondary-dark"}>
+                            dir={directionOf(value)}
+                            className={"truncate text-left min-w-0 max-h-5 overflow-hidden text-xs text-text-secondary dark:text-text-secondary-dark"}>
                             <PropertyPreview propertyKey={key}
                                 value={value}
                                 property={property}
@@ -412,6 +429,7 @@ export function EntityPreviewBindingSkeleton({
     includeImage?: boolean,
     includeRowLink?: boolean
 }) {
+    const { t } = useTranslation();
     const { listProperties, titleKey } = usePreviewCardKeys(collection, previewKeys);
     const imagePropertyKey = includeImage ? getRowImagePreviewPropertyKey(collection) : undefined;
     const lines = listProperties.filter(key => key !== (includeTitle ? titleKey : undefined) && key !== imagePropertyKey);
@@ -443,7 +461,7 @@ export function EntityPreviewBindingSkeleton({
                     if (!property) return null;
                     return (
                         <div key={"ref_prev_" + key}
-                            className={cls("truncate min-w-0 max-h-8 overflow-hidden",
+                            className={cls("truncate text-left min-w-0 max-h-8 overflow-hidden",
                                 lines.length > 1 ? "my-0.5" : "my-0")}>
                             <SkeletonCardLine property={property as Property}/>
                         </div>
@@ -454,7 +472,7 @@ export function EntityPreviewBindingSkeleton({
             {includeRowLink &&
                 <div className="flex-shrink-0" aria-hidden={true}>
                     <IconButton size={"small"}
-                        aria-label="See details"
+                        aria-label={t("see_details")}
                         tabIndex={-1}
                         disabled={true}
                         className={cls("invisible", size !== "small" ? "self-start" : "")}>
@@ -487,11 +505,12 @@ export function EntityPreviewBindingWithId({
     entityId,
     path,
     ...props
-}: Omit<RowPreviewBindingProps, "entity"> & {
+}: Omit<RowPreviewBindingProps, "row"> & {
     entityId: string | number;
     path: string;
     databaseId?: string;
 }) {
+    const { t } = useTranslation();
 
     const [entity, setEntity] = React.useState<AdminRow | undefined>();
     const [dataLoading, setDataLoading] = React.useState(false);
@@ -545,7 +564,7 @@ export function EntityPreviewBindingWithId({
                 hover={props.hover}
                 size={props.size}>
                 <div className={"text-text-secondary dark:text-text-secondary-dark"}>
-                    Entity not found
+                    {t("entity_not_found")}
                 </div>
             </EntityPreviewContainer>
         );
@@ -560,21 +579,22 @@ export function EntityPreviewBindingWithId({
  * This view is used to display a preview of a entity.
  * It is used by default in reference fields and whenever a reference is displayed.
  */
-export function RowPreviewBinding({
-    actions,
-    disabled,
-    hover,
-    collection,
-    previewKeys,
-    onClick,
-    size = "medium",
-    includeId = true,
-    includeTitle = true,
-    includeRowLink = true,
-    includeImage = true,
-    onSidePanelClick,
-    entity
-}: RowPreviewBindingProps) {
+export function RowPreviewBinding(given: OrOldNames<RowPreviewBindingProps, typeof ROW>) {
+    const {
+        actions,
+        disabled,
+        hover,
+        collection,
+        previewKeys,
+        onClick,
+        size = "medium",
+        includeId = true,
+        includeTitle = true,
+        includeRowLink = true,
+        includeImage = true,
+        onSidePanelClick,
+        adminRow: entity
+    } = readRenamedProps<RowPreviewBindingProps>("RowPreviewBinding", given, ROW);
 
     return (
         <EntityPreviewContainer
@@ -619,7 +639,7 @@ export const EntityPreviewContainer = React.forwardRef<HTMLDivElement, EntityPre
 }, ref) => {
     return <div
         ref={ref}
-        tabIndex={0}
+        tabIndex={onClick ? 0 : undefined}
         style={style}
         className={cls(
             "bg-surface-card",
@@ -643,7 +663,8 @@ export const EntityPreviewContainer = React.forwardRef<HTMLDivElement, EntityPre
             }
         }}
         onKeyDown={(event) => {
-            if (onClick && (event.key === "Enter" || event.key === " ")) {
+            // Keys on a control inside bubble here too, and are its own.
+            if (onClick && event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                 event.preventDefault();
                 onClick(event);
             }

@@ -1,5 +1,5 @@
 ---
-sourceHash: 95d959d8becea7d5
+sourceHash: 76d95bf35293d5c4
 title: Tempo real entre instâncias
 sidebar_label: Tempo real entre instâncias
 description: "Como canais de broadcast e presença sobrevivem a mais de um processo de servidor: o barramento LISTEN/NOTIFY, o que cada instância possui e como escrever seu próprio transporte."
@@ -164,6 +164,9 @@ export class MyChannelBus implements ChannelBus {
     }
 }
 ```
+
+Um membro adicionado a `ChannelBus` antes da 2.0 é opcional, então a sua implementação
+continua compilando.
 
 Passe a instância onde iria um nome integrado:
 

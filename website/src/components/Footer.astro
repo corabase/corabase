@@ -48,7 +48,7 @@ const footerNavs = [
             { label: t("footer.devOverview"), url: "/developers" },
             { label: t("footer.sdk"), url: "/sdk" },
             { label: t("footer.cli"), url: "/cli" },
-            { label: t("nav.docs"), url: "/docs", plain: true },
+            { label: t("nav.docs"), url: "/docs" },
             { label: t("roadmap.badge"), url: "/about#roadmap" },
             { label: "llms.txt", url: "/llms.txt", external: true },
         ],
@@ -239,20 +239,22 @@ const footerNavs = [
 <script>
     // Astro hoists this into its own module, so it cannot see the component's
     // `t()` — the localized copy travels on the form's data-* attributes.
-    // A <div> when self-serve is open (no form to wire), a <form> otherwise.
-    const waitlist = document.getElementById("footer-waitlist");
-    const form = waitlist instanceof HTMLFormElement ? waitlist : null;
+    function initWaitlist() {
+        // A <div> when self-serve is open (no form to wire), a <form> otherwise.
+        const waitlist = document.getElementById("footer-waitlist");
+        if (!(waitlist instanceof HTMLFormElement) || waitlist.dataset.bound) return;
+        const form = waitlist;
+        const emailEl = form.elements.namedItem("email");
+        const trapEl = form.elements.namedItem("website");
+        const submitEl = form.querySelector<HTMLButtonElement>("#footer-waitlist-submit");
+        const statusEl = form.querySelector<HTMLElement>("#footer-waitlist-status");
+        if (!(emailEl instanceof HTMLInputElement) || !(trapEl instanceof HTMLInputElement) || !submitEl || !statusEl) return;
+        form.dataset.bound = "1";
+        const msg = form.dataset;
 
-    if (form) {
-        const emailEl = document.getElementById("footer-waitlist-email") as HTMLInputElement;
-        const submitEl = document.getElementById("footer-waitlist-submit") as HTMLButtonElement;
-        const statusEl = document.getElementById("footer-waitlist-status") as HTMLElement;
-        const trapEl = document.getElementById("footer-waitlist-website") as HTMLInputElement;
-        const msg = form.dataset as Record<string, string>;
-
-        const setStatus = (text: string, isError: boolean) => {
-            statusEl.textContent = text;
-            statusEl.className = `mt-2 text-sm ${isError ? "text-red-400" : "text-tone-400"}`;
+        const setStatus = (text: string | undefined, isError: boolean) => {
+            statusEl.textContent = text ?? "";
+            statusEl.className = `mt-2 text-sm ${isError ? "text-red-700 dark:text-red-400" : "text-tone-400"}`;
         };
 
         form.addEventListener("submit", async (event) => {
@@ -263,9 +265,12 @@ const footerNavs = [
             // rejection here costs a signup, which is worse than a bounce.
             if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
                 setStatus(msg.invalid, true);
+                emailEl.setAttribute("aria-invalid", "true");
+                emailEl.focus();
                 return;
             }
 
+            emailEl.removeAttribute("aria-invalid");
             submitEl.disabled = true;
             setStatus(msg.sending, false);
 
@@ -285,8 +290,18 @@ const footerNavs = [
                 setStatus(msg.success, false);
             } catch (err) {
                 submitEl.disabled = false;
-                setStatus(err instanceof Error ? err.message : msg.error, true);
+                // A TypeError is fetch itself failing (offline, blocked): its
+                // message is the browser's, in English and about "fetch".
+                setStatus(err instanceof Error && !(err instanceof TypeError) ? err.message : msg.error, true);
             }
         });
     }
+
+    // Now, for the page this module arrives with (the docs have no ClientRouter
+    // and never fire the event), and after every client-side navigation: the
+    // swap brings a new footer. Bound once, the form on every page after the
+    // first had no listener, and submitting it reloaded the page with the
+    // address in the URL and signed nobody up.
+    initWaitlist();
+    document.addEventListener("astro:page-load", initWaitlist);
 </script>

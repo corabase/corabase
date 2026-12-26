@@ -19,6 +19,7 @@ jest.mock("pg", () => {
             return { rows: (await mockDb.query(text, values)).rows };
         }
         async end() { /* the test owns the database */ }
+        on() { return this; }
     }
     return { Pool };
 });

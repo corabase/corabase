@@ -28,6 +28,8 @@ jest.mock("@corabase/app", () => {
 
 import { useEntityDisplay } from "../../src/hooks/useEntityDisplay";
 import { AdditionalFieldValue } from "../../src/components/AdditionalFieldValue";
+import { resolveCollectionSlotKeys, useRowSlots } from "../../src/components/CollectionViewBinding/usePreviewSlots";
+import { fakeAuthController } from "../helpers/fakes";
 
 const customers: AdminCollection = {
     slug: "row_customers",
@@ -61,13 +63,22 @@ function order(id: string): AdminRow {
 }
 
 describe("an admin.display resolver", () => {
+    it("fills the slots of a list row, a card and a board card", async () => {
+        const collection = ordersWith(({ id }) => `Order ${id}`);
+        const row = order("o0");
+        const keys = resolveCollectionSlotKeys(collection, fakeAuthController(), {});
+        const { result } = renderHook(() => useRowSlots(row, collection, keys));
+        await waitFor(() => expect(result.current.subtitle?.value).toBe("Order o0"));
+        expect(result.current.rowId).toBe("o0");
+    });
+
     it("is handed the row: an ISO date, the foreign-key column, and the loaded relation nested under its name", async () => {
         const seen: Record<string, unknown>[] = [];
         const collection = ordersWith(({ row }) => {
             seen.push(row);
             return `${String(row.customerId)} on ${String(row.placed_on)}`;
         });
-        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, entity: order("o1") }));
+        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, adminRow: order("o1") }));
 
         await waitFor(() => expect(result.current.value).toBe("c7 on 2026-11-08"));
         expect(seen[0]).toEqual({
@@ -85,8 +96,8 @@ describe("an admin.display resolver", () => {
             ids.push(id);
             return id;
         });
-        const entity: AdminRow = { id: 42, path: "row_orders", values: { placed_on: new Date("2026-11-08") } };
-        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, entity }));
+        const row: AdminRow = { id: 42, path: "row_orders", values: { placed_on: new Date("2026-11-08") } };
+        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, adminRow: row }));
         await waitFor(() => expect(result.current.value).toBe("42"));
         expect(ids[0]).toBe("42");
     });
@@ -96,7 +107,7 @@ describe("an admin.display resolver", () => {
             const customer = row.customer;
             return customer !== null && typeof customer === "object" && "name" in customer ? String(customer.name) : "not loaded";
         });
-        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, entity: order("o2") }));
+        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, adminRow: order("o2") }));
         await waitFor(() => expect(result.current.value).toBe("Ada"));
     });
 });
@@ -106,12 +117,12 @@ describe("a display resolver's answer after a write", () => {
         const collection = ordersWith(({ row }) => `placed ${String(row.placed_on)}`);
         const first: AdminRow = { id: "o-write", path: "row_orders", values: { placed_on: new Date("2026-11-08") } };
         const { result, rerender } = renderHook(
-            ({ entity }: { entity: AdminRow }) => useEntityDisplay<string>("subtitle", { collection, entity }),
-            { initialProps: { entity: first } }
+            ({ row }: { row: AdminRow }) => useEntityDisplay<string>("subtitle", { collection, adminRow: row }),
+            { initialProps: { row: first } }
         );
         await waitFor(() => expect(result.current.value).toBe("placed 2026-11-08"));
 
-        rerender({ entity: { ...first, values: { placed_on: new Date("2026-12-01") } } });
+        rerender({ row: { ...first, values: { placed_on: new Date("2026-12-01") } } });
 
         await waitFor(() => expect(result.current.value).toBe("placed 2026-12-01"));
     });

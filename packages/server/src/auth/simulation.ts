@@ -46,6 +46,7 @@ import {
     ANONYMOUS_USER_ID,
     formatSimulatedContext,
     hasAdminRole,
+    isReservedUserId,
     IMPERSONATE_HEADER,
     SIMULATE_API_KEY_ID_HEADER,
     SIMULATE_ROLE_HEADER,
@@ -59,10 +60,10 @@ import {
 import { apiHiddenKeys, restrictedKeys } from "@corabase/common";
 import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
-import { scopeDataDriver } from "./rls-scope";
-import type { ImpersonationCredential, ImpersonationUserResolver } from "./impersonation";
+import { requestUserOf, scopeDataDriver, type ScopeIdentity } from "./rls-scope";
+import { scopesOfBoth, type ImpersonationCredential, type ImpersonationUserResolver } from "./impersonation";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
-import { identityOfKey } from "./api-keys/api-key-middleware";
+import { credentialOf, identityOfKey } from "./api-keys/api-key-middleware";
 import { accessOf, type AccessControl } from "./access";
 import { logger } from "../utils/logger";
 import { identityHeader } from "./identity-headers";
@@ -80,21 +81,42 @@ const ANONYMOUS_ROLES: ReadonlySet<string> = new Set(["anon", "anonymous"]);
 /** Who a granted simulation runs as. */
 export interface SimulatedIdentity {
     uid: string;
+    /** The account's address. Absent for a role or a key, which have none. */
+    email?: string;
     roles: string[];
     isAnonymous: boolean;
     claims?: Record<string, unknown>;
-    /** A key's scopes. Absent for a person, whose data plane is RLS's to decide. */
+    /**
+     * A key's scopes, or what an auth adapter narrows the caller or the
+     * simulated person to. Absent for a person nobody narrowed, whose data
+     * plane is RLS's to decide.
+     */
     scopes?: string[];
     apiKey?: ApiKeyMasked;
     /** What the response header names: the role (or roles) and the uid. */
     role: string;
 }
 
+/**
+ * The identity a driver is scoped to for a simulation: what the simulated
+ * caller's own request hands it. A key's `credential` is part of that, or a
+ * hook reading `context.credential` would answer as if a person asked.
+ */
+export function scopeOfSimulated(identity: SimulatedIdentity): ScopeIdentity {
+    return {
+        uid: identity.uid,
+        roles: identity.roles,
+        isAnonymous: identity.isAnonymous,
+        ...(identity.claims ? { claims: identity.claims } : {}),
+        ...(identity.apiKey ? { credential: credentialOf(identity.apiKey) } : {})
+    };
+}
+
 export interface SimulationRequest {
     simulation: AccessSimulation;
     /** What the caller presented. Only a `session` may simulate. */
     credential: ImpersonationCredential;
-    caller?: { uid: string; roles: readonly string[] };
+    caller?: { uid: string; roles: readonly string[]; scopes?: readonly string[] };
     /** Re-reads the caller's roles, and finds a user named without a role. */
     resolveUser?: ImpersonationUserResolver;
     /** Finds a key named by id. Absent: a key simulation is refused. */
@@ -184,6 +206,15 @@ export async function decideSimulation(request: SimulationRequest): Promise<Simu
         return refuse("not-admin", ApiError.forbidden(ADMIN_ONLY, "SIMULATION_FORBIDDEN"));
     }
 
+    // `service` is trusted by its name in hooks and in the server, so naming it
+    // would read what only the service key may.
+    const refuseReserved = () => refuse("reserved-target", ApiError.badRequest(
+        `"${userId ?? ""}" is not a user: the id is reserved. To simulate a caller who is not signed in, send ` +
+        `${SIMULATE_ROLE_HEADER}: anon and no user id.`,
+        "SIMULATION_INVALID"
+    ));
+    if (isReservedUserId(userId)) return refuseReserved();
+
     let identity: SimulatedIdentity;
     if (apiKeyId !== undefined) {
         if (!apiKeyStore) {
@@ -221,14 +252,19 @@ export async function decideSimulation(request: SimulationRequest): Promise<Simu
                 "SIMULATION_TARGET_NOT_FOUND"
             ));
         }
+        // An adapter may resolve another spelling, or an alias, to it.
+        if (isReservedUserId(target.uid)) return refuseReserved();
         identity = {
             uid: target.uid,
+            email: target.email,
             roles: target.roles,
             isAnonymous: target.isAnonymous === true,
             ...(target.claims ? { claims: target.claims } : {}),
+            ...(target.scopes ? { scopes: target.scopes } : {}),
             role: target.roles.join(",")
         };
     }
+    identity.scopes = scopesOfBoth(caller.scopes, identity, request.access?.model);
 
     if (audit) {
         logger.info("[Security Audit] Ran a request with simulated access", {
@@ -252,7 +288,7 @@ export interface SimulationOptions {
 }
 
 /** The caller the auth middleware put on the context, narrowed. */
-export function callerOf(c: Context<HonoEnv>): { uid: string; roles: string[] } | undefined {
+export function callerOf(c: Context<HonoEnv>): { uid: string; roles: string[]; scopes?: string[] } | undefined {
     const user = c.get("user");
     if (typeof user !== "object" || user === null) return undefined;
     const uid = "uid" in user && typeof user.uid === "string" && user.uid !== "" ? user.uid : undefined;
@@ -260,7 +296,7 @@ export function callerOf(c: Context<HonoEnv>): { uid: string; roles: string[] } 
     const roles = "roles" in user && Array.isArray(user.roles)
         ? user.roles.filter((entry): entry is string => typeof entry === "string")
         : [];
-    return { uid, roles };
+    return { uid, roles, scopes: c.get("scopes") };
 }
 
 /**
@@ -312,7 +348,7 @@ export async function applySimulation(
     // over-reported what anonymous callers reach. Only the driver is anonymous.
     c.set("user", identity.uid === ANONYMOUS_USER_ID
         ? undefined
-        : { uid: identity.uid, roles: identity.roles, isAnonymous: identity.isAnonymous });
+        : requestUserOf(identity));
     c.set("impersonator", { uid: decision.simulator });
     c.set("scopes", identity.scopes);
     c.set("apiKey", identity.apiKey);
@@ -323,12 +359,7 @@ export async function applySimulation(
         ...(identity.apiKey ? { apiKeyId: identity.apiKey.id } : {})
     });
     try {
-        c.set("driver", await scopeDataDriver(driver, {
-            uid: identity.uid,
-            roles: identity.roles,
-            isAnonymous: identity.isAnonymous,
-            ...(identity.claims ? { claims: identity.claims } : {})
-        }));
+        c.set("driver", await scopeDataDriver(driver, scopeOfSimulated(identity)));
     } catch (error: unknown) {
         logger.error("[AUTH] RLS scoping failed for a simulated request", { error });
         return errorHandler(ApiError.internal("Internal authentication error"), c) as Response;

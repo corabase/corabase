@@ -112,6 +112,40 @@ function useLabelsFit(
     return labelled;
 }
 
+/**
+ * Fades the edge of `scroller` behind which there is more of `row`. Its
+ * scrollbar is hidden, so on a phone nothing said that Import and Export are
+ * past the edge. Written on the element: scrolling draws nothing again.
+ */
+function useScrollFade(
+    scroller: React.RefObject<HTMLDivElement | null>,
+    row: React.RefObject<HTMLDivElement | null>
+) {
+    useLayoutEffect(() => {
+        const element = scroller.current;
+        const rowElement = row.current;
+        if (!element || !rowElement || typeof ResizeObserver === "undefined") return undefined;
+
+        const update = () => {
+            const before = element.scrollLeft > 1;
+            const after = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
+            element.style.maskImage = before || after
+                ? `linear-gradient(to right, ${before ? "transparent" : "black"}, black 32px, black calc(100% - 32px), ${after ? "transparent" : "black"})`
+                : "";
+        };
+
+        const observer = new ResizeObserver(update);
+        observer.observe(element);
+        observer.observe(rowElement);
+        element.addEventListener("scroll", update, { passive: true });
+        update();
+        return () => {
+            observer.disconnect();
+            element.removeEventListener("scroll", update);
+        };
+    }, [scroller, row]);
+}
+
 export function CollectionTableToolbar({
     actions,
     actionsStart,
@@ -127,7 +161,9 @@ export function CollectionTableToolbar({
     const { t } = useTranslation();
 
     const containerRef = useRef<HTMLDivElement>(null);
+    const scrollerRef = useRef<HTMLDivElement>(null);
     const rowRef = useRef<HTMLDivElement>(null);
+    useScrollFade(scrollerRef, rowRef);
     // State, not a ref: the add button portals into it, so it has to re-render
     // once the element exists.
     const [trailingSlot, setTrailingSlot] = useState<HTMLDivElement | null>(null);
@@ -162,16 +198,17 @@ export function CollectionTableToolbar({
                     {/* Everything but the add button. When even the icon-only
                         controls do not fit, this part scrolls; the trailing
                         slot beside it does not. */}
-                    <div className="no-scrollbar overflow-x-auto flex flex-1 min-w-0">
+                    <div ref={scrollerRef} className="no-scrollbar overflow-x-auto flex flex-1 min-w-0">
 
                         {/* At least as wide as the scroller, and never narrower
                             than its controls: the two groups cannot be squeezed
                             into each other. The right padding is room for the
                             last control's focus ring, which the scroller would
-                            otherwise cut. */}
+                            otherwise cut. Not shrunk: controls that arrive
+                            later have to widen it, or nothing measures again. */}
                         <div
                             ref={rowRef}
-                            className={"pl-2 @3xl/collection:pl-4 pr-1 flex flex-row justify-between items-center min-w-full w-max"}>
+                            className={"pl-2 @3xl/collection:pl-4 pr-1 flex flex-row justify-between items-center min-w-full w-max shrink-0"}>
 
                             {/* Takes the free space, which the preset chips in
                                 `actionsStart` grow into — and never narrower

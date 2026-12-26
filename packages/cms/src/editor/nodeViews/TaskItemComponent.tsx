@@ -6,6 +6,8 @@ export const TaskItemComponent: React.FC<ReactNodeViewProps> = ({ node, view, ge
     const checked = node.attrs.checked;
 
     const handleCheckedChange = (isChecked: boolean) => {
+        // The view stops typing in a read-only field, not a dispatch from here.
+        if (!view.editable) return;
         const pos = getPos();
         if (typeof pos !== "number") return;
 
@@ -21,6 +23,7 @@ export const TaskItemComponent: React.FC<ReactNodeViewProps> = ({ node, view, ge
         <Label contentEditable={false} className="flex items-start select-none px-1 cursor-pointer">
             <Checkbox
                 checked={checked}
+                disabled={!view.editable}
                 onCheckedChange={handleCheckedChange}
                 padding={false}
                 size="small"

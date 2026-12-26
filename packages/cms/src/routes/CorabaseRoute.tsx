@@ -1,5 +1,6 @@
 
 import type { ViewMode, AdminCollection } from "@corabase/cms-types";
+import { joinDataPath } from "@corabase/common";
 import { useLocation } from "react-router";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -26,6 +27,7 @@ import { useBreadcrumbsController } from "../hooks/useBreadcrumbsController";
 import { useNavigationStateController } from "../hooks/navigation/contexts/NavigationStateContext";
 import { NavigationLoadingErrorView } from "../components/NavigationLoadingErrorView";
 import { decodeUrlPath, encodeUrlPathSegment, getPathAfterRecord } from "../hooks/navigation/url_segments";
+import { rowViewName } from "../util/resolutions";
 
 export function CorabaseRoute() {
     return <Suspense fallback={<CircularProgressCenter/>}>
@@ -43,6 +45,7 @@ function CorabaseRouteContent() {
     const customizationController = useCustomizationController();
     const ResolvedCollectionView = useSlotComponent("collection.view", CollectionViewBinding);
     const navigationState = useNavigationStateController();
+    const { t } = useTranslation();
 
     const hash = location.hash;
     // `#new_side` is a new record in the side panel, drawn by the side panel
@@ -69,12 +72,12 @@ function CorabaseRouteContent() {
 
                 if (entry.type === "entity") {
                     return ({
-                        title: String(entry.entityId),
+                        title: String(entry.rowId),
                         url: urlController.buildUrlCollectionPath(entry.path)
                     });
                 } else if (entry.type === "custom_view") {
                     return ({
-                        title: String(entry.view.name ?? entry.view.key),
+                        title: rowViewName(entry.view, t),
                         url: urlController.buildUrlCollectionPath(entry.path)
                     });
                 } else if (entry.type === "collection") {
@@ -88,7 +91,7 @@ function CorabaseRouteContent() {
                 }
             })
         });
-    }, [navigationEntries.map(entry => entry.path).join(",")]);
+    }, [navigationEntries.map(entry => entry.path).join(","), t]);
 
     // The collections failed to load, so this URL cannot resolve to anything:
     // say why, rather than spin until a registry that will never fill does, or
@@ -124,7 +127,7 @@ function CorabaseRouteContent() {
         return <ResolvedCollectionView
             key={`collection_view_${collection.slug}`}
             {...collection}
-            parentCollectionSlugs={[]} parentEntityIds={[]}
+            parentCollectionSlugs={[]} parentRowIds={[]}
             path={collection.slug}
             updateUrl={true}
             Actions={toArray(collection.Actions)}/>
@@ -147,7 +150,7 @@ function CorabaseRouteContent() {
             return <ResolvedCollectionView
                 key={`collection_view_${collection.slug}`}
                 {...collection}
-                parentCollectionSlugs={[]} parentEntityIds={[]}
+                parentCollectionSlugs={[]} parentRowIds={[]}
                 path={collection.slug}
                 updateUrl={true}
                 Actions={toArray(collection.Actions)}/>;
@@ -204,10 +207,10 @@ function CorabaseRouteContent() {
             return <ResolvedCollectionView
                 key={`collection_view_${collection.slug}`}
                 {...collection}
-                parentCollectionSlugs={[]} parentEntityIds={[]}
+                parentCollectionSlugs={[]} parentRowIds={[]}
                 path={collection.slug}
                 updateUrl={true}
-                selectedEntityId={lastEntityEntry.entityId}
+                selectedRowId={lastEntityEntry.rowId}
                 selectedTab={selectedTab}
                 Actions={toArray(collection.Actions)}/>;
         }
@@ -274,7 +277,7 @@ function EntityFullScreenRoute({
         (entry) => entry.type === "custom_view" || entry.type === "collection"
     ) as NavigationViewCollectionInternal<any> | NavigationViewRowCustomInternal<any> | undefined;
 
-    const entityId = lastEntityEntry && "entityId" in lastEntityEntry ? lastEntityEntry.entityId : undefined;
+    const entityId = lastEntityEntry && "rowId" in lastEntityEntry ? lastEntityEntry.rowId : undefined;
 
     // The record's own URL, and the URL of the collection that holds it. Built
     // from the data path, so the id in them is percent-encoded once, however
@@ -302,7 +305,7 @@ function EntityFullScreenRoute({
     const [selectedTab, setSelectedTab] = useState<string | undefined>(urlTab);
 
     const parentCollectionSlugs = collectionRegistry.getParentCollectionSlugs(navigationPath);
-    const parentEntityIds = collectionRegistry.getParentEntityIds(navigationPath);
+    const parentRowIds = collectionRegistry.getParentEntityIds(navigationPath);
     useEffect(() => {
         if (urlTab !== selectedTab) {
             setSelectedTab(urlTab);
@@ -311,7 +314,7 @@ function EntityFullScreenRoute({
 
     // The URL of a record in this collection, or of one of its tabs.
     const recordTabUrl = (id: string | number, tab?: string) =>
-        `${basePath}/${encodeUrlPathSegment(String(id))}${tab ? "/" + encodeUrlPathSegment(tab) : ""}`;
+        `${basePath}/${encodeUrlPathSegment(joinDataPath([id]))}${tab ? "/" + encodeUrlPathSegment(tab) : ""}`;
 
     // Compared decoded: a location's pathname spells an id the way whoever
     // wrote it encoded it, and these paths are built here.
@@ -399,14 +402,14 @@ function EntityFullScreenRoute({
         return <>
             <DetailViewBinding
                 key={collection.slug + "_view_" + entityId}
-                entityId={entityId}
+                rowId={entityId}
                 collection={collection}
                 layout={"full_screen"}
                 path={collectionPath}
                 selectedTab={selectedTab ?? undefined}
                 onShowList={showList}
                 onEditClick={() => {
-                    const editUrl = urlController.buildUrlCollectionPath(`${collectionPath}/${entityId}`) + "/edit";
+                    const editUrl = urlController.buildUrlCollectionPath(`${collectionPath}/${joinDataPath([entityId])}`) + "/edit";
                     navigate(editUrl + hash);
                 }}
                 onTabChange={(params) => {
@@ -414,7 +417,7 @@ function EntityFullScreenRoute({
                     navigate(`${recordTabUrl(entityId, params.selectedTab)}${hash}`, { replace: true });
                 }}
                 parentCollectionSlugs={parentCollectionSlugs}
-                parentEntityIds={parentEntityIds}
+                parentRowIds={parentRowIds}
             />
         </>;
     }
@@ -422,7 +425,7 @@ function EntityFullScreenRoute({
     return <>
         <EditViewBinding
             key={collection.slug + "_" + (isNew ? "new" : (isCopy ? entityId + "_copy" : entityId))}
-            entityId={isNew ? undefined : entityId}
+            rowId={isNew ? undefined : entityId}
             collection={collection}
             layout={"full_screen"}
             path={collectionPath}
@@ -432,14 +435,23 @@ function EntityFullScreenRoute({
             defaultValues={isNew ? defaultValues : undefined}
             onValuesModified={(modified) => blocked.current = modified}
             navigateBack={() => {
-                const detailUrl = urlController.buildUrlCollectionPath(`${collectionPath}/${entityId}`);
+                const detailUrl = urlController.buildUrlCollectionPath(`${collectionPath}/${joinDataPath([String(entityId)])}`);
                 navigate(detailUrl + hash);
             }}
             onSaved={(params) => {
-                const newSelectedTab = params.selectedTab;
+                // What was typed during the save is still to be saved: it stays
+                // in the form, and not on the way to a view without one.
+                if (params.unsavedChanges && params.status === "existing") return;
+                const newSelectedTab = params.selectedTab
+                    ?? (params.unsavedChanges && collection.defaultRowAction === "view" ? "edit" : undefined);
                 const newEntityId = params.id;
                 const savedHash = isNew ? "" : hash;
+                // To the page of the record it stored, where its edit goes along:
+                // the one way out that asks nothing. The guard is read in the call.
+                const guarded = blocked.current;
+                blocked.current = false;
                 navigate(`${recordTabUrl(newEntityId, newSelectedTab)}${savedHash}`, { replace: true });
+                blocked.current = guarded;
             }}
             onTabChange={(params) => {
                 setSelectedTab(params.selectedTab);
@@ -448,7 +460,7 @@ function EntityFullScreenRoute({
                 }
                 navigate(`${recordTabUrl(entityId, params.selectedTab)}${hash}`, { replace: true });
             }}
-            parentCollectionSlugs={parentCollectionSlugs} parentEntityIds={parentEntityIds}
+            parentCollectionSlugs={parentCollectionSlugs} parentRowIds={parentRowIds}
         />
 
         <UnsavedChangesDialog

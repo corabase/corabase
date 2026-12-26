@@ -20,7 +20,7 @@
  * @module
  */
 
-import { mcpCallerDriver, McpToolError, type McpToolContext, type McpToolDefinition } from "@corabase/server";
+import { callerClaims, mcpCallerDriver, McpToolError, type McpToolContext, type McpToolDefinition } from "@corabase/server";
 import { ApiError } from "@corabase/server/functions";
 import { STAGE_SCOPE } from "../config/access";
 import { REVIEW_QUEUE_TOOL, type ReviewConfig, type StagedChange } from "../config/types";
@@ -44,8 +44,7 @@ async function callerOf(ctx: McpToolContext): Promise<ReviewCaller> {
         uid: caller.uid,
         roles: caller.roles,
         scopes: caller.scopes,
-        // An MCP grant carries no custom claims.
-        claims: {},
+        claims: await callerClaims(caller) ?? {},
         actor: key
             ? { type: "api_key", id: key.id, label: key.name }
             : { type: "mcp_client", id: `mcp:${caller.clientId}:${caller.uid}`, label: caller.clientId },

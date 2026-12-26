@@ -42,7 +42,7 @@ const dispatcher = new WebhookDispatcher({
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `onDelivery` | `(result: WebhookDeliveryResult) => void` | — | Called with the final result of every delivery, queued ones included. |
+| `onDelivery` | `(result: WebhookDeliveryResult) => void` | — | Called with the final result of every delivery, queued ones included. With a `jobQueue` it is called after each attempt that was sent, and `givenUp: true` marks the last. |
 | `timeoutMs` | `number` | `10000` | Deadline for one attempt, covering the response body. |
 | `allowPrivateNetworks` | `boolean` | `false` | Permit destinations that resolve to loopback/private/link-local addresses. Re-opens SSRF — only for a receiver you run yourself. |
 | `lookup` | `(hostname: string) => Promise<string[]>` | `dns.lookup` | Resolver used by the destination guard, once per new connection; the connection goes to the address it returns. For tests. |
@@ -615,7 +615,7 @@ Checks all registered webhooks for matching `table` + `event`, and dispatches to
 
 ### `enqueueEntityChange(table, event, id, entity, previousEntity?): void`
 
-Same matching and same payload, queued instead of awaited. Returns `void` immediately. Called inside a write (from a hook), the deliveries are held until that write commits and dropped if it rolls back; then they run on an in-process drain loop — one per webhook, so a receiver that is down delays only its own deliveries — so a collection callback does not hold its transaction open on HTTP and a receiver's outage cannot roll a write back. Results are reported through the `onDelivery` option.
+Same matching and same payload, queued instead of awaited. Returns `void` immediately. Called inside a write (from a hook), the deliveries are held until that write commits and dropped if it rolls back. With a `jobQueue` they are rows in the write's own transaction (for a table on another database than the default, inserted just after the commit). Without one they run on an in-process drain loop — one per webhook, so a receiver that is down delays only its own deliveries — so a collection callback does not hold its transaction open on HTTP and a receiver's outage cannot roll a write back. Results are reported through the `onDelivery` option.
 
 By default the queue is **in memory**: a crash or a deploy between the commit and the delivery drops the event. Each webhook's in-memory queue holds at most **10,000** deliveries waiting; past that a new delivery is refused and reported to `onDelivery` as `success: false`, `statusCode: 0`, `attemptNumber: 0`, `responseBody: "queue full"`. **Prefer the job queue below for anything that matters** — it is the recipe's primary example.
 
@@ -634,7 +634,7 @@ dispatcher.setWebhooks(myWebhooks);
 jobQueue?.register(WEBHOOK_DELIVERY_TASK, ctx => dispatcher.deliverQueuedJob(ctx.payload as never, ctx));
 ```
 
-Pass `ctx` as the second argument: without it every attempt sends `X-Webhook-Attempt: 1`. Each job is **one** attempt; the queue does the retrying, and a refused destination or a redirect is dead-lettered after that one attempt.
+Pass `ctx` as the second argument: without it every attempt sends `X-Webhook-Attempt: 1`. Each job is **one** attempt; the queue does the retrying: 15 attempts over about 25 hours, whatever `attempts` your other jobs have. A refused destination or a redirect is dead-lettered after one attempt, and so is a delivery whose webhook is disabled.
 
 Only the webhook's **id** goes on the job, never the webhook itself: its signing secret would otherwise sit in `cora.jobs` in cleartext for as long as retention keeps the row, and a webhook edited between the enqueue and the delivery should go out as it is now.
 
@@ -721,7 +721,9 @@ const webhookHooks: TableHooks = {
 | **`previousEntity` not passed for UPDATE** | `old_record` is `undefined` (omitted from JSON). |
 | **`onEntityChange` is async** | The entire retry sequence is awaited: up to 10s per attempt plus 1s and 5s of backoff, so **~36s** worst case for the slowest matching webhook — not the ~6s the backoffs alone suggest. Inside a collection callback that is transaction time; use `enqueueEntityChange`. |
 | **`enqueueEntityChange` returns `void`** | Deliveries run after the caller returns. Nothing awaits them but `flush()`, and results arrive only through `onDelivery`. |
-| **Process exits with deliveries queued** | They are lost. `await dispatcher.flush(10_000)` on shutdown. |
+| **Process exits with deliveries queued** | For a dispatcher you build they are lost: `await dispatcher.flush(10_000)` on shutdown. The server gives the webhooks made in Studio up to 5 s. |
+| **A Studio webhook on "All tables" (`*`)** | Every table of the project's. Corabase's own (users, sessions, API keys) only by name. A receiver that writes back to the API loops: name the tables instead. |
+| **A sign-up sends no webhook** | It writes the user directly and runs no table hooks. Use an auth hook (`afterUserCreate`). |
 | **One receiver is down** | Each webhook has its own in-process queue: its deliveries wait out their retries, every other webhook's go out as usual. Order is kept per webhook. Past 10,000 waiting, new ones are refused as `"queue full"` through `onDelivery`; with `jobQueue` they are rows instead, with no such bound. |
 
 ## References

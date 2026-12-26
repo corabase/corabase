@@ -90,8 +90,10 @@ export function roleNamed(snapshot: DbSnapshot, name: string): DbRole | undefine
 // ---------------------------------------------------------------------------
 
 /**
- * Every role whose grants `role` actually receives: itself, PUBLIC, and the
- * transitive closure of its memberships.
+ * Every role whose grants and policies `role` actually receives: itself, PUBLIC,
+ * and the transitive closure of the memberships it inherits. A `NOINHERIT`
+ * membership gives it neither until it switches role, which an API request does
+ * not do — and a RESTRICTIVE policy on such a group does not hold it back.
  *
  * Skipping the closure is the specific way this class of tool produces false
  * *negatives* on the databases that were configured most carefully — a shop
@@ -101,7 +103,7 @@ export function roleNamed(snapshot: DbSnapshot, name: string): DbRole | undefine
 export function rolesUsableBy(snapshot: DbSnapshot, role: string): Set<string> {
     const out = new Set<string>(["public", role.toLowerCase()]);
     const def = roleNamed(snapshot, role);
-    for (const m of def?.memberOf ?? []) out.add(m.toLowerCase());
+    for (const m of def?.inherits ?? def?.memberOf ?? []) out.add(m.toLowerCase());
     return out;
 }
 
@@ -169,13 +171,12 @@ export function policyTargetsExposedRole(snapshot: DbSnapshot, policy: DbPolicy)
             hits.push("PUBLIC");
             continue;
         }
-        // A policy TO `app_reader` applies to `anon` when anon inherits it.
+        // A policy TO `app_reader` applies to `anon` when anon inherits it, and to
+        // every other exposed role that does: the first one found may be the
+        // one holding no grant.
         for (const exposed of snapshot.exposedRoles) {
             if (isPublicRole(exposed)) continue;
-            if (rolesUsableBy(snapshot, exposed).has(target.toLowerCase())) {
-                hits.push(exposed);
-                break;
-            }
+            if (rolesUsableBy(snapshot, exposed).has(target.toLowerCase())) hits.push(exposed);
         }
     }
     return [...new Set(hits)];
@@ -262,6 +263,9 @@ export function rowsPhrase(rel: DbRelation | undefined): string {
 const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const UNPRINTABLE_ALL = new RegExp(UNPRINTABLE.source, "g");
 
+/** Column names that usually hold the id of the row's owner, most likely first. */
+export const OWNER_COLUMNS = ["user_id", "owner_id", "created_by", "author_id", "account_id"];
+
 /**
  * A quoted identifier that is one printable token wherever a fix puts it.
  *
@@ -271,18 +275,6 @@ const UNPRINTABLE_ALL = new RegExp(UNPRINTABLE.source, "g");
  * break in it is written as a Unicode-escape identifier (`U&"a\000Ab"`), which
  * names the same object and has no line break to escape a comment with.
  */
-/** Column names that usually hold the id of the row's owner, most likely first. */
-export const OWNER_COLUMNS = ["user_id", "owner_id", "created_by", "author_id", "account_id"];
-
-/**
- * The column a printed fix should scope rows by, when the table has one that
- * looks like the owner's id. Fixes named `user_id` on every table, and a table
- * without one rejected the pasted SQL.
- */
-export function ownerColumnOf(rel: DbRelation | undefined): string | undefined {
-    return OWNER_COLUMNS.find((name) => rel?.columns.some((c) => c.name === name));
-}
-
 export function qi(ident: string): string {
     const doubled = ident.replace(/"/g, '""');
     if (!UNPRINTABLE.test(ident)) return `"${doubled}"`;
@@ -351,6 +343,28 @@ export function callerIdCall(snapshot: DbSnapshot): string {
     return snapshot.platform === "corabase" ? `${snapshot.frameworkSchema ?? "cora"}.uid()` : "auth.uid()";
 }
 
+/**
+ * {@link callerIdCall} for a fix to one policy: the helper that policy already
+ * calls. A Supabase database that Corabase also serves holds both, and they
+ * answer for different callers — `auth.uid()` is NULL on a request that arrived
+ * through Corabase — so the platform cannot choose for the policy.
+ */
+export function callerIdCallFor(snapshot: DbSnapshot, policy: DbPolicy): string {
+    if (snapshot.platform === "corabase") return callerIdCall(snapshot);
+    const called = CORABASE_HELPER_CALL.exec(`${policy.using ?? ""} ${policy.withCheck ?? ""}`);
+    if (called) return `${called[1].toLowerCase()}.uid()`;
+    if (isCorabaseManagedPolicy(snapshot, policy)) return `${snapshot.frameworkSchema ?? "cora"}.uid()`;
+    return callerIdCall(snapshot);
+}
+
+/**
+ * Does Corabase serve this database? Not the same question as
+ * `platform === "corabase"`: a Supabase project Corabase was pointed at keeps
+ * Supabase as its platform and carries Corabase's schema beside `auth`.
+ */
+export const isCorabaseDatabase = (snapshot: DbSnapshot): boolean =>
+    snapshot.platform === "corabase" || snapshot.frameworkSchema !== undefined;
+
 // ---------------------------------------------------------------------------
 // Corabase-managed policies
 // ---------------------------------------------------------------------------
@@ -361,7 +375,7 @@ export function callerIdCall(snapshot: DbSnapshot): string {
  * strongest single signal that the policy was compiled from a table's `rls`
  * rather than written by hand.
  */
-const CORABASE_HELPER_CALL = /\b(?:cora|rebase)\.(uid|roles|jwt|is_anonymous)\s*\(/i;
+const CORABASE_HELPER_CALL = /\b(cora|rebase)\.(?:uid|roles|jwt|is_anonymous)\s*\(/i;
 
 /**
  * `<table>_<operation>_<7 hex>` — the name Corabase derives for a rule that does
@@ -398,12 +412,12 @@ function hasGeneratedPolicyName(policy: DbPolicy): boolean {
  * prescribing nothing, because the operator watches the finding disappear and
  * files it as done.
  *
- * Gated on the platform as well as the shape: this scanner is pointed at plenty
- * of databases Corabase did not create, and a hash-suffixed policy name on one of
- * those is a coincidence, not a contract.
+ * Gated on the database holding Corabase's schema as well as on the shape: this
+ * scanner is pointed at plenty of databases Corabase does not serve, and a
+ * hash-suffixed policy name on one of those is a coincidence, not a contract.
  */
 export function isCorabaseManagedPolicy(snapshot: DbSnapshot, policy: DbPolicy): boolean {
-    if (snapshot.platform !== "corabase") return false;
+    if (!isCorabaseDatabase(snapshot)) return false;
     if (CORABASE_HELPER_CALL.test(policy.using ?? "")) return true;
     if (CORABASE_HELPER_CALL.test(policy.withCheck ?? "")) return true;
     return hasGeneratedPolicyName(policy);

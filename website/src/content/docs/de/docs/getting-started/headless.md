@@ -1,11 +1,11 @@
 ---
-sourceHash: 94574fe8e169da80
+sourceHash: 9b26c64c02ced432
 title: Nur Backend (Headless)
 sidebar_label: Nur Backend
 description: Betreiben Sie Corabase als headless Backend-as-a-Service über Ihrer eigenen PostgreSQL-Datenbank – eine REST-API, Authentifizierung, Storage und Echtzeit, ohne Admin-Panel und ohne backend/schema.
 ---
 
-Corabase gibt es in zwei Varianten, und diese Seite beschreibt diejenige, die niemals einen Browser öffnet: eine REST-API, Auth, Storage, Realtime und Backups über einer PostgreSQL-Datenbank, die Sie bereits besitzen. Kein Admin-Panel, kein `backend/schema/`. Wenn Sie Supabase oder PostgREST in Betracht gezogen haben, ist dies das vergleichbare Äquivalent.
+Corabase gibt es in zwei Varianten, und diese Seite beschreibt diejenige, die niemals einen Browser öffnet: eine REST-API, Auth, Storage, Realtime und Backups über einer PostgreSQL-Datenbank, die Sie bereits besitzen. Kein Admin-Panel, kein `backend/schema/`.
 
 Alles auf dieser Seite funktioniert auch im vollständigen Projekt – es ist derselbe Server. Was `--headless` entfernt, sind das Frontend-Paket und die Tabellendateien, keine Funktionalität.
 
@@ -45,7 +45,9 @@ pnpm run dev
 
 ## Woher die Tabellen stammen
 
-Es gibt keine im Code: Ohne `backend/schema/index.ts` deklariert das Backend keine Tabellen. Der Server liest Ihr Datenbankschema beim Start ein und stellt die gefundenen Tabellen bereit, sodass die API Ihren Migrationen folgt: Ändern Sie das Schema, ändern sich die Endpunkte entsprechend mit.
+Es gibt keine im Code: Ohne `backend/schema/index.ts` deklariert das Backend keine Tabellen. Der Server liest Ihr Datenbankschema beim Start ein und stellt die gefundenen Tabellen bereit, sodass die API Ihren Migrationen folgt: Ändern Sie das Schema, ändern sich die Endpunkte entsprechend mit. Der laufende Server übernimmt eine Änderung von selbst, auf der verwalteten Entwicklungsdatenbank und überall dort, wo seine Datenbankrolle Event-Trigger anlegen darf. Andernfalls starten Sie ihn neu oder führen Sie `NOTIFY cora_schema_changed;` auf der Datenbank aus.
+
+Die API schreibt Spalten in camelCase: `user_id` in SQL ist `userId` in einer Anfrage, einem Filter und einer Antwort.
 
 Eine Tabelle wird bereitgestellt, sobald Row-Level Security (RLS) für sie aktiviert ist. Ohne Policy wird sie bereitgestellt, gibt jedoch keine Zeilen zurück, worüber der Boot-Prozess eine Warnung ausgibt; eine Policy schaltet sie frei:
 
@@ -62,7 +64,7 @@ Eine Tabelle ohne RLS wird ganz bewusst **übersprungen**: Jede authentifizierte
 
 Eine Verknüpfungstabelle (Join-Tabelle) wird ohnehin nicht bereitgestellt: Sie wird als Verknüpfung zwischen den beiden Tabellen interpretiert, die sie verbindet. Eine solche Tabelle mit deaktiviertem RLS wird beim Booten ebenfalls gemeldet.
 
-Die Prüfung läuft beim Booten. Wenn RLS für eine bereitgestellte Tabelle später deaktiviert wird, bleibt sie bereitgestellt, bis der nächste Startvorgang sie überspringt. Das [geplante Audit](/docs/rls-check/) meldet dies früher und ist standardmäßig deaktiviert.
+Die Prüfung läuft beim Booten und jedes Mal, wenn der Server das Schema neu liest. Wird RLS für eine bereitgestellte Tabelle deaktiviert und erfährt der Server nichts davon, bleibt sie bereitgestellt, bis der nächste Startvorgang sie überspringt. Das [geplante Audit](/docs/rls-check/) meldet dies früher und ist standardmäßig deaktiviert.
 
 :::note
 `baas: { unprotectedTables: "serve" }` stellt sie trotzdem bereit. Dies ist eine Option von `initializeCorabaseBackend` und daher erst nach `cora eject` erreichbar – die verwaltete Runtime liest sie weder aus einer Datei noch aus der Umgebung aus. Nur sinnvoll, wenn jedem Aufrufer bereits vertraut wird.
@@ -86,12 +88,22 @@ Dateien landen in `backend/schema/`: ein `defineTable` pro Tabelle mit ihren Spa
 
 Das Headless-Scaffolding installiert Atlas in `backend/`, sodass `cora db push`, `cora db generate` und `pnpm run db:migrate` wie in jedem Projekt auf diesen Tabellen funktionieren.
 
-## Verwendung
+## Das erste Konto anlegen
 
-Über HTTP:
+Hier gibt es keinen Anmeldebildschirm. Legen Sie das erste Konto daher im Terminal an, während `pnpm run dev` läuft:
 
 ```bash
-curl "$CORABASE_URL/api/data/posts?limit=10"
+pnpm exec cora users create you@example.com --role admin --password <a password>
+```
+
+Mit der `docker-compose.yml` des Scaffolds legt der Server stattdessen das in `CORABASE_ADMIN_EMAIL` genannte Konto an.
+
+## Verwendung
+
+Über HTTP, mit dem Access-Token eines angemeldeten Kontos (`accessToken` in der Antwort von `POST /api/auth/login`):
+
+```bash
+curl "$CORABASE_URL/api/data/posts?limit=10" -H "Authorization: Bearer <accessToken>"
 ```
 
 Oder mit dem typsicheren Client, der bereits eine Abhängigkeit des Headless-Scaffolds ist:
@@ -126,11 +138,11 @@ Wenn jede Datenanfrage hiermit antwortet:
 }
 ```
 
-dann deklariert das Projekt keine Tabellen im Code *und* die Datenbank lieferte nichts zur Bereitstellung. Vor Version 0.31 lautete der Code `NO_COLLECTIONS`. Dies ist die erwartete erste Antwort eines Headless-Projekts, das auf eine leere Datenbank verweist. Es ist ein 404- und kein 500-Fehler, weil nichts kaputt ist – es gibt lediglich noch nichts bereitzustellen.
+dann deklariert das Projekt keine Tabellen im Code *und* die Datenbank lieferte nichts zur Bereitstellung. Vor Version 0.31 lautete der Code `NO_COLLECTIONS`. Dies ist die erwartete erste Antwort eines Headless-Projekts, das auf eine leere Datenbank verweist. Es ist ein 404- und kein 500-Fehler, weil nichts kaputt ist – es gibt lediglich noch nichts bereitzustellen. Sobald der Server eine Tabelle bereitstellt, antwortet eine Anfrage an eine nicht bereitgestellte mit `404 TABLE_NOT_FOUND`.
 
 Drei Dinge lösen das Problem, in der Reihenfolge, in der eine Überprüfung sinnvoll ist:
 
-1. **Die Datenbank enthält keine Tabellen.** Erstellen Sie diese – über eine Migration, einfaches SQL oder eine `defineTable`-Datei plus `cora db push` – und starten Sie neu.
+1. **Die Datenbank enthält keine Tabellen.** Erstellen Sie diese – über eine Migration, einfaches SQL oder eine `defineTable`-Datei plus `cora db push`. Übernimmt der laufende Server sie nicht, starten Sie ihn neu.
 2. **Für die Tabellen ist keine Row-Level Security aktiviert**, weshalb der Startvorgang sie übersprungen hat. Das Boot-Log nennt jede einzelne mitsamt dem SQL. Aktivieren Sie RLS und fügen Sie wie oben beschrieben eine Policy hinzu. Die Antwort weist ebenfalls darauf hin: Ihre Fehlermeldung nennt die Tabellen und gibt das entsprechende `ALTER TABLE … ENABLE ROW LEVEL SECURITY` an, und `details.unprotectedTables` listet sie auf.
 3. **`DATABASE_URL` verweist woanders hin**, als Sie denken. `cora status` gibt die drei Dateien aus, die bestimmen, worauf das Backend zugreift.
 

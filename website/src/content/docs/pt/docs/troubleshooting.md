@@ -1,5 +1,5 @@
 ---
-sourceHash: 9542a18ddc4f6cac
+sourceHash: 8264ce739e8d8ab4
 slug: pt/docs/troubleshooting
 title: Solução de problemas
 description: As falhas que impedem um backend Corabase de iniciar ou responder requisições — um banco de dados inacessível, credenciais incorretas, uma extensão ausente, uma recusa de RLS, desvio de esquema (schema drift), uma porta ocupada, uma função que não carrega — e como cada uma delas se parece.
@@ -118,6 +118,22 @@ O banco de dados também precisa de uma imagem que inclua a biblioteca. A imagem
 em si for recusada (`extension "vector" is not available`, ou um erro de permissão),
 a configuração já está correta e o que está faltando é a biblioteca no
 servidor ou uma role com permissão para executar `CREATE EXTENSION vector;`.
+
+O `cora db generate` reexecuta as suas migrações em um banco de dados temporário, e precisa de uma role que possa criar a extensão nele. `CORABASE_ATLAS_DEV_URL` pode indicar um banco de dados vazio em um servidor onde alguma role possa.
+
+## `unsafe use of new value … of enum type` (55P04)
+
+A migração acrescenta um rótulo a um enum e o usa, por exemplo como novo valor padrão. O PostgreSQL recusa isso em uma
+única transação, e o Corabase 0.43 e anteriores escrevia os dois em um só arquivo. Nada dele foi aplicado. Se nenhum
+banco de dados executou o arquivo, apague-o e faça com que seja escrito de novo:
+
+```bash
+cd backend
+pnpm exec atlas migrate hash --dir file://drizzle/migrations
+pnpm exec cora db generate add_label
+```
+
+Você recebe dois arquivos, os rótulos primeiro. Copie o que você tinha acrescentado à mão ao arquivo antigo.
 
 ## O banco de dados recusou a instrução
 

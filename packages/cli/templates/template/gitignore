@@ -36,10 +36,12 @@ uploads/
 # The default destination is `backups/` under wherever the command was run, and
 # `cora db --help`'s own example (`--out ./backups`) lands in the tree too. A
 # dump carries every row, including `cora.users` password hashes, so this is
-# not tidiness. `*.dump` covers the ones written somewhere else; the
+# not tidiness. `*.dump` covers the ones written somewhere else, and
+# `*.dump.*.partial` what a backup that was killed left there; the
 # `.globals.sql` roles sidecar beside them carries no passwords.
 backups/
 *.dump
+*.dump.*.partial
 
 # Corabase dev
 .corabase-dev-url

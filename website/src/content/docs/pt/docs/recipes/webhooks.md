@@ -1,5 +1,5 @@
 ---
-sourceHash: dad3353bd5a55dbd
+sourceHash: c0c80d448256b075
 title: "Receita: Integração de Webhooks"
 sidebar_label: Webhooks
 description: Use table hooks para enviar webhooks para serviços externos quando os dados mudarem, sem manter a transação de escrita aberta.
@@ -16,11 +16,15 @@ Dois detalhes sobre esses hooks determinam como esta receita foi estruturada, e 
 
 Portanto: nunca use `await` em uma requisição HTTP de saída em um hook. Enfileire-a.
 
-## Notificação do Slack em Novo Pedido
+## Avisar outro serviço sobre um novo pedido
 
 O `WebhookDispatcher` é exportado de `@corabase/server`. `enqueueEntityChange` retorna imediatamente — o POST acontece assim que a escrita faz commit, nunca para uma que sofre rollback — e o dispatcher valida o destino, assina o payload, limita cada tentativa com um prazo (deadline) e tenta novamente em caso de falha.
 
-Forneça a ele a fila de jobs do backend e cada entrega se tornará uma linha em `cora.jobs`: ela sobrevive a um deploy ou a uma falha (crash), é tentada novamente com backoff pelo worker da instância que a reivindicar, e um receptor fora do ar por um dia custa linhas, não memória. Ative a fila com `jobs: { enabled: true }` em `initializeCorabaseBackend`, e conecte o dispatcher assim que ele retornar:
+O código abaixo precisa do backend que `initializeCorabaseBackend` retorna. Em um projeto criado com `cora init`, quem faz essa chamada é o runtime gerenciado: execute antes `cora eject`, ou crie o webhook [no Studio](#webhooks-criados-no-studio), que não precisa de código.
+
+O receptor recebe [o JSON do próprio Corabase](#o-que-o-receptor-recebe), então precisa ser um serviço que o leia: um seu ou uma ferramenta de automação. Um webhook de entrada do Slack exige um campo `text` e recusa este corpo. Para o Slack, [envie você mesmo a mensagem](#chamando-um-endpoint-diretamente).
+
+Forneça a ele a fila de jobs do backend e cada entrega se tornará uma linha em `cora.jobs`: ela sobrevive a um deploy ou a uma falha (crash), é tentada novamente por cerca de um dia pelo worker da instância que a reivindicar, e um receptor fora do ar custa linhas, não memória. Ative a fila com `jobs: { enabled: true }` em `initializeCorabaseBackend`, e conecte o dispatcher assim que ele retornar:
 
 ```typescript
 import {
@@ -37,18 +41,19 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
         jobQueue: backend.jobQueue,
         // Queued deliveries return nothing to the caller, so this is where their
         // failures surface. Without it, a receiver that has been down for a week
-        // looks exactly like one that is working.
+        // looks exactly like one that is working. It is called after every
+        // attempt; `givenUp` marks the last one.
         onDelivery: (result) => {
-            if (!result.success) {
-                console.error(`Webhook ${result.webhookId} failed: ${result.statusCode} ${result.responseBody}`);
+            if (result.givenUp) {
+                console.error(`Webhook ${result.webhookId} gave up: ${result.statusCode} ${result.responseBody}`);
             }
         }
     });
 
     dispatcher.setWebhooks([
         {
-            id: "wh_orders_slack",
-            url: process.env.SLACK_WEBHOOK_URL!,
+            id: "wh_orders",
+            url: process.env.ORDERS_WEBHOOK_URL!,
             secret: process.env.WEBHOOK_SECRET,
             events: ["INSERT"],
             table: "orders",
@@ -63,8 +68,8 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
     backend.setTableHooks("orders", {
         afterSave: async ({ values, id, status }) => {
             if (status === "new") {
-                // Returns void, immediately. The job is written after the
-                // write commits, so the transaction is not waiting on it.
+                // Returns void, immediately. The job is a row in the write's own
+                // transaction, and nothing is sent until that commits.
                 dispatcher.enqueueEntityChange("orders", "INSERT", String(id), values);
             }
         }
@@ -72,9 +77,13 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 }
 ```
 
-Apenas o id do webhook é armazenado no job, portanto seu segredo de assinatura nunca fica em `cora.jobs`. Um destino recusado pelo dispatcher, ou um receptor que responde com redirecionamento, é enviado para a fila de mensagens mortas (dead-letter) após uma tentativa com o motivo; qualquer outro caso é tentado novamente como qualquer job. Consulte [Webhooks duráveis](/docs/backend/jobs#durable-webhooks).
+Apenas o id do webhook é armazenado no job, portanto seu segredo de assinatura nunca fica em `cora.jobs`. Um destino recusado pelo dispatcher, ou um receptor que responde com redirecionamento, é enviado para a fila de mensagens mortas (dead-letter) após uma tentativa com o motivo. Qualquer outro caso recebe 15 tentativas ao longo de cerca de um dia, e depois fica como `failed`. Consulte [Webhooks duráveis](/docs/backend/jobs#durable-webhooks).
 
 `setTableHooks` **substitui** os hooks que a tabela `orders` declara. Se ela declarar algum, mantenha-os: passe `composeTableHooks(declared, { afterSave })`, com `composeTableHooks` de `@corabase/server/schema` e `declared` sendo os próprios `hooks` da tabela (`orders.config.hooks`). Consulte [Combinando conjuntos de hooks](/docs/collections/callbacks/#combining-hook-sets).
+
+### Ordem de chegada
+
+As entregas podem chegar em uma ordem diferente da das mudanças: várias são enviadas ao mesmo tempo, e uma que falhou é tentada de novo mais tarde. Se a ordem importa, compare um valor da linha, como o `updated_at` dela, com o último que você processou.
 
 ### Sem uma fila de jobs
 
@@ -95,8 +104,8 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
     dispatcher.setWebhooks([
         {
-            id: "wh_orders_slack",
-            url: process.env.SLACK_WEBHOOK_URL!,
+            id: "wh_orders",
+            url: process.env.ORDERS_WEBHOOK_URL!,
             secret: process.env.WEBHOOK_SECRET,
             events: ["INSERT"],
             table: "orders",
@@ -116,7 +125,7 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
 Mantenha o dispatcher fora do arquivo da tabela em si. O `backend/schema` é carregado por todos os comandos que leem o schema — `cora db push`, `generate-sdk`, `doctor` — e um dispatcher criado no topo do arquivo seria instanciado por cada um deles. Anexe-o onde o backend é criado, como mostrado acima.
 
-Uma falha (crash) ou um deploy entre o commit e a entrega descarta o evento. Cada webhook tem sua própria fila, de modo que um receptor fora do ar atrasa apenas suas próprias entregas, nunca as de outro webhook. A fila de cada webhook comporta no máximo 10.000 entregas em espera; enquanto estiver cheia, uma nova entrega é recusada e reportada ao `onDelivery` com `success: false`, `statusCode: 0`, `attemptNumber: 0` e `responseBody: "queue full"`, e o log do servidor registra isso uma vez. Chame `await dispatcher.flush(10_000)` no encerramento (shutdown): ele aguarda o que estiver na fila e resolve como `false` se o tempo limite se esgotar antes, já que um receptor fora do ar pode reter cada uma de suas entregas por até ~36 segundos de tentativas.
+Uma falha (crash) ou um deploy entre o commit e a entrega descarta o evento. Cada webhook tem sua própria fila, de modo que um receptor fora do ar atrasa apenas suas próprias entregas, nunca as de outro webhook. A fila de cada webhook comporta no máximo 10.000 entregas em espera; enquanto estiver cheia, uma nova entrega é recusada e reportada ao `onDelivery` com `success: false`, `statusCode: 0`, `attemptNumber: 0` e `responseBody: "queue full"`, e o log do servidor registra isso uma vez. O servidor dá aos webhooks criados no Studio até cinco segundos para terminar quando ele para. Um dispatcher que você constrói é você quem encerra: chame `await dispatcher.flush(10_000)` no encerramento (shutdown): ele aguarda o que estiver na fila e resolve como `false` se o tempo limite se esgotar antes, já que um receptor fora do ar pode reter cada uma de suas entregas por até ~36 segundos de tentativas.
 
 ### O que o receptor recebe
 
@@ -130,6 +139,21 @@ Cada entrega é um `POST` com um corpo JSON e estes cabeçalhos:
 | `X-Webhook-Attempt` | Qual tentativa é esta, a partir de `1` |
 | `X-Webhook-Signature` | `sha256=` e o HMAC-SHA256 em hexadecimal do corpo bruto, assinado com o `secret` do webhook (apenas quando houver um) |
 
+O corpo diz o que mudou:
+
+```json
+{
+  "type": "UPDATE",
+  "table": "orders",
+  "record": { "id": 42, "status": "paid" },
+  "old_record": { "id": 42, "status": "new" },
+  "schema": "public",
+  "timestamp": "2026-12-22T09:14:00.000Z"
+}
+```
+
+`old_record` só existe em um `UPDATE`.
+
 As entregas são no modelo *at-least-once* (pelo menos uma vez): um receptor que respondeu lentamente demais, ou um worker que caiu após o `POST`, significa que a mesma entrega chegará novamente. Desduplique usando `X-Webhook-Delivery` e verifique a assinatura sobre o corpo exatamente como ele chegou — antes de fazer o parse:
 
 ```typescript
@@ -141,6 +165,15 @@ export function isSignedByCorabase(rawBody: string, header: string | null, secre
     return received.length === expected.length && timingSafeEqual(received, expected);
 }
 ```
+
+### Webhooks criados no Studio
+
+A visualização **Webhooks** do Studio faz as mesmas entregas sem código. Um webhook ali nomeia uma tabela, ou “All tables” (`*`), que significa todas as suas tabelas, inclusive as que você declara em `cora`. Usuários, sessões, chaves de API e as demais tabelas do Corabase só são enviados a um webhook que as nomeie. Duas coisas a saber antes de escolher “All tables”:
+
+- Se o receptor escreve de volta na sua API, cada entrega causa a próxima. Em vez disso, nomeie as tabelas de que ele deve saber.
+- Cada escrita lê primeiro a linha armazenada, para preencher `old_record`.
+
+Um cadastro ou um login por provedor escreve o usuário diretamente, então não envia webhook. Use para isso os [hooks de autenticação](/docs/backend/authentication/), como `afterUserCreate`.
 
 ### Chamando um endpoint diretamente
 

@@ -7,6 +7,7 @@ import { errorHandler } from "../errors";
 import type { HonoEnv } from "../types";
 import { queryDictFromBody } from "./query-body";
 import { generateOpenApiSpec } from "../openapi-generator";
+import { openApiDocument } from "../../../test/helpers/server-b-g1-openapi";
 import { tablesFromCollections } from "../../../test/helpers/tables";
 
 /**
@@ -311,7 +312,7 @@ describe("queryDictFromBody", () => {
 });
 
 describe("the OpenAPI document", () => {
-    const spec = generateOpenApiSpec(tablesFromCollections([authors, posts]).descriptors);
+    const spec = openApiDocument(generateOpenApiSpec(tablesFromCollections([authors, posts]).descriptors));
     /** The node at `keys` under `node`, or undefined. */
     const at = (node: unknown, ...keys: string[]): unknown =>
         keys.reduce<unknown>((n, key) => (typeof n === "object" && n !== null ? (n as Record<string, unknown>)[key] : undefined), node);

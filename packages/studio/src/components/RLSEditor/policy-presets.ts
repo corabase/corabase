@@ -79,8 +79,9 @@ export const OWNS_ROW_SQL = compilePolicyExpression(
 
 export interface PolicyPreset {
     id: string;
-    label: string;
-    description: string;
+    labelKey: string;
+    descriptionKey: string;
+    /** The name written into Postgres, the same in every language. */
     policyname: string;
     cmd: PolicyCommand;
     permissive: "PERMISSIVE" | "RESTRICTIVE";
@@ -98,8 +99,8 @@ export interface PolicyPreset {
 export const POLICY_PRESETS: PolicyPreset[] = [
     {
         id: "public_read",
-        label: "Enable read access to everyone",
-        description: "Anyone can read data, regardless of authentication status.",
+        labelKey: "studio_policy_preset_public_read",
+        descriptionKey: "studio_policy_preset_public_read_description",
         policyname: "Enable read access for all users",
         cmd: "SELECT",
         permissive: "PERMISSIVE",
@@ -109,8 +110,8 @@ export const POLICY_PRESETS: PolicyPreset[] = [
     },
     {
         id: "auth_read",
-        label: "Enable read access for signed-in users only",
-        description: "Only signed-in users are allowed to read data. Anonymous requests carry a sentinel uid, so the condition excludes them explicitly.",
+        labelKey: "studio_policy_preset_auth_read",
+        descriptionKey: "studio_policy_preset_auth_read_description",
         policyname: "Enable read access for signed-in users",
         cmd: "SELECT",
         permissive: "PERMISSIVE",
@@ -120,8 +121,8 @@ export const POLICY_PRESETS: PolicyPreset[] = [
     },
     {
         id: "auth_insert",
-        label: "Enable insert for signed-in users only",
-        description: "Only signed-in users are allowed to insert new data.",
+        labelKey: "studio_policy_preset_auth_insert",
+        descriptionKey: "studio_policy_preset_auth_insert_description",
         policyname: "Enable insert for signed-in users only",
         cmd: "INSERT",
         permissive: "PERMISSIVE",
@@ -131,8 +132,8 @@ export const POLICY_PRESETS: PolicyPreset[] = [
     },
     {
         id: "admin_all",
-        label: "Admins can do anything",
-        description: "Restricted to users holding the `admin` application role, matched inside the policy via cora.roles().",
+        labelKey: "studio_policy_preset_admin_all",
+        descriptionKey: "studio_policy_preset_admin_all_description",
         policyname: "Admins have full access",
         cmd: "ALL",
         permissive: "PERMISSIVE",
@@ -142,8 +143,8 @@ export const POLICY_PRESETS: PolicyPreset[] = [
     },
     {
         id: "user_select_own",
-        label: "Users can read their own rows",
-        description: "Users can only read rows whose uid column matches their cora.uid()",
+        labelKey: "studio_policy_preset_user_select_own",
+        descriptionKey: "studio_policy_preset_user_select_own_description",
         policyname: "Users can select their own data",
         cmd: "SELECT",
         permissive: "PERMISSIVE",
@@ -153,8 +154,8 @@ export const POLICY_PRESETS: PolicyPreset[] = [
     },
     {
         id: "user_update_own",
-        label: "Users can update their own rows",
-        description: "Users can only update rows whose uid column matches their cora.uid()",
+        labelKey: "studio_policy_preset_user_update_own",
+        descriptionKey: "studio_policy_preset_user_update_own_description",
         policyname: "Users can update their own data",
         cmd: "UPDATE",
         permissive: "PERMISSIVE",
@@ -164,8 +165,8 @@ export const POLICY_PRESETS: PolicyPreset[] = [
     },
     {
         id: "user_delete_own",
-        label: "Users can delete their own rows",
-        description: "Users can only delete rows whose uid column matches their cora.uid()",
+        labelKey: "studio_policy_preset_user_delete_own",
+        descriptionKey: "studio_policy_preset_user_delete_own_description",
         policyname: "Users can delete their own data",
         cmd: "DELETE",
         permissive: "PERMISSIVE",

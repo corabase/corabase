@@ -47,7 +47,7 @@ function createKeyStore() {
                 const composite = at(uid, key);
                 if (rows.has(composite)) return [];
                 rows.set(composite, { response: PENDING, fingerprint: (fingerprint as string) ?? null });
-                return [{ claimed: 1 }];
+                return [{ lease: "2026-01-01 00:00:00+00" }];
             }
             if (/^\s*SELECT response/i.test(sql)) {
                 const row = rows.get(at(params[0], params[1]));

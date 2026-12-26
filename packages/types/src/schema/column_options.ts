@@ -488,13 +488,21 @@ export function normalizeStorage(options: StorageOptions): ColumnStorage {
 }
 
 /**
- * The distance a vector index is built for.
+ * The distance a vector index is built for, as a table's descriptor says it.
  *
  * `ip` is the inner product (pgvector's `vector_ip_ops`).
  *
  * @group Schema
  */
 export type VectorMetric = "cosine" | "l2" | "ip";
+
+/**
+ * A vector distance, as an index option and a search take it. The inner
+ * product is `"inner_product"`; `"ip"`, pgvector's short name, says the same.
+ *
+ * @group Schema
+ */
+export type VectorDistanceName = VectorMetric | "inner_product";
 
 /**
  * The approximate-nearest-neighbour index of a `col.vector()` column.
@@ -505,11 +513,16 @@ export interface VectorIndexOptions {
     /** `hnsw` (the default) or `ivfflat`. */
     method?: "hnsw" | "ivfflat";
     /** The distance, or several: one index is built per metric. `cosine` by default. */
-    metric?: VectorMetric | readonly VectorMetric[];
+    metric?: VectorDistanceName | readonly VectorDistanceName[];
     /** HNSW: connections per layer. */
     m?: number;
     /** HNSW: size of the candidate list while building. */
     efConstruction?: number;
     /** IVFFlat: number of lists. */
     lists?: number;
+}
+
+/** {@link VectorIndexOptions} as a column's definition keeps them: one name for each distance. */
+export interface VectorIndexDefinition extends VectorIndexOptions {
+    metric?: VectorMetric | readonly VectorMetric[];
 }

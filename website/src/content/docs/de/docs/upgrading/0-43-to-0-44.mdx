@@ -1,0 +1,362 @@
+---
+sourceHash: 530061f6316aff53
+slug: de/docs/upgrading/0-43-to-0-44
+title: Upgrade von 0.43 auf 0.44
+sidebar_label: 0.43 → 0.44
+description: Die Breaking Changes, die 0.44 für eine App auf 0.43 mit sich bringt – ein Server, der nichts provisioniert, lehnt möglicherweise seine Datenbank ab, ein Captcha, das nicht funktionieren kann, verhindert den Boot, Webhooks auf alle Tabellen beginnen zuzustellen, Kontoänderungen fragen erneut nach dem Passwort, und eine Many-to-Many-Verknüpfung ist eine Änderung der Zeile, der sie gehört.
+---
+
+# Upgrade von 0.43 → 0.44
+
+Lesen Sie zuerst [Bevor Sie auf 0.44 upgraden](/docs/upgrading/0-43-to-0-44-before/). Die Seite ist kurz
+und sagt, was Sie vor dem Deployment prüfen sollten. Diese Seite enthält die Einzelheiten: was sich geändert hat, woran Sie
+es bemerken würden und was zu tun ist.
+
+Jeder Import funktioniert weiter, und keine Route zieht um. Was sich ändert, ist Verhalten, das meiste davon bei
+Konten und Hooks. Die nummerierten Abschnitte verlangen etwas von Ihnen oder ändern, was Ihre App
+tut. Der Rest ist kleiner und hat
+[eine eigene Seite](/docs/upgrading/0-43-to-0-44-smaller/).
+
+Aktualisieren Sie die Server vor den Apps. Das neue SDK verliert mit einem 0.43-Server nichts, aber ein
+Schreibvorgang, den es erneut sendet, kann dort noch zweimal ausgeführt werden. Im Server steckt auch die
+Korrektur für Filter, die eine Bedingung verloren, sodass ein `deleteWhere` oder `updateWhere` andere
+Zeilen treffen konnte.
+
+## 198. Mit ausgeschaltetem Provisioning verweigert ein Server möglicherweise den Start, bis Sie einen Push ausführen
+
+**Wen das betrifft:** ein Deployment, das `CORABASE_PROVISION=false` (oder `provision: false`) setzt,
+auf einer Datenbank, in die ein `cora db push` von 0.40 bis 0.43 geschrieben hat. Mit eingeschaltetem Provisioning bringt der
+Server das beim Start selbst in Ordnung, soweit seine Rolle es darf, und nennt den Rest in seinem Log. Es betrifft auch
+eine Datenbank, in der PUBLIC oder eine Rolle, die die Request-Rolle erbt, Rechte auf eine der eigenen Tabellen von Corabase erhalten hat.
+
+**Was sich geändert hat:** Diese Pushes gaben angemeldeten Aufrufern das Datenbankprivileg, einige der eigenen
+Tabellen von Corabase zu lesen und zu schreiben: Webhooks mit ihren Secrets, Rollen, Storage-Policies,
+geplante Jobs und Tabelleneinstellungen. Die API hat sie nie angeboten, aber SQL, das als der Aufrufer läuft,
+konnte sie erreichen. Ein Server, der nichts ändern darf, verweigert auf einer solchen Datenbank den Start.
+
+**Das Symptom, das Sie sehen würden:** Die neue Version kommt nicht hoch. Ihr Log meldet, dass die
+Request-Rolle „can read or write framework tables“, nennt die Tabellen und gibt das SQL aus,
+das jede schließt, dazu, wer es ausführen soll und was es sonst noch wegnimmt.
+
+**Was zu tun ist:** Führen Sie vor dem Rollout einen Push mit der neuen CLI aus, als die Rolle, der
+die Tabellen gehören:
+
+```bash
+cora db push
+```
+
+Endet der Push mit Exit-Code 1, hat er alles angewendet, konnte aber eine Tabelle nicht schließen: Führen Sie das SQL
+aus, das er zuletzt ausgibt.
+
+Nimmt Ihr Änderungsprozess stattdessen SQL entgegen, gibt `cora doctor --database` dieses SQL aus.
+Es schlägt fehl, solange noch eine Tabelle offen ist; führen Sie es zur Kontrolle also erneut aus.
+
+Haben Sie jemals das SQL ausgeführt, das `cora db provision --print` oder `cora doctor --database`
+ausgegeben hat, führen Sie auch dann einmal `cora db push` aus, mit ein- oder ausgeschaltetem Provisioning. Dieses SQL hat dieselben
+Tabellen geöffnet, dazu die gespeicherten Zeilen von Materialized Views.
+
+Das Release fügt außerdem einen Index hinzu, `idx_jobs_runnable_task` auf `cora.jobs`. Ihr
+[Provisioning-Lauf](/docs/deployment/self-hosting/#the-provisioning-run) legt ihn an. Ohne ihn
+laufen Jobs weiterhin, aber langsamer, wenn viele warten.
+
+## 199. Ein Server, dessen Captcha nicht funktionieren kann, startet nicht
+
+**Wen das betrifft:** ein Deployment, das `CAPTCHA_PROVIDER` ohne `CAPTCHA_SECRET` setzt oder
+in `CAPTCHA_ROUTES` (oder der Option `routes`) eine Route nennt, die das Captcha nicht
+kennt.
+
+**Was sich geändert hat:** Der Server verweigert den Start und sagt, welcher Wert falsch ist. Früher
+startete er und lief ohne die Prüfung, die Sie verlangt hatten.
+
+**Das Symptom, das Sie sehen würden:** Die neue Version kommt nicht hoch, und ihr Log nennt
+`CAPTCHA_SECRET` oder die unbekannte Route.
+
+**Was zu tun ist:** Setzen Sie das Secret, oder entfernen Sie `CAPTCHA_PROVIDER`, um ohne Captcha zu laufen. Die
+Routen sind `register`, `login`, `forgotPassword`, `magicLink` und `emailOtp`:
+
+```bash
+CAPTCHA_PROVIDER=turnstile
+CAPTCHA_SECRET=...
+CAPTCHA_ROUTES=register,forgotPassword
+```
+
+## 200. Ein Webhook auf „All tables“ wird zugestellt
+
+**Wen das betrifft:** ein Projekt mit einem Webhook in Studio, dessen Tabelle „All tables“ ist, was
+der Standard ist, oder dessen Event `*` ist.
+
+**Was sich geändert hat:** Diese Webhooks haben nie etwas gesendet. Jetzt tun sie es. „All tables“ meint
+Ihre eigenen Tabellen, auch die, die Sie in `cora` deklarieren: Benutzer, Sitzungen, API-Keys und die übrigen Tabellen von Corabase werden nur an einen
+Webhook gesendet, der sie nennt.
+
+**Das Symptom, das Sie sehen würden:** Anfragen bei einem Empfänger, der immer still war. Schreibt
+dieser Empfänger in Ihre API zurück, löst jede Zustellung die nächste aus. Außerdem liest jeder Schreibvorgang
+zuerst die gespeicherte Zeile, solange ein solcher Webhook aktiviert ist, um `old_record` zu füllen.
+
+**Was zu tun ist:** Öffnen Sie vor dem Upgrade Webhooks in Studio und deaktivieren Sie die, die Sie
+aufgegeben hatten. Nennen Sie bei einem Empfänger, der zurückschreibt, die Tabellen, von denen er erfahren soll, und
+lassen Sie die weg, in die er schreibt.
+
+## 201. Das Ändern einer E-Mail-Adresse fragt nach dem aktuellen Passwort
+
+**Wen das betrifft:** eine App mit einer eigenen Ansicht zum Ändern der E-Mail-Adresse und Aufrufer
+von `POST /api/auth/change-email`.
+`cora upgrade` listet die Stellen auf, die es findet.
+
+**Was sich geändert hat:** Der Aufruf braucht das aktuelle Passwort des Kontos. Eine kürzliche Anmeldung
+ersetzt es nicht. Ein Konto ohne Passwort muss sich innerhalb der letzten 10
+Minuten angemeldet haben. Ein Konto mit einem zweiten Faktor muss ihn in dieser Sitzung verwendet haben.
+
+**Das Symptom, das Sie sehen würden:** 403 `REAUTHENTICATION_REQUIRED`. `details.needs` ist
+`password` oder `recent_sign_in`.
+
+**Was zu tun ist:** Fragen Sie das Passwort im selben Formular ab und senden Sie es mit:
+
+```typescript
+try {
+    await client.auth.changeEmail(newEmail, { password });
+} catch (error) {
+    if (error instanceof CorabaseApiError && error.code === "REAUTHENTICATION_REQUIRED") {
+        // error.details is { needs: "password" } or { needs: "recent_sign_in" }:
+        // show the password field, or send the person through sign-in again.
+    }
+}
+```
+
+Ein falsches Passwort ist 401 `INVALID_CREDENTIALS` und teilt sich sein Limit mit der Änderung eines
+Passworts: 10 Versuche in 15 Minuten für ein Konto.
+
+Haben Sie ein eigenes Auth-Repository geschrieben, erhält `setPendingEmailChange` möglicherweise einen
+`passwordHash`, der im selben Schreibvorgang zu speichern ist, und `applyPendingEmailChange` muss das
+Gast-Flag löschen. Geben Sie `sessionStartedAt` mit Ihren Refresh-Tokens zurück, sonst können Konten ohne
+Passwort diese Prüfung nie bestehen.
+
+## 202. Das Einschalten der Zwei-Faktor-Authentifizierung und das Verknüpfen eines Providers fragen nach dem aktuellen Passwort
+
+**Wen das betrifft:** eine App mit einer eigenen Sicherheitsansicht: `mfa.enroll()`, `linkProvider()`
+und die Routen dahinter.
+`cora upgrade` listet die Stellen auf, die es findet.
+
+**Was sich geändert hat:** Beide brauchen das aktuelle Passwort oder, bei einem Konto ohne Passwort, eine Anmeldung innerhalb der letzten 10 Minuten,
+wie in Abschnitt 201. Das Registrieren eines zweiten oder dritten Faktors
+braucht eine Sitzung, die den ersten verwendet hat, und kein Passwort. Von einem Gast wird nichts verlangt.
+
+**Das Symptom, das Sie sehen würden:** 403 `REAUTHENTICATION_REQUIRED` oder 403 `AAL2_REQUIRED`,
+wenn das Konto einen Faktor hat, den diese Sitzung nicht verwendet hat.
+
+**Was zu tun ist:** Übergeben Sie das Passwort.
+
+```typescript
+await client.auth.mfa.enroll({ friendlyName: "Phone", password });
+await client.auth.linkProvider("google", { idToken }, { password });
+```
+
+Verlässt die Person Ihre Seite für den Provider und kommt zurück, bewahren Sie das Passwort
+in der Zwischenzeit nicht auf. Tauschen Sie es vorher gegen einen Nachweis und übergeben Sie diesen:
+
+```typescript
+const { linkProof } = await client.auth.startProviderLink("github", { password });
+// … the round trip to the provider …
+await client.auth.linkProvider("github", { code, redirectUri }, { linkProof });
+```
+
+Der Nachweis gilt 10 Minuten und nur für dieses Konto, diese Sitzung und diesen Provider. Über
+HTTP kommt er von `POST /api/auth/link/:provider/start`; die Verknüpfungsroute selbst nimmt kein
+Passwort entgegen.
+
+## 203. Das Erstellen eines persönlichen API-Keys und das Genehmigen eines Geräts fragen nach einer kürzlichen Anmeldung
+
+**Wen das betrifft:** eine App, in der Nutzer eigene API-Keys erstellen oder eine Geräteanmeldung
+genehmigen können, und Personen, die Schlüssel mit der CLI erstellen.
+`cora upgrade` listet die Stellen auf, die es findet.
+
+**Was sich geändert hat:** Die Person muss sich innerhalb der letzten 10 Minuten angemeldet haben oder das
+aktuelle Passwort angeben. Ein Konto mit einem zweiten Faktor muss ihn außerdem in dieser Sitzung verwendet haben.
+Früher reichte eine gestohlene Sitzung, um einen Schlüssel zu erstellen, der sie überdauert.
+
+**Das Symptom, das Sie sehen würden:** 403 `REAUTHENTICATION_REQUIRED` oder 403 `AAL2_REQUIRED`.
+Vorhandene Schlüssel funktionieren weiter.
+
+**Was zu tun ist:** Senden Sie das Passwort mit dem Aufruf:
+
+```typescript
+await client.personalKeys.createKey({ name: "CI", scopes }, { password });
+await client.auth.approveDeviceLogin(userCode, { password });
+```
+
+Führen Sie in der CLI erneut `cora auth login` aus und danach den Befehl innerhalb von 10 Minuten.
+
+## 204. Mit requireEmailVerification wird ein Gast zum Konto, wenn dem Link gefolgt wird
+
+**Wen das betrifft:** eine App mit anonymer Anmeldung und `requireEmailVerification`, die
+`linkAnonymous()` aufruft. Ohne `requireEmailVerification` ändert sich nichts.
+`cora upgrade` listet die Stellen auf, die es findet.
+
+**Was sich geändert hat:** `linkAnonymous()` mailt einen Link und antwortet mit dem, womit auch `signUp()` antwortet:
+`confirmationRequired: true` mit `user`, `accessToken` und `refreshToken` als `null`. Der
+Gast behält seine Sitzung und seine Zeilen und wird zum Konto, wenn dem Link gefolgt wird. Eine
+Adresse, die bereits ein Konto hat, erhält dieselbe Antwort, sodass ein Gast nicht mehr herausfinden kann,
+welche Adressen eines haben.
+
+**Das Symptom, das Sie sehen würden:** Das Lesen von `user.uid` aus dem Ergebnis schlägt fehl, weil `user`
+`null` ist, und TypeScript meldet solchen Code. Eine Anmeldung mit der neuen Adresse, bevor dem Link gefolgt wurde, wird mit
+`INVALID_CREDENTIALS` beantwortet.
+
+**Was zu tun ist:** Prüfen Sie zuerst `confirmationRequired`:
+
+```typescript
+const result = await client.auth.linkAnonymous(email, password);
+if (result.confirmationRequired) {
+    showCheckYourInbox(email); // still signed in as the guest
+} else {
+    welcome(result.user);
+}
+```
+
+## 205. Eine Many-to-Many-Verknüpfung ist ein Update der Zeile, der sie gehört
+
+**Wen das betrifft:** eine Tabelle mit einer Many-to-Many-Relation, bei der eine der beiden Seiten Hooks, Update-Stempel
+oder einen Webhook hat, und Aufrufer von Pfaden wie `posts/1/tags/5`.
+
+**Was sich geändert hat:** Das Hinzufügen, Bearbeiten (`_pivot`) oder Entfernen einer Verknüpfung unter `posts/1/tags` ist ein
+Update von Post 1, wie es `PATCH posts/1 { tags: [...] }` schon immer war. Die Save-Hooks des Posts,
+seine Stempel, sein Webhook und sein Realtime-Event laufen, und der Aufrufer braucht das Recht, den Post zu aktualisieren.
+Die eigenen Hooks des Tags laufen nur, wenn das Tag selbst angelegt oder geschrieben wird.
+
+**Das Symptom, das Sie sehen würden:**
+
+- `DELETE /posts/1/tags/5` führt `beforeDelete` und `afterDelete` des Tags nicht mehr aus und auch nicht
+  seinen Delete-Webhook. Das Tag wurde nie gelöscht, nur die Verknüpfung.
+- Das `updated_at` eines Posts ändert sich, wenn sich seine Tags ändern.
+- Ein `beforeSave` auf dem Post, das einen Fehler wirft, lehnt jetzt auch das Verknüpfen oder Lösen ab.
+
+**Was zu tun ist:** Hat ein Hook auf dem Tag darauf reagiert, dass es verknüpft oder gelöst wurde, verschieben Sie ihn zum
+Post. Haben Sie im `afterDelete` des Tags Dateien aufgeräumt, prüfen Sie, was frühere Lösungen entfernt haben:
+Andere Posts haben sie möglicherweise noch verwendet.
+
+## 206. updateWhere und deleteWhere überspringen Zeilen, die der Aufrufer nicht schreiben darf
+
+**Wen das betrifft:** Aufrufer von `updateWhere()`, `deleteWhere()` und den Bulk-Routen mit einem
+Filter, auf einer Tabelle mit Historie, Hooks oder Soft Delete.
+
+**Was sich geändert hat:** Zeilen, die eine Policy den Aufrufer nicht schreiben lässt, werden ausgelassen und nicht
+mitgezählt. Auf diesen Tabellen hat früher eine einzige solche Zeile die gesamte Anfrage scheitern lassen. Tabellen ohne Hooks
+oder Historie haben sie schon immer übersprungen.
+
+**Das Symptom, das Sie sehen würden:** ein Erfolg mit einer niedrigeren Anzahl, wo Sie einen 403 erhielten.
+
+**Was zu tun ist:** Vergleichen Sie die Anzahl mit der erwarteten, falls sich Ihr Code auf die
+Ablehnung verlassen hat. Ein Hook, der eine Zeile ablehnt, lehnt weiterhin die gesamte Anfrage ab.
+
+## 207. Ein RPC antwortet bei numeric mit einer Zahl
+
+**Wen das betrifft:** Aufrufer eines RPC, der `numeric` oder ein Array aus Zahlen oder Datumswerten zurückgibt.
+
+**Was sich geändert hat:** Ein `numeric` ist eine Zahl, wie bei `/api/data`, und ein Array ist ein
+Array. Vorher waren sie Text: `"12.50"`, `"{1,2}"`. `NaN` und ein Wert, der für ein Double zu groß ist, sind
+`null`. `getSql(c)` ist unverändert und liefert weiterhin den Text.
+
+**Das Symptom, das Sie sehen würden:** `12.5`, wo Sie `"12.50"` erwartet haben, oder eine String-Methode, die
+an einer Zahl scheitert.
+
+**Was zu tun ist:** Entfernen Sie das Parsen. Wo jede Ziffer zählt, casten Sie im eigenen SQL der
+Funktion nach `text`.
+
+## 208. `--field` ist typisiert, und `--raw-field` ist ein String
+
+**Wen das betrifft:** Skripte, die `cora api` oder `cora functions invoke` mit den langen
+Flags `--field` oder `--raw-field` aufrufen.
+`cora upgrade` listet die Stellen auf, die es findet.
+
+**Was sich geändert hat:** Die beiden langen Namen haben die Bedeutung getauscht, passend zu `gh api`. Die kurzen
+Flags sind unverändert: `-F` ist typisiert, `-f` ist ein String.
+
+**Das Symptom, das Sie sehen würden:** eine Zahl, wo Ihre Funktion einen String erwartet, oder
+umgekehrt. Für jedes lange Flag, dessen Wert jetzt mit einem anderen Typ gesendet wird, gibt der Befehl
+auf stderr eine Zeile aus, die mit `!` beginnt.
+
+**Was zu tun ist:** Tauschen Sie die langen Namen.
+
+```bash
+cora functions invoke create-order --field quantity=2 --raw-field sku=00123
+```
+
+## 209. `cora db push --yes` genehmigt keine destruktiven Änderungen mehr
+
+**Wen das betrifft:** CI und Skripte, die `cora db push --yes` ausführen, auch mit `--prune-policies`.
+
+**Was sich geändert hat:** `--yes` wird weiterhin angenommen, genehmigt aber keinen Push mehr, der Daten
+zerstört. Das tut nur `--allow-destructive` oder Ihre Antwort im Terminal. Ein Push, der etwas löschen
+oder ändern würde, das Ihr Projekt nicht deklariert, stoppt, und kein Flag genehmigt ihn.
+
+**Das Symptom, das Sie sehen würden:** Exit-Code 1, nichts angewendet, und
+`--yes does not approve a change that destroys data`.
+
+**Was zu tun ist:** Lesen Sie den Plan und übergeben Sie dann `--allow-destructive` in den Skripten, die
+etwas löschen sollen:
+
+```bash
+cora db push --dry-run
+cora db push --allow-destructive
+```
+
+## 210. Eine via-Relation wird nur über eine Tabelle geschrieben, die Verknüpfungen enthält
+
+**Wen das betrifft:** ein Create oder Update, das ein `rel.via` nennt, dessen mittlere Tabelle mehr als
+die Verknüpfungen enthält oder nicht deklariert ist, oder das zum Primärschlüssel des Ziels verknüpft.
+
+**Was sich geändert hat:** Ein solches `via` ist schreibgeschützt. Es zu schreiben löschte die Zeilen der
+mittleren Tabelle für jede weggelassene Verknüpfung: `products.orders` über `order_items` zu setzen löschte
+Bestellpositionen samt ihren Mengen. Ein `via` über eine deklarierte Tabelle, die den Schlüssel zu beiden
+Enden hat und daneben nur Spalten, die die Datenbank füllt, wird wie bisher geschrieben.
+
+Eine Spalte mit einer Konstante als Standardwert, etwa `.default(1)`, gilt nicht als von der Datenbank
+gefüllt: Sie kann enthalten, was jemand eingegeben hat. Die ID, eine serielle Nummer, eine zufällige UUID,
+ein von der Datenbank gesetzter Zeitstempel und jeder andere berechnete Standardwert zählen.
+
+**Das Symptom, das Sie sehen würden:** `400 RELATION_NOT_WRITABLE`, und nichts ist geschrieben. In den
+generierten Typen verschwindet das Feld aus `Insert` und `Update`, sodass die Typprüfung die Stellen findet.
+
+**Was zu tun ist:** Generieren Sie das SDK neu, und tun Sie dann eines davon:
+
+- die Zeilen der mittleren Tabelle direkt schreiben, bei einer Tabelle mit Inhalt
+- die Verknüpfungstabelle mit `defineTable` deklarieren, wenn sie nur Verknüpfungen enthält
+- [`rel.manyToMany`](/docs/collections/relations/) verwenden, mit `pivot` für Spalten der Verknüpfung
+
+## 211. Ein RPC, der eine Zeile einer Tabelle zurückgibt, antwortet mit den Spalten, die die Tabelle ausliefert
+
+**Wen das betrifft:** Aufrufer eines RPC, dessen Funktion eine Tabelle zurückgibt, die Sie deklarieren, wie
+`RETURNS SETOF people`.
+
+**Was sich geändert hat:** Die Antwort lässt weg, was `/api/data/people` für diesen Aufrufer weglässt:
+`.private()`-Spalten, Spalten, die für seine Rolle geschlossen sind, und Spalten, die die Tabelle nicht
+deklariert. `SELECT *` in der Funktion gab sie früher jedem, der sie aufrufen durfte.
+
+**Das Symptom, das Sie sehen würden:** ein Schlüssel, der in der Antwort fehlt. Hält der Server die Tabelle
+zurück, antwortet der Aufruf mit `503 TABLE_WITHHELD`.
+
+**Was zu tun ist:** Deklarieren Sie die Spalte an der Tabelle, wenn jeder, der die Tabelle liest, sie sehen
+darf. Soll nur diese Funktion sie ausgeben, nennen Sie, was sie zurückgibt:
+
+```sql
+CREATE FUNCTION find_person(code text)
+RETURNS TABLE (id uuid, name text, badge_code text) …
+```
+
+## 212. Eine eingebundene Relation zu einer Zeile kann in den Typen null sein
+
+**Wen das betrifft:** TypeScript-Code, der ein eingebundenes `belongsTo`, `hasOne` oder ein `via` zu einer
+Zeile über `RowWith` oder über die Zeilentypen des generierten SDK liest.
+
+**Was sich geändert hat:** Der Typ ist `| null`, auch bei einer Pflichtverknüpfung. Der Server antwortete
+schon bisher mit `null`, wenn nichts verknüpft ist und wenn die Zeile für den Aufrufer verborgen oder im
+Papierkorb ist.
+
+**Das Symptom, das Sie sehen würden:** Nach `cora generate-sdk` kompiliert `row.author.name` nicht mehr. Zur
+Laufzeit ändert sich nichts: Bei einer solchen Zeile schlug dieser Code bereits fehl.
+
+**Was zu tun ist:** Schreiben Sie `row.author?.name`, oder behandeln Sie `null`.
+
+---
+
+Der Rest ist kleiner: [die kleineren Änderungen von 0.44](/docs/upgrading/0-43-to-0-44-smaller/).

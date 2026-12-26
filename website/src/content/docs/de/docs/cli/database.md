@@ -1,5 +1,5 @@
 ---
-sourceHash: d2ee2226398604bd
+sourceHash: 5d2d07c4f33120b9
 title: Datenbank-Befehle
 sidebar_label: Datenbank-Befehle
 description: Die cora db-Befehle – push, generate und migrate, Backups und Wiederherstellungen, Abrufen einer Kopie, der Connection-String, die verwaltete Entwicklungsdatenbank und Branches.
@@ -25,7 +25,7 @@ siehe [Running on an existing or shared database](/docs/deployment/existing-data
 
 ### `cora db push`
 
-Schema-Änderungen direkt in die Datenbank übertragen (nur Entwicklung):
+Schema-Änderungen direkt in die Datenbank übertragen, ohne Migrationsdatei:
 
 ```bash
 cora db push
@@ -61,7 +61,7 @@ Anwendung, die ihr eigenes Backend baut, gibt das Verzeichnis über
 `CORABASE_PROVISION=false` oder `CORABASE_MIGRATE_ON_BOOT=none`.
 
 :::caution
-`db push` modifies the database directly without migration files. Use `db generate` + `db migrate` for production.
+`db push` ändert die Datenbank direkt und hinterlässt keine Migrationsdatei, die sich prüfen ließe. Verwenden Sie für Änderungen an Ihren eigenen Tabellen in der Produktion `db generate` + `db migrate`. Ein Upgrade-Leitfaden kann `cora db push` trotzdem auf der Produktion verlangen: Mit `CORABASE_PROVISION=false` bringt dieser Befehl die eigenen Tabellen, Rollen und Rechte von Corabase auf den aktuellen Stand. Er wendet auch jede noch ausstehende Änderung an Ihren eigenen Tabellen an. Führen Sie ihn also zuerst mit `--dry-run` aus. Wenn Sie mit Migrationen arbeiten, bringt auch `cora db migrate` den Teil von Corabase auf den aktuellen Stand.
 :::
 
 ### `cora db generate`
@@ -94,7 +94,7 @@ cora db migrate --baseline <version>
 
 Die Version ist das numerische Präfix der Migrationsdatei; `db generate` gibt den
 Befehl bereits mit ausgefüllter Version aus. Siehe
-[`--baseline`](/docs/cli/schema/#cora-db-migrate) für eine Datenbank, die bereits
+[`--baseline`](/docs/cli/migrations/#cora-db-migrate) für eine Datenbank, die bereits
 Migrationen erfasst.
 
 Danach wendet `db migrate` an, was der Boot noch nicht angewendet hat – und auf einer Datenbank,
@@ -292,6 +292,16 @@ benennt das Schema in einer Transaktion um und legt das Kompatibilitätsschema `
 an; zuvor prüft er, ob `cora_user` existiert oder angelegt werden kann, und verweigert
 mit dem auszuführenden SQL, wenn nicht – bevor irgendetwas geändert wird. Auf einer
 Datenbank, die schon auf `cora` ist, bringt er nur das Kompatibilitätsschema auf Stand.
+
+Ein Schema `rebase` ohne eigene Tabellen oder Funktionen von Corabase darin gilt als das einer anderen Anwendung
+und bleibt mit einer Warnung unberührt. Gehört es Ihnen, benennen Sie es um und pushen Sie erneut:
+
+```sql
+-- Only if there is already a new `cora`, without users:
+ALTER SCHEMA cora RENAME TO cora_unused;
+
+ALTER SCHEMA rebase RENAME TO cora;
+```
 
 `--revert` ist der Weg zurück, für ein Rollback auf 0.39: Er entfernt das
 Kompatibilitätsschema (verweigert und nennt es, wenn etwas Ihres davon abhängt),

@@ -36,11 +36,13 @@
  *     signed in to this app's own frontend in this browser — with Google,
  *     GitHub, an email link or a password — consents as that account (see
  *     `refreshUrl`). An account with only a social sign-in and no session here
- *     is told how to get a password, rather than shown an error it cannot act
- *     on.
+ *     is told to sign in to the app first, or how to get a password, rather
+ *     than shown an error it cannot act on.
  *  8. **Refuse to be framed.** See {@link consentPageHeaders} — a consent screen
  *     that can be iframed is a consent screen an attacker can have clicked.
  */
+
+import { AUTH_FLOW_HEADER } from "@corabase/types";
 
 export interface ConsentPageParams {
     clientName: string;
@@ -60,14 +62,29 @@ export interface ConsentPageParams {
     mfaChallengeUrl: string;
     mfaVerifyUrl: string;
     /**
-     * The existing `POST /auth/refresh`. When this app's own frontend keeps a
-     * session in this browser (the SDK's `corabase_auth` in `localStorage`, on
-     * this same origin), the page offers to consent as that account: on
-     * Allow — never before, and never without the press — it uses the
-     * session's access token, or renews it here when it has expired and
-     * hands the renewed pair back to the frontend's storage. This is how an
-     * account that signs in with Google or GitHub consents without a
-     * password: the Corabase Cloud console and its connector share an origin.
+     * The existing `GET /auth/mfa/factors`. A session this browser already has
+     * may be one that never presented the account's second factor, which the
+     * decision refuses; the page asks here, and takes the code first.
+     */
+    mfaFactorsUrl?: string;
+    /**
+     * The existing `POST /auth/refresh`, on this same origin. It is how the
+     * page finds the account this app's own frontend is signed in with, and
+     * offers to consent as it, so that an account which signs in with Google
+     * or GitHub consents without a password. The frontend keeps its session in
+     * one of two places:
+     *
+     * - in the HttpOnly refresh cookie, the default. The page asks on load, as
+     *   the SDK does on every load (`{ "probe": true }`): the answer names the
+     *   account, and carries an access token for it. A sign-out the SDK has yet
+     *   to tell the server about (`corabase_signed_out`) is still a sign-out.
+     * - in the SDK's `corabase_auth` in `localStorage`. Nothing is sent before
+     *   the press; an expired session is then renewed here, and the renewed
+     *   pair handed back to the frontend's storage.
+     *
+     * Either way the grant is made on Allow, never before, and only as the
+     * account on the screen: when another one has signed in since, that one is
+     * shown and has to be allowed itself.
      */
     refreshUrl?: string;
     /**
@@ -199,7 +216,7 @@ export function renderConsentPage(params: ConsentPageParams): string {
     font-size: 13.5px; color: var(--muted);
   }
   label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 5px; }
-  input[type=email], input[type=password] {
+  input[type=text], input[type=password] {
     width: 100%; padding: 9px 11px; border-radius: 8px;
     border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit;
   }
@@ -251,18 +268,19 @@ export function renderConsentPage(params: ConsentPageParams): string {
     <input type="hidden" name="session_token" id="session_token" value="">
     <input type="hidden" name="decision" id="decision" value="allow">
 
+    <p class="who" id="checking" role="status" hidden>Checking whether you are signed in&hellip;</p>
     <div id="current" hidden>
       <p class="who">Signed in on this site as <strong id="current_email"></strong>. Allow uses this account.</p>
       <button type="button" class="link" id="other">Use another account</button>
     </div>
     <div id="signin">
       <label for="email">Email</label>
-      <input type="email" id="email" name="email" autocomplete="username" required>
+      <input type="text" inputmode="email" autocapitalize="none" spellcheck="false" id="email" name="email" autocomplete="username" required>
       <label for="password">Password</label>
       <input type="password" id="password" name="password" autocomplete="current-password" required>
-      <p class="note">Signed in to this app with Google, GitHub or an email link before? This screen
-      needs a password. Use &ldquo;Forgot password&rdquo; on the app's sign-in screen to set one, then
-      come back.</p>
+      <p class="note">Do you use this app with Google, GitHub or an email link? Sign in to it in this
+      browser, then reload this page to continue as that account. Or use &ldquo;Forgot password&rdquo; on
+      the app's sign-in screen to set a password, and sign in here.</p>
     </div>
     <div id="mfa" hidden>
       <label for="mfa_code">Code from your authenticator app, or a recovery code</label>
@@ -293,44 +311,150 @@ export function renderConsentPage(params: ConsentPageParams): string {
   var current = document.getElementById("current");
   var currentEmail = document.getElementById("current_email");
   var refreshUrl = ${JSON.stringify(params.refreshUrl ?? "")};
+  var factorsUrl = ${JSON.stringify(params.mfaFactorsUrl ?? "")};
 
-  // The session this app's own frontend keeps in this browser, if any: the
-  // SDK's "corabase_auth" ("rebase_auth" from an SDK before the rename), on this same origin. Shown by its email; used only
-  // when the person presses Allow, and sent nowhere but this server.
-  // storedKey is the key it was read from, which is the one its frontend reads.
-  var stored = null;
-  var storedKey = null;
-  try {
-    if (refreshUrl && typeof localStorage !== "undefined") {
-      storedKey = localStorage.getItem("corabase_auth") ? "corabase_auth" : "rebase_auth";
-      var raw = JSON.parse(localStorage.getItem(storedKey) || "null");
-      if (raw && typeof raw.accessToken === "string" && raw.user && typeof raw.user.email === "string") stored = raw;
+  // Which press of Allow is being answered. A custom-scheme redirect leaves
+  // this page open, and an answer can arrive after the person has changed
+  // their mind: one that is no longer the latest must not be submitted.
+  var attempt = 0;
+
+  // The account this app's own frontend is signed in with in this browser, as
+  // { cookie, key, session }, or null. "session" has the SDK's shape. See
+  // refreshUrl for the two places it is kept in.
+  var signedIn = null;
+  var checking = false;
+
+  function show(found) {
+    checking = false;
+    signedIn = found;
+    if (found) currentEmail.textContent = found.session.user.email;
+    document.getElementById("checking").hidden = true;
+    current.hidden = !found;
+    signin.hidden = !!found;
+    email.required = !found;
+    password.required = !found;
+    allow.disabled = false;
+  }
+
+  // Read, never verified: the server does that. Only to compare.
+  function claimsOf(token) {
+    try {
+      return JSON.parse(atob(token.split(".")[1].split("-").join("+").split("_").join("/"))) || {};
+    } catch (e) {
+      return {};
     }
-  } catch (e) {
-    stored = null;
   }
-  function useStored(on) {
-    current.hidden = !on;
-    signin.hidden = on;
-    email.required = !on;
-    password.required = !on;
+  function accountOf(found) {
+    return claimsOf(found.session.accessToken).uid || found.session.user.uid || found.session.user.email;
   }
-  if (stored) {
-    currentEmail.textContent = stored.user.email;
-    useStored(true);
+  // A guest has no account to consent as, and one without an email could not
+  // be named on the screen.
+  function usable(session) {
+    return !!session && typeof session.accessToken === "string" && !!session.user
+      && typeof session.user.email === "string" && !!session.user.email && session.user.isAnonymous !== true;
   }
+  function isFresh(session) {
+    return typeof session.expiresAt === "number" && session.expiresAt > Date.now() + 30000;
+  }
+  function stored(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch (e) {
+      return null; // no storage here, or none this page may read
+    }
+  }
+
+  // The SDK's "corabase_auth" ("rebase_auth" from an SDK before the rename).
+  // key is the one it was read from, which is the one its frontend reads.
+  function storedSession() {
+    var key = stored("corabase_auth") ? "corabase_auth" : "rebase_auth";
+    try {
+      var session = JSON.parse(stored(key) || "null");
+      return usable(session) ? { cookie: false, key: key, session: session } : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // The SDK's note of a sign-out the server has yet to confirm: the "sid" of
+  // the session signed out of, or "unknown". The cookie is still in the
+  // browser, and the person is signed out.
+  function wasSignedOut(session) {
+    var ended = stored("corabase_signed_out");
+    if (!ended) return false;
+    var sid = claimsOf(session.accessToken).sid;
+    return ended === "unknown" || !sid || sid === ended;
+  }
+
+  // One refresh at a time across this browser's tabs, under the SDK's own
+  // lock, and like the SDK without it when it cannot be had.
+  function oneAtATime(work) {
+    var locks = typeof navigator !== "undefined" && navigator.locks;
+    if (!locks || !locks.request) return work();
+    var waiting = new AbortController();
+    var timer = setTimeout(function () { waiting.abort(); }, 5000);
+    return locks.request("corabase-auth-refresh", { signal: waiting.signal }, function () {
+      clearTimeout(timer);
+      return work();
+    }).catch(function (err) {
+      if (err && err.name === "AbortError") return work();
+      throw err;
+    });
+  }
+
+  // The session in the refresh cookie, or null. It rotates the cookie, so the
+  // request outlives the page: an answer lost to a quick Deny would leave the
+  // browser with a spent one.
+  function cookieSession() {
+    return oneAtATime(function () {
+      return post(refreshUrl, { probe: true }, null, { mode: "same-origin", credentials: "same-origin", keepalive: true });
+    }).then(function (r) {
+      var tokens = (r.body && r.body.tokens) || {};
+      var session = { accessToken: sessionFrom(r), expiresAt: tokens.accessTokenExpiresAt, user: r.body && r.body.user };
+      return r.ok && usable(session) && !wasSignedOut(session) ? { cookie: true, session: session } : null;
+    }).catch(function () { return null; });
+  }
+
+  function start() {
+    var found = refreshUrl ? storedSession() : null;
+    if (found || !refreshUrl) return show(found);
+    checking = true;
+    document.getElementById("checking").hidden = false;
+    signin.hidden = true;
+    email.required = false;
+    password.required = false;
+    allow.disabled = true;
+    // An answer slower than this is not waited for: it must not take the form
+    // away from someone typing in it.
+    var late = setTimeout(function () { show(null); }, 8000);
+    cookieSession().then(function (account) {
+      clearTimeout(late);
+      if (checking) show(account);
+    });
+  }
+
   document.getElementById("other").addEventListener("click", function () {
-    stored = null;
-    useStored(false);
+    attempt++;
+    // The code asked for was the other account's.
+    mfaToken = null;
+    mfa.hidden = true;
+    mfaCode.required = false;
+    mfaCode.value = "";
+    error.textContent = "";
+    allow.textContent = "Allow";
+    show(null);
     email.focus();
   });
 
-  // Set once the password was accepted and the account answered MFA_REQUIRED.
+  // What the challenge is opened with: the pending token of a password that
+  // was accepted (MFA_REQUIRED), or the session this browser already has.
   var mfaToken = null;
   var factorId = null;
   var challengeId = null;
 
   document.getElementById("deny").addEventListener("click", function () {
+    attempt++;
+    sessionToken.value = "";
     decision.value = "deny";
     // The credential fields are required, and a denial must not be blocked by
     // them: refusing is the one answer that should never need a credential.
@@ -363,10 +487,13 @@ export function renderConsentPage(params: ConsentPageParams): string {
 
   // A body that is not JSON (a proxy's HTML error page) is a failure with no
   // message, not a parse error to print.
-  function post(url, body, bearer) {
-    var headers = { "Content-Type": "application/json" };
+  function post(url, body, bearer, options) {
+    return request("POST", url, body, bearer, options);
+  }
+  function request(method, url, body, bearer, options) {
+    var headers = Object.assign({ "Content-Type": "application/json" }, options && options.headers);
     if (bearer) headers.Authorization = "Bearer " + bearer;
-    return fetch(url, { method: "POST", headers: headers, body: JSON.stringify(body) })
+    return fetch(url, Object.assign({}, options, { method: method, headers: headers, body: JSON.stringify(body) }))
       .then(function (res) {
         return res.json().then(
           function (b) { return { ok: res.ok, status: res.status, body: b }; },
@@ -386,8 +513,12 @@ export function renderConsentPage(params: ConsentPageParams): string {
     return tokens.accessToken || (r.body && (r.body.accessToken || r.body.access_token)) || null;
   }
 
-  function finish(token) {
+  // form.submit() fires no submit event, so this does not come back to the
+  // handler below.
+  function finish(token, mine) {
+    if (mine !== attempt) return;
     sessionToken.value = token;
+    decision.value = "allow";
     form.submit();
   }
 
@@ -398,13 +529,14 @@ export function renderConsentPage(params: ConsentPageParams): string {
     });
   }
 
-  function signIn() {
+  function signIn(mine) {
     // The password goes to the EXISTING login endpoint and nowhere else. This
     // page never posts it to the OAuth surface, which sees only the resulting
     // session token.
     return post(${JSON.stringify(params.loginUrl)}, { email: email.value, password: password.value }).then(function (r) {
       var token = sessionFrom(r);
-      if (r.ok && token) return finish(token);
+      if (r.ok && token) return finish(token, mine);
+      if (mine !== attempt) return;
 
       var details = r.body && r.body.error && r.body.error.details;
       if (codeOf(r) === "MFA_REQUIRED" && details && details.mfaToken) {
@@ -415,55 +547,111 @@ export function renderConsentPage(params: ConsentPageParams): string {
         }
         factor = factor || factors[0];
         if (!factor) throw failure("This account needs a second factor, but has none this screen can use.");
-        mfaToken = details.mfaToken;
-        factorId = factor.id;
-        return openChallenge().then(function () {
-          signin.hidden = true;
-          email.required = false;
-          password.required = false;
-          mfa.hidden = false;
-          mfaCode.required = true;
-          allow.textContent = "Verify and allow";
-          mfaCode.focus();
-        });
+        return askForCode(details.mfaToken, factor.id);
       }
       throw failure(messageOf(r, "Sign-in failed"));
     });
   }
 
-  // The stored session's access token, renewed first when it has expired or
-  // is about to. A renewal rotates the refresh token, so the new pair goes
-  // back where the frontend reads it, under the key it was read from (a
-  // frontend on the pre-rename SDK reads only "rebase_auth"); otherwise its
-  // next refresh would spend the old one and sign it out. No other key is
-  // touched: it is not this page's to delete.
-  function storedSession() {
-    if (typeof stored.expiresAt === "number" && stored.expiresAt > Date.now() + 30000) {
-      return Promise.resolve(stored.accessToken);
+  function askForCode(token, factor) {
+    mfaToken = token;
+    factorId = factor;
+    return openChallenge().then(function () {
+      signin.hidden = true;
+      email.required = false;
+      password.required = false;
+      mfa.hidden = false;
+      mfaCode.required = true;
+      allow.textContent = "Verify and allow";
+      mfaCode.focus();
+    }, function (err) {
+      // Nothing to answer: the next press starts over.
+      mfaToken = null;
+      throw err;
+    });
+  }
+
+  // Consent as the account signed in on this site. A session that never
+  // presented the account's second factor is asked for it here, as signing in
+  // would, since the decision refuses it otherwise.
+  function allowSignedIn(mine) {
+    return signedInToken(signedIn, mine).then(function (token) {
+      if (!factorsUrl || claimsOf(token).aal === "aal2") return finish(token, mine);
+      return request("GET", factorsUrl, undefined, token).then(function (r) {
+        if (mine !== attempt) return;
+        var verified = ((r.ok && r.body && r.body.factors) || []).filter(function (f) { return f.verified; });
+        return verified.length ? askForCode(token, verified[0].id) : finish(token, mine);
+      });
+    });
+  }
+
+  var ENDED = "Your session on this site has ended. Sign in below.";
+  var CHANGED = "The account signed in on this site has changed. Check it above, then press Allow again.";
+
+  // The access token of the account on the screen, and of no other: whoever is
+  // signed in by now is shown first, and allowed by another press.
+  function signedInToken(shown, mine) {
+    function changedTo(found) {
+      if (mine === attempt) show(found);
+      return failure(found ? CHANGED : ENDED);
     }
-    if (!stored.refreshToken) {
-      return Promise.reject(failure("Your session on this site has ended. Sign in below."));
+    function sameAccount(found) {
+      return !!found && accountOf(found) === accountOf(shown);
     }
-    return post(refreshUrl, { refreshToken: stored.refreshToken }).then(function (r) {
+    if (shown.cookie) {
+      if (wasSignedOut(shown.session)) return Promise.reject(changedTo(null));
+      if (isFresh(shown.session)) return Promise.resolve(shown.session.accessToken);
+      return cookieSession().then(function (found) {
+        if (!sameAccount(found)) throw changedTo(found);
+        signedIn = found;
+        return found.session.accessToken;
+      });
+    }
+
+    var found = storedSession();
+    if (!sameAccount(found)) return Promise.reject(changedTo(found));
+    if (isFresh(found.session)) return Promise.resolve(found.session.accessToken);
+    return renewStored(found).then(function (token) {
+      if (token) return token;
+      // It cannot be renewed. The frontend may since have moved to the cookie.
+      return cookieSession().then(function (other) { throw changedTo(other); });
+    });
+  }
+
+  // Renew a session kept in storage. That rotates the refresh token, so the
+  // new pair goes back where the frontend reads it, under the key it was read
+  // from (a frontend on the pre-rename SDK reads only "rebase_auth");
+  // otherwise its next refresh would spend the old one and sign it out. No
+  // other key is touched: it is not this page's to delete. Asked for in the
+  // body-token flow: without the header a server reads the refresh cookie
+  // first, which may be another account's.
+  function renewStored(found) {
+    var session = found.session;
+    if (!session.refreshToken) return Promise.resolve(null);
+    return post(refreshUrl, { refreshToken: session.refreshToken }, null, { headers: { ${JSON.stringify(AUTH_FLOW_HEADER)}: "json" } }).then(function (r) {
       var token = sessionFrom(r);
       var tokens = (r.body && r.body.tokens) || {};
-      if (!r.ok || !token) throw failure("Your session on this site has ended. Sign in below.");
+      if (!r.ok || !token) return null;
       var renewed = {
         accessToken: token,
-        refreshToken: tokens.refreshToken || stored.refreshToken,
+        refreshToken: tokens.refreshToken || session.refreshToken,
         expiresAt: tokens.accessTokenExpiresAt,
-        user: stored.user
+        user: session.user
       };
-      try { localStorage.setItem(storedKey, JSON.stringify(renewed)); } catch (e) { /* the consent still stands */ }
+      // Unless someone has signed in there while this was out.
+      var now = storedSession();
+      if (now && now.key === found.key && now.session.refreshToken === session.refreshToken) {
+        try { localStorage.setItem(found.key, JSON.stringify(renewed)); } catch (e) { /* the consent still stands */ }
+      }
       return token;
     });
   }
 
-  function verifyCode() {
+  function verifyCode(mine) {
     var code = String(mfaCode.value || "").trim();
     return post(${JSON.stringify(params.mfaVerifyUrl)}, { challengeId: challengeId, code: code }, mfaToken).then(function (r) {
       var token = sessionFrom(r);
-      if (r.ok && token) return finish(token);
+      if (r.ok && token) return finish(token, mine);
       var message = messageOf(r, "Verification failed");
       var errorCode = codeOf(r);
       // A spent or expired challenge cannot take another guess; open a fresh
@@ -476,25 +664,27 @@ export function renderConsentPage(params: ConsentPageParams): string {
   }
 
   form.addEventListener("submit", function (event) {
-    if (decision.value === "deny") return;
-    if (sessionToken.value) return;      // already signed in; let it post
-
+    // Every press decides who is consenting afresh: the token of an earlier
+    // one may be another account's.
     event.preventDefault();
+    if (checking) return;
+    var mine = ++attempt;
+    sessionToken.value = "";
     error.textContent = "";
     allow.disabled = true;
 
-    (mfaToken ? verifyCode() : stored ? storedSession().then(finish) : signIn())
-      .then(function () { allow.disabled = false; })
+    (mfaToken ? verifyCode(mine)
+      : signedIn ? allowSignedIn(mine)
+      : signIn(mine))
+      .then(function () { if (mine === attempt) allow.disabled = false; })
       .catch(function (err) {
+        if (mine !== attempt) return;
         allow.disabled = false;
-        // A stored session that cannot be used falls back to signing in here.
-        if (stored) {
-          stored = null;
-          useStored(false);
-        }
         error.textContent = (err && err.shown && err.message) || "Sign-in failed.";
       });
   });
+
+  start();
 })();
 </script>
 </body>

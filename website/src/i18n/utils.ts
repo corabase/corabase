@@ -1,4 +1,5 @@
 import { ui, defaultLang } from "./locales";
+import { existsInEveryLanguage } from "./localised-routes";
 import { withTrailingSlash } from "./trailing-slash";
 
 export { withTrailingSlash };
@@ -18,9 +19,21 @@ export function getUnlocalizedPath(url: URL) {
 }
 
 export function useTranslations(lang: keyof typeof ui) {
-  return function t(key: keyof (typeof ui)[typeof defaultLang]) {
-    return ui[lang][key] || ui[defaultLang][key];
+  return function t(key: keyof (typeof ui)[typeof defaultLang]): string {
+    const text: string = ui[lang][key] || ui[defaultLang][key];
+    return lang === defaultLang ? text : localiseLinks(text, lang);
   };
+}
+
+/**
+ * Links written inside a translated string (`<a href="/pricing/">`) keep the
+ * reader in their language. The strings carry the English path in every locale,
+ * so a German reader who followed one was on the English site from there on.
+ */
+function localiseLinks(text: string, lang: string): string {
+  return text.replace(/(<a\b[^>]*?\shref=["'])(\/[^"']*)/g, (match, before: string, path: string) =>
+    existsInEveryLanguage(path.replace(/[?#].*$/, "")) ? `${before}/${lang}${path}` : match
+  );
 }
 
 export function useTranslatedPath(lang: keyof typeof ui) {

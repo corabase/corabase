@@ -10,6 +10,7 @@ import {
     type Placement
 } from "@floating-ui/dom";
 import { NodeSelection } from "prosemirror-state";
+import { isImageNode } from "../schema";
 
 export interface EditorBubbleProps {
     children: ReactNode;
@@ -41,7 +42,7 @@ export const EditorBubble = forwardRef<HTMLDivElement, EditorBubbleProps>(
                 // check if image is selected
                 let isImage = false;
                 state.doc.nodesBetween(selection.from, selection.to, (node) => {
-                    if (node.type.name === "image") isImage = true;
+                    if (isImageNode(node)) isImage = true;
                 });
 
                 if (isImage || empty || selection instanceof NodeSelection) {

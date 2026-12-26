@@ -4,7 +4,7 @@
  * carries them as table hooks that call the legacy function with these props.
  */
 import type {
-    EntityStatus,
+    RowStatus,
     FilterValues,
     GeneratedDatabase,
     LogicalCondition,
@@ -119,7 +119,7 @@ export interface LegacyAfterSaveProps<M extends Record<string, unknown> = Record
     id: string | number;
     values: Partial<M>;
     previousValues?: Partial<M>;
-    status: EntityStatus;
+    status: RowStatus;
     context: CorabaseCallContext<USER, GeneratedDatabase>;
 }
 

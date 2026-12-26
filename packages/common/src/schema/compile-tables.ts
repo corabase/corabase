@@ -54,6 +54,7 @@ import {
     deriveViaWritable
 } from "./derive-names";
 import { checkRollups } from "./compile-rollups";
+import { settleViaWritable } from "./via-writable";
 import { resolveRls, ruleShapeProblems } from "./resolve-rls";
 import { checkColumnDef, checkRuleFields, sameColumnType } from "./validate-tables";
 import { checkColumnMask, compileTableChecks } from "./compile-checks";
@@ -184,6 +185,7 @@ export function compileTables(defs: readonly AnySchemaDef[], options: CompileTab
     problems.push(...checkRollups(descriptors));
 
     if (problems.length > 0) throw new SchemaDefinitionError(problems);
+    settleViaWritable(descriptors);
     return descriptors;
 }
 
@@ -195,7 +197,8 @@ export function compileTables(defs: readonly AnySchemaDef[], options: CompileTab
  * found in that one definition rather than throwing, so the caller decides how
  * to report them; checks that need every table at once (duplicate names,
  * identifiers that collide once Postgres truncates them, one junction claimed
- * with two shapes) are only made by {@link compileTables}.
+ * with two shapes, whether a `via` passes through a table that holds only
+ * links) are only made by {@link compileTables}.
  *
  * @param resolveTarget Called with a relation's target thunk; returns the
  *   definition it points at, or why it does not resolve.
@@ -333,6 +336,15 @@ function resolveTarget(thunk: () => unknown, byDef: ReadonlyMap<unknown, Prepare
     try {
         value = thunk();
     } catch (error) {
+        // The name exists nowhere in the file: an import that was never written.
+        const missing = error instanceof ReferenceError ? /^([\w$]+) is not defined$/.exec(error.message)?.[1] : undefined;
+        if (missing) {
+            return {
+                ok: false,
+                message: `its target \`${missing}\` is not defined in this file. Import it: ` +
+                    `\`import { ${missing} } from "./${missing}";\`, with the name of the file that defines it.`
+            };
+        }
         if (error instanceof ReferenceError) {
             return {
                 ok: false,
@@ -1111,8 +1123,10 @@ function claimJunction(
     target: PreparedDef,
     refuse: (message: string, key?: string) => void
 ): void {
-    const keys = JSON.stringify([[sourceKey, source.table], [targetKey, target.table]].sort());
-    const owner = `the relation "${relationName}" of "${source.name}" ("${sourceKey}" → ${source.table}, "${targetKey}" → ${target.table})`;
+    // Tables of one SQL name in two schemas are two tables: a junction keys into one.
+    const named = (table: PreparedDef) => table.schema === "public" ? table.table : `${table.schema}.${table.table}`;
+    const keys = JSON.stringify([[sourceKey, named(source)], [targetKey, named(target)]].sort());
+    const owner = `the relation "${relationName}" of "${source.name}" ("${sourceKey}" → ${named(source)}, "${targetKey}" → ${named(target)})`;
     const first = junctions.get(through);
     if (!first) {
         junctions.set(through, { keys, owner, table: source.table });
@@ -1122,7 +1136,7 @@ function claimJunction(
     refuse(
         `two many-to-many relations resolve to the junction table "${through}" with different key columns: ` +
         `${first.owner} and ${owner}. Only one table is created, so one of them would read and write columns ` +
-        `that do not exist. Give this one its own junction — \`through: "${source.table}_${relationName}"\` — or, if ` +
+        `that do not exist. Give this one its own junction — \`through: "${named(source).replace(".", "_")}_${relationName}"\` — or, if ` +
         "both are meant to be one link, declare it once.",
         relationName
     );

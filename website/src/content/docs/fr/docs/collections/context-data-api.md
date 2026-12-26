@@ -1,5 +1,5 @@
 ---
-sourceHash: 01f61888e06fe309
+sourceHash: 535254db455717e0
 title: L'API context.data
 sidebar_label: API context.data
 description: Lisez et écrivez dans d'autres tables depuis un hook de table avec context.data — ses méthodes, les privilèges avec lesquels il s'exécute, la sémantique des transactions et la connexion maintenue par un hook.
@@ -136,9 +136,11 @@ Ainsi, l'écriture déclenchante et tout ce que ses hooks ont écrit sont valid�
 - Un hook maintient la transaction ouverte pendant son exécution ; un hook lent maintient donc un verrou et monopolise une connexion du pool — `beforeSave` et `beforeDelete` tout autant que les hooks `after`. Voir [A hook holds a connection](#a-hook-holds-a-connection).
 - Une écriture `context.data` exécute également les hooks de la table cible, si bien qu'un `afterSave` mettant à jour sa propre ligne se réexécute lui-même. Les écritures imbriquées sur plus de 16 niveaux sont refusées avec l'erreur **500 `CALLBACK_RECURSION`**, nommant le hook et la table, et l'écriture entière est annulée (rollback). Rendez une telle écriture conditionnelle, comme le montre l'exemple ci-dessous.
 
-Laissez une exception être levée lorsqu'un échec ne doit pas permettre à l'écriture déclenchante de subsister. Interceptez-la lorsqu'elle le doit, mais uniquement autour d'une **écriture** `context.data` : une création, une mise à jour ou une suppression refusée par la base de données (violation de contrainte d'unicité ou de clé étrangère, déclencheur) est annulée isolément, et le reste est validé (commit).
+Laissez une exception être levée lorsqu'un échec ne doit pas permettre à l'écriture déclenchante de subsister. Interceptez-la lorsqu'elle le doit, mais uniquement autour d'une **écriture** `context.data` : une création, une mise à jour ou une suppression refusée, par la base de données (violation de contrainte d'unicité ou de clé étrangère, déclencheur) ou par un hook de sa propre table, est annulée isolément : sa ligne, son historique, ses jobs, ses webhooks et ses événements temps réel. Le reste est validé (commit).
 
-Toute autre instruction qui échoue sur la transaction de l'écriture — une recherche, la lecture effectuée par un update ou un delete pour trouver sa ligne (un id que la colonne de clé ne peut pas contenir), une mise en file d'attente de job refusée par la base de données — interrompt cette transaction dans Postgres, et intercepter l'erreur en JavaScript n'annule pas cet état. L'écriture est refusée avec l'erreur **500 `TRANSACTION_ABORTED`** et rien n'est enregistré, plutôt que de renvoyer un succès pour une écriture qui a été annulée. Laissez une telle erreur se propager ou vérifiez la condition avant d'exécuter l'instruction.
+Les écritures qu'un hook lance ensemble, comme avec `Promise.all`, s'exécutent l'une après l'autre, et une écriture qui échoue n'annule pas les autres. N'en faites pas attendre une par une autre : aucune ne pourrait finir, et après une minute la seconde est refusée avec **500 `WRITES_WAIT_FOR_EACH_OTHER`**.
+
+Toute autre instruction qui échoue sur la transaction de l'écriture — une recherche, une mise en file d'attente de job refusée par la base de données — interrompt cette transaction dans Postgres, et intercepter l'erreur en JavaScript n'annule pas cet état. L'écriture est refusée avec l'erreur **500 `TRANSACTION_ABORTED`** et rien n'est enregistré, plutôt que de renvoyer un succès pour une écriture qui a été annulée. Quand la base de données n'a pas pu accepter l'instruction du tout (disque plein, interblocage, délai dépassé), l'écriture renvoie ce 503 à la place. Laissez une telle erreur se propager ou vérifiez la condition avant d'exécuter l'instruction.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

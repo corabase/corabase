@@ -22,7 +22,7 @@ import type { ApiKeyStore } from "./api-keys/api-key-store";
 import { processAccessControl, type AccessControl } from "./access";
 import { processJwtService, type JwtService } from "./jwt";
 import { userFromToken } from "./middleware";
-import { SERVICE_IDENTITY } from "./rls-scope";
+import { admittedTokenUser, isAdapterServiceKey } from "./reserved-identity";
 
 /** Who a verified credential acts as, and what it may do. */
 export interface VerifiedCredential {
@@ -94,15 +94,13 @@ export async function verifyCredentialAgainst(authority: CredentialAuthority, to
         return { uid: resolved.uid, roles: resolved.roles, scopes: resolved.scopes, kind: "api-key" };
     }
     if (authority.authAdapter) {
-        const user = await adapterVerdict(authority.authAdapter, token);
+        const user = admittedTokenUser(authority.authAdapter, await adapterVerdict(authority.authAdapter, token), token);
         if (!user) return null;
         return {
             uid: user.uid,
             roles: user.roles,
             scopes: user.scopes ?? scopesForRoles(user.roles, authority.access.model),
-            // The built-in adapter verifies the service key as the service
-            // identity, which is how every door recognises that credential.
-            kind: user.uid === SERVICE_IDENTITY.uid ? "service-key" : "session"
+            kind: isAdapterServiceKey(authority.authAdapter, user, token) ? "service-key" : "session"
         };
     }
     // A backend with no auth of its own has no account to ask about, and no

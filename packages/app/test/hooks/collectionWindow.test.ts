@@ -445,3 +445,41 @@ describe("CollectionWindow — re-reads under a stream of writes", () => {
         expect(jest.getTimerCount()).toBe(0);
     });
 });
+
+describe("CollectionWindow — the count of the live rows", () => {
+    it("is reported as each push counted it, and none is made up", async () => {
+        const collection = new FakeCollection(rowsOf(25));
+        const { states } = open(collection);
+        const last = () => states[states.length - 1].total;
+        collection.push!(collection.answer({ limit: 10 }));
+        await settle();
+        expect(last()).toBe(25);
+        collection.rows = rowsOf(26);
+        collection.push!(collection.answer({ limit: 10 }));
+        await settle();
+        expect(last()).toBe(26);
+    });
+
+    it("is absent where the source answers the rows in hand for a total", async () => {
+        const collection = new FakeCollection(rowsOf(25));
+        const states: CollectionWindowState<Row>[] = [];
+        const window = new CollectionWindow<Row>({
+            accessor: {
+                find: collection.find,
+                listen: (params, onUpdate) => {
+                    const { data } = collection.answer(params);
+                    onUpdate({ data, meta: { total: data.length, limit: 10, offset: 0, hasMore: true } });
+                    return () => undefined;
+                }
+            },
+            query: {},
+            pageSize: 10,
+            target: 10,
+            onChange: (state) => states.push(state)
+        });
+        window.start();
+        await settle();
+        expect(states[states.length - 1].rows).toHaveLength(10);
+        expect(states[states.length - 1].total).toBeUndefined();
+    });
+});

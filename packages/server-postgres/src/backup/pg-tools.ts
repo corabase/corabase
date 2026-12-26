@@ -50,6 +50,18 @@ export function withDatabaseName(connectionString: string, dbName: string): stri
 }
 
 /**
+ * Whether a connection string can name this database: pg reads the name back
+ * with `decodeURI`, so `a%20b` would connect to `a b`, and `a#b` to `a%23b`.
+ */
+export function connectionCanName(dbName: string): boolean {
+    try {
+        return decodeURI(new URL(withDatabaseName("postgresql://localhost/", dbName)).pathname) === `/${dbName}`;
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Parse the major version out of `pg_dump --version` / `pg_restore --version`
  * output, e.g. `"pg_dump (PostgreSQL) 16.2"` → `16`. Handles the pre-10
  * `9.6.x` scheme (returns `9`) and beta strings like `"17beta1"`.
@@ -371,6 +383,8 @@ export interface DumpObjects {
     routines: { schema: string; name: string }[];
     /** Every type it creates — enum, composite, range — and every domain, by schema and name. */
     types: { schema: string; name: string }[];
+    /** The role that owned the dumped database, when the listing names it (`--create`). */
+    databaseOwner?: string;
 }
 
 /** `<id>; <catalog oid> <oid> <description> <namespace> <tag…> <owner>`, the shape of a TOC entry. */
@@ -385,6 +399,12 @@ const TOC_ROUTINE = /^\d+;\s+\d+\s+\d+\s+(?:FUNCTION|PROCEDURE|AGGREGATE)\s+(\S+
 /** A type's or a domain's TOC entry. */
 const TOC_TYPE = /^\d+;\s+\d+\s+\d+\s+(?:TYPE|DOMAIN)\s+(\S+)\s+(.+)\s+(\S+)$/;
 
+/** The database's own TOC entry, listed with `--create` only. */
+const TOC_DATABASE = /^\d+;\s+\d+\s+\d+\s+DATABASE\s+-\s+(.+\s+(\S+))$/;
+
+/** The header line of a listing that names the database, and so says where its name ends in its own entry. */
+const TOC_DBNAME = /^;\s+dbname: (.+)$/;
+
 /**
  * The schemas and tables in `pg_restore --list` output: the objects a
  * restore without `--clean` fails on when the target already has them.
@@ -398,14 +418,22 @@ const TOC_TYPE = /^\d+;\s+\d+\s+\d+\s+(?:TYPE|DOMAIN)\s+(\S+)\s+(.+)\s+(\S+)$/;
  */
 export function parseDumpObjects(list: string): DumpObjects {
     const objects: DumpObjects = { schemas: [], tables: [], relations: [], routines: [], types: [] };
+    let databaseName: string | undefined;
     for (const line of list.split("\n")) {
         const trimmed = line.trim();
+        databaseName ??= TOC_DBNAME.exec(trimmed)?.[1];
         const relation = TOC_RELATION.exec(trimmed);
         if (relation) objects.relations.push({ schema: relation[1], name: relation[2] });
         const routine = TOC_ROUTINE.exec(trimmed);
         if (routine) objects.routines.push({ schema: routine[1], name: routine[2] });
         const type = TOC_TYPE.exec(trimmed);
         if (type) objects.types.push({ schema: type[1], name: type[2] });
+        const database = TOC_DATABASE.exec(trimmed);
+        if (database) {
+            objects.databaseOwner = databaseName !== undefined && database[1].startsWith(`${databaseName} `)
+                ? database[1].slice(databaseName.length + 1)
+                : database[2];
+        }
         const entry = TOC_ENTRY.exec(trimmed);
         if (!entry) continue;
         const [, kind, namespace, name] = entry;
@@ -416,7 +444,7 @@ export function parseDumpObjects(list: string): DumpObjects {
 }
 
 /** A Postgres identifier, double-quoted. */
-function quoteIdentifier(name: string): string {
+export function quoteIdentifier(name: string): string {
     return `"${name.replace(/"/g, "\"\"")}"`;
 }
 

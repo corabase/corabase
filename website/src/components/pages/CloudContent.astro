@@ -81,9 +81,9 @@ const EXTRAS = [
 // The availability track under each row: the share of the strip that is
 // offline. Illustrative widths, not a timescale.
 const RESIZE_ROWS = [
-    { label: "cloud.page.size.app.label", value: "cloud.page.size.app.value", note: "cloud.page.size.app.note", gap: 0, tone: "text-emerald-400" },
-    { label: "cloud.page.size.db1.label", value: "cloud.page.size.db1.value", note: "cloud.page.size.db1.note", gap: 12, tone: "text-amber-300" },
-    { label: "cloud.page.size.db2.label", value: "cloud.page.size.db2.value", note: "cloud.page.size.db2.note", gap: 1.5, tone: "text-emerald-400" },
+    { label: "cloud.page.size.app.label", value: "cloud.page.size.app.value", note: "cloud.page.size.app.note", gap: 0, tone: "text-emerald-700 dark:text-emerald-400" },
+    { label: "cloud.page.size.db1.label", value: "cloud.page.size.db1.value", note: "cloud.page.size.db1.note", gap: 12, tone: "text-amber-800 dark:text-amber-300" },
+    { label: "cloud.page.size.db2.label", value: "cloud.page.size.db2.value", note: "cloud.page.size.db2.note", gap: 1.5, tone: "text-emerald-700 dark:text-emerald-400" },
 ] as const;
 
 // ── The burst chart ─────────────────────────────────────────────────────────
@@ -369,7 +369,7 @@ const START_COMMANDS = [
                             <div class="db-copy db-copy-empty">
                                 <span class="font-mono text-2xs text-tone-500">{t("cloud.page.ha.none")}</span>
                             </div>
-                            <p class="mt-auto pt-2 text-sm leading-relaxed text-amber-300">{t("cloud.page.ha.one.fail")}</p>
+                            <p class="mt-auto pt-2 text-sm leading-relaxed text-amber-800 dark:text-amber-300">{t("cloud.page.ha.one.fail")}</p>
                         </div>
                     </figure>
 
@@ -387,7 +387,7 @@ const START_COMMANDS = [
                                 <span class="text-sm text-tone-100">{t("cloud.page.ha.standby")}</span>
                                 <span class="ml-auto font-mono text-2xs text-tone-400">{fill(t("cloud.page.ha.server"), { n: "2" })}</span>
                             </div>
-                            <p class="mt-auto pt-2 text-sm leading-relaxed text-emerald-400">{t("cloud.page.ha.two.fail")}</p>
+                            <p class="mt-auto pt-2 text-sm leading-relaxed text-emerald-700 dark:text-emerald-400">{t("cloud.page.ha.two.fail")}</p>
                         </div>
                     </figure>
                 </div>
@@ -445,16 +445,18 @@ const START_COMMANDS = [
                             <ArrowRight size={15} aria-hidden="true" />
                         </a>
                     </li>
+                    {/* A <div>, not a <pre>: an element with a <pre> in it is a dark code
+                        panel (global.css), and these steps have no dark ground. */}
                     <li class="min-w-0">
                         <p class="chapter-index mb-2">02</p>
                         <p class="mb-4 text-sm leading-relaxed text-page-copy">{t("cloud.page.start.s2")}</p>
-                        <pre class="overflow-x-auto rounded-lg border border-tone-max/10 bg-tone-max/[0.03] px-4 py-3 font-mono text-xs leading-6 text-tone-200">{START_COMMANDS.map((c) => <span class="block"><span class="select-none text-tone-500">$ </span>{c}</span>)}</pre>
+                        <div class="whitespace-pre overflow-x-auto rounded-lg border border-tone-max/10 bg-tone-max/[0.03] px-4 py-3 font-mono text-xs leading-6 text-tone-200">{START_COMMANDS.map((c) => <span class="block"><span class="select-none text-tone-500">$ </span>{c}</span>)}</div>
                     </li>
                     <li class="min-w-0">
                         <p class="chapter-index mb-2">03</p>
                         <p class="mb-4 text-sm leading-relaxed text-page-copy">{t("cloud.page.start.s3")}</p>
-                        <pre class="overflow-x-auto rounded-lg border border-tone-max/10 bg-tone-max/[0.03] px-4 py-3 font-mono text-xs leading-6 text-tone-200"><span class="block"><span class="select-none text-tone-500">$ </span>{CLOUD_DEPLOY_COMMAND}</span></pre>
-                        <a href="/docs/deployment/cloud/" class="mt-4 inline-block text-sm font-semibold text-tone-400 transition-colors hover:text-tone-max">
+                        <div class="whitespace-pre overflow-x-auto rounded-lg border border-tone-max/10 bg-tone-max/[0.03] px-4 py-3 font-mono text-xs leading-6 text-tone-200"><span class="block"><span class="select-none text-tone-500">$ </span>{CLOUD_DEPLOY_COMMAND}</span></div>
+                        <a href={translatePath("/docs/deployment/cloud")} class="mt-4 inline-block text-sm font-semibold text-tone-400 transition-colors hover:text-tone-max">
                             {t("cloud.page.docsLink")}
                         </a>
                     </li>

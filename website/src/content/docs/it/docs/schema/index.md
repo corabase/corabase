@@ -1,5 +1,5 @@
 ---
-sourceHash: 399e8fd0da6aa1c0
+sourceHash: 1d5e9c3a48978e84
 title: Tabelle
 sidebar_label: Tabelle
 description: "Dichiara tabelle Postgres in backend/schema con defineTable: colonne, relazioni e una postura di sicurezza a livello di riga obbligatoria. Ogni tabella diventa SQL, policy, route REST, realtime e MCP, e tipi per l'SDK."
@@ -48,7 +48,7 @@ Tre aspetti meritano di essere notati in questo esempio prima di qualsiasi altra
 :::note[Provieni dalle collections?]
 Le tabelle sostituiscono i file `config/collections` delle release precedenti. Il CMS
 legge i valori predefiniti dalle tabelle; le sue personalizzazioni risiedono nel
-frontend. La guida all'aggiornamento di questa versione illustra la migrazione.
+frontend. [Aggiornamento da 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) illustra la migrazione.
 :::
 
 ## La directory `backend/schema`
@@ -152,7 +152,7 @@ La pipeline dalla dichiarazione al database è descritta in
 | `search` | Ricerca full-text con ranking sulle colonne indicate. Consulta [Ricerca](/docs/backend/search/). |
 | `indexes` | Indici, ciascuno associato alla query che serve. Consulta [Indici](/docs/backend/indexes/). |
 | `hooks` | Hook del ciclo di vita lato server. Consulta [Hook di tabella](/docs/collections/callbacks/). |
-| `strictWrites` | Una scrittura che fa riferimento a una colonna non dichiarata dalla tabella restituisce un 400. `false` la accetta, nel caso di una colonna che esiste nel database senza essere dichiarata (ad esempio valorizzata da un trigger). La colonna deve comunque esistere. |
+| `strictWrites` | Una scrittura che fa riferimento a una colonna non dichiarata dalla tabella restituisce un 400. `false` la accetta, nel caso di una colonna che esiste nel database senza essere dichiarata (ad esempio valorizzata da un trigger). La colonna deve comunque esistere. Nessuna lettura la restituisce finché non la dichiari. |
 | `metadata` | Qualsiasi dato che desideri venga servito con il descrittore della tabella. Corabase non lo legge. |
 
 Altre due definizioni condividono la maggior parte di queste chiavi:
@@ -183,6 +183,10 @@ condividere un nome, uno slug o una tabella SQL. L'importanza dello slug va oltr
 delle foreign key e delle colonne di giunzione derivano da esso, pertanto la modifica dello slug di una
 tabella già distribuita può rinominare le colonne. Imposta `slug` esplicitamente quando
 deve differire dal nome della tabella e non modificarlo successivamente.
+
+Una tabella il cui nome SQL inizia con `drizzle_` o `rebase_` non viene servita: il server la
+considera un dato interno, e una richiesta verso di essa risponde 500. Dai alla tabella un altro
+nome SQL.
 
 ## Chiavi primarie
 

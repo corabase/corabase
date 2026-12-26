@@ -1,5 +1,5 @@
 ---
-sourceHash: bb8c1719c51e3839
+sourceHash: 8a13a7113a52a5c0
 title: Eseguire il deploy di Corabase su Railway
 description: Esegui il deploy di Corabase su Railway a partire dall'immagine runtime pubblicata e dal bundle del tuo progetto. Mantieni la conformità europea.
 sidebar_label: Railway
@@ -79,7 +79,7 @@ Un aspetto richiede quindi ancora l'uso della CLI, eseguita da un checkout local
 cora db push
 ```
 
-Qualsiasi modifica che non sia puramente additiva: una colonna rinominata, un tipo ristretto, un campo rimosso.
+Qualsiasi modifica che non sia puramente additiva: un tipo ristretto o un campo rimosso. Una colonna rinominata verrebbe eliminata e aggiunta di nuovo, senza i suoi dati: [come rinominarla](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Punta `DATABASE_URL` alla stringa di connessione **pubblica** del tuo servizio Postgres (widget Postgres → **Connect**); l'URL interno di riferimento è raggiungibile solo dall'interno di Railway. L'immagine runtime viene fornita senza la CLI, quindi questo comando non viene mai eseguito all'interno del container. Per le migrazioni con controllo di versione, effettua il commit dei file di migrazione con `cora db generate` ed esegui invece `cora db migrate` come passaggio di release.
 

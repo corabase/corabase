@@ -4,12 +4,15 @@
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { CardView, ListView, SearchBar, UiLabelsProvider, VirtualTable } from "../src";
+import {
+    Alert, CardView, CircularProgress, ColorPicker, DateTimeField, ErrorBoundary, FileUpload, KanbanView, ListView, MultiSelect,
+    MultiSelectItem, SearchBar, Select, SelectItem, UiLabelsProvider, VirtualTable
+} from "../src";
 
 /**
  * The kit's own words follow the admin language.
  *
- * "Error loading data:", "No entries found", "All 3 entries loaded", the
+ * "Error loading data:", "No records found", "All 3 records loaded", the
  * table's "Error" and the search bar's names were English literals, beside an
  * admin otherwise in Italian. With no provider they are byte-identical to
  * before; a `UiLabelsProvider` replaces them.
@@ -22,6 +25,9 @@ global.ResizeObserver = class {
     unobserve() { /* noop */ }
     disconnect() { /* noop */ }
 };
+
+// The option list scrolls to its active option; jsdom has no layout to scroll.
+Element.prototype.scrollIntoView = () => undefined;
 
 type Item = { id: string; name: string };
 const items: Item[] = [{ id: "1", name: "One" }, { id: "2", name: "Two" }, { id: "3", name: "Three" }];
@@ -58,7 +64,7 @@ const views = {
 describe.each(Object.entries(views))("%s", (_name, view) => {
     it("speaks English with no provider, as before", () => {
         const { unmount } = render(view.empty);
-        expect(screen.getByText("No entries found")).toBeInTheDocument();
+        expect(screen.getByText("No records found")).toBeInTheDocument();
         unmount();
         render(view.failed);
         expect(screen.getByText("Error loading data: boom")).toBeInTheDocument();
@@ -66,7 +72,7 @@ describe.each(Object.entries(views))("%s", (_name, view) => {
 
     it("says all rows are loaded, in English with no provider", () => {
         render(view.loaded);
-        expect(screen.getByText("All 3 entries loaded")).toBeInTheDocument();
+        expect(screen.getByText("All 3 records loaded")).toBeInTheDocument();
     });
 
     it("speaks the provider's language", () => {
@@ -124,5 +130,94 @@ describe("SearchBar", () => {
     it("keeps a placeholder it is given", () => {
         render(inItalian(<SearchBar placeholder="Find a post" onTextSearch={() => undefined}/>));
         expect(screen.getByRole("textbox", { name: "Find a post" })).toBeInTheDocument();
+    });
+});
+
+describe("the names of buttons, and the words of fields and notices", () => {
+    const labels = {
+        dismiss: "Chiudi",
+        loading: "Caricamento...",
+        autoColor: "Automatico",
+        openCalendar: "Apri calendario",
+        clearDate: "Cancella data",
+        invalidDate: "Data non valida",
+        providedValue: (value: string) => `Valore: ${value}`,
+        somethingWentWrong: "Qualcosa è andato storto",
+        tryAgain: "Riprova",
+        reloadPage: "Ricarica la pagina",
+        technicalDetails: "Dettagli tecnici",
+        error: "Errore",
+        uploadFile: "Carica file",
+        searchPlaceholder: "Cerca...",
+        noResultsFound: "Nessun risultato.",
+        selectAll: "(Tutti)",
+        selectOption: "Scegli",
+        addTo: (column: string) => `Aggiungi a ${column}`,
+        noItems: "Nessun elemento",
+        dragInstructions: "Premi la barra spaziatrice",
+        sortAction: () => "Ordina"
+    };
+    const show = (node: React.ReactElement) => render(<UiLabelsProvider labels={labels}>{node}</UiLabelsProvider>);
+
+    it("are the provider's in a field", () => {
+        const date = show(<DateTimeField value={new Date(0)} onChange={() => undefined} clearable/>);
+        expect(screen.getByRole("button", { name: "Apri calendario" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Cancella data" })).toBeInTheDocument();
+        date.unmount();
+
+        const select = show(<Select value="a" onValueChange={() => undefined}><SelectItem value="a">A</SelectItem></Select>);
+        expect(screen.getByRole("combobox", { name: "Scegli" })).toBeInTheDocument();
+        select.unmount();
+
+        const multi = show(<MultiSelect open value={[]} includeSelectAll onValueChange={() => undefined}><MultiSelectItem value="a">A</MultiSelectItem></MultiSelect>);
+        expect(screen.getByPlaceholderText("Cerca...")).toBeInTheDocument();
+        expect(screen.getByText("(Tutti)")).toBeInTheDocument();
+        fireEvent.change(screen.getByPlaceholderText("Cerca..."), { target: { value: "zzz" } });
+        expect(screen.getByText("Nessun risultato.")).toBeInTheDocument();
+        multi.unmount();
+
+        show(<><FileUpload onFilesAdded={() => undefined}/><ColorPicker value={undefined} onChange={() => undefined}/></>);
+        expect(screen.getByRole("button", { name: "Carica file" })).toBeInTheDocument();
+        expect(screen.getByLabelText("Carica file", { selector: "input" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Automatico" })).toBeInTheDocument();
+    });
+
+    it("are the provider's in a notice", () => {
+        show(<><Alert onDismiss={() => undefined}>Saved</Alert><CircularProgress/></>);
+        expect(screen.getByRole("button", { name: "Chiudi" })).toBeInTheDocument();
+        expect(screen.getByText("Caricamento...")).toBeInTheDocument();
+    });
+
+    it("are the provider's on an error's page", () => {
+        const failure = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const Broken = (): React.ReactElement => { throw new Error("boom"); };
+        const page = show(<ErrorBoundary fullPage><Broken/></ErrorBoundary>);
+        expect(screen.getByText("Qualcosa è andato storto")).toBeInTheDocument();
+        for (const name of ["Riprova", "Ricarica la pagina", "Dettagli tecnici"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+        page.unmount();
+        show(<ErrorBoundary><Broken/></ErrorBoundary>);
+        expect(screen.getByText("Errore")).toBeInTheDocument();
+        failure.mockRestore();
+    });
+
+    it("are the provider's in a table's header and on a board", () => {
+        const table = show(<VirtualTable<Record<string, unknown>>
+            data={[]}
+            columns={[{ key: "id", title: "ID", width: 100, sortable: true }]}
+            cellRenderer={() => null}
+            onSortByUpdate={() => undefined}/>);
+        expect(screen.getByRole("button", { name: "ID — Ordina" })).toBeInTheDocument();
+        table.unmount();
+        show(<KanbanView
+            columns={["done"]}
+            columnLabels={{ done: "Done" }}
+            data={[]}
+            assignColumn={() => "done"}
+            onAddItemToColumn={() => undefined}
+            ItemComponent={() => null}/>);
+        expect(screen.getByRole("button", { name: "Aggiungi a Done" })).toBeInTheDocument();
+        expect(screen.getByText("Nessun elemento")).toBeInTheDocument();
+        // Read out on a card: how to move it with the keyboard.
+        expect(screen.getByText("Premi la barra spaziatrice")).toBeInTheDocument();
     });
 });

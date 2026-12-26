@@ -147,7 +147,7 @@ Files already on the pod do not move by themselves: copy them to the bucket, kee
 
 `ensure` never changes something that already exists. It does not alter a column type, drop anything, or edit an existing enum's labels, because a deploy must not reshape a schema as a side effect.
 
-Any change that is not purely additive — a renamed column, a narrowed type, a removed field — needs `cora db push`, run from your machine.
+Any change that is not purely additive — a narrowed type or a removed field — needs `cora db push`, run from your machine. A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 `db push` plans every change in a scratch copy of the schema, in a database named after yours with `_dev_diff` on the end, and the `instapod` user is not allowed to create databases. When that is refused, `cora` plans in a throwaway in-memory PGlite instead, so the push below needs no setup. To plan against the pod's own Postgres version (PGlite is PostgreSQL 18), create the database once as the superuser:
 

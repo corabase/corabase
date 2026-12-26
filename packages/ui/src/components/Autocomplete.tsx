@@ -84,10 +84,11 @@ export const AutocompleteItem = React.memo(function AutocompleteItem({
                                  }: AutocompleteItemProps) {
 
     return (
-        <div
-            className={cls("flex w-full items-center h-[48px] cursor-pointer transition-colors duration-150 hover:bg-surface-hover", className)}
+        <button
+            type="button"
+            className={cls("flex w-full items-center h-[48px] text-left cursor-pointer transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:bg-surface-hover", className)}
             onClick={onClick}>
             {children}
-        </div>
+        </button>
     )
 });

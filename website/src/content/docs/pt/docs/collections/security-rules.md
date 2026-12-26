@@ -1,5 +1,5 @@
 ---
-sourceHash: 8dbfc15be2db0b60
+sourceHash: 81f17efa64c47c99
 title: Segurança a nível de linha
 sidebar_label: Segurança a nível de linha
 description: "Cada tabela declara sua postura de rls — admin-only, inherit ou uma lista de regras — e o Corabase a compila em políticas de row-level security do Postgres. Formatos de regra, condições abreviadas, defaultRls e o que falha em modo fechado."
@@ -37,8 +37,8 @@ o compilador sem uma postura utilizável é recusada. Consulte
 
 :::note[Vindo de collections?]
 `rls` substitui `securityRules`, e é obrigatório. Uma regra escrita para
-`securityRules` é uma entrada válida de `rls` tal como está. O guia de atualização
-para esta versão aborda `defaultSecurityRules` e `disableDefaultPolicies`.
+`securityRules` é uma entrada válida de `rls` tal como está. [Atualizando de 0.30 para 0.31](/docs/upgrading/0-30-to-0-31/)
+aborda `defaultSecurityRules` e `disableDefaultPolicies`.
 :::
 
 ## As posturas
@@ -100,8 +100,7 @@ As políticas em uma tabela vão além de suas próprias regras:
   suas regras digam.
 - **Tenancy.** Uma tabela com [`tenant`](/docs/collections/tenancy/) recebe uma
   política restritiva que confina cada operação ao tenant do chamador.
-- **Tabelas de junção.** A junção de uma relação [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction)
-  recebe políticas próprias.
+- **Tabelas de junção.** A junção de uma relação [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction) recebe políticas próprias. Elas seguem as regras de atualização da tabela que declara a relação, incluindo `pgRoles` e `check`: quem pode atualizar a linha pode alterar seus vínculos.
 
 `defaultPolicies: false` em uma tabela remove a linha de base permissiva de admin e
 mantém as barreiras restritivas, de modo que a tabela passa a ter exatamente as regras
@@ -111,6 +110,8 @@ incluindo administradores.
 
 O DDL gerado marca cada política injetada, e o comando `cora db push` restaura
 qualquer uma que tenha sido removida manualmente.
+
+Uma regra que você remove, renomeia ou edita leva consigo sua política antiga no próximo push, migrate ou inicialização.
 
 ## Formatos de regras
 
@@ -176,12 +177,25 @@ export const notes = defineTable("notes", {
 });
 ```
 
-Isso gera `USING ((owner_id)::text = (SELECT cora.uid()))`.
+<span class="since-badge" data-since="0.44">Desde 0.44</span> Em uma coluna uuid ou inteira, isso gera `USING (owner_id = (SELECT …))`, em que a
+subconsulta é o id do chamador como um valor desse tipo, e nenhum valor se o id não for
+um. Em uma coluna de texto, e em uma coluna uuid ou inteira que seu banco de dados mantém
+com outro tipo, é `(owner_id)::text = (SELECT cora.uid())`.
 `ownerField` especifica uma chave de coluna, uma coluna SQL ou uma relação
 `belongsTo` (sua coluna de chave estrangeira). Ele compara a coluna com o id do
 chamador; ele não a preenche. `.onCreateUser()` faz com que o servidor grave o id
 do chamador na criação, independentemente do que a requisição enviou, conferindo
 significado real à comparação.
+
+Indexe a coluna do proprietário. O Postgres adiciona a regra a cada consulta da tabela;
+sem um índice, portanto, cada página e cada contagem lê todas as linhas para encontrar as
+do chamador:
+
+```ts
+indexes: [{ columns: ["ownerId"], reason: "the owner rule, on every query" }]
+```
+
+Uma relação `belongsTo` não precisa de uma linha própria: [a chave dela é indexada para você](/docs/backend/indexes#foreign-keys-are-indexed-for-you).
 
 ### Acesso público
 
@@ -321,7 +335,7 @@ export const tasks = defineTable("tasks", {
     rls: [
         {
             operation: "select",
-            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id = cora.uid())",
+            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id::text = cora.uid())",
         },
         { operation: "update", mode: "restrictive", using: "{is_locked} = false", withCheck: "{is_locked} = false" },
     ],
@@ -334,6 +348,9 @@ um banco de dados movido para a 0.40 mantém `rebase` como schema de compatibili
 wrappers, para o SQL escrito fora das suas tabelas. Veja
 [Atualizar da 0.39 para a 0.40](/docs/upgrading/0-39-to-0-40/).
 
+`cora.uid()` é texto. Uma forma abreviada ou uma condição estruturada faz os tipos coincidirem;
+em SQL puro, escreva você mesmo a conversão para uma coluna uuid ou inteira, como `m.user_id::text` acima.
+
 O SQL puro é aplicado exclusivamente pelo Postgres: o CMS não tem como avaliá-lo.
 Prefira uma condição abreviada ou estruturada sempre que for possível expressar a
 mesma regra.
@@ -342,7 +359,7 @@ mesma regra.
 
 Qualquer parte de uma regra que não leia a linha — o id do chamador, uma checagem
 de papéis, uma claim, `serverContext()` — compila dentro de uma subconsulta escalar.
-Uma regra de proprietário (owner) se torna `(user_id)::text = (SELECT cora.uid())`.
+Uma regra de proprietário (owner) em uma coluna de texto se torna `(user_id)::text = (SELECT cora.uid())`.
 O Postgres computa essa subconsulta uma única vez por instrução em vez de uma vez por
 linha, planejando a execução como se a checagem passasse por metade da tabela em vez de
 1,5% dela, mantendo paginações profundas de tabelas grandes nos índices adequados. Quem

@@ -1,0 +1,43 @@
+---
+sourceHash: fb64b650cc1264db
+slug: fr/docs/upgrading/0-40-to-0-41
+title: Passer de la 0.40 à la 0.41
+sidebar_label: 0.40 → 0.41
+description: Les changements cassants qu'apporte la 0.41 à une application en 0.40 — le numéro du contrat de runtime repart de 1.
+---
+
+# Passer de la 0.40 → 0.41
+
+Voici les entrées `### Breaking` qu'apporte la 0.41 à une application en 0.40.
+
+---
+
+## 146. Le numéro du contrat de runtime repart de 1
+
+**Qui est concerné :** un projet auto-hébergé qui exécute son bundle sur l'image de
+runtime, et le code qui lit le numéro du contrat : `RUNTIME_CONTRACT_VERSION` de
+`@corabase/types`, `runtime.contract` dans le manifeste d'un bundle, ou
+`GET /api/meta/contract`. Sur Corabase Cloud, il n'y a rien à faire : la plateforme
+choisit un runtime qui convient au bundle.
+
+**Ce qui a changé :** le contrat est celui qu'implémente la 0.40.0 ; seul son numéro a
+changé. La numérotation de Corabase commence à 1 : `cora build` écrit donc
+`runtime.contract: 1` et `RUNTIME_CONTRACT_VERSION` vaut `1`. La 0.40.0 appelait 3 ce
+même contrat : le nouveau runtime lit donc comme 1 un bundle qui dit 3, et le démarre.
+Un bundle qui dit 2 (construit avec la 0.39 ou une version antérieure) est toujours
+refusé, comme en 0.40.0 ([section 145](/docs/upgrading/0-39-to-0-40/)).
+
+**Le symptôme que vous verriez :** un bundle construit avec la 0.41 ne démarre pas sur
+une image 0.40.0. Le runtime 0.40.0 ne connaît le contrat que sous le numéro 3 et refuse
+un manifeste qui dit 1, avant de toucher à la base de données, en disant que le bundle a
+besoin d'un runtime plus récent. Un bundle 0.40.0 démarre sur la nouvelle image, et le log
+de démarrage dit qu'il a lu le contrat 3 comme 1.
+
+**Ce qu'il faut faire :** déplacez ensemble l'image de runtime et le bundle : déployez la
+nouvelle image, puis le bundle que vous avez construit avec la même version. Le code qui
+compare le numéro du contrat à 3 doit le comparer à `RUNTIME_CONTRACT_VERSION`, ou passer
+un numéro par `normalizeRuntimeContract()` de `@corabase/types`, qui répond 1 pour 1 et
+pour 3, et rien pour tout autre numéro.
+
+Voir [Compatibilité](/docs/compatibility/) pour ce que couvre le contrat et
+[le changelog](/docs/changelog/) pour l'entrée complète.

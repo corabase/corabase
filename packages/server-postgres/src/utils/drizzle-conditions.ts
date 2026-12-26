@@ -40,7 +40,9 @@ import { ConditionBuilderStatic } from "../interfaces";
 import { ApiError, logger } from "@corabase/server";
 import { columnAtKey, columnNamed, getColumnMeta } from "../services/collection-helpers";
 import { softDeleteCondition } from "../services/soft-delete";
-import { columnOfTable, pointsBack, type PointsBackRelation } from "../services/relation-tables";
+import { serializeBytes } from "../data-transformer";
+import { columnKeyOf, columnOfTable, pointsBack, type PointsBackRelation } from "../services/relation-tables";
+import { undeclaredColumnsOf } from "../schema/undeclared-columns";
 import type { RuntimeTable } from "../model/runtime-table";
 import { parseRelationFieldPath } from "./relation-filter-key";
 
@@ -157,6 +159,18 @@ const relationColumn = (
     owner: RuntimeTable | undefined,
     column: string
 ): AnyPgColumn | undefined => columnOfTable(table, owner, column);
+
+/**
+ * The column a *request* names on `owner`: by its key, which is what the API
+ * calls it. The SQL name is only a fallback. With `title` stored as "name" and
+ * `name` as "title", looking for the SQL name first read the other column.
+ */
+const requestedColumn = (table: PgTable<any>, owner: RuntimeTable, name: string): AnyPgColumn | undefined =>
+    columnAtKey(table, name) ?? relationColumn(table, owner, name);
+
+/** Whether a name a request sent is that of a column `owner` does not declare, by key or by SQL name. */
+const namesUndeclared = (table: PgTable<any>, owner: RuntimeTable, name: string): boolean =>
+    undeclaredColumnsOf(table).has(columnKeyOf(owner, name));
 
 /**
  * A table's column by the name a `joinPath` step gives it — the SQL column — or
@@ -277,6 +291,25 @@ const isNativeArrayColumn = (column: AnyPgColumn): boolean => {
     return meta.dataType === "array" || meta.columnType === "PgArray";
 };
 
+const isBytesColumn = (column: AnyPgColumn): boolean => column.getSQLType?.() === "bytea";
+
+/**
+ * What a filter compares a `bytea` with: the bytes its base64 stands for. As
+ * text, Postgres would compare with the bytes of the letters.
+ */
+function bytesOperand(column: AnyPgColumn, op: WhereFilterOp, value: unknown, field: string): unknown {
+    if (!isBytesColumn(column)) return value;
+    const bytes = (item: unknown) => item === null || item === undefined ? item : serializeBytes(item, `'${field}'`);
+    switch (op) {
+        case "==": case "!=": case ">": case ">=": case "<": case "<=":
+            return bytes(value);
+        case "in": case "not-in":
+            return value === null || value === undefined ? value : toMembershipList(value).map(bytes);
+        default:
+            return value;
+    }
+}
+
 /**
  * Refuse an operator, or a value, the column's type has no answer for.
  *
@@ -297,6 +330,16 @@ function assertOperandFits(column: AnyPgColumn, op: WhereFilterOp, value: unknow
             { column: field, operator: op }
         );
     }
+    // The driver binds an object as its JSON, which no such value equals:
+    // `{ "==": "x" }` in place of a pair matched nothing, and said so with a 200.
+    if (sqlType !== undefined && SCALAR_TYPES.test(sqlType) && (Array.isArray(value) ? value : [value]).some(isPlainObject)) {
+        throw ApiError.badRequest(
+            `'${field}' is ${sqlType}, and is compared with a value, not an object. ` +
+            `A condition is an \`[operator, value]\` pair: {"${field}": ["==", "value"]}.`,
+            "INVALID_FILTER_VALUE",
+            { column: field, operator: op }
+        );
+    }
     if (!isArray || value === null || value === undefined) return;
     const whole = op === "==" || op === "!=" ? [value] : op === "in" || op === "not-in" ? toMembershipList(value) : [];
     if (whole.every(Array.isArray)) return;
@@ -306,6 +349,16 @@ function assertOperandFits(column: AnyPgColumn, op: WhereFilterOp, value: unknow
         "INVALID_FILTER_VALUE",
         { column: field, operator: op }
     );
+}
+
+/** The types whose values are never an object, whatever the driver binds one as. */
+const SCALAR_TYPES = /^(?:text|varchar|character|char|smallint|integer|bigint|smallserial|serial|bigserial|real|double precision|numeric|boolean|uuid|date|time|timestamp)\b(?!.*\])/;
+
+/** An object literal: not a `Date`, bytes, or an instance of any class. */
+function isPlainObject(value: unknown): boolean {
+    if (typeof value !== "object" || value === null) return false;
+    const prototype: unknown = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
 }
 
 /**
@@ -697,6 +750,10 @@ export class DrizzleConditionBuilder {
         const parentRow = (key: { column: AnyPgColumn; value: string | number }[]): SQL =>
             sql.join(key.map(({ column, value }) => sql`${column} = ${value}`), sql` AND `);
 
+        // A column of the parent row the relation names, as SQL knows it.
+        const parentColumn = (table: PgTable<any>, name: string): SQL =>
+            sql`${sql.identifier(joinColumn(table, name)?.name ?? name)}`;
+
         switch (relation.kind) {
             case "via": {
                 registry.refuseWithheldJoin(relation);
@@ -749,13 +806,13 @@ export class DrizzleConditionBuilder {
                 // scope condition that read the key separately could be built
                 // from a value the very next statement no longer agrees with.
                 const { table, key } = parent();
-                return sql`${fkColumn} = (SELECT ${sql.identifier(relation.sourceKey)} FROM ${table} WHERE ${parentRow(key)})`;
+                return sql`${fkColumn} = (SELECT ${parentColumn(table, relation.sourceKey)} FROM ${table} WHERE ${parentRow(key)})`;
             }
 
             case "belongsTo": {
                 // The single target row the parent's foreign key points at.
                 const { table, key } = parent();
-                return sql`${targetIdColumn} = (SELECT ${sql.identifier(relation.localKey)} FROM ${table} WHERE ${parentRow(key)})`;
+                return sql`${targetIdColumn} = (SELECT ${parentColumn(table, relation.localKey)} FROM ${table} WHERE ${parentRow(key)})`;
             }
 
             default: {
@@ -1073,8 +1130,9 @@ export class DrizzleConditionBuilder {
         // typo, as the aggregate sort over the same column is. The doors'
         // checks refuse it first; this holds for any door that skips them.
         const targetColumn = namesHiddenFromCaller(target.descriptor, registry.relatedTables()).has(path.fieldKey)
+            || namesUndeclared(targetTable, target, path.fieldKey)
             ? undefined
-            : relationColumn(targetTable, target, path.fieldKey) ?? columnAtKey(targetTable, path.fieldKey);
+            : requestedColumn(targetTable, target, path.fieldKey);
         if (!targetColumn) {
             const answer = unknownRelationTargetField(
                 { field, relationKey: path.relationKey, fieldKey: path.fieldKey },
@@ -1208,9 +1266,18 @@ export class DrizzleConditionBuilder {
         collectionPath: string
     ): SQL | null {
         assertFilterValuePresent(op, value, field);
+        // A null in the list, which only JSON or a server-side caller can send:
+        // read as the filter string spells it (`serializeOperatorAndValue`).
+        // `NOT IN ('a', NULL)` is never true, so it matched no row at all.
+        if ((op === "in" || op === "not-in") && Array.isArray(value) && value.includes(null)) {
+            const present: unknown[] = value.filter(item => item !== null);
+            return op === "not-in" && present.length === 0
+                ? this.compileFilterTarget(target, "is-not-null", null, field, collectionPath)
+                : this.compileFilterTarget(target, op, present, field, collectionPath);
+        }
         if (target.kind === "column") {
             assertOperandFits(target.column, op, value, field);
-            return this.buildSingleFilterCondition(target.column, op, value);
+            return this.buildSingleFilterCondition(target.column, op, bytesOperand(target.column, op, value, field));
         }
         if (target.kind === "json") {
             return this.buildJsonPathCondition(target.column, target.path, op, value);
@@ -1220,7 +1287,7 @@ export class DrizzleConditionBuilder {
         }
         if (target.kind === "relation-field") {
             assertOperandFits(target.targetColumn, op, value, field);
-            return this.buildRelationFieldCondition(target, op, value, field, collectionPath);
+            return this.buildRelationFieldCondition(target, op, bytesOperand(target.targetColumn, op, value, field), field, collectionPath);
         }
         return this.buildRelationFilterCondition(
             target.relation, op, value, target.sourceIdColumn, target.registry, field, collectionPath, target.relatedRows
@@ -1411,7 +1478,7 @@ export class DrizzleConditionBuilder {
             const targetTable = target && registry.getPgTable(target.descriptor.table);
             const visible = targetTable && reachableRows(relation, target, targetTable, relatedRows);
             if (visible) {
-                const targetKey = this.primaryKeyColumn(targetTable);
+                const targetKey = this.primaryKeyColumn(targetTable, target);
                 if (!targetKey) {
                     throw new Error(`No primary key or "id" column in the target table of relation '${relation.name}'.`);
                 }
@@ -1435,7 +1502,7 @@ export class DrizzleConditionBuilder {
             }
             // The filter value is a target row's id, so that is what the
             // subquery compares — the foreign key is spent on the correlation.
-            const targetIdColumn = this.primaryKeyColumn(targetTable);
+            const targetIdColumn = this.primaryKeyColumn(targetTable, target);
             if (!targetIdColumn) {
                 throw new Error(
                     `No primary key or "id" column in the target table of relation '${relation.name}', ` +
@@ -1618,7 +1685,7 @@ export class DrizzleConditionBuilder {
 
         if (relation.kind === "manyToMany") {
             const { junctionTable, sourceCol, targetCol } = junctionColumns(relation, target.registry);
-            const targetKey = this.primaryKeyColumn(targetTable);
+            const targetKey = this.primaryKeyColumn(targetTable, targetOf(relation, target.registry));
             if (!targetKey) {
                 throw new Error(
                     `No primary key or "id" column in the target table of relation '${relation.name}', ` +
@@ -1629,7 +1696,7 @@ export class DrizzleConditionBuilder {
             from = sql`${scan} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
             correlation = sql`${sql.identifier(junctionAlias)}.${sql.identifier(sourceCol.name)} = ${target.sourceIdColumn}`;
         } else if (relation.kind === "belongsTo") {
-            const targetKey = this.primaryKeyColumn(targetTable);
+            const targetKey = this.primaryKeyColumn(targetTable, targetOf(relation, target.registry));
             if (!targetKey) {
                 throw new Error(
                     `No primary key or "id" column in the target table of relation '${relation.name}', ` +
@@ -1864,9 +1931,9 @@ export class DrizzleConditionBuilder {
         let aggregand: SQL = sql`*`;
         if (spec.field) {
             const column = namesHiddenFromCaller(target.descriptor).has(spec.field)
+                || namesUndeclared(targetTable, target, spec.field)
                 ? undefined
-                : relationColumn(targetTable, target, spec.field)
-                    ?? columnAtKey(targetTable, spec.field);
+                : requestedColumn(targetTable, target, spec.field);
             if (!column) {
                 const validFields = listedColumnKeys(targetTable, target.descriptor);
                 throw ApiError.badRequest(
@@ -1902,7 +1969,7 @@ export class DrizzleConditionBuilder {
 
         if (relation.kind === "manyToMany") {
             const { junctionTable, sourceCol, targetCol } = junctionColumns(relation, registry);
-            const targetKey = this.primaryKeyColumn(targetTable);
+            const targetKey = this.primaryKeyColumn(targetTable, target);
             if (!targetKey) {
                 throw new Error(
                     `No primary key or "id" column in the target table of relation '${relation.name}'.`
@@ -1912,7 +1979,7 @@ export class DrizzleConditionBuilder {
             from = sql`${scan} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
             correlation = sql`${sql.identifier(junctionAlias)}.${sql.identifier(sourceCol.name)} = ${source}`;
         } else if (relation.kind === "belongsTo") {
-            const targetKey = this.primaryKeyColumn(targetTable);
+            const targetKey = this.primaryKeyColumn(targetTable, target);
             const localKey = columnAtKey(table, relation.localField) ?? relationColumn(table, ownerTable, relation.localKey);
             if (!targetKey || !localKey) {
                 throw new Error(
@@ -1964,8 +2031,13 @@ export class DrizzleConditionBuilder {
         return sql`(SELECT ${aggregate}(${aggregand}) FROM ${from} WHERE ${correlation})`;
     }
 
-    /** The column a table's rows are keyed by: its primary key, else `id`. */
-    private static primaryKeyColumn(table: PgTable<any>): AnyPgColumn | undefined {
+    /**
+     * The column a table's rows are keyed by: the one its declaration names
+     * (all a view has), else the catalogue's primary key, else `id`.
+     */
+    private static primaryKeyColumn(table: PgTable<any>, served: RuntimeTable | undefined): AnyPgColumn | undefined {
+        const declared = served?.keys.length === 1 ? columnAtKey(table, served.keys[0].key) : undefined;
+        if (declared) return declared;
         return (Object.values(table).find((col: Record<string, unknown>) => col.primary)
             ?? Object.values(table).find((col: Record<string, unknown>) => col.name === "id")) as AnyPgColumn | undefined;
     }
@@ -2228,7 +2300,7 @@ whereConditions };
         if (relation.kind === "belongsTo") {
             // `parentId` is the foreign key's value, matched against the
             // target's own key.
-            const targetIdCol = this.primaryKeyColumn(targetTable);
+            const targetIdCol = this.primaryKeyColumn(targetTable, targetOf(relation, registry));
             if (!targetIdCol) {
                 throw new Error(
                     `No primary key or "id" column in the target table of relation '${relation.name}'.`
@@ -2925,7 +2997,16 @@ whereConditions };
             vectorSearch.vector.length === 0 ||
             !vectorSearch.vector.every((n) => typeof n === "number" && Number.isFinite(n))
         ) {
-            throw new Error("Vector search requires a non-empty array of finite numbers");
+            throw ApiError.badRequest("A vector search takes the vector as a list of finite numbers, with at least one.", "INVALID_VECTOR");
+        }
+        // Postgres says "different vector dimensions" and names no column.
+        const dimensions = /\((\d+)\)$/.exec(columnSqlType(column))?.[1];
+        if (dimensions !== undefined && Number(dimensions) !== vectorSearch.vector.length) {
+            throw ApiError.badRequest(
+                `"${vectorSearch.property}" has ${dimensions} dimensions, and the vector sent has ${vectorSearch.vector.length} numbers. ` +
+                "Send one made by the same model as the stored ones.",
+                "INVALID_FILTER_VALUE"
+            );
         }
 
         const vectorLiteral = `'[${vectorSearch.vector.join(",")}]'::vector`;

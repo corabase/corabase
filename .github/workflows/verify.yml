@@ -274,18 +274,18 @@ jobs:
   # in the same job the runner was shut down for memory twice (2026-10-13, run
   # 38389994665). Two workers, each restarted once it holds 1.5 GB.
   #
-  # In three shards, each a third of the files (`jest --shard`): the suite
-  # alone took 25 of the job's 28 minutes on one runner, the longest job in the
-  # workflow, and on a slow runner it hit the 30-minute limit (2026-11-08, run
-  # 42519106838). Three runners finish it in about a third of that.
+  # In shards, each an equal part of the files (`jest --shard`): on one runner
+  # the suite hit the 30-minute limit (2026-11-08, run 42519106838), and in
+  # three it did again once it had grown (2026-12-26, run 51867371835: 23, 27
+  # and over 28 minutes of tests). In six, each takes about half of that.
   unit-postgres:
-    name: unit-postgres (${{ matrix.shard }}/3)
+    name: unit-postgres (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
 
     steps:
       - name: Checkout
@@ -321,7 +321,7 @@ jobs:
       # the same zone.
       #
       - name: Run tests
-        run: pnpm test:unit:postgres --shard=${{ matrix.shard }}/3
+        run: pnpm test:unit:postgres --shard=${{ matrix.shard }}/6
         env:
           TZ: America/Los_Angeles
 

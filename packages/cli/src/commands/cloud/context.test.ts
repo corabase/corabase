@@ -7,16 +7,21 @@
  * so it can only come from the control plane (`platform-config`).
  */
 import fs from "fs";
+import { createServer } from "http";
 import os from "os";
 import path from "path";
 import { describe, it, expect, vi, afterEach, type Mock } from "vitest";
 import {
+    createCloudClient,
+    createTokenClient,
     fetchDeployTargets,
     fetchTenantBaseDomain,
     formatTenantHost,
     initOutputMode,
     projectHost,
     refuseDirectLink,
+    requireSessionClient,
+    resolveProjectRef,
     resolveCloudUrl,
     setJsonModeForTest,
     type CloudClient,
@@ -160,6 +165,29 @@ deployTargets: [] }));
  * says yes, the most explicit winning, and human text otherwise. Every
  * spelling of no counts as no.
  */
+describe("resolveProjectRef", () => {
+    afterEach(() => {
+        setJsonModeForTest(false);
+        vi.restoreAllMocks();
+    });
+
+    // Called before a command's own `try`: the refusal was "✗ Internal Server
+    // Error" and no more, and under --json nothing reached stdout.
+    it("says what failed when the control plane fails the lookup, on stdout under --json", async () => {
+        const client = fakeCloudClient({
+            collection: () => ({ find: () => { throw Object.assign(new Error("Internal Server Error"), { status: 500 }); } })
+        });
+        vi.spyOn(process, "exit").mockImplementation(code => { throw new Error(`exit ${code}`); });
+        const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+        setJsonModeForTest(true);
+
+        await expect(resolveProjectRef("shop", client)).rejects.toThrow("exit 1");
+        const { error } = JSON.parse(String(stdout.mock.calls[0][0]));
+        expect(error.message).toContain("Failed to look up the project shop (500)");
+        expect(error.status).toBe(500);
+    });
+});
+
 describe("initOutputMode", () => {
     const before = process.env.CORABASE_JSON;
     afterEach(() => {
@@ -457,6 +485,87 @@ org: "1" } } };
  * again wrote the new session under the old host too and `whoami` kept
  * printing app.rebase.pro. Only `--url https://app.corabase.dev` got out.
  */
+describe("a session past its expiry", () => {
+    const url = "http://127.0.0.1:45999";
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
+
+    // It said "has expired, sign in again" whatever had gone wrong, to somebody
+    // whose session was fine and whose next sign-in failed the same way.
+    it.each([
+        ["the server is failing", () => new Response("{}", { status: 503 }), "Failed to refresh your session", false],
+        ["there is no network", () => { throw new TypeError("fetch failed"); }, "Could not reach the server", false],
+        ["the server refuses it", () => new Response("{\"error\":{\"message\":\"revoked\",\"code\":\"INVALID_TOKEN\"}}", { status: 401 }), "has expired", true]
+    ])("is called expired only when that is so: %s", async (_, answer, said, expired) => {
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-session-"));
+        vi.spyOn(os, "homedir").mockReturnValue(home);
+        fs.mkdirSync(path.join(home, ".corabase"));
+        fs.writeFileSync(path.join(home, ".corabase", "credentials.json"), JSON.stringify({
+            current: url,
+            contexts: { [url]: { auth: JSON.stringify({ accessToken: "a", refreshToken: "r", expiresAt: 1000, user: { uid: "1", email: null } }) } }
+        }));
+        vi.stubGlobal("fetch", vi.fn(async () => answer()));
+        vi.spyOn(process, "exit").mockImplementation(code => { throw new Error(`exit ${code}`); });
+        const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            await expect(requireSessionClient(["node", "cora", "cloud", "projects", "--url", url])).rejects.toThrow("exit 1");
+            const text = stderr.mock.calls.flat().join("\n");
+            expect(text).toContain(said);
+            expect(text.includes("sign in again")).toBe(expired);
+        } finally {
+            fs.rmSync(home, { recursive: true, force: true });
+        }
+    });
+});
+
+describe("a control plane that accepts and never answers", () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+
+    /** Runs `ask` against such a server, every limit the CLI sets shortened to 50 ms. */
+    async function unanswered(ask: (url: string) => Promise<unknown>): Promise<{ outcome: unknown; limits: number[]; asked: string[] }> {
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-unanswered-"));
+        vi.spyOn(os, "homedir").mockReturnValue(home);
+        const limits: number[] = [];
+        vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => { limits.push(ms); return timeout(50); });
+        const asked: string[] = [];
+        const server = createServer(req => { asked.push(`${req.method} ${req.url?.split("?")[0]}`); });
+        await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+        const address = server.address();
+        const port = typeof address === "object" ? address?.port : undefined;
+        const patience = new Promise(resolve => { setTimeout(resolve, 600, "still waiting"); });
+        try {
+            const outcome = await Promise.race([ask(`http://127.0.0.1:${port}`).catch((error: unknown) => error), patience]);
+            return { outcome, limits, asked };
+        } finally {
+            server.closeAllConnections();
+            server.close();
+            fs.rmSync(home, { recursive: true, force: true });
+        }
+    }
+    const saysSo = { status: 0, code: "NETWORK_ERROR", message: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+ did not answer within 30 seconds\.$/) };
+
+    // `cora cloud projects list` sat there for minutes, in silence.
+    it.each([
+        ["signed in", (url: string) => createCloudClient(url)],
+        ["with a token", (url: string) => createTokenClient(url, "test-token")]
+    ])("ends a read after 30 seconds: %s", async (_, client) => {
+        const table = await unanswered(url => client(url).data.table("projects").find());
+        expect(table.outcome).toMatchObject(saysSo);
+        expect(table.limits).toEqual([30_000]);
+        const fn = await unanswered(url => client(url).functions.invoke("platform-config", undefined, { method: "GET" }));
+        expect(fn.outcome).toMatchObject(saysSo);
+    });
+
+    it("sets no limit on a write, which may have happened", async () => {
+        const { outcome, limits, asked } = await unanswered(url => createTokenClient(url, "test-token").functions.invoke("deploy", {}));
+        expect(asked).toEqual(["POST /api/functions/deploy"]);
+        expect(limits).toEqual([]);
+        expect(outcome).toBe("still waiting");
+    });
+});
+
 describe("a login stored under the pre-rename host moves to app.corabase.dev", () => {
     const OLD = "https://app.rebase.pro";
     const NEW = "https://app.corabase.dev";

@@ -215,10 +215,10 @@ city: "Paris" } }
 
         const rows = await fetchService.fetchCollectionForRest("sku_items", {}, ["all_warehouses"]);
 
-        // No `where`, no per-parent order or limit to push into the read, and
+        // No `where`, per-parent order, limit or `fields` to push into the read, and
         // the target rendered as its own REST route renders it.
         expect(batchFetchMany).toHaveBeenCalledWith(
-            "sku_items", ["ABC-1"], "all_warehouses", expect.anything(), undefined, undefined
+            "sku_items", ["ABC-1"], "all_warehouses", expect.anything(), undefined, undefined, undefined
         );
         // The embedded rows carry the target's own columns — `id` here is the
         // integer column, not a re-merged string address.

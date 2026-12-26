@@ -2,7 +2,7 @@ import * as React from "react";
 
 import { AdminRow } from "@corabase/cms-types";
 import { cls, LinkIcon, Skeleton, Tooltip } from "@corabase/ui";
-import { useAnalyticsController } from "@corabase/app";
+import { useAnalyticsController, useTranslation } from "@corabase/app";
 import type { AdminCollection } from "@corabase/cms-types";
 
 import { useRowTitle } from "../hooks/useEntityDisplay";
@@ -49,6 +49,7 @@ export function InlineEntityPreview({
     iconSize = 12,
     className
 }: InlineEntityPreviewProps) {
+    const { t } = useTranslation();
 
     const collectionRegistryController = useCollectionRegistryController();
     const analyticsController = useAnalyticsController();
@@ -61,7 +62,7 @@ export function InlineEntityPreview({
     // which record it points at. A page heading makes the opposite choice.
     const { value: title } = useRowTitle({
         collection: collection as AdminCollection,
-        entity,
+        adminRow: entity,
         enabled: Boolean(collection)
     });
     const resolvedLabel = label ?? title ?? String(entity.id);
@@ -110,12 +111,12 @@ export function InlineEntityPreview({
             className)}>
         <LinkIcon size={iconSize}
             className={"shrink-0 opacity-40"}/>
-        <span className={"truncate"}>{resolvedLabel}</span>
+        <span dir="auto" className={"truncate"}>{resolvedLabel}</span>
     </span>;
 
     if (!interactive) return content;
 
-    return <Tooltip title={`See details for ${resolvedLabel}`}
+    return <Tooltip title={t("see_details_for", { name: resolvedLabel })}
         asChild={true}>
         {content}
     </Tooltip>;
@@ -146,7 +147,7 @@ export function InlineEntityPreviewMissing({
         className={cls(inlineMixin, "text-text-secondary dark:text-text-secondary-dark", className)}>
         <LinkIcon size={12}
             className={"shrink-0 opacity-40"}/>
-        <span className={"truncate italic"}>{label}</span>
+        <span dir="auto" className={"truncate italic"}>{label}</span>
     </span>;
     if (!tooltip) return content;
     return <Tooltip title={tooltip}

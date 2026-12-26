@@ -40,6 +40,27 @@ export function rowOfAdminRow(entity: AdminRow, collection: CollectionConfig | u
     return row;
 }
 
+/** A click on a record, wherever one is shown: its row, and the id the admin addresses it by. */
+export type RowClickHandler = (row: Record<string, unknown>, id: string) => void;
+
+const clicksOnAdminRows = new WeakMap<RowClickHandler, (adminRow: AdminRow) => void>();
+
+/**
+ * `onRowClick` for code that has the admin's view model of the record: what
+ * `onEntityClick` was. The same function for the same handler, so the two can
+ * be told to be one. The row it makes stands for the record it was made of
+ * ({@link adminRowOfRow}), whatever it was made by.
+ *
+ * @internal
+ */
+export function adminRowClickOf(onRowClick: RowClickHandler): (adminRow: AdminRow) => void {
+    const known = clicksOnAdminRows.get(onRowClick);
+    if (known) return known;
+    const click = (adminRow: AdminRow) => onRowClick(rowOfAdminRow(adminRow, undefined), String(adminRow.id));
+    clicksOnAdminRows.set(onRowClick, click);
+    return click;
+}
+
 /**
  * The id the admin addresses a row's record by — the string `useSidePanel`,
  * a selection and a route take: its primary key, a composite one's parts

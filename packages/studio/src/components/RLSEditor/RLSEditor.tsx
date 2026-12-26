@@ -12,7 +12,6 @@ import {
     iconSize,
     LockIcon,
     RefreshCwIcon,
-    ResizablePanels,
     ShieldIcon,
     Tab,
     Tabs,
@@ -21,7 +20,9 @@ import {
 } from "@corabase/ui";
 import { useCorabaseContext, ErrorView, useTranslation } from "@corabase/app";
 import { CORABASE_INTERNAL_SCHEMAS, JUNCTION_TABLES_SQL } from "@corabase/common";
+import { SidebarPanels } from "../SidebarPanels";
 import { readPolicyRoles } from "./policyListing";
+import { readReachableOwnTables } from "./requestReach";
 import { DirectRlsPoliciesPanel } from "./DirectRlsPoliciesPanel";
 import { classifyTableClient, mapsTable, servedJunctionsOf, TablePolicies, type TableCategory } from "./TablePolicies";
 
@@ -30,7 +31,7 @@ export const RLS_TABLE_PARAM = "table";
 
 // Re-exported for the components that used to import it from here.
 export type { PostgresPolicy } from "@corabase/types";
-import type { PostgresPolicy } from "@corabase/types";
+import { CORABASE_SCHEMA, type PostgresPolicy } from "@corabase/types";
 import { adoptLegacyStoredValue } from "@corabase/utils";
 
 interface TableRLSStatus {
@@ -52,8 +53,10 @@ function SidebarSection({ title, icon, expanded, onToggle, count, children }: {
 }) {
     return (
         <div className="mb-2">
-            <div
-                className="flex items-center p-1.5 cursor-pointer hover:bg-surface-hover rounded transition-colors"
+            <button
+                type="button"
+                aria-expanded={expanded}
+                className="w-full text-left flex items-center p-1.5 cursor-pointer hover:bg-surface-hover rounded transition-colors"
                 onClick={onToggle}
             >
                 <svg className={cls("w-3 h-3 mr-1.5 transition-transform text-text-disabled dark:text-text-disabled-dark", expanded ? "rotate-90" : "")} fill="currentColor" viewBox="0 0 20 20"><path d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"/></svg>
@@ -62,7 +65,7 @@ function SidebarSection({ title, icon, expanded, onToggle, count, children }: {
                 {count !== undefined && (
                     <span className="text-[10px] text-text-disabled dark:text-text-disabled-dark font-medium tabular-nums mr-1">{count}</span>
                 )}
-            </div>
+            </button>
             {expanded && (
                 <div className="ml-3 mt-0.5 space-y-0.5">
                     {children}
@@ -81,10 +84,12 @@ function SidebarTableRow({ table, isSelected, onSelect, badge, dimmed, t }: {
     t: (key: string) => string;
 }) {
     return (
-        <div
+        <button
+            type="button"
+            aria-current={isSelected || undefined}
             onClick={onSelect}
             className={cls(
-                "flex items-center p-1 cursor-pointer rounded transition-colors group relative",
+                "w-full text-left flex items-center p-1 cursor-pointer rounded transition-colors group relative",
                 isSelected
                     ? "bg-surface-active text-text-primary dark:text-text-primary-dark font-medium"
                     : "hover:bg-surface-hover text-text-secondary dark:text-text-secondary-dark",
@@ -112,12 +117,19 @@ function SidebarTableRow({ table, isSelected, onSelect, badge, dimmed, t }: {
                     {table.policies.length}
                 </span>
             </div>
-        </div>
+        </button>
     );
 }
 
 export const RLSEditor = ({ apiUrl = "" }: { apiUrl?: string }) => {
     const [mode, setMode] = useState<"inspector" | "direct">("inspector");
+    // Both tabs are about one table: the one in the URL.
+    const [searchParams, setSearchParams] = useSearchParams();
+    const showTable = (table: string) => setSearchParams(prev => {
+        const params = new URLSearchParams(prev);
+        params.set(RLS_TABLE_PARAM, table);
+        return params;
+    }, { replace: true });
     const { t } = useTranslation();
 
     return (
@@ -132,7 +144,7 @@ export const RLSEditor = ({ apiUrl = "" }: { apiUrl?: string }) => {
                 <Tab value="direct">{t("studio_rls_tab_direct")}</Tab>
             </Tabs>
             <div className="flex-1 min-h-0 overflow-hidden">
-                {mode === "direct" ? <DirectRlsPoliciesPanel /> : <RLSEditorInspector apiUrl={apiUrl} />}
+                {mode === "direct" ? <DirectRlsPoliciesPanel initialTable={searchParams.get(RLS_TABLE_PARAM)} onTableChange={showTable}/> : <RLSEditorInspector apiUrl={apiUrl} />}
             </div>
         </div>
     );
@@ -165,11 +177,19 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
         }, { replace: true });
     }, [setSearchParams]);
     const [junctionTableNames, setJunctionTableNames] = useState<Set<string>>(new Set());
+    /** Tables of Corabase's schema a request can reach; `undefined` when unknown. See {@link readReachableOwnTables}. */
+    const [reachableOwnTables, setReachableOwnTables] = useState<ReadonlySet<string>>();
     // Read by the catalogue fetch through a ref: react-router hands out a new
     // `setSearchParams` whenever the query changes, and the fetch must not run
     // again because a table was picked.
     const setSelectedTableRef = useRef(setSelectedTable);
     setSelectedTableRef.current = setSelectedTable;
+
+    const [sidebarOpen, setSidebarOpen] = useState(false);
+    const pickTable = (key: string) => {
+        setSelectedTable(key);
+        setSidebarOpen(false);
+    };
 
     const [sidebarSize, setSidebarSize] = useState(() => {
         try {
@@ -216,7 +236,6 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                 WHERE schemaname NOT IN ('information_schema', 'pg_catalog')
                 ORDER BY schemaname, tablename;
             `;
-            const tablesResult = await databaseAdmin!.executeSql!(tablesSql);
 
             // 2. Fetch all policies
             const policiesSql = `
@@ -232,7 +251,15 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                 FROM pg_policies
                 WHERE schemaname NOT IN ('information_schema', 'pg_catalog');
             `;
-            const policiesResult = await databaseAdmin!.executeSql!(policiesSql);
+
+            // Asked for together: none of them needs another's answer.
+            // Junction detection is best-effort, and so is who reaches our own tables.
+            const [tablesResult, policiesResult, junctionResult, reachable] = await Promise.all([
+                databaseAdmin.executeSql(tablesSql),
+                databaseAdmin.executeSql(policiesSql),
+                databaseAdmin.executeSql(JUNCTION_TABLES_SQL).catch(() => undefined),
+                readReachableOwnTables(databaseAdmin.executeSql.bind(databaseAdmin))
+            ]);
 
             const extractRows = (result: unknown): Record<string, unknown>[] => {
                 if (result && typeof result === "object" && "rows" in result && Array.isArray((result as { rows: Record<string, unknown>[] }).rows)) {
@@ -285,16 +312,13 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
 
             const sortedTables = Object.values(tableMap).sort((a, b) => a.tableName.localeCompare(b.tableName));
             setTables(sortedTables);
+            setReachableOwnTables(reachable);
 
             // Detect junction tables (where all columns are FKs)
-            try {
-                const junctionResult = await databaseAdmin!.executeSql!(JUNCTION_TABLES_SQL);
-                const jRows = extractRows(junctionResult);
+            if (junctionResult) {
                 setJunctionTableNames(new Set(
-                    jRows.map((r: Record<string, unknown>) => r.table_name as string).filter(Boolean)
+                    extractRows(junctionResult).map((r: Record<string, unknown>) => r.table_name as string).filter(Boolean)
                 ));
-            } catch {
-                // Junction detection is best-effort
             }
 
             if (sortedTables.length > 0) {
@@ -309,7 +333,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
 
         } catch (e: unknown) {
             console.error("RLS fetch error:", e);
-            setError("Failed to fetch RLS policies: " + (e instanceof Error ? e.message : String(e)));
+            setError(t("studio_rls_fetch_failed", { error: e instanceof Error ? e.message : String(e) }));
         } finally {
             setIsLoading(false);
         }
@@ -348,23 +372,28 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
         const enabled = tables.filter(t => t.rlsEnabled).length;
         const withPolicies = tables.filter(t => t.policies.length > 0).length;
         const totalPolicies = tables.reduce((sum, t) => sum + t.policies.length, 0);
-        return { total, enabled, withPolicies, totalPolicies };
-    }, [tables]);
+        // In Corabase's own schema, only those a request can reach: on the rest
+        // RLS has nothing to protect.
+        const exposed = tables.filter(t => !t.rlsEnabled
+            && (t.schemaName !== CORABASE_SCHEMA || !reachableOwnTables || reachableOwnTables.has(t.tableName))).length;
+        return { total, enabled, withPolicies, totalPolicies, exposed };
+    }, [tables, reachableOwnTables]);
 
     return (
         <div className="flex h-full w-full bg-surface-card overflow-hidden text-text-primary dark:text-text-primary-dark">
-            <ResizablePanels
-                dividerAriaLabel={t("resize_sidebar")}
-                orientation="horizontal"
-                panelSizePercent={sidebarSize}
-                onPanelSizeChange={setSidebarSize}
-                minPanelSizePx={220}
-                firstPanel={
+            <SidebarPanels
+                sidebarLabel={t("studio_rls_sidebar_tables")}
+                sidebarOpen={sidebarOpen}
+                onSidebarOpenChange={setSidebarOpen}
+                sizePercent={sidebarSize}
+                onSizeChange={setSidebarSize}
+                minSizePx={220}
+                sidebar={
                     <div className={cls("flex flex-col h-full w-full bg-surface-card border-r", defaultBorderMixin)}>
                         <div className={cls("flex items-center justify-between pl-2 pr-2 border-b bg-surface-sheet shrink-0", defaultBorderMixin)}>
                             <Tabs value={sidebarTab} onValueChange={(v) => setSidebarTab(v as "tables" | "info")} variant="boxy" className="w-[unset] flex-shrink-0">
-                                <Tab value="tables">Tables</Tab>
-                                <Tab value="info">Info</Tab>
+                                <Tab value="tables">{t("studio_rls_sidebar_tables")}</Tab>
+                                <Tab value="info">{t("studio_rls_sidebar_info")}</Tab>
                             </Tabs>
                             <IconButton aria-label={t("refresh")} size="small" onClick={fetchRLSData} title={t("refresh")}>
                                 <RefreshCwIcon size={iconSize.smallest}/>
@@ -398,7 +427,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                             key={`${table.schemaName}.${table.tableName}`}
                                                             table={table}
                                                             isSelected={selectedTable === `${table.schemaName}.${table.tableName}`}
-                                                            onSelect={() => setSelectedTable(`${table.schemaName}.${table.tableName}`)}
+                                                            onSelect={() => pickTable(`${table.schemaName}.${table.tableName}`)}
                                                             t={t}
                                                         />
                                                     ))}
@@ -407,7 +436,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                             key={`${table.schemaName}.${table.tableName}`}
                                                             table={table}
                                                             isSelected={selectedTable === `${table.schemaName}.${table.tableName}`}
-                                                            onSelect={() => setSelectedTable(`${table.schemaName}.${table.tableName}`)}
+                                                            onSelect={() => pickTable(`${table.schemaName}.${table.tableName}`)}
                                                             badge="Junction"
                                                             dimmed
                                                             t={t}
@@ -421,7 +450,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                 section that warrants the warning. ── */}
                                             {categorizedTables.other.length > 0 && (
                                                 <SidebarSection
-                                                    title="Not served"
+                                                    title={t("studio_rls_not_served")}
                                                     icon={<AlertTriangleIcon size={12} className="text-yellow-500 dark:text-yellow-400"/>}
                                                     expanded={expandedSections.other ?? true}
                                                     onToggle={() => setExpandedSections(prev => ({ ...prev, other: !(prev.other ?? true) }))}
@@ -431,7 +460,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                             key={`${table.schemaName}.${table.tableName}`}
                                                             table={table}
                                                             isSelected={selectedTable === `${table.schemaName}.${table.tableName}`}
-                                                            onSelect={() => setSelectedTable(`${table.schemaName}.${table.tableName}`)}
+                                                            onSelect={() => pickTable(`${table.schemaName}.${table.tableName}`)}
                                                             t={t}
                                                         />
                                                     ))}
@@ -441,7 +470,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                             {/* ── Corabase Internal ── */}
                                             {categorizedTables.internal.length > 0 && (
                                                 <SidebarSection
-                                                    title="Corabase Internal"
+                                                    title={t("studio_rls_internal")}
                                                     icon={<LockIcon size={12} className="text-text-disabled dark:text-text-disabled-dark"/>}
                                                     expanded={expandedSections.internal ?? false}
                                                     onToggle={() => setExpandedSections(prev => ({ ...prev, internal: !(prev.internal ?? false) }))}
@@ -452,7 +481,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                             key={`${table.schemaName}.${table.tableName}`}
                                                             table={table}
                                                             isSelected={selectedTable === `${table.schemaName}.${table.tableName}`}
-                                                            onSelect={() => setSelectedTable(`${table.schemaName}.${table.tableName}`)}
+                                                            onSelect={() => pickTable(`${table.schemaName}.${table.tableName}`)}
                                                             dimmed
                                                             t={t}
                                                         />
@@ -471,16 +500,16 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                         <div className={cls("p-3 rounded-lg border bg-surface-card", defaultBorderMixin)}>
                                             <div className="flex items-center gap-2 mb-2">
                                                 <ShieldIcon size={iconSize.smallest} className="text-primary"/>
-                                                <Typography variant="body2" className="font-semibold text-[13px]">RLS Studio</Typography>
+                                                <Typography variant="body2" className="font-semibold text-[13px]">{t("studio_rls_info_title")}</Typography>
                                             </div>
                                             <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs leading-relaxed block">
-                                                Manage Row Level Security policies for your PostgreSQL tables. Enable RLS and create fine-grained access policies.
+                                                {t("studio_rls_info_body")}
                                             </Typography>
                                         </div>
 
                                         <div className="space-y-2">
                                             <div className={cls("p-2.5 rounded border bg-surface-card flex items-center justify-between", defaultBorderMixin)}>
-                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">Total tables</Typography>
+                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">{t("studio_rls_total_tables")}</Typography>
                                                 <Typography variant="body2" className="font-mono text-[13px] font-medium">{rlsStats.total}</Typography>
                                             </div>
                                             <div className={cls("p-2.5 rounded border bg-surface-card flex items-center justify-between", defaultBorderMixin)}>
@@ -491,25 +520,25 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                 </div>
                                             </div>
                                             <div className={cls("p-2.5 rounded border bg-surface-card flex items-center justify-between", defaultBorderMixin)}>
-                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">Tables with policies</Typography>
+                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">{t("studio_rls_with_policies")}</Typography>
                                                 <Typography variant="body2" className="font-mono text-[13px] font-medium">{rlsStats.withPolicies}</Typography>
                                             </div>
                                             <div className={cls("p-2.5 rounded border bg-surface-card flex items-center justify-between", defaultBorderMixin)}>
-                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">Total policies</Typography>
+                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">{t("studio_rls_total_policies")}</Typography>
                                                 <Typography variant="body2" className="font-mono text-[13px] font-medium">{rlsStats.totalPolicies}</Typography>
                                             </div>
                                         </div>
 
                                         {/* Security health indicators */}
-                                        {rlsStats.total - rlsStats.enabled > 0 && (
+                                        {rlsStats.exposed > 0 && (
                                             <div className={cls("p-2.5 rounded border border-yellow-200 dark:border-yellow-900/50 bg-yellow-50 dark:bg-yellow-900/20 flex items-start gap-2", defaultBorderMixin)}>
                                                 <AlertTriangleIcon size={14} className="text-yellow-600 dark:text-yellow-500 mt-0.5 shrink-0"/>
                                                 <div>
                                                     <Typography variant="caption" className="text-yellow-800 dark:text-yellow-400 text-xs font-semibold block">
-                                                        {rlsStats.total - rlsStats.enabled} table{rlsStats.total - rlsStats.enabled > 1 ? "s" : ""} without RLS
+                                                        {t("studio_rls_without_rls", { count: rlsStats.exposed })}
                                                     </Typography>
                                                     <Typography variant="caption" className="text-yellow-700 dark:text-yellow-600 text-xs block mt-0.5">
-                                                        These tables have no row-level access control. If auth enforcement is disabled, data may be publicly accessible.
+                                                        {t("studio_rls_without_rls_body")}
                                                     </Typography>
                                                 </div>
                                             </div>
@@ -520,10 +549,10 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                 <ShieldIcon size={14} className="text-blue-600 dark:text-blue-400 mt-0.5 shrink-0"/>
                                                 <div>
                                                     <Typography variant="caption" className="text-blue-800 dark:text-blue-300 text-xs font-semibold block">
-                                                        {rlsStats.enabled - rlsStats.withPolicies} table{rlsStats.enabled - rlsStats.withPolicies > 1 ? "s" : ""} with RLS but no policies
+                                                        {t("studio_rls_no_policy_tables", { count: rlsStats.enabled - rlsStats.withPolicies })}
                                                     </Typography>
                                                     <Typography variant="caption" className="text-blue-700 dark:text-blue-500 text-xs block mt-0.5">
-                                                        RLS is enabled but no permissive policies exist. All access is denied by default (Postgres deny-all).
+                                                        {t("studio_rls_no_policy_tables_body")}
                                                     </Typography>
                                                 </div>
                                             </div>
@@ -534,7 +563,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                         </div>
                     </div>
                 }
-                secondPanel={
+                content={
                     <div className="flex-grow flex flex-col min-w-0 h-full w-full bg-surface-card">
                         <div className={cls("flex items-center justify-between pr-2 border-b bg-surface-sheet h-[42px] shrink-0", defaultBorderMixin)}>
                             <div className="flex items-center flex-grow overflow-hidden px-4 gap-3">
@@ -561,7 +590,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                 <ErrorView title={t("studio_rls_error")} error={error} onRetry={fetchRLSData}/>
                             </div>
                         ) : !activeTableData ? (
-                            <div className="flex-grow flex items-center justify-center text-text-disabled h-full">
+                            <div className="flex-grow flex items-center justify-center text-text-disabled dark:text-text-disabled-dark h-full">
                                 <Typography variant="body2">{t("studio_rls_select_table")}</Typography>
                             </div>
                         ) : (

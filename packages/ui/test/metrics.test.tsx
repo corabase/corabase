@@ -45,6 +45,13 @@ describe("KpiTile", () => {
         expect(screen.getByText("Su del 23%. 7 giorni precedenti: 1000")).toBeInTheDocument();
     });
 
+    it("keeps a long label readable: on two lines in a narrow tile, whole in its title", () => {
+        render(<KpiTile label="Peticiones (total)" value={1}/>);
+        const label = screen.getByText("Peticiones (total)");
+        expect(label.getAttribute("title")).toBe("Peticiones (total)");
+        expect(label.className).toContain("@max-[200px]:line-clamp-2");
+    });
+
     it("shows the error instead of the change", () => {
         render(<KpiTile label="Orders" value={undefined} previous={3} error={new Error("boom")}/>);
         expect(screen.getByText("boom")).toBeInTheDocument();

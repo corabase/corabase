@@ -39,8 +39,15 @@ import type {
     TableDescriptor,
     UnmappedTable
 } from "@corabase/types";
-import { isCorabaseInternalTable, policyToSecurityRule, tableGeneratedPolicyNames } from "@corabase/common";
-import { isAuthUsersReference, isCallerIdDefault, objectsLeftBehind, plainIndexes, translateSupabaseRoles, type LeftBehind } from "./introspect-foreign";
+import {
+    CORABASE_ADMIN_REQUEST_ROLE,
+    CORABASE_ADMIN_ROLE,
+    LEGACY_CORABASE_ADMIN_REQUEST_ROLE,
+    LEGACY_CORABASE_ADMIN_ROLE,
+    LEGACY_CORABASE_USER_ROLE
+} from "@corabase/types";
+import { CORABASE_USER_ROLE, isCorabaseInternalTable, policyToSecurityRule, tableGeneratedPolicyNames } from "@corabase/common";
+import { detailsLeftBehind, isAuthUsersReference, isCallerIdDefault, objectsLeftBehind, plainIndexes, translateSupabaseRoles, type LeftBehind } from "./introspect-foreign";
 import { firstFreeKey, toWireKey } from "@corabase/utils";
 
 import {
@@ -50,11 +57,13 @@ import {
     type ForeignKeyRow,
     type PolicyRow,
     type SchemaMetadata,
+    type StampedColumnRow,
     type TableColumn,
     type TableMeta,
     type TableRow
 } from "./introspect-db-logic";
-import { readSchemaMetadata, type QueryableClient } from "./introspect-db-queries";
+import { NOT_GRANTED } from "./catalogue-columns";
+import { readSchemaMetadata, STAMPED_ON_UPDATE_QUERY, type QueryableClient } from "./introspect-db-queries";
 import type { CheckFactsByTable } from "./introspect-db-constraints";
 import { serialSequenceName } from "./introspect-db-storage";
 import { reconstructSearchBlock } from "./introspect-db-search";
@@ -207,7 +216,11 @@ export async function introspectTables(
     schema: string,
     options: IntrospectTablesOptions = {}
 ): Promise<IntrospectedTables> {
-    const metadata = await readSchemaMetadata(client, schema);
+    const read = await readSchemaMetadata(client, schema);
+    // A table this login was granted nothing on cannot be served. Described
+    // without its columns, it is left out by the compile, which names it.
+    const closed = new Set(read.tables.filter(row => row.accessible === false).map(row => row.table_name));
+    const metadata = { ...read, columns: read.columns.filter(column => !closed.has(column.table_name)) };
     const { tables, skipped, junctions, unprotected } = describeTables(metadata, { purpose: "serve", ...options });
     return { tables, skipped, junctions, unprotected };
 }
@@ -236,7 +249,10 @@ export async function describeUnmappedTables(
     schema: string,
     options: { mapped: ReadonlySet<string> }
 ): Promise<UnmappedTable[]> {
-    const metadata = await readSchemaMetadata(client, schema);
+    const metadata: SchemaMetadata = {
+        ...await readSchemaMetadata(client, schema),
+        stampedOnUpdate: (await client.query<StampedColumnRow>(STAMPED_ON_UPDATE_QUERY, [schema])).rows
+    };
     const tablesMap = buildTablesMap(metadata.tables, metadata.columns, metadata.pks, metadata.fks);
     const joinTables = identifyJoinTables(tablesMap);
     const candidates = metadata.tables
@@ -247,6 +263,10 @@ export async function describeUnmappedTables(
         const row = metadata.tables.find(candidate => candidate.table_name === name);
         const policies = metadata.policies?.filter(policy => policy.table_name === name) ?? [];
         const base = { schema, table: name, rlsEnabled: row?.rls_enabled === true, policies: policies.length };
+        if (row?.accessible === false) {
+            out.push({ ...base, notes: [], unimportable: NOT_GRANTED });
+            continue;
+        }
         if ((tablesMap.get(name)?.pks.length ?? 0) === 0) {
             out.push({
                 ...base,
@@ -275,7 +295,8 @@ export async function describeUnmappedTables(
                 : undefined;
         const descriptor: TableDescriptor = {
             ...found,
-            relations: found.relations.filter(relation => relation.kind === "belongsTo"),
+            // A rollup over the table's own rows keeps the relation it counts.
+            relations: found.relations.filter(relation => relation.kind === "belongsTo" || found.columns.some(column => column.rollup?.relation === relation.name)),
             ...(rlsRaised ? { rls: { posture: "admin-only", rules: [], defaultPolicies: true } } : {})
         };
         out.push({
@@ -396,6 +417,25 @@ export function describeTables(metadata: SchemaMetadata, options: DescribeTables
                 sql: `ALTER TABLE ${quoteIdent(schema)}.${quoteIdent(check.table_name)} ADD CONSTRAINT ${quoteIdent(check.constraint_name)} ${check.definition};`
             });
         }
+        // Its schema is not this run's, so there is no table to relate to.
+        const outward = new Map<string, ForeignKeyRow[]>();
+        for (const fk of metadata.externalFks ?? []) {
+            if (!fk.constraint_name || !servedNames.has(fk.table_name) || isAuthUsersReference(fk)) continue;
+            const id = JSON.stringify([fk.table_name, fk.constraint_name]);
+            outward.set(id, [...(outward.get(id) ?? []), fk]);
+        }
+        for (const keys of outward.values()) {
+            const [fk] = keys;
+            const target = `${quoteIdent(fk.foreign_schema ?? "")}.${quoteIdent(fk.foreign_table_name)}`;
+            leftBehind.push({
+                kind: "foreign key", name: fk.constraint_name ?? "", table: fk.table_name,
+                why: `it points at ${fk.foreign_schema}.${fk.foreign_table_name}, in a schema this run did not read, so no relation holds it; \`db push\` leaves it where it is, and a new database needs its SQL`,
+                sql: foreignKeyStatement(schema, fk.constraint_name ?? "", keys, target)
+            });
+        }
+        const served = <T extends { table_name: string }>(rows: readonly T[] | undefined) => (rows ?? []).filter(row => servedNames.has(row.table_name));
+        if (metadata.details) leftBehind.push(...detailsLeftBehind(schema, metadata.details.filter(detail =>
+            servedNames.has(detail.table_name) || detail.kind === "foreign table" || detail.kind === "not ours"), served(metadata.comments)));
     }
     // Keys first, for every table: a relation names its target's key column.
     const shapes = new Map<string, TableShape>();
@@ -448,6 +488,15 @@ interface TableShape {
 
 const quoteIdent = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
 
+/** What adds the foreign key `rows` are the columns of. */
+function foreignKeyStatement(schema: string, constraint: string, rows: readonly ForeignKeyRow[], target: string): string {
+    const ordered = [...rows].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
+    const { table_name: table, delete_rule: onDelete, update_rule: onUpdate } = rows[0];
+    return `ALTER TABLE ${quoteIdent(schema)}.${quoteIdent(table)} ADD CONSTRAINT ${quoteIdent(constraint)} ` +
+        `FOREIGN KEY (${ordered.map(r => quoteIdent(r.column_name)).join(", ")}) REFERENCES ${target} (${ordered.map(r => quoteIdent(r.foreign_column_name)).join(", ")})` +
+        `${onDelete && onDelete !== "NO ACTION" ? ` ON DELETE ${onDelete}` : ""}${onUpdate && onUpdate !== "NO ACTION" ? ` ON UPDATE ${onUpdate}` : ""};`;
+}
+
 /** `NOT NULL` facts, as the catalogue says them. */
 const isNotNull = (col: TableColumn): boolean => col.is_nullable === "NO";
 
@@ -464,16 +513,12 @@ function linkableForeignKeys(meta: TableMeta, context: TableContext): ForeignKey
         if (rows.length > 1) {
             context.note(meta.name, `the foreign key ${constraint} spans (${rows.map(r => r.column_name).join(", ")}); a relation holds one column, so its columns are plain columns.`);
             if (context.generate) {
-                const ordered = [...rows].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
                 context.leftBehind.push({
                     kind: "foreign key",
                     name: constraint,
                     table: meta.name,
                     why: "a foreign key over several columns has no relation to hold it; `db push` leaves it where it is, and a new database needs its SQL",
-                    sql: `ALTER TABLE ${quoteIdent(context.schema)}.${quoteIdent(meta.name)} ADD CONSTRAINT ${quoteIdent(constraint)} ` +
-                        `FOREIGN KEY (${ordered.map(r => quoteIdent(r.column_name)).join(", ")}) REFERENCES ` +
-                        `${quoteIdent(context.schema)}.${quoteIdent(fk.foreign_table_name)} (${ordered.map(r => quoteIdent(r.foreign_column_name)).join(", ")})` +
-                        `${fk.delete_rule && fk.delete_rule !== "NO ACTION" ? ` ON DELETE ${fk.delete_rule}` : ""};`
+                    sql: foreignKeyStatement(context.schema, constraint, rows, `${quoteIdent(context.schema)}.${quoteIdent(fk.foreign_table_name)}`)
                 });
             }
             continue;
@@ -507,7 +552,9 @@ function shapeTable(meta: TableMeta, context: TableContext): TableShape {
     // Wire keys, in the order the runtime has always taken them: the columns
     // that are not a link's first, in physical order, then the relation names,
     // then the link columns.
-    const taken = new Set<string>();
+    // Nor what every JavaScript object has: a write that does not name the
+    // column `constructor` stored the text of that function in it.
+    const taken = new Set<string>(Object.getOwnPropertyNames(Object.prototype));
     const keyByColumn = new Map<string, string>();
     const isFolded = (col: TableColumn): boolean => linkColumns.has(col.column_name) && !meta.pks.includes(col.column_name);
     for (const col of meta.columns) {
@@ -571,6 +618,8 @@ function shapeTable(meta: TableMeta, context: TableContext): TableShape {
         }));
     }
 
+    if (generate) inKeyOrder(columns, meta);
+
     let search: SearchConfig | undefined;
     if (generate && searchColumns.size > 0) {
         const read = reconstructSearchBlock({ schema: context.schema, table: meta.name, columns: meta.columns, comments, keyByColumn });
@@ -578,6 +627,21 @@ function shapeTable(meta: TableMeta, context: TableContext): TableShape {
         search = read.search;
     }
     return { meta, columns, keyByColumn, links: named, taken, search };
+}
+
+/**
+ * Puts the columns of a composite key in the key's order, in the places they
+ * take together: a definition's key is its `.primaryKey()` columns as they are
+ * written, and `PRIMARY KEY (user_id, post_id)` on a table that has `post_id`
+ * first was keyed again the other way round by the next push.
+ */
+function inKeyOrder(columns: ColumnDescriptor[], meta: TableMeta): void {
+    const places = columns.flatMap((column, at) => column.primaryKey ? [at] : []);
+    const ordered = meta.pks.map(name => columns.find(column => column.column === name));
+    places.forEach((place, at) => {
+        const column = ordered[at];
+        if (column) columns[place] = column;
+    });
 }
 
 /** What a column's description needs besides the catalogue row. */
@@ -610,6 +674,16 @@ function describeColumn(col: TableColumn, key: string, meta: TableMeta, context:
     } else if (!sequenceKey) {
         const fallback = defaultOf(col, type);
         if (fallback) out.default = fallback;
+        if (meta.pks.includes(col.column_name) && /^(numeric|real|double precision)$/.test(col.data_type) && col.numeric_scale !== 0) {
+            context.note(meta.name, `"${col.column_name}" is a key that can hold a fraction. A row is addressed by a whole number, so one whose key has a fraction is listed ` +
+                "and answers 404 when it is asked for, changed or deleted by its key.");
+        }
+        if (context.generate && fallback?.kind === "database") {
+            context.leftBehind.push({
+                kind: "setting", name: col.column_name, table: meta.name,
+                why: `the DEFAULT is ${col.column_default ?? ""}, declared \`.dbDefault()\`; \`db push\` leaves it so, and a new database gets none`
+            });
+        }
     }
     if (facts.description !== undefined) out.description = facts.description;
     if (facts.foreignKeyOf !== undefined) out.foreignKeyOf = facts.foreignKeyOf;
@@ -656,8 +730,10 @@ function applyGeneratedFacts(out: ColumnDescriptor, col: TableColumn, meta: Tabl
     }
     const temporal = out.type.kind === "timestamptz" || out.type.kind === "date" || out.type.kind === "time";
     const nowDefault = out.default?.kind === "sql" && /^(now\(\)|CURRENT_TIMESTAMP)$/i.test(out.default.expression);
+    // A trigger of `cora.set_updated_at` says it for certain; the names are the guess for every other database.
+    const stamped = (context.metadata.stampedOnUpdate ?? []).some(row => row.table_name === meta.name && row.column_name === col.column_name);
     if (temporal && !out.primaryKey && out.generated === undefined) {
-        if (name === "updated_at" || name === "updatedat") {
+        if (stamped || name === "updated_at" || name === "updatedat") {
             out.stamp = { on: "update", value: "now" };
             delete out.default;
         } else if (name === "created_at" || name === "createdat" || nowDefault) {
@@ -720,14 +796,18 @@ function elementTypeOf(udt: string, typmod: number | null, enumMap: Map<string, 
         case "int8": return { kind: "bigint" };
         case "float4": return { kind: "real" };
         case "float8": return { kind: "doublePrecision" };
-        case "numeric": return { kind: "numeric" };
+        case "numeric":
+            // Precision and scale, packed as Postgres packs them (`numerictypmodin`).
+            return typmod !== null && typmod > 4
+                ? { kind: "numeric", precision: ((typmod - 4) >> 16) & 0xffff, scale: (((typmod - 4) & 0x7ff) ^ 1024) - 1024 }
+                : { kind: "numeric" };
         case "bool": return { kind: "boolean" };
         case "timestamptz": return { kind: "timestamptz" };
         case "date": return { kind: "date" };
         case "time": return { kind: "time" };
         default: {
             const labels = enumMap.get(udt);
-            return labels ? { kind: "enum", values: labels, name: udt } : undefined;
+            return labels && !labels.includes("") ? { kind: "enum", values: labels, name: udt } : undefined;
         }
     }
 }
@@ -745,7 +825,7 @@ function columnTypeOf(col: TableColumn, context: TableContext, table: string): C
             if (typeof col.character_maximum_length === "number" && col.character_maximum_length > 0) {
                 return { kind: "varchar", length: col.character_maximum_length };
             }
-            context.note(table, `"${col.column_name}" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.`);
+            // The two hold the same values, and a push leaves the column as it is.
             return { kind: "text" };
         case "character": return { kind: "char", length: typeof col.character_maximum_length === "number" && col.character_maximum_length > 0 ? col.character_maximum_length : 1 };
         case "uuid": return { kind: "uuid" };
@@ -773,7 +853,10 @@ function columnTypeOf(col: TableColumn, context: TableContext, table: string): C
         case "bytea": return { kind: "bytea" };
         case "user-defined": {
             const labels = context.enumMap.get(col.udt_name);
-            if (labels) return { kind: "enum", values: labels, name: col.udt_name };
+            if (labels?.includes("")) {
+                context.note(table, `"${col.column_name}" is of the enum ${col.udt_name}, one of whose values is the empty string, which a definition's enum cannot hold; ` +
+                    "it is declared as a `col.custom()` of that type, so the API reads and writes its values as they are and does not check them.");
+            } else if (labels) return { kind: "enum", values: labels, name: col.udt_name };
             if (col.udt_name === "vector" && typeof col.atttypmod === "number" && col.atttypmod > 0) {
                 return { kind: "vector", dimensions: col.atttypmod };
             }
@@ -781,7 +864,9 @@ function columnTypeOf(col: TableColumn, context: TableContext, table: string): C
         }
         case "array": {
             const element = col.udt_name.replace(/^_/, "");
-            const of = elementTypeOf(element, col.atttypmod, context.enumMap);
+            // `timestamptz(3)[]` is no array a builder writes; `numeric(8,2)[]` is.
+            const precise = /^(timestamptz|time)$/.test(element) && typeof col.atttypmod === "number" && col.atttypmod >= 0;
+            const of = precise ? undefined : elementTypeOf(element, col.atttypmod, context.enumMap);
             return of ? { kind: "array", of } : { kind: "other", sqlType: col.formatted_type ?? `${element}[]` };
         }
         // A `col.custom()` type, as `format_type` prints it where the read has
@@ -824,6 +909,15 @@ function defaultOf(col: TableColumn, type: ColumnType): ColumnDefault | undefine
     return { kind: "sql", expression: raw };
 }
 
+/** Whether two plain decimals are one number: `0.00` and `0` are. */
+export function sameDecimal(a: string, b: string): boolean {
+    const plain = (value: string): string => {
+        const [, sign, whole, fraction] = /^(-?)0*(\d*?)(?:\.(\d*?)0*)?$/.exec(value) ?? [value, "?", value];
+        return !whole && !fraction ? "0" : `${sign}${whole || "0"}.${fraction ?? ""}`;
+    };
+    return plain(a) === plain(b);
+}
+
 /** A DEFAULT that is a literal of the column's type, as the value; `undefined` when it is an expression. */
 function literalOf(raw: string, type: ColumnType): unknown {
     const quoted = QUOTED_LITERAL.exec(raw);
@@ -841,7 +935,9 @@ function literalOf(raw: string, type: ColumnType): unknown {
         case "doublePrecision":
         case "numeric": {
             const value = text ?? raw.replace(/^\((.*)\)$/, "$1").replace(/::[\w\s]+$/, "");
-            return /^-?\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value)) ? Number(value) : undefined;
+            // Only a number a JavaScript number holds to the last digit: a
+            // longer one, read as a literal, was rewritten to its neighbour.
+            return /^-?\d+(\.\d+)?$/.test(value) && sameDecimal(value, String(Number(value))) ? Number(value) : undefined;
         }
         // `true` as a column's default; `t`, quoted, as an array's item.
         case "boolean":
@@ -930,8 +1026,16 @@ function arrayLiteralItems(literal: string): (string | null)[] | undefined {
 /** `ON DELETE`, when it is not the default a relation gets (`RESTRICT` for a required link, `SET NULL` otherwise). */
 function onDeleteOf(fk: ForeignKeyRow, required: boolean): OnAction | undefined {
     const rule = fk.delete_rule?.toLowerCase();
-    if (!rule) return undefined;
-    if (rule === (required ? "restrict" : "set null")) return undefined;
+    return rule === (required ? "restrict" : "set null") ? undefined : actionOf(rule);
+}
+
+/** `ON UPDATE`, when it is not the `NO ACTION` a relation gets. */
+function onUpdateOf(fk: ForeignKeyRow): OnAction | undefined {
+    const rule = fk.update_rule?.toLowerCase();
+    return rule === "no action" ? undefined : actionOf(rule);
+}
+
+function actionOf(rule: string | undefined): OnAction | undefined {
     switch (rule) {
         case "cascade":
         case "restrict":
@@ -952,6 +1056,7 @@ function describeTable(row: TableRow, shape: TableShape, shapes: ReadonlyMap<str
         const col = meta.columns.find(column => column.column_name === link.fk.column_name);
         const required = col ? isNotNull(col) : false;
         const onDelete = onDeleteOf(link.fk, required);
+        const onUpdate = onUpdateOf(link.fk);
         relations.push({
             name: link.name,
             kind: "belongsTo",
@@ -960,6 +1065,7 @@ function describeTable(row: TableRow, shape: TableShape, shapes: ReadonlyMap<str
             localKey: link.fk.column_name,
             localField: shape.keyByColumn.get(link.fk.column_name) ?? toWireKey(link.fk.column_name),
             ...(onDelete !== undefined ? { onDelete } : {}),
+            ...(context.generate && onUpdate !== undefined ? { onUpdate } : {}),
             index: foreignKeyIndexed(name, link.fk.column_name, meta, context),
             constraint: true
         });
@@ -979,8 +1085,13 @@ function describeTable(row: TableRow, shape: TableShape, shapes: ReadonlyMap<str
         schema: context.schema,
         kind: "table",
         ...(description !== undefined ? { description } : {}),
-        columns: applyIntrospectedRollups(context.schema, name, shape.columns, relations, context.metadata.rollups ?? [],
-            (child, column) => shapes.get(child)?.keyByColumn.get(column)),
+        columns: applyIntrospectedRollups(context.schema, name, shape.columns, relations, context.metadata.rollups ?? [], {
+            childKey: (child, column) => shapes.get(child)?.keyByColumn.get(column),
+            referencedColumn: (child, foreignKey) => context.tablesMap.get(child)?.fks
+                .find(fk => fk.column_name === foreignKey && fk.foreign_table_name === name && !meta.pks.includes(fk.foreign_column_name))?.foreign_column_name,
+            taken: shape.taken,
+            note: text => context.note(name, text)
+        }, context.generate),
         primaryKey: meta.pks.map(pk => shape.keyByColumn.get(pk) ?? toWireKey(pk)),
         relations,
         rls: rlsOf(row, name, context)
@@ -1001,7 +1112,7 @@ function describeTable(row: TableRow, shape: TableShape, shapes: ReadonlyMap<str
                 kind: "index",
                 name: index.index_name,
                 table: name,
-                why: "an index on an expression, with a predicate, unique, or of a method `indexes` does not declare",
+                why: "an index on an expression, with a predicate, unique, of a method or with an operator class, a collation or a NULLs order `indexes` does not declare; `db push` leaves it where it is, and a new database needs its SQL",
                 sql: `${index.definition};`
             });
         }
@@ -1049,6 +1160,9 @@ function inverseRelations(table: string, shape: TableShape, shapes: ReadonlyMap<
     for (const junction of context.joinTables) {
         const jt = context.tablesMap.get(junction);
         if (!jt || jt.fks.length < 2) continue;
+        // A `manyToMany` deletes its links with either end unless it says otherwise.
+        const rule = actionOf(jt.fks[0].delete_rule?.toLowerCase());
+        const onDelete = rule !== undefined && rule !== "cascade" ? { onDelete: rule } : {};
         const keyPosition = (fk: ForeignKeyRow): number => {
             const position = jt.pks.indexOf(fk.column_name);
             return position === -1 ? Number.MAX_SAFE_INTEGER : position;
@@ -1070,7 +1184,8 @@ function inverseRelations(table: string, shape: TableShape, shapes: ReadonlyMap<
                 kind: "manyToMany",
                 target: table,
                 cardinality: "many",
-                through: { table: junction, sourceKey: own.column_name, targetKey: otherEnd.column_name, pivot: pivot() }
+                through: { table: junction, sourceKey: own.column_name, targetKey: otherEnd.column_name, pivot: pivot() },
+                ...onDelete
             });
             continue;
         }
@@ -1092,7 +1207,8 @@ function inverseRelations(table: string, shape: TableShape, shapes: ReadonlyMap<
             kind: "manyToMany",
             target: otherEnd.foreign_table_name,
             cardinality: "many",
-            through: { table: junction, sourceKey: own.column_name, targetKey: otherEnd.column_name, pivot: pivot() }
+            through: { table: junction, sourceKey: own.column_name, targetKey: otherEnd.column_name, pivot: pivot() },
+            ...onDelete
         });
     }
     return out;
@@ -1103,6 +1219,10 @@ const adminBaselineNames = (table: string): Set<string> =>
     tableGeneratedPolicyNames({ slug: table, table, columns: {}, links: {}, idKey: "id", rules: [], auth: false });
 
 /** A `pg_policies` row as the rule `db push` compiles back into it. */
+/** The roles a request can run as, whose policies apply without a grant. */
+const REQUEST_ROLES: ReadonlySet<string> = new Set(["public", CORABASE_USER_ROLE, CORABASE_ADMIN_ROLE, CORABASE_ADMIN_REQUEST_ROLE,
+    LEGACY_CORABASE_USER_ROLE, LEGACY_CORABASE_ADMIN_ROLE, LEGACY_CORABASE_ADMIN_REQUEST_ROLE]);
+
 function readRule(policy: PolicyRow): SecurityRule {
     const cmd = policy.cmd.toUpperCase();
     return policyToSecurityRule({
@@ -1143,22 +1263,41 @@ function rlsOf(row: TableRow, table: string, context: TableContext): RlsDescript
     // Supabase's `TO anon` / `TO authenticated`, translated (see
     // `translateSupabaseRoles`); a policy only for `service_role` is dropped.
     const ruleOf = (policy: PolicyRow): SecurityRule | null => {
-        if (!context.supabase) return readRule(policy);
+        if (!context.supabase) {
+            const rule = readRule(policy);
+            const roles = (rule.pgRoles ?? []).filter(role => !REQUEST_ROLES.has(role));
+            if (roles.length > 0) {
+                context.note(table, `policy "${policy.policy_name}" is TO ${roles.join(", ")}; a request runs as ${CORABASE_USER_ROLE}, and the server does not start until that role is given ` +
+                    `${roles.length === 1 ? "it" : "them"} (${roles.map(role => `GRANT ${role} TO ${CORABASE_USER_ROLE} WITH INHERIT TRUE`).join("; ")}) or the rule's \`pgRoles\` is taken out.`);
+            }
+            return rule;
+        }
         const translated = translateSupabaseRoles(readRule(policy));
         if (translated.note) context.note(table, translated.note, "remark");
         return translated.rule;
     };
     const rules = (list: PolicyRow[]): SecurityRule[] => list.map(ruleOf).filter((rule): rule is SecurityRule => rule !== null);
+    // A rule names its policy as the statement does, and one with a quote in it breaks the statement.
+    const sayable = policies.filter(policy => !policy.policy_name.includes("\""));
+    for (const policy of policies.filter(each => !sayable.includes(each))) {
+        context.leftBehind.push({
+            kind: "policy", name: policy.policy_name, table,
+            why: "a rule's name cannot hold a double quote; `db push` leaves the policy in force, and a new database needs its SQL",
+            sql: `CREATE POLICY ${quoteIdent(policy.policy_name)} ON ${quoteIdent(context.schema)}.${quoteIdent(table)} AS ${policy.permissive} FOR ${policy.cmd} ` +
+                `TO ${policy.roles.map(role => role === "public" ? role : quoteIdent(role)).join(", ")}` +
+                `${policy.qual === null ? "" : ` USING (${policy.qual})`}${policy.with_check === null ? "" : ` WITH CHECK (${policy.with_check})`};`
+        });
+    }
     if (row.rls_enabled === false) {
         // The push switches RLS on whatever the file says; the table keeps the
         // baseline (nothing narrowed anyone before) and its own policies.
-        const own = rules(policies.filter(policy => !baseline.has(policy.policy_name)));
+        const own = rules(sayable.filter(policy => !baseline.has(policy.policy_name)));
         return own.length > 0 ? { posture: "rules", rules: own, defaultPolicies: true } : { posture: "admin-only", rules: [], defaultPolicies: true };
     }
     const present = new Set(policies.map(policy => policy.policy_name));
     if (row.rls_enabled !== true && present.size === 0) return { posture: "admin-only", rules: [], defaultPolicies: true };
     const keepsBaseline = [...baseline].every(name => present.has(name));
-    const own = rules(policies.filter(policy => !(keepsBaseline && baseline.has(policy.policy_name))));
+    const own = rules(sayable.filter(policy => !(keepsBaseline && baseline.has(policy.policy_name))));
     if (keepsBaseline) return own.length > 0 ? { posture: "rules", rules: own, defaultPolicies: true } : { posture: "admin-only", rules: [], defaultPolicies: true };
     if (own.length > 0) return { posture: "rules", rules: own, defaultPolicies: false };
     // RLS on and no policy: only the owner connection reaches the rows. Its

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2347005ef0057d66
+sourceHash: 32a1be549f7d535e
 title: Historial de entidades
 sidebar_label: Historial de entidades
 description: Rastrea cada cambio en tus entidades con un registro de auditoría completo — quién cambió qué, cuándo y la entidad completa antes y después.
@@ -113,7 +113,7 @@ de la entrada indica cuál es:
 | `2` | Solo los `changed_fields`, cada uno tal como lo tenía la fila completa |
 
 La vista del historial del admin y una reversión leen ambos de la misma manera: la vista muestra el
-valor anterior de cada campo modificado, y una reversión escribe los `values` de la entrada elegida,
+valor anterior de cada campo modificado, y una reversión vuelve a los `values` de la entrada elegida,
 que están completos en ambos formatos. Para reconstruir la fila tal como estaba antes de un
 cambio con `format: 2`, toma `values` y vuelve a colocar cada campo que contiene `previous_values`.
 
@@ -175,6 +175,17 @@ tiene se retienen. Quienquiera que pueda leer la fila ahora puede ver su histori
 solicitud en lugar de servirla sin enmascarar, y el historial de una fila eliminada de forma permanente (hard delete) responde
 404 ("No row with id '…' in table '…'").
 
+Lo que ven es el historial de la fila almacenada ahora. Cuando una fila se elimina de forma
+permanente y se crea otra con la misma clave, sus lectores ven las entradas desde entonces, y
+revertir a una anterior responde 404. Un borrado lógico y una restauración no empiezan un historial
+nuevo; purgar la fila sí. Un borrado que Corabase no registró (SQL, una cascada) solo se nota en el
+siguiente `create` registrado: una fila eliminada y creada de nuevo por SQL sigue mostrando las
+entradas anteriores.
+
+La clave de servicio obtiene todas las entradas guardadas bajo la clave. También un administrador al
+que las reglas de la tabla dejan leer todas las filas, salvo que se ejecute un hook `beforeQuery` en
+la tabla o que sus políticas en la base de datos difieran de las declaradas.
+
 El controlador de Postgres hace esto; un controlador personalizado sirve el historial implementando
 `DataDriver.serveStoredRows(path, rows)`, y sin él las rutas de historial
 responden 501. Antes de 0.31, las entradas se servían tal como estaban almacenadas.
@@ -184,19 +195,15 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
 Escribe los `values` de la entrada de vuelta en la fila a través de la ruta normal de guardado, por lo que la
-reversión en sí misma se registra como un `update`. Responde con la fila guardada bajo `data`
+reversión en sí misma se registra como un `update`. Solo escribe los campos que difieren de la fila actual. Responde con la fila guardada bajo `data`
 y `meta.reverted_from`, el id de la entrada. Una reversión nunca escribe una columna que el solicitante
 no pueda leer: esas mantienen su valor actual.
 
-Las entradas escritas por versiones anteriores pueden contener claves para las cuales la fila no tiene columna: un
-campo que un `afterRead` calculaba (antes de 0.24, un guardado registraba la fila tal como
-`afterRead` la mostraba), o una relación almacenada según la vista del panel de administración.
-Una reversión escribe las columnas de la fila y omite esas claves, volviendo una relación
-propietaria como su clave foránea, y lista lo omitido en
-`meta.dropped_fields`. Un valor que un `afterRead` antiguo enmascaró (`********`) tiene una
-columna, por lo que se vuelve a escribir tal como fue registrado. Lo mismo ocurre con una
-entrada de la versión 0.42 o anterior cuyo autor recibe una columna enmascarada
-(`.access({ mask })`): contiene la máscara. Mira el valor antes de revertir a una de ellas.
+Una entrada contiene un `numeric` tal como lo sirve la API: un número exacto hasta unos 15 dígitos
+significativos. Revertir uno más largo guarda el valor redondeado: para restaurarlo con exactitud, escribe
+sus dígitos en la fila como una cadena.
+
+Las entradas escritas por versiones anteriores pueden contener claves para las cuales la fila no tiene columna: un campo que un `afterRead` calculaba (antes de 0.24, un guardado registraba la fila tal como `afterRead` la mostraba), o una relación almacenada según la vista del panel de administración. Una reversión escribe las columnas de la fila y omite esas claves, volviendo una relación propietaria como su clave foránea, y lista lo omitido en `meta.dropped_fields`. Una columna de solo lectura conserva su valor actual y se nombra ahí cuando la entrada contiene otro. Las columnas generadas, de rollup y con sello también conservan el suyo. Un valor que un `afterRead` antiguo enmascaró (`********`) tiene una columna, por lo que se vuelve a escribir tal como fue registrado. Lo mismo ocurre con una entrada de la versión 0.42 o anterior cuyo autor recibe una columna enmascarada (`.access({ mask })`): contiene la máscara. Mira el valor antes de revertir a una de ellas.
 
 ## Configuración de retención
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: bf04879de566ff75
+sourceHash: 14caaf0cea0278e1
 title: "Rezept: Blog-CMS"
 sidebar_label: Blog-CMS
 description: Erstellen Sie ein vollständiges Blog-CMS mit Artikeln, Autoren, Kategorien, Rich-Text-Bearbeitung und Bild-Uploads – Tabellen in backend/schema, Darstellung in frontend/src/cms.
@@ -11,6 +11,13 @@ Erstellen Sie ein Blog-Backend mit:
 - **Artikeln** mit Markdown-Inhalten und Titelbildern
 - **Autoren** mit Profilen
 - **Kategorien** mit einer Many-to-Many-Relation
+
+Beginnen Sie mit einem leeren Projekt. Das Standard-Template hat eigene Tabellen
+`authors` und `posts` mit anderen Spalten:
+
+```bash
+pnpm dlx @corabase/cli init my-blog --template blank
+```
 
 ## Tabellen
 
@@ -118,8 +125,24 @@ export const articles = defineTable("articles", {
 ```
 
 `rls: "inherit"` bei Autoren und Kategorien übernimmt das `defaultRls`, das Ihre
-`backend/schema/index.ts` exportiert – im Scaffold darf jeder lesen und Admins
-dürfen schreiben.
+`backend/schema/index.ts` exportiert. Das leere Template exportiert keines; fügen Sie es
+zusammen mit den drei Tabellen hinzu:
+
+```ts no-verify
+// backend/schema/index.ts
+import type { DefaultRls } from "@corabase/server/schema";
+
+export { users } from "./users";
+export { authors } from "./authors";
+export { categories } from "./categories";
+export { articles } from "./articles";
+
+// Alle lesen, Admins schreiben.
+export const defaultRls: DefaultRls = [
+    { operation: "select", access: "public" },
+    { operations: ["insert", "update", "delete"], roles: ["admin"] },
+];
+```
 
 ### Wer veröffentlichen kann
 
@@ -182,7 +205,7 @@ export const authorsCms = customizeTable<typeof authors>("authors", {
    `backend/schema/index.ts` – ein `defineTable`, das der Index nicht exportiert,
    verhindert den Systemstart.
 2. Speichern Sie die Anpassungsdateien in `frontend/src/cms/` und fügen Sie sie zu
-   `<CorabaseCMS tableCustomizations={[articlesCms, authorsCms]}>` in `App.tsx` hinzu.
+   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]}>` in `App.tsx` hinzu.
 3. Wenn `cora dev` läuft, ist das schon alles: Das Speichern generiert das Schema neu,
    startet das Backend neu, und beim Hochfahren werden die Tabellen, die Verknüpfungstabelle und
    ihre Row-Level-Security-Policies erstellt. Führen Sie außerhalb von `cora dev` mit Ihrer eigenen

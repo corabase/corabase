@@ -1,5 +1,5 @@
 ---
-sourceHash: fdbc89ebcf589e6d
+sourceHash: 1432dbae9020e3d2
 title: Mehrere Datenbanken und Buckets
 sidebar_label: Mehrere Quellen
 description: Tabellen an verschiedene Datenbanken und Storage-Spalten an verschiedene Buckets weiterleiten und jede einzelne über die Umgebung konfigurieren.
@@ -336,6 +336,22 @@ da einer von ihnen stillschweigend die Konfiguration des anderen lesen würde.
 
 Quellen, die mit `transport: "direct"` deklariert wurden, werden vollständig übersprungen: Der Client
 kommuniziert selbst mit ihnen, sodass das Backend keine Verbindung hält und keine Konfiguration für sie verlangt.
+
+## Was eine zweite Datenbank nicht teilt
+
+Die eigenen Tabellen von Corabase liegen in der Standarddatenbank. Ein Schreibvorgang in eine
+Tabelle einer anderen Datenbank kann nicht in derselben Transaktion mit ihnen stehen, daher ist dort dreierlei anders:
+
+- **Idempotenzschlüssel.** Die Antwort auf einen `Idempotency-Key` wird unmittelbar nach dem
+  Schreibvorgang gespeichert und nicht zusammen mit ihm. Hält der Server dazwischen an, kann ein
+  Wiederholungsversuch, der mehr als eine Minute später kommt, den Schreibvorgang ein zweites Mal
+  ausführen.
+- **Webhooks.** Eine Zustellung wird unmittelbar nach dem Commit eingereiht und nicht zusammen mit
+  ihm. Bei einem Absturz dazwischen geht sie verloren.
+- **Historie.** `history: true` führt Einträge nur für Tabellen der Standarddatenbank. Für eine Tabelle in einer anderen Datenbank wird nichts aufgezeichnet, der Start sagt das, und `GET /api/data/<table>/<id>/history` antwortet mit 400, wie bei einer Tabelle ohne Historie.
+
+Ein laufender Server erfährt von einer Schemaänderung nur in seiner Standarddatenbank. Eine Änderung an den Tabellen
+einer anderen Datenbank wird bei der nächsten Änderung der Standarddatenbank gelesen, oder bei einem Neustart.
 
 ## Zugriffskontrolle für Storage
 

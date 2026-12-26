@@ -6,6 +6,7 @@ import {
     roleOptionsFor,
     SIGNED_IN_SQL
 } from "../src/components/RLSEditor/policy-presets";
+import { translateEn } from "./en-translation";
 import { policy, RLS_ROLES_SQL, RLS_UID_SQL } from "@corabase/types";
 import { compilePolicyExpression, CORABASE_USER_ROLE } from "@corabase/common";
 
@@ -72,7 +73,7 @@ describe("the RLS editor's preset policies", () => {
 
     it("carries no pre-1.0 helper spelling", () => {
         for (const preset of POLICY_PRESETS) {
-            expect(`${preset.qual} ${preset.with_check} ${preset.description}`)
+            expect(`${preset.qual} ${preset.with_check} ${translateEn(preset.descriptionKey)}`)
                 .not.toMatch(/\bauth\.(uid|roles|jwt)\s*\(/);
         }
     });

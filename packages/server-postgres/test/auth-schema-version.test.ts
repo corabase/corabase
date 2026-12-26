@@ -19,7 +19,7 @@ import { answerStatements, queryResult, spiedDrizzle } from "./helpers/spg-a-db"
  * logs `✅ Auth tables ready`, serves `/health` 200 — and 500s every login and
  * refresh with SQLSTATE 42P10, because its `ON CONFLICT` names a constraint the
  * newer runtime removed. These tests pin the two halves of the guard: refusing
- * that boot, and reporting the drift through health.
+ * that boot, and telling a process already running what the database now holds.
  */
 
 /** A db whose `execute` returns queued rows in call order. */
@@ -206,7 +206,7 @@ describe("probeAuthSchema", () => {
         expect(result.databaseVersion).toBeNull();
     });
 
-    it("reports drift when the database is newer than the runtime", async () => {
+    it("is healthy when a newer release moved the stamp and the structure still serves: only a boot refuses", async () => {
         const db = fakeDb(
             present(true), stamped("9"),
             present(true), allColumns, noRows
@@ -214,8 +214,16 @@ describe("probeAuthSchema", () => {
 
         const result = await probeAuthSchema(db, "rebase");
 
+        expect(result).toEqual({ healthy: true, databaseVersion: 9, runtimeVersion: AUTH_SCHEMA_VERSION, problems: [] });
+    });
+
+    it("is unhealthy when the newer release took a column rotation writes", async () => {
+        const db = fakeDb(present(true), stamped("9"), present(true), queryResult([{ column_name: "session_id" }]), noRows);
+
+        const result = await probeAuthSchema(db, "rebase");
+
         expect(result.healthy).toBe(false);
-        expect(result.problems.join(" ")).toContain("migrated by a newer framework version");
+        expect(result.problems.join(" ")).toContain("rotated_at");
     });
 
     it("reports an unmigrated database — the columns rotation needs are absent", async () => {
@@ -260,8 +268,7 @@ describe("probeAuthSchema", () => {
 
         const result = await probeAuthSchema(db, "rebase");
 
-        expect(result.healthy).toBe(false);
-        expect(result.problems).toHaveLength(1);
+        expect(result).toMatchObject({ healthy: true, databaseVersion: 9 });
     });
 
     it("never throws — a probe that cannot run reports unhealthy instead of 500ing /health", async () => {

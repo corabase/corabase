@@ -336,7 +336,7 @@ describe("a write over the socket meets the same rules as a write over HTTP", ()
         await send({ type: "SAVE", requestId: "r-2", payload: { path: "unknown", values: { x: 1 } } });
 
         expect(saved).toHaveLength(0);
-        expect(lastFrame(ws)).toMatchObject({ type: "ERROR", requestId: "r-2", payload: { error: { code: "NOT_FOUND" } } });
+        expect(lastFrame(ws)).toMatchObject({ type: "ERROR", requestId: "r-2", payload: { error: { code: "TABLE_NOT_FOUND" } } });
     });
 });
 
@@ -543,6 +543,49 @@ describe("a socket write through a parent's relation, declared with defineTable"
     });
 });
 
+/** `.private()` is a column the API does not have, so an upsert naming one names nothing. */
+describe("a socket upsert on a private column", () => {
+    const people = defineTable("people", {
+        columns: { id: col.serial().primaryKey(), email: col.text().unique(), governmentId: col.text("government_id").unique().private() },
+        rls: "admin-only"
+    });
+    const adapter = fakeAuthAdapter({
+        verifyToken: async (token: string) => ({ uid: `u-${token}`, email: "", roles: [token], isAdmin: false })
+    });
+
+    it("is refused without naming it, and passes for an admin", async () => {
+        jest.clearAllMocks();
+        const writes: unknown[] = [];
+        createPostgresWebSocket({
+            server: {} as Server,
+            realtimeService: fakeSocketRealtime(),
+            driver: {
+                ...fakeDataDriver(),
+                registry: buildTableRegistry({ compiledTables: compileSchema([people]), tables: {} }),
+                save: async (props) => { writes.push(props); return {}; }
+            },
+            authAdapter: adapter
+        });
+        const upsertAs = async (role: string, target: string) => {
+            const handlers: Record<string, (data: string) => unknown> = {};
+            const send = jest.fn<(data: string) => void>();
+            const ws = { send, on: (event: string, cb: (data: string) => unknown) => { handlers[event] = cb; }, readyState: 1, close: jest.fn() };
+            mockWssInstance.on.mock.calls.find((c: unknown[]) => c[0] === "connection")[1](ws, { url: "/", headers: {} });
+            await handlers.message(JSON.stringify({ type: "AUTHENTICATE", requestId: "auth", payload: { token: role } }));
+            await handlers.message(JSON.stringify({ type: "SAVE", requestId: "s", payload: { path: "people", status: "new", upsert: true, onConflict: [target], values: { email: "a@b.c" } } }));
+            return String(send.mock.calls.at(-1)?.[0]);
+        };
+
+        const hidden = await upsertAs("viewer", "governmentId");
+        expect(hidden).toContain("INVALID_CONFLICT_TARGET");
+        expect(hidden.replaceAll("governmentId", "nope")).toBe(await upsertAs("viewer", "nope"));
+        expect(writes).toEqual([]);
+
+        await upsertAs("admin", "governmentId");
+        expect(writes).toHaveLength(1);
+    });
+});
+
 /**
  * The auth collection's rows are the users, and the socket is a door into them
  * too. It asks the auth adapter what `/admin/users` and the data API's REST
@@ -561,7 +604,7 @@ describe("a socket write to the auth collection", () => {
 
     let writes: unknown[];
     let failWrites: boolean;
-    type UserAdminMethod = "prepareUserUpdates" | "prepareUserDeletions" | "finalizeUserDeletions"
+    type UserAdminMethod = "prepareUserUpdates" | "finalizeUserUpdates" | "prepareUserDeletions" | "finalizeUserDeletions"
         | "prepareUserCreation" | "describeUserCreationContract" | "finalizeUserCreation";
     let userAdmin: { [K in UserAdminMethod]: jest.Mock<NonNullable<AuthAdapter[K]>> };
 
@@ -602,6 +645,7 @@ describe("a socket write to the auth collection", () => {
                 clearPassword ? { temporaryPassword: clearPassword, invitationSent: false } : { invitationSent: false }),
             prepareUserUpdates: jest.fn<NonNullable<AuthAdapter["prepareUserUpdates"]>>(async (updates) =>
                 updates.map(({ values }) => typeof values.email === "string" ? { ...values, email: values.email.toLowerCase() } : values)),
+            finalizeUserUpdates: jest.fn<NonNullable<AuthAdapter["finalizeUserUpdates"]>>(async () => undefined),
             prepareUserDeletions: jest.fn<NonNullable<AuthAdapter["prepareUserDeletions"]>>(async (uids) => {
                 if (uids.includes("admin-1")) {
                     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -635,6 +679,27 @@ describe("a socket write to the auth collection", () => {
 
         expect(userAdmin.prepareUserUpdates).toHaveBeenCalledWith([{ uid: "u-2", values: { email: "Ann@Example.COM" } }]);
         expect(writes).toEqual([expect.objectContaining({ values: { email: "ann@example.com" } })]);
+    });
+
+    it("finalizes an update with the very values the adapter prepared, once they are written", async () => {
+        const { send } = await connect();
+
+        await send({ type: "SAVE", requestId: "s", payload: { path: "users", id: "u-2", status: "existing", values: { email: "Ann@Example.COM" } } });
+
+        expect(writes).toHaveLength(1);
+        expect(userAdmin.finalizeUserUpdates).toHaveBeenCalledTimes(1);
+        const [[finalized]] = userAdmin.finalizeUserUpdates.mock.calls[0];
+        expect(finalized.uid).toBe("u-2");
+        await expect(userAdmin.prepareUserUpdates.mock.results[0].value).resolves.toContain(finalized.values);
+    });
+
+    it("does not finalize an update whose write failed", async () => {
+        failWrites = true;
+        const { send } = await connect();
+
+        await send({ type: "SAVE", requestId: "s", payload: { path: "users", id: "u-2", status: "existing", values: { email: "Ann@Example.COM" } } });
+
+        expect(userAdmin.finalizeUserUpdates).not.toHaveBeenCalled();
     });
 
     it("refuses a delete the auth adapter refuses, and deletes nothing", async () => {

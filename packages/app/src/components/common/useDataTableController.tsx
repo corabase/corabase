@@ -1,5 +1,6 @@
 
 import { getPropertyInPath } from "../../collections/property-path";
+import { joinDataPath, splitDataPath } from "@corabase/common";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import { deepEqual } from "fast-equals";
@@ -16,6 +17,7 @@ import { FilterValues, OrderBySpec, OrderByTuple, User, WhereFilterOp } from "@c
 import { normalizeOrderBy, serializeOrderBy } from "@corabase/common";
 import { AdminTableController, CorabaseContext, SelectedCellProps, AdminCollection, RowReference, RowRelation, AdminRow } from "@corabase/cms-types";
 import { ScrollRestorationController } from "./useScrollRestoration";
+import { readRenamedProps } from "@corabase/cms-types";
 
 export const DEFAULT_PAGE_SIZE = 50;
 
@@ -39,9 +41,12 @@ export type DataTableControllerProps<M extends Record<string, any> = any> = {
      */
     collection: AdminCollection<M>;
     /**
-     * List of entities that will be displayed on top, no matter the ordering.
+     * The records displayed on top, no matter the ordering, each as the admin
+     * holds it: `{ id, path, values }`.
      * This is used for reference fields selection
      */
+    rowsDisplayedFirst?: AdminRow<M>[];
+    /** @deprecated Use `rowsDisplayedFirst` instead. */
     entitiesDisplayedFirst?: AdminRow<M>[];
 
     lastDeleteTimestamp?: number;
@@ -79,23 +84,23 @@ export type DataTableControllerProps<M extends Record<string, any> = any> = {
  * @param path
  * @param collection
  * @param scrollRestoration
- * @param entitiesDisplayedFirst
+ * @param rowsDisplayedFirst
  * @param lastDeleteTimestamp
  * @param fixedFilterFromProps
  * @param updateUrl
  */
-export function useDataTableController<M extends Record<string, any> = any, USER extends User = User>(
-    {
+export function useDataTableController<M extends Record<string, any> = any, USER extends User = User>(given: DataTableControllerProps<M>): AdminTableController<M> {
+
+    const {
         path,
         collection,
         scrollRestoration,
-        entitiesDisplayedFirst,
+        rowsDisplayedFirst,
         lastDeleteTimestamp,
         fixedFilter: fixedFilterFromProps,
         updateUrl,
         enabled = true
-    }: DataTableControllerProps<M>)
-    : AdminTableController<M> {
+    } = readRenamedProps<DataTableControllerProps<M>>("useDataTableController", given, { entitiesDisplayedFirst: "rowsDisplayedFirst" });
 
     const {
         defaultFilter,
@@ -346,6 +351,10 @@ export function useDataTableController<M extends Record<string, any> = any, USER
     const [dataLoading, setDataLoading] = useState<boolean>(false);
     const [dataLoadingError, setDataLoadingError] = useState<Error | undefined>();
     const [noMoreToLoad, setNoMoreToLoad] = useState<boolean>(false);
+    // The count the live rows came with, and the query it counts: a total is
+    // never shown for another one. The order is no part of it.
+    const countedQuery = useMemo(() => JSON.stringify([path, filterValues ?? null, searchString ?? ""]), [path, filterValues, searchString]);
+    const [counted, setCounted] = useState<{ query: string; total?: number } | undefined>();
 
     /**
      * Clear the user's filters. `fixedFilter` survives — it is the collection
@@ -384,6 +393,8 @@ export function useDataTableController<M extends Record<string, any> = any, USER
     // delivers the change, so it is left alone.
     const canListen = Boolean(dataClient.table(path).listen);
     const changeVersion = useDataChangeVersion(path, !canListen && enabled);
+    const totalCount = !canListen || !enabled ? undefined
+        : counted?.query === countedQuery ? counted.total : null;
     const oneShotReadKey = canListen ? undefined : `${lastDeleteTimestamp ?? 0}:${changeVersion}`;
 
     // How many rows the view wants held. Pagination off is a request for all
@@ -395,8 +406,8 @@ export function useDataTableController<M extends Record<string, any> = any, USER
     // The rows the view says it draws, kept for a window opened after it said
     // so (the view's effects run before this hook's).
     const rangeRef = React.useRef<{ start: number; end: number } | undefined>(undefined);
-    // Rows `entitiesDisplayedFirst` puts in front of the window's.
-    const displayedFirstCount = entitiesDisplayedFirst?.length ?? 0;
+    // Rows `rowsDisplayedFirst` puts in front of the window's.
+    const displayedFirstCount = rowsDisplayedFirst?.length ?? 0;
     const displayedFirstCountRef = React.useRef(displayedFirstCount);
     displayedFirstCountRef.current = displayedFirstCount;
 
@@ -414,6 +425,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
 
         if (!enabled) {
             setDataLoading(false);
+            setCounted(undefined);
             return;
         }
 
@@ -484,7 +496,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
                 // once — and a table scrolled to 100,000 rows kept every one of
                 // them alive after it closed. Opening a record from a list is a
                 // click, and the click puts that one row there
-                // (`CollectionViewBinding`'s `onEntityClick`).
+                // (`CollectionViewBinding`'s `onRowClick`).
                 if (state.rows) {
                     setRawData(state.rows);
                     setSparseData(state.sparse);
@@ -493,6 +505,12 @@ export function useDataTableController<M extends Record<string, any> = any, USER
                 setDataLoading(state.loading);
                 setDataLoadingError(state.error);
                 setNoMoreToLoad(state.complete);
+                // Answered without a count, or not at all: the rows bring none.
+                if (state.total !== undefined || state.rows || state.error) {
+                    setCounted(current => current?.query === countedQuery && current.total === state.total
+                        ? current
+                        : { query: countedQuery, total: state.total });
+                }
             }
         });
         windowRef.current = collectionWindow;
@@ -504,7 +522,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
             collectionWindow.dispose();
             if (windowRef.current === collectionWindow) windowRef.current = undefined;
         };
-    }, [dataClient, path, pageSize, sortKey, filterValues, searchString, oneShotReadKey, enabled]);
+    }, [dataClient, path, pageSize, sortKey, filterValues, searchString, countedQuery, oneShotReadKey, enabled]);
 
     // Scrolling asks for more rows of the same query: only the rows past the
     // ones held are read.
@@ -514,7 +532,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
 
     const orderedData = useDataOrder({
         data: rawData,
-        entitiesDisplayedFirst
+        rowsDisplayedFirst
     });
 
     // hack to fix Firestore listeners firing with incomplete data
@@ -533,6 +551,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
         dataLoading,
         noMoreToLoad,
         dataLoadingError,
+        ...(totalCount !== undefined && { totalCount }),
         filterValues,
         setFilterValues: updateFilterValues,
         sortBy,
@@ -556,6 +575,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
         dataLoading,
         noMoreToLoad,
         dataLoadingError,
+        totalCount,
         filterValues,
         updateFilterValues,
         sortBy,
@@ -751,7 +771,7 @@ function parseFilterAndSort<M>(search: string, properties: AdminCollection["prop
                 // reading `?orderBy=name` gets everywhere else.
                 .map((field, index): OrderByTuple => [field, directions[index] === "desc" ? "desc" : "asc"]);
             sortBy = keys.length > 0 ? keys : undefined;
-        } else if (key.endsWith(OP_SUFFIX) && !(key.slice(0, -OP_SUFFIX.length) in filterValues)) {
+        } else if (key.endsWith(OP_SUFFIX) && !Object.hasOwn(filterValues, key.slice(0, -OP_SUFFIX.length))) {
             // The suffix, not the first `_op` in the name: `shop_open_op`
             // belongs to `shop_open`.
             const field = key.slice(0, -OP_SUFFIX.length);
@@ -794,10 +814,10 @@ function isDate(dateString: string): boolean {
 }
 
 function encodeReference(val: RowReference) {
-    return `ref::${val.path}/${val.id}`;
+    return `ref::${val.path}/${joinDataPath([val.id])}`;
 }
 function encodeRelation(val: RowRelation) {
-    return `rel::${val.path}/${val.id}`;
+    return `rel::${val.path}/${joinDataPath([val.id])}`;
 }
 
 /**
@@ -813,7 +833,7 @@ function splitEncodedAddress(value: string): { path: string; id: string } {
     const separator = address.lastIndexOf("/");
     return {
         path: address.substring(0, separator),
-        id: address.substring(separator + 1)
+        id: splitDataPath(address.substring(separator + 1))[0] ?? ""
     };
 }
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: addcfce6d28710cc
+sourceHash: 930a9de1e5cdb52f
 title: Vues
 sidebar_label: Vues
 description: "Servez une vue SQL ou une vue matérialisée en lecture seule avec defineView : des vues security_invoker régies par les tables qu'elles lisent, des vues matérialisées filtrées par rôles, rafraîchies à la demande, créées par db push."
@@ -49,6 +49,8 @@ Une vue possède au moins une colonne `.primaryKey()` : une vue n'a pas de clé 
 ## Qui voit quelles lignes
 
 Une vue standard est créée `WITH (security_invoker = true)`, elle s'exécute donc **avec les droits de l'appelant** : la sécurité au niveau des lignes (RLS) des tables qu'elle lit détermine ce que chaque appelant voit. Un utilisateur dont les politiques lui permettent de voir ses propres morceaux voit la vue correspondant à ses propres morceaux. C'est pourquoi une vue n'a pas de `rls` : il n'y a rien à quoi associer des politiques, et rien qu'elles ne pourraient ajouter. Voir [Sécurité au niveau des lignes](/docs/collections/security-rules/) pour les politiques sur les tables sous-jacentes.
+
+Une vue standard exige PostgreSQL 15 ou une version ultérieure : c'est la première qui peut exécuter une vue avec les droits de son appelant. Sur un serveur plus ancien, `cora db push` et le démarrage la refusent avant d'appliquer quoi que ce soit. Une vue matérialisée y fonctionne. Corabase est testé sur PostgreSQL 18.
 
 ## Vues matérialisées
 

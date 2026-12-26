@@ -1,5 +1,5 @@
 ---
-sourceHash: 160856df2bca465a
+sourceHash: 451aa48b3aa64e9e
 title: Realtime-Abonnements
 sidebar_label: Realtime
 description: Abonnieren Sie Live-Datenänderungen mit dem typisierten Corabase-SDK über WebSocket-basierte Realtime-Listener.
@@ -203,13 +203,13 @@ useEffect(() => {
 
 Der WebSocket-Client übernimmt die Authentifizierung automatisch:
 
-- Bei der **Anmeldung** oder **Token-Aktualisierung** übernimmt ein bereits geöffneter Socket die neuen Anmeldedaten. Bei einer Aktualisierung oder einer erneuten Anmeldung mit demselben Konto wird das Token in einer `authenticate`-Nachricht gesendet; bei einer Anmeldung als ein anderes Konto – einschließlich eines Besuchers, der sich anmeldet – wird der Socket neu aufgebaut, authentifiziert sich als dieses Konto und sendet jedes aktive Abonnement sowie jeden Channel erneut. Wenn kein Socket geöffnet ist, passiert nichts – die Anmeldung ist keine Realtime-Anforderung, und ein später geöffneter Socket authentifiziert sich selbst.
-- Bei der **Abmeldung** wird die WebSocket-Verbindung getrennt. Der Client bleibt nutzbar; ein späteres Abonnement verbindet sich anonym wieder.
+- Bei der **Anmeldung** oder **Token-Aktualisierung** übernimmt ein bereits geöffneter Socket die neuen Anmeldedaten. Bei einer Aktualisierung oder einer erneuten Anmeldung mit demselben Konto wird das Token in einer `authenticate`-Nachricht gesendet; bei einer Anmeldung als ein anderes Konto – einschließlich eines Besuchers, der sich anmeldet – wird der Socket neu aufgebaut, authentifiziert sich als dieses Konto und sendet jedes aktive Abonnement sowie jeden Channel erneut. Wenn kein Socket geöffnet ist, wird nur dann einer geöffnet, wenn noch ein Abonnement oder ein beigetretener Channel gehalten wird; diese werden als das neue Konto erneut geöffnet.
+- Bei der **Abmeldung** wird die WebSocket-Verbindung getrennt. Der Client bleibt nutzbar; ein späteres Abonnement verbindet sich anonym wieder. Noch gehaltene Abonnements werden bei der nächsten Anmeldung erneut geöffnet.
 - Wenn die Verbindung abbricht, verbindet sich der Client **automatisch wieder** und stellt alle aktiven Abonnements wieder her. Er bricht die Versuche nie ab, solange ein Abonnement oder ein beigetretener Channel existiert; die Verzögerung zwischen den Versuchen wächst auf maximal 30 Sekunden an.
-- Wenn der Server die Sitzung des Sockets beendet – der Benutzer hat sich überall abgemeldet, diese Sitzung wurde widerrufen, das Konto wurde gelöscht oder das Token ist abgelaufen, bevor eine Aktualisierung den Socket erreichte –, schließt er den Socket mit dem Code `4001`. Der Client verbindet sich wie nach jedem Verbindungsabbruch wieder und authentifiziert sich mit der Sitzung, die er zu diesem Zeitpunkt hält (aktualisiert, falls möglich), oder anonym, wenn keine vorhanden ist. Der Entzug einer Rolle schließt den Socket nicht: Er greift ab dem nächsten Frame. Siehe [Authentifizierung & RLS](/docs/backend/realtime/#authentication--rls).
+- Wenn der Server die Sitzung des Sockets beendet – der Benutzer hat sich überall abgemeldet, diese Sitzung wurde widerrufen, das Konto wurde gelöscht oder das Token ist abgelaufen, bevor eine Aktualisierung den Socket erreichte –, schließt er den Socket mit dem Code `4001`. Der Client verbindet sich wie nach jedem Verbindungsabbruch wieder und authentifiziert sich mit der Sitzung, die er zu diesem Zeitpunkt hält (aktualisiert, falls möglich), oder anonym, wenn keine vorhanden ist. Der Entzug einer Rolle schließt den Socket nicht: Er greift ab dem nächsten Daten-Frame. Siehe [Authentifizierung & RLS](/docs/backend/realtime/#authentication--rls).
 - Wenn die Verbindung länger als etwa 15 Sekunden unterbrochen bleibt, wird die `onError`-Funktion jedes Abonnements (und jedes beigetretenen Channels) **einmal** mit einem `CorabaseApiError` aufgerufen, dessen `code` `CONNECTION_LOST` lautet. Das Abonnement wird nicht beendet: Zeigen Sie weiterhin die vorhandenen Daten an, markieren Sie sie als möglicherweise veraltet und warten Sie. Sobald der Socket wieder da ist, enthält das nächste `onUpdate` des Abonnements alle in der Zwischenzeit geschriebenen Daten.
 - `client.ws.state` spiegelt den Zustand der Verbindung wider – `idle`, `connecting`, `connected`, `reconnecting`, `disconnected` oder `closed` – und `client.ws.onStateChange(listener)` wird über jede Änderung informiert. `disconnected` ist der Zustand, in dem `CONNECTION_LOST` gemeldet wurde.
-- Über den Socket gesendete Anfragen erfolgen nach dem Prinzip **At-Most-Once** (höchstens einmal). Eine Anfrage, die beim Verbindungsabbruch gesendet wurde, schlägt mit `CONNECTION_LOST` fehl und wird nie erneut gesendet, da der Server sie möglicherweise bereits ausgeführt hat. Eine Anfrage, die nach 30 Sekunden immer noch auf einen Socket wartet, schlägt mit `REQUEST_TIMEOUT` fehl, ohne gesendet worden zu sein.
+- Über den Socket gesendete Anfragen erfolgen nach dem Prinzip **At-Most-Once** (höchstens einmal). Eine Anfrage, die beim Verbindungsabbruch gesendet wurde, schlägt mit `CONNECTION_LOST` fehl und wird nie erneut gesendet, da der Server sie möglicherweise bereits ausgeführt hat. Eine Anfrage, die nach 30 Sekunden immer noch auf einen Socket wartet, schlägt mit `REQUEST_TIMEOUT` fehl, ohne gesendet worden zu sein. Eine Anfrage im Zustand `disconnected` fordert sofort eine neue Verbindung an und schlägt, wenn dieser Versuch scheitert, mit `CONNECTION_LOST` fehl, ebenfalls ohne gesendet worden zu sein.
 
 Alle Punkte in der Liste nach der Abmeldung wurden in Version 0.24 eingeführt.
 
@@ -265,12 +265,12 @@ await channel.join();                             // socket opens here
 
 Dies ist wichtig für Anwendungen mit nennenswertem Traffic von abgemeldeten Benutzern – Marketing-Seiten, öffentliche Nur-Lese-Ansichten, anonyme Tools –, die zuvor bei jedem Seitenaufruf eine Verbindung aufbauen mussten, nur um Realtime zur Verfügung zu haben.
 
-Ein Tabellen-Abonnement erfordert einen angemeldeten Benutzer (eine anonyme Anmeldung genügt). Ein Besucher ohne Sitzung wird mit `Authentication required` abgewiesen, auch bei einer Tabelle, deren Zeilen `find()` ihm liefert. Channels benötigen keinen.
+Ein Tabellen-Abonnement erfordert einen angemeldeten Benutzer (eine anonyme Anmeldung genügt). Ein Besucher ohne Sitzung wird mit `Authentication required` abgewiesen, auch bei einer Tabelle, deren Zeilen `find()` ihm liefert: `onError` wird einmal benachrichtigt, und das Abonnement öffnet sich bei der nächsten Anmeldung. Channels benötigen keinen.
 
 Zwei verwandte Verhaltensweisen:
 
 - `realtime: false` bleibt ein striktes Deaktivieren: Es wird niemals ein Socket geöffnet, und `client.realtime.channel()` wirft einen Fehler. Das gilt auch für `listen()` und `listenById()` – sie stehen im Code immer zum Aufruf bereit, werfen jedoch bei einem Client ohne Socket einen `CorabaseClientError`, der die Option nennt, mit der sie aktiviert werden können. `observe()` verhält sich anders: Es fällt auf einen einfachen Datenabruf zurück.
-- `client.close()` ist endgültig. Es trennt den Socket samt Wiederverbindungstimer, und nachfolgend eingereihte Aktionen wählen sich nicht erneut ein. In Node hält ein offener Socket die Event-Loop aktiv, sodass ein Skript, das ihn nie schließt, sich nicht von selbst beendet.
+- `client.close()` ist endgültig. Es trennt den Socket samt Wiederverbindungstimer, und nachfolgend eingereihte Aktionen wählen sich nicht erneut ein. In Node hält ein offener Socket die Event-Loop aktiv, ebenso ein Abonnement oder ein beigetretener Channel während eines Ausfalls, sodass ein Skript, das ihn nie schließt, sich nicht von selbst beendet.
 
 ### Eine Gruppe auf einer Instanz halten
 
@@ -429,7 +429,7 @@ Es übernimmt außerdem zwei Protokolldetails, bei denen bei der direkten Arbeit
 - **Die Liste wird beim Beitreten nicht automatisch übertragen.** Das erste `presence_diff` eines beitretenden Clients enthält nur ihn selbst; die bestehende Liste muss explizit angefordert werden. `join()` erledigt das für Sie.
 - **Presence läuft nach 30 Sekunden ab.** `track()` ist keine dauerhafte Registrierung – ohne regelmäßiges erneutes Senden verschwinden Sie stillschweigend aus den Listen aller anderen, obwohl Sie noch verbunden und auf der Seite sind. Das SDK sendet alle 20 Sekunden einen Heartbeat und stoppt diesen bei `untrack()` / `leave()`.
 
-Bei einer Wiederverbindung gehen serverseitige Channel-Mitgliedschaften und Presence-Einträge verloren; das SDK tritt Channels automatisch wieder bei, fordert die Liste erneut an und sendet die Presence-Daten neu.
+Bei einer Wiederverbindung gehen serverseitige Channel-Mitgliedschaften und Presence-Einträge verloren; das SDK tritt Channels automatisch wieder bei, fordert die Liste erneut an und sendet die Presence-Daten neu. `track()` endet allerdings mit der Sitzung: Rufen Sie es nach einer Abmeldung oder einer Anmeldung als jemand anderes erneut auf.
 
 ## Wann Realtime eingesetzt werden sollte
 

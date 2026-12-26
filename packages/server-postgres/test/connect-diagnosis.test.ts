@@ -1,3 +1,4 @@
+import { logger } from "@corabase/server";
 import { deepestErrorMessage, diagnoseDbError, parseHostInfo } from "../src/cli-errors";
 import { createPostgresAdapter } from "../src/PostgresAdapter";
 import { createPostgresBootstrapper, type PostgresDriverConfig } from "../src/PostgresBootstrapper";
@@ -62,6 +63,29 @@ describe("the connection-refused banner", () => {
 });
 
 /**
+ * An address nothing answers at: a firewall, a VPN that is off. It was "could
+ * not verify database connectivity", then over a minute at each later step.
+ */
+describe("the no-answer banner", () => {
+    it.each([
+        ["pg's own timeout", new Error("timeout expired")],
+        ["the pool's", new Error("Connection terminated due to connection timeout")],
+        ["the operating system's", Object.assign(new Error("connect ETIMEDOUT 10.0.0.1:5432"), { code: "ETIMEDOUT" })],
+        ["no route, one attempt per address", new AggregateError([Object.assign(new Error("connect EHOSTUNREACH"), { code: "EHOSTUNREACH" })], "")],
+        ["under Drizzle's wrapper", new Error("Failed query: SELECT 1", { cause: new Error("timeout expired") })]
+    ])("covers %s", (_case, error) => {
+        const banner = diagnoseDbError(error, URL_) ?? "";
+        expect(banner).toContain("PostgreSQL at db.internal:6543 does not answer");
+        expect(banner).toContain("firewall");
+        expect(banner).not.toContain("secret");
+    });
+
+    it("is not a statement that ran too long", () => {
+        expect(diagnoseDbError(new Error("canceling statement due to statement timeout"), URL_)).toBeNull();
+    });
+});
+
+/**
  * Boot's first database call is the schema provisioning, not `initializeDriver`
  * — so the diagnosis above has to be reachable one step earlier. That is
  * `verifyConnection`, and it has to survive both wrappers between the
@@ -93,6 +117,38 @@ describe("verifyConnection reaches the boot path", () => {
         });
 
         await expect(bootstrapper.verifyConnection!(undefined)).rejects.toThrow(/db\.internal:6543.*ECONNREFUSED/s);
+    });
+});
+
+/** A host no DNS server knows: a typo in DATABASE_URL. It printed the driver's error as JSON, with its stack. */
+describe("a host that is not found", () => {
+    const notFound = () => new Error("Failed query: SELECT 1", {
+        cause: Object.assign(new Error("getaddrinfo ENOTFOUND db.internal"), { code: "ENOTFOUND", syscall: "getaddrinfo", hostname: "db.internal" })
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it("has a banner that names the host and the reason, and no password", () => {
+        const banner = diagnoseDbError(notFound(), URL_) ?? "";
+        expect(banner).toContain('Cannot find the database host "db.internal"');
+        expect(banner).toContain("ENOTFOUND");
+        expect(banner).toContain("DATABASE_URL");
+        expect(banner).not.toContain("secret");
+    });
+
+    // `postgresql://app:p@ss#1@db.internal/x` asks for the host "ss".
+    it("says how to write a password that cut the host short", () => {
+        expect(diagnoseDbError(notFound(), URL_)).toContain("Write @ # / : in the password as %40 %23 %2F %3A");
+    });
+
+    it("prints that banner at boot, not the error object", async () => {
+        const error = jest.spyOn(logger, "error").mockImplementation(() => undefined);
+        const bootstrapper = createPostgresBootstrapper({
+            connectionString: URL_,
+            connection: { execute: async () => { throw notFound(); } }
+        });
+        await expect(bootstrapper.verifyConnection!(undefined)).rejects.toThrow(/db\.internal:6543/);
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(error.mock.calls[0]).toEqual([expect.stringContaining('Cannot find the database host "db.internal"')]);
     });
 });
 

@@ -58,6 +58,8 @@ docker compose -f infra/docker/docker-compose.selfhost.yml \
 You do not need to start the database separately — `api` waits on its
 healthcheck.
 
+Corabase is tested on PostgreSQL 18. A plain [view](/docs/collections/views/) needs 15 or later.
+
 ### The six values it needs
 
 `quickstart.sh` generates these for you. To write the `.env` yourself:
@@ -107,6 +109,21 @@ than starting something half-configured — and self-registration ships off
 Sign in with those credentials and change the password: they are sitting in a
 file on the host.
 
+### Email, a proxy and the other settings
+
+The same `.env` holds the optional ones, and the compose file passes them to the
+server: `SMTP_*` and `FRONTEND_URL` for email, `STORAGE_TYPE` and `S3_*` for a
+bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` and the rest of its
+`environment:` block. A variable that block does not name never reaches the
+server, whatever `.env` says, so add your own there.
+
+- **Behind a reverse proxy**, set `TRUSTED_PROXY_HOPS` to how many there are, 1 for
+  Caddy or nginx. Unset, everyone behind the proxy shares one rate limit, the one
+  on sign-in included.
+- **Email needs `FRONTEND_URL`**, the address the links in it open. In the file
+  `cora init` wrote, uncomment it in the `environment:` block: there it is not
+  taken from `.env`, which holds your development server's.
+
 ## Dependencies
 
 `cora build` **installs your project's dependencies into the bundle** by
@@ -148,8 +165,7 @@ edit an existing enum's labels — because a container restart must not be able 
 reshape a schema as a side effect of a deploy.
 
 So `cora db push` is still worth running, for what boot leaves alone — any
-change that is not purely additive: a renamed column, a narrowed type, a
-removed field.
+change that is not purely additive: a narrowed type or a removed field.
 
 ```bash
 cora db push
@@ -161,6 +177,8 @@ confirmation, and can take a backup before applying. The database publishes a
 port in the compose file so this can reach it from the host; remove that mapping
 once the schema is in place if the database should not be reachable from
 outside.
+
+A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 `CORABASE_MIGRATE_ON_BOOT` accepts `ensure` and `none`, and nothing else — the
 image **refuses to boot** on `push`, for the reason above.
@@ -190,10 +208,16 @@ is there instead:
 - **The request role can reach a framework table** such as
   `cora.refresh_tokens` or `cora.api_keys`: the boot refuses and prints the
   `REVOKE` to run. A provisioning boot takes those privileges away on its own.
-  With provisioning off, nothing does.
+  With provisioning off, nothing does. A database pushed by 0.40 to 0.43 is in
+  this state: run `cora db push` with the new CLI, or the printed `REVOKE`s as the
+  tables' owner, before you roll this release out.
+- **A database that accepts no writes**, such as a replica after a failover: reads
+  are served, a write answers `503 DATABASE_READ_ONLY`, and `/health` carries the
+  notice `database_read_only`.
 - **An optional table missing** (API keys, idempotency keys, cron claims,
-  rate-limit counters, presence, metrics history): that feature is off, and the
-  log says which table it needs.
+  rate-limit counters, presence, metrics history, webhooks, roles, storage
+  policies, table settings): the server starts, that feature is off, and the log
+  names the table.
 - **A declared table the database does not protect** — row-level security
   disabled, none of the policies it declares present, or a restrictive policy
   it declares missing: that table is not served (a missing permissive policy
@@ -244,6 +268,20 @@ Rows the run wrote are not in it. Review it, then apply it to the real database:
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f out/corabase.sql
 ```
 
+The first administrator is a row too, so a database made from the script has
+none, and the serving processes do not create one. Once they are up, create it
+with the service key:
+
+```bash
+curl -X POST https://app.example.com/api/admin/users \
+  -H "Authorization: Bearer $CORABASE_SERVICE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"<at least 12 characters>","roles":["admin"]}'
+```
+
+For an account that is already there, `PUT /api/admin/users/:uid` with
+`{"roles":["admin"]}` does it.
+
 Do it again for every Corabase upgrade, before the serving processes roll. A
 release can add a table or a column, and a process that may not create one
 reports it missing rather than making it.
@@ -259,8 +297,8 @@ alternative default is the container filesystem, which silently loses every
 uploaded file on the next restart. Uploads are refused with
 `501 STORAGE_NOT_CONFIGURED` until you set one up.
 
-For a bucket, set `STORAGE_TYPE=s3` (or `gcs`) plus its bucket and credentials —
-the compose file lists the variables, commented out. `gcs` loads
+For a bucket, set `STORAGE_TYPE=s3` (or `gcs`) plus its bucket and credentials in
+`.env`: the compose file passes them on. `gcs` loads
 `@google-cloud/storage`, which the official image does not ship, so on that image
 reach Google Cloud Storage through its S3-compatible endpoint instead
 (`STORAGE_TYPE=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, HMAC keys).
@@ -269,7 +307,7 @@ For local disk, which is only appropriate when the path is a real volume that
 outlives the container:
 
 ```yaml
-      STORAGE_TYPE: local
+      STORAGE_TYPE: local   # in place of the file's empty `STORAGE_TYPE:`
       # Each declared bucket gets a directory beside this one, bucket("media")
       # /storage/uploads__media, so the volume goes on their parent.
       STORAGE_PATH: /storage/uploads
@@ -369,7 +407,7 @@ corabase-server /srv/myapp/dist-bundle
 ExecStart=/usr/bin/corabase-server /srv/myapp/dist-bundle
 Restart=always
 Environment=NODE_ENV=production
-Environment=DATABASE_URL=postgresql://rebase:...@127.0.0.1:5432/rebase
+Environment=DATABASE_URL=postgresql://cora_app:...@127.0.0.1:5432/corabase
 Environment=ALLOW_LOCALHOST_IN_PRODUCTION=true
 Environment=JWT_SECRET=...
 Environment=CORABASE_SERVICE_KEY=...
@@ -380,7 +418,7 @@ Environment=CORABASE_ADMIN_PASSWORD=...
 ```
 
 `NODE_ENV=production` is not decoration. Left unset the process runs in
-development mode: it reflects localhost origins, serves the OpenAPI spec, and
+development mode: it reflects localhost origins and
 **leaves the first-admin window open** — so the first stranger to find the
 sign-up form becomes the administrator. The two `CORABASE_ADMIN_*` lines are what
 replace that window; see [Your first
@@ -541,7 +579,9 @@ processes. See [Split processes](/docs/deployment/split-processes/).
 image: corabase/server:0.43.1
 ```
 
-Restart. Your bundle is unchanged. Within a runtime contract major, a bundle that
+In a project from `cora init` the tag is `CORABASE_VERSION` in `.env`. Read the
+[upgrade guide](/docs/upgrading/) of each version you pass, change the tag, then
+`docker compose up -d`. Your bundle is unchanged. Within a runtime contract major, a bundle that
 validated keeps working — see
 [Compatibility](/docs/architecture/runtime-and-bundles/#compatibility).
 

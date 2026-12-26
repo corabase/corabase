@@ -1,5 +1,5 @@
 ---
-sourceHash: 3fbdb14bff701d3d
+sourceHash: b21308e7028552d3
 title: Points de terminaison d'authentification et jetons
 sidebar_label: Points de terminaison d'authentification
 description: Les routes d'authentification montées par le backend Corabase, la structure de leurs réponses, l'authentification multifacteur, le contexte de base de données vu par une stratégie, JWKS et clés de service.
@@ -17,15 +17,16 @@ Tous les points de terminaison d'authentification sont montés sous `/api/auth/`
 | `POST` | `/api/auth/login` | Connexion avec e-mail/mot de passe |
 | `POST` | `/api/auth/refresh` | Rafraîchir le jeton d'accès |
 | `POST` | `/api/auth/<provider>` | Connexion OAuth (ex. : `/api/auth/google`, `/api/auth/linkedin`) |
-| `POST` | `/api/auth/link/<provider>` | Lier un fournisseur OAuth au compte authentifié. Pour un invité, il s'agit d'une inscription : cela nécessite `allowRegistration`, utilise l'adresse du fournisseur lorsque celui-ci la valide, et répond avec une session pour le compte qu'est devenu l'invité |
-| `POST` | `/api/auth/logout` | Révoquer le jeton de rafraîchissement |
+| `POST` | `/api/auth/link/<provider>` | Lier un fournisseur OAuth au compte authentifié. Demande le `linkProof` de `/start` ou, sur un compte sans mot de passe, une connexion datant de moins de 10 minutes ; un invité n'a besoin d'aucun des deux. Pour un invité, il s'agit d'une inscription : cela nécessite `allowRegistration`, utilise l'adresse du fournisseur lorsque celui-ci la valide, et répond avec une session pour le compte qu'est devenu l'invité |
+| `POST` | `/api/auth/link/<provider>/start` | `{ password? }` : vérifie qui demande avant une liaison, et répond `{ linkProof, expiresAt }`. La preuve vaut 10 minutes, pour ce compte, cette session et ce fournisseur. `403 REAUTHENTICATION_REQUIRED` indique dans `details.needs` ce qui manque |
+| `POST` | `/api/auth/logout` | Mettre fin à la session : révoque le jeton de rafraîchissement. Le SDK envoie aussi le jeton d'accès, pour que la session se termine même si un autre onglet l'a renouvelée entre-temps |
 | `POST` | `/api/auth/forgot-password` | Envoyer l'e-mail de réinitialisation du mot de passe |
 | `POST` | `/api/auth/reset-password` | Réinitialiser le mot de passe avec un jeton |
 | `POST` | `/api/auth/find-user` | Résoudre un e-mail en un profil public minimal (optionnel — `AUTH_ALLOW_USER_LOOKUP`) |
 | `POST` | `/api/auth/change-password` | Modifier le propre mot de passe de l'appelant (authentifié). Met fin à toutes les autres sessions et répond avec une nouvelle session pour l'appelant |
 | `GET` | `/api/auth/me` | Le propre profil de l'appelant |
 | `PATCH` | `/api/auth/me` | Mettre à jour le propre profil de l'appelant |
-| `POST` | `/api/auth/change-email` | `{ newEmail }` : transférer le propre compte de l'appelant vers une autre adresse. Envoie un lien à la nouvelle adresse et une notification à l'ancienne ; rien ne change tant que le lien n'est pas suivi. Nécessite `aal2` sur un compte disposant d'un second facteur. `409 EMAIL_EXISTS` ou `UNDELIVERABLE_ADDRESS`, `400 EMAIL_UNCHANGED`, `403 ANONYMOUS_USER` pour un invité — voir [Modification d'une adresse e-mail](#modification-dune-adresse-e-mail) |
+| `POST` | `/api/auth/change-email` | `{ newEmail, password }` : transférer le propre compte de l'appelant vers une autre adresse. Envoie un lien à la nouvelle adresse et une notification à l'ancienne ; rien ne change tant que le lien n'est pas suivi. Nécessite le mot de passe actuel ou, sur un compte qui n'en a pas, une connexion datant de moins de 10 minutes (`403 REAUTHENTICATION_REQUIRED`), et `aal2` sur un compte disposant d'un second facteur. `409 EMAIL_EXISTS` ou `UNDELIVERABLE_ADDRESS`, `400 EMAIL_UNCHANGED`, `403 ANONYMOUS_USER` pour un invité — voir [Modification d'une adresse e-mail](#modification-dune-adresse-e-mail) |
 | `POST` | `/api/auth/confirm-email-change` | `{ token }` provenant du lien. Aucune session requise. Transfère le compte vers la nouvelle adresse, vérifiée ; `400 INVALID_TOKEN` pour un lien déjà utilisé, remplacé ou expiré, `409 EMAIL_EXISTS` lorsque l'adresse a été prise pendant l'attente |
 | `GET` | `/api/auth/config` | Ce que ce backend met à disposition d'un écran de connexion — `needsSetup`, `registrationEnabled`, `passwordReset`, `emailVerification`, `magicLink`, `anonymousLogin`, `adminPasswordReset`, `enabledProviders`, et `storage`, qui indique si le backend prend en charge le stockage de fichiers. Non authentifié, et calculé à partir des mêmes prédicats que ceux appliqués par les routes, de sorte que ce que l'écran affiche ne peut pas diverger de ce qu'il peut faire |
 | `POST` | `/api/auth/send-verification` | Envoyer un lien de vérification d'e-mail à l'appelant |
@@ -36,16 +37,16 @@ Tous les points de terminaison d'authentification sont montés sous `/api/auth/`
 | `POST` | `/api/auth/otp` | Envoyer par e-mail un code de connexion à six chiffres. Répond de manière identique, que l'adresse possède un compte ou non |
 | `POST` | `/api/auth/otp/verify` | Échanger `{ email, code }` contre une session |
 | `POST` | `/api/auth/anonymous` | Créer une session anonyme (optionnel — `ALLOW_ANONYMOUS`) |
-| `POST` | `/api/auth/anonymous/link` | Associer de véritables identifiants au compte anonyme déjà connecté. Nécessite à la fois `allowAnonymous` et l'ouverture des inscriptions : `403 ANONYMOUS_AUTH_DISABLED` dès que la connexion anonyme est désactivée, y compris pour les invités connectés auparavant, et `403 REGISTRATION_DISABLED` tant que les inscriptions sont fermées |
+| `POST` | `/api/auth/anonymous/link` | Associer de véritables identifiants au compte anonyme déjà connecté. Nécessite à la fois `allowAnonymous` et l'ouverture des inscriptions : `403 ANONYMOUS_AUTH_DISABLED` dès que la connexion anonyme est désactivée, y compris pour les invités connectés auparavant, et `403 REGISTRATION_DISABLED` tant que les inscriptions sont fermées. Avec `requireEmailVerification`, la réponse est `{ confirmationRequired: true }`, un lien est envoyé, et l'invité devient le compte quand le lien est suivi ; une adresse qui a déjà un compte reçoit la même réponse |
 | `GET` | `/api/auth/sessions` | Lister les sessions actives de l'appelant, une par connexion. Celle de l'appelant est marquée `isCurrentSession` |
 | `DELETE` | `/api/auth/sessions` | Révoquer toutes les sessions, y compris celle-ci — déconnexion à distance sur chaque appareil |
-| `DELETE` | `/api/auth/sessions/:id` | Révoquer une session : son jeton de rafraîchissement et le jeton d'accès détenu par cet appareil |
+| `DELETE` | `/api/auth/sessions/:id` | Révoquer une session : son jeton de rafraîchissement et le jeton d'accès détenu par cet appareil. Annule aussi un changement d'e-mail qui attend son lien |
 | `GET` | `/api/auth/scopes` | Tous les [périmètres (scopes)](/docs/backend/roles-and-scopes/) connus de ce backend, et ceux détenus par l'appelant |
 | `GET` | `/api/auth/keys` | Les propres [clés d'API personnelles](/docs/backend/api-keys/#personal-keys) de l'appelant |
-| `POST` | `/api/auth/keys` | Créer une clé personnelle. `403 PERSONAL_KEYS_DISABLED` sauf si la table des utilisateurs définit `auth.personalKeys` |
+| `POST` | `/api/auth/keys` | Créer une clé personnelle. Demande une connexion datant de moins de 10 minutes ou le `password` actuel, et `aal2` sur un compte avec un second facteur. `403 PERSONAL_KEYS_DISABLED` sauf si la table des utilisateurs définit `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | Révoquer l'une des propres clés de l'appelant |
 | `GET` | `/.well-known/jwks.json` | Le JWKS public — monté à la racine et non sous `basePath`, car c'est là qu'un vérificateur cherche. Monté dès lors que le backend émet ses propres jetons ; ensemble de clés vide jusqu'à ce que la [signature asymétrique](#jetons-asymétriques-et-jwks) soit configurée |
-| `POST` | `/api/auth/mfa/enroll` | Démarrer l'enregistrement TOTP (renvoie le secret et les codes de récupération) |
+| `POST` | `/api/auth/mfa/enroll` | Démarrer l'enregistrement TOTP (renvoie le secret et les codes de récupération). Le premier facteur demande le `password` actuel ou, sur un compte qui n'en a pas, une connexion datant de moins de 10 minutes |
 | `POST` | `/api/auth/mfa/verify` | Confirmer un enregistrement avec un code de l'application d'authentification |
 | `GET` | `/api/auth/mfa/factors` | Lister les facteurs enregistrés de l'appelant |
 | `POST` | `/api/auth/mfa/challenge` | Ouvrir un challenge pour un facteur vérifié |
@@ -63,10 +64,10 @@ lui-même. Voir [Rôles et scopes](/docs/backend/roles-and-scopes/).
 |--------|------|-------------|
 | `GET` | `/api/admin/users` | Lister les utilisateurs (paginé). `?search=` correspond à une partie insensible à la casse de l'e-mail ou du nom d'affichage. Il correspond également à tout rôle attribué à l'utilisateur, ainsi qu'à l'uid |
 | `GET` | `/api/admin/users/pick` | La lecture du sélecteur d'utilisateurs : `uid`, `displayName`, `email` et `photoURL` par utilisateur, rien d'autre. Prend en charge `?search=`, `?limit=` (25 par défaut) et `?offset=`, ou `?ids=a,b` pour les utilisateurs désignés par une valeur stockée. Répond à `users:read`, ainsi qu'à toute personne autorisée à écrire dans une collection dotée d'un champ [`userSelect`](/docs/collections/properties/) — afin qu'un éditeur puisse en renseigner un. Une règle écrite en SQL brut (`using` / `withCheck` que le modèle de stratégie ne peut pas lire) ne pouvant pas être évaluée à l'avance, elle compte ici comme un refus : sur une telle collection, seuls les détenteurs de `users:read` peuvent effectuer une sélection. Tous les autres reçoivent `403 SCOPE_MISSING` |
-| `POST` | `/api/admin/users` | Créer un utilisateur. `invite: false` sans `password` le crée sans mot de passe et n'envoie rien |
+| `POST` | `/api/admin/users` | Créer un utilisateur. `invite: false` sans `password` le crée sans mot de passe et n'envoie rien. `roles` est un champ à part : une clé de `metadata` qui nomme une colonne que tient l'authentification, ou une que l'appelant n'a pas le droit d'écrire, donne un 400 qui la nomme |
 | `POST` | `/api/admin/users/import` | Importer des comptes depuis un autre système, en conservant leurs identifiants. Voir [Importation de comptes](#importation-de-comptes) |
 | `GET` | `/api/admin/users/:uid` | Lire un utilisateur |
-| `PUT` | `/api/admin/users/:uid` | Mettre à jour un utilisateur. `{ disabled: true }` désactive le compte sans le supprimer : chaque connexion et rafraîchissement est refusé (`ACCOUNT_DISABLED`), ses sessions prennent fin et chaque jeton qu'il détient est refusé ; `false` le réactive |
+| `PUT` | `/api/admin/users/:uid` | Mettre à jour un utilisateur. `{ disabled: true }` désactive le compte sans le supprimer : chaque connexion et rafraîchissement est refusé (`ACCOUNT_DISABLED`), ses sessions prennent fin et chaque jeton qu'il détient est refusé ; `false` le réactive. Un nouvel `email` n'est pas vérifié, sauf si la requête envoie aussi `emailVerified: true` : les invitations, liens de réinitialisation et codes envoyés à l'ancienne adresse cessent de fonctionner, et les connexions par fournisseur dont cette adresse se portait garante sont détachées. Les sessions restent |
 | `DELETE` | `/api/admin/users/:uid` | Supprimer un utilisateur. Ses sessions prennent fin, et chaque jeton d'accès qu'il détient est refusé à compter de cette requête |
 | `POST` | `/api/admin/users/:uid/reset-password` | Réinitialiser le mot de passe d'un utilisateur sans son mot de passe actuel. `cora auth reset-password` l'appelle et n'écrit directement dans la base de données que lorsque le backend est inaccessible ; dans les deux cas, les sessions du compte prennent fin |
 | `DELETE` | `/api/admin/users/:uid/mfa` | Supprimer les seconds facteurs et les codes de récupération d'un utilisateur, et mettre fin à ses sessions — pour une personne ayant perdu les deux |
@@ -110,8 +111,9 @@ Avec des empreintes de mot de passe (password hashes) :
   ce compte. Une table d'utilisateurs dont la colonne `id` est de type `uuid` n'accepte que des uuids.
 - **`email`** est obligatoire. `displayName`, `photoUrl`, `createdAt` (ISO 8601) et
   `roles` sont optionnels ; `emailVerified` vaut `false` sauf s'il est renseigné. Un compte non vérifié
-  est confirmé dès le premier lien magique ou e-mail de réinitialisation qu'il suit, et ne peut pas
-  faire l'objet d'une connexion via un fournisseur d'ici là.
+  est confirmé par le premier lien magique ou lien de réinitialisation qu'il suit, ou par une connexion
+  via un fournisseur qui a vérifié l'adresse. Cette confirmation supprime un mot de passe importé :
+  importez donc `emailVerified: true` là où l'autre système le savait.
 - **Aucun e-mail, et aucun mot de passe sauf si vous fournissez l'empreinte.** Aucun message n'est envoyé.
   Un champ `password` entraîne l'échec de ce compte. Un compte sans `passwordHash`
   se connecte par lien magique, code reçu par e-mail, fournisseur OAuth ou réinitialisation de mot de passe.
@@ -123,7 +125,10 @@ Avec des empreintes de mot de passe (password hashes) :
   mot de passe qu'il possédait, et sa première connexion remplace l'empreinte par l'algorithme scrypt propre
   à Corabase, sans fermer les autres sessions. Une empreinte sans `passwordHashAlgorithm`,
   ou qui ne respecte pas ce format, fait échouer le compte concerné (`INVALID_INPUT`,
-  `INVALID_PASSWORD_HASH`) ; l'empreinte n'est jamais renvoyée en réponse. Un projet disposant de ses
+  `INVALID_PASSWORD_HASH`) ; l'empreinte n'est jamais renvoyée en réponse. Un mauvais mot de passe est refusé
+  après le même délai que pour tout autre compte si l'empreinte a un coût de 12 au plus ; un coût plus
+  élevé peut prendre plus de temps, et donc se voir. Quelqu'un qui dispose de plusieurs réseaux peut
+  encore deviner qu'une adresse a été importée et ne s'est pas connectée depuis. Un projet disposant de ses
   propres hooks `hashPassword` ou `verifyPassword` conserve l'empreinte telle qu'importée, et
   son `verifyPassword` détermine ce qu'il accepte.
 - **Rien n'est mis à jour.** Un compte dont l'identifiant est déjà pris est ignoré (`skipped`) avec
@@ -201,9 +206,10 @@ Chaque point de terminaison qui émet une session répond avec la même envelopp
 Renvoyez le jeton d'accès sous la forme `Authorization: Bearer <accessToken>`.
 `accessTokenExpiresAt` est exprimé en millisecondes epoch.
 
-`POST /api/auth/refresh` répond avec la même enveloppe, à ceci près que `user` est
-totalement omis lorsque le compte ne peut pas être relu ; traitez-le donc comme optionnel
-dans ce contexte.
+`POST /api/auth/refresh` répond avec la même enveloppe. Quand le compte ou sa révocation
+ne peut pas être lu, il répond `503` et le jeton de rafraîchissement reste valable pour l'essai
+suivant. En mode cookie, il peut répondre par un ou deux `307` vers sa propre adresse, qu'un
+navigateur suit de lui-même.
 
 `providerId` indique le mode de connexion de la session : `password`, `anonymous`,
 `magic-link`, `otp`, `mfa` (une connexion finalisée avec un second facteur), ou l'identifiant
@@ -229,17 +235,17 @@ mais il n'y a pas de jeton d'accès » — la connexion a bien réussi, le jeton
 Un utilisateur connecté
 transfère son propre compte vers une autre adresse en deux étapes :
 
-1. `POST /api/auth/change-email { newEmail }` enregistre le changement et envoie un
-   lien, `<frontend>/confirm-email-change?token=…`, à la nouvelle adresse, ainsi qu'une
-   notification sans lien à l'adresse actuelle. Le lien reste valide 24 heures, et une
-   nouvelle demande remplace la précédente. `GET /api/auth/me` signale l'adresse en
-   attente sous le champ `pendingEmail`.
+1. `POST /api/auth/change-email { newEmail, password }` enregistre le changement et envoie un lien, `<frontend>/confirm-email-change?token=…`, à la nouvelle adresse, ainsi qu'une notification sans lien à l'adresse actuelle. Le lien reste valide 24 heures, et une nouvelle demande remplace la précédente. `GET /api/auth/me` et `POST /api/auth/refresh` signalent l'adresse en attente sous le champ `pendingEmail`.
 2. `POST /api/auth/confirm-email-change { token }` effectue le transfert du compte : la nouvelle
    adresse devient son adresse officielle, vérifiée. Chaque identité OAuth dont le fournisseur
    garantissait l'ancienne adresse est détachée (`removedProviders` les énumère),
    car quiconque contrôle l'ancienne adresse pourrait sinon continuer à se connecter
    par son biais, et tout lien de réinitialisation envoyé à l'ancienne adresse cesse de fonctionner.
    Les sessions sont conservées.
+
+L'étape 1 demande le mot de passe actuel. Un mot de passe erroné donne `401 INVALID_CREDENTIALS` et compte dans la limite d'un changement de mot de passe : 10 tentatives en 15 minutes par compte. Un compte sans mot de passe doit s'être connecté depuis moins de 10 minutes. Sinon, la réponse est `403 REAUTHENTICATION_REQUIRED`, avec `details.needs` valant `password` ou `recent_sign_in`.
+
+Un changement en attente est annulé quand une session du compte est révoquée, quand son mot de passe change ou est réinitialisé, par « se déconnecter partout », et quand un administrateur désactive le compte ou réinitialise son mot de passe ou son second facteur. Se déconnecter de l'appareil utilisé le laisse en attente.
 
 La nouvelle adresse n'est pas réservée pendant que le lien est en attente : la bloquer permettrait
 à n'importe quel compte d'empêcher un inconnu de s'inscrire avec sa propre adresse. Si un autre
@@ -255,6 +261,10 @@ lien ouvre l'écran propre au CMS, que l'on soit connecté ou non. Un autre fron
 Lorsque [`cookieAuth`](/docs/backend/authentication/#refresh-tokens-in-an-httponly-cookie) est activé (comportement par défaut), le jeton
 de rafraîchissement transite dans un cookie `httpOnly` et `tokens.refreshToken` est une chaîne
 vide dans le corps de réponse. Le jeton d'accès n'est pas affecté.
+
+En mode cookie, le SDK retient une connexion jusqu'à cinq secondes tant qu'un rafraîchissement
+est en route. Si celui-ci dure plus longtemps, ou si celui d'un autre onglet est en route dans un
+navigateur sans Web Locks, son cookie peut encore remplacer celui de la nouvelle connexion.
 
 ### Authentification multifacteur (TOTP)
 
@@ -284,10 +294,7 @@ ou un code de récupération). C'est ce dernier appel qui délivre les jetons d'
 au niveau `aal2` ; ce niveau est stocké sur la session et conservé à travers
 `POST /api/auth/refresh`.
 
-L'enregistrement est lui aussi contrôlé. Le premier facteur d'un compte peut être configuré depuis
-une session ordinaire, mais dès lors qu'un facteur est vérifié, `enroll`, `verify` et `unenroll`
-nécessitent tous une session `aal2` — dans le cas contraire, un mot de passe dérobé permettrait d'enregistrer
-son propre facteur, de monter en privilèges avec celui-ci et de supprimer le véritable facteur.
+L'enregistrement est lui aussi contrôlé. Le premier facteur d'un compte se configure depuis une session ordinaire avec le mot de passe actuel ou, sans mot de passe, dans les 10 minutes qui suivent la connexion. Dès lors qu'un facteur est vérifié, `enroll`, `verify` et `unenroll` nécessitent tous une session `aal2` — dans le cas contraire, un mot de passe dérobé permettrait d'enregistrer son propre facteur, de monter en privilèges avec celui-ci et de supprimer le véritable facteur.
 
 La vérification est limitée selon deux critères : un challenge expire après cinq tentatives
 infructueuses, chaque compte est limité à dix tentatives de vérification par tranche de 15 minutes
@@ -328,7 +335,7 @@ Ensuite, depuis le client :
 const profile = await client.auth.findUserByEmail("teammate@example.com");
 // → { uid, displayName, photoURL } | null   (never email/roles/metadata)
 if (profile) {
-    await client.data.team_members.create({ team_id, user_id: profile.uid });
+    await client.data.teamMembers.create({ teamId, userId: profile.uid });
 }
 ```
 

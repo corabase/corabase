@@ -49,7 +49,7 @@ async function openBox(value: string) {
     const onSave = jest.fn();
     const onCancel = jest.fn();
     await act(async () => {
-        render(<div><FixedEditorOverlay displayValue={value} onSave={onSave} onCancel={onCancel}/></div>);
+        render(<div><FixedEditorOverlay column="title" displayValue={value} onSave={onSave} onCancel={onCancel}/></div>);
     });
     return { onSave, onCancel, box: screen.getByRole("textbox") };
 }
@@ -71,6 +71,18 @@ describe("the cell box", () => {
         fireEvent.blur(box);
         expect(onSave).not.toHaveBeenCalled();
         expect(onCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([{ isComposing: true }, { keyCode: 229 }])("stays open on the Enter and Escape of an input method: %j", async (mark) => {
+        const { onSave, onCancel, box } = await openBox("");
+        fireEvent.change(box, { target: { value: "とうきょう" } });
+        fireEvent.keyDown(box, { key: "Enter", ...mark });
+        fireEvent.keyDown(box, { key: "Escape", ...mark });
+        expect(onSave).not.toHaveBeenCalled();
+        expect(onCancel).not.toHaveBeenCalled();
+        fireEvent.change(box, { target: { value: "東京" } });
+        fireEvent.keyDown(box, { key: "Enter" });
+        expect(onSave).toHaveBeenCalledWith("東京");
     });
 
     it("saves what was typed on a click away", async () => {

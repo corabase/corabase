@@ -2,12 +2,6 @@ import { defineTable, col, rel } from "@corabase/server/schema";
 import { activeStorageAttachments } from "./active_storage_attachments";
 import { activeStorageVariantRecords } from "./active_storage_variant_records";
 
-// ⚠ Not reproduced exactly by `cora db push` — read before pushing:
-//   - "key" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "filename" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "content_type" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "checksum" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "service_name" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
 export const activeStorageBlobs = defineTable("active_storage_blobs", {
     columns: {
         id: col.bigserial({ mode: "number" }).primaryKey(),

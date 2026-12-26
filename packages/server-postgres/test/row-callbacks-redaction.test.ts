@@ -5,6 +5,7 @@ import { RealtimeService } from "../src/services/realtimeService";
 import { DataService } from "../src/services/dataService";
 import type { TableHooks } from "@corabase/types";
 import type { LegacyCollectionCallbacks, LegacyCollectionConfig } from "@corabase/common/migrate";
+import { openTransaction } from "./helpers/spg-c-db";
 import { registryOf } from "./helpers/spg-c-registry";
 
 /**
@@ -59,7 +60,7 @@ const RAW_CUSTOMER = {
 };
 
 /** A database no statement reaches: the DataService below is stubbed. */
-const mockDb = drizzle.mock();
+const mockDb = openTransaction(drizzle.mock());
 
 /** The driver's DataService — private, so read by name and narrowed. */
 function dataServiceOf(driver: PostgresBackendDriver): DataService {

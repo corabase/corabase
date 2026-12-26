@@ -1,5 +1,5 @@
 ---
-sourceHash: 46713d35d5da5c94
+sourceHash: ddd893f0a0b319c7
 title: API REST
 sidebar_label: API REST
 description: Points de terminaison d'API REST générés automatiquement pour chaque table, avec filtrage, tri, pagination et inclusion des relations.
@@ -138,7 +138,7 @@ Pour la même raison, l'utilisation conjointe de `page` et `offset` renvoie un c
 
 ### Ignorer le comptage
 
-`meta.total` correspond à un `COUNT(*)` sur chaque ligne correspondante — sur une table volumineuse, cela représente l'essentiel du coût d'une requête de listage. `?count=none` (`GET /api/data/orders?count=none`) permet de l'ignorer : pas de `meta.total`, tandis que `meta.hasMore` reste exact (la lecture demande une ligne supplémentaire au-delà de la page). `?count=exact` est la valeur par défaut ; toute autre valeur déclenche une erreur 400 `INVALID_COUNT`. Une lecture avec `?distinct=true` n'est jamais comptée, de même qu'une recherche vectorielle avec un `vectorThreshold` (voir [Recherche vectorielle](/docs/backend/vector-search/)).
+`meta.total` correspond à un `COUNT(*)` sur chaque ligne correspondante — sur une table volumineuse, cela représente l'essentiel du coût d'une requête de listage. `?count=none` (`GET /api/data/orders?count=none`) permet de l'ignorer : pas de `meta.total`, tandis que `meta.hasMore` reste exact (la lecture demande une ligne supplémentaire au-delà de la page). `?count=exact` est la valeur par défaut ; toute autre valeur déclenche une erreur 400 `INVALID_COUNT`. Une page qui contient moins de lignes que sa `limit` est la fin de la liste : son total ne demande donc aucun `COUNT(*)`, sauf si un hook `beforeQuery` s'exécute. Une lecture avec `?distinct=true` n'est jamais comptée, de même qu'une recherche vectorielle avec un `vectorThreshold` (voir [Recherche vectorielle](/docs/backend/vector-search/)).
 
 ### Pagination par curseur
 
@@ -245,10 +245,11 @@ Chaque échec, provenant de n'importe quelle route, est renvoyé dans une même 
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | La requête est mal formée ou demande une opération impossible |
 | 401 | `UNAUTHORIZED` | Pas d'identifiant d'authentification, ou un identifiant qui ne correspond à personne |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | Un identifiant valide mais sans les permissions requises |
-| 404 | `NOT_FOUND` | La ressource ciblée n'existe pas |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | La ligne, ou la table, n'existe pas |
 | 409 | `CONFLICT` | Conflit d'état — une clé en double, un arbre désynchronisé |
 | 501 | varie | La fonctionnalité existe mais n'est **pas configurée** sur ce déploiement |
-| 503 | `SERVICE_UNAVAILABLE` | Une dépendance est indisponible ; la requête ne l'a jamais atteinte |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Une dépendance est indisponible ou ne peut pas traiter la requête pour l'instant. Rien n'a été enregistré ; renvoyez-la |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | La connexion à la base de données a été perdue pendant le commit d'une écriture. Celle-ci a peut-être été enregistrée |
 
 Une fonctionnalité absente parce que ce déploiement ne l'a pas activée renvoie une erreur 501 avec un code et une raison, et non une 404 — une 404 inexpliquée sur une route que l'interface utilisateur vient d'appeler ressemble à un déploiement défectueux.
 
@@ -286,7 +287,7 @@ GET /api/data/articles?include=*
 GET /api/data/articles?include=comments.author
 ```
 
-Un nom qui n'est pas une relation de la table renvoie une erreur **400 `UNKNOWN_RELATION`**, à chaque niveau. Il était auparavant ignoré, ce qui renvoyait un code 200 avec le champ simplement manquant — indiscernable d'une ligne n'ayant véritablement aucune ligne associée, de sorte qu'une faute de frappe ressemblait exactement à des données vides. Un chemin de plus de trois sauts déclenche `INCLUDE_TOO_DEEP`. Un nom correspond à la clé exacte de la relation dans les `relations` de la table ; les syntaxes en slug et en snake_case tentées par les anciennes versions ne le sont pas. Les lignes associées sont renvoyées selon le [`orderBy`](/docs/collections/relations/) déclaré de la relation lorsque la requête n'en spécifie aucun, et une clé étrangère générée par une relation sur une colonne `bigint` ou `numeric` est renvoyée sous forme de nombre.
+Un nom qui n'est pas une relation de la table renvoie une erreur **400 `UNKNOWN_RELATION`**, à chaque niveau. Il était auparavant ignoré, ce qui renvoyait un code 200 avec le champ simplement manquant — indiscernable d'une ligne n'ayant véritablement aucune ligne associée, de sorte qu'une faute de frappe ressemblait exactement à des données vides. Un chemin de plus de trois sauts déclenche `INCLUDE_TOO_DEEP`. Un nom correspond à la clé exacte de la relation dans les `relations` de la table ; les syntaxes en slug et en snake_case tentées par les anciennes versions ne le sont pas. Les lignes associées sont renvoyées selon le [`orderBy`](/docs/collections/relations/) déclaré de la relation lorsque la requête n'en spécifie aucun, et une clé étrangère générée par une relation sur une colonne `bigint` ou `numeric` est renvoyée sous forme de nombre. Un `bigint` au-delà de 2⁵³ − 1 est servi comme une chaîne de ses chiffres, ici et partout ailleurs, et accepté en retour sous cette forme. Un `numeric` est un nombre, exact jusqu'à environ 15 chiffres significatifs. Au-delà, il est arrondi, et renvoyer la ligne entière enregistre la valeur arrondie : omettez ce champ de l'écriture, ou envoyez ses chiffres sous forme de chaîne.
 
 ### Restreindre une relation
 
@@ -344,7 +345,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Chaque hook est attendu (awaited), et une exception levée par l'un d'eux annule l'intégralité de l'écriture :
 
 1. **`beforeSave`, `beforeDelete`** s'exécutent avant l'écriture. Ils peuvent modifier les valeurs entrantes, valider ou refuser la requête en levant une exception — l'appelant reçoit un code **400 `CALLBACK_REJECTED`** et rien n'est écrit.
-2. **`afterSave`, `afterDelete`** s'exécutent après l'écriture mais *avant* le commit. Une exception annule l'opération sur la ligne (rollback) et renvoie la même erreur 400, avec `details.stage` indiquant le nom du hook. Ils maintiennent la transaction ouverte pendant leur exécution, ce qui en fait le mauvais endroit pour un webhook ou tout autre appel réseau — la page [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) explique où placer ce travail.
+2. **`afterSave`, `afterDelete`** s'exécutent après l'écriture mais *avant* le commit. Une exception annule l'opération sur la ligne (rollback) et renvoie la même erreur 400, avec `details.stage` indiquant le nom du hook. (Une [défaillance de la base de données](/docs/backend/hooks#blocking-vs-async-semantics) dans un hook garde son propre code.) Ils maintiennent la transaction ouverte pendant leur exécution, ce qui en fait le mauvais endroit pour un webhook ou tout autre appel réseau — la page [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) explique où placer ce travail.
 
 ## Points de terminaison système
 
@@ -359,7 +360,7 @@ Chaque hook est attendu (awaited), et une exception levée par l'un d'eux annule
 
 ## OpenAPI / Swagger
 
-La spécification OpenAPI est générée automatiquement à partir de vos tables : elle décrit les points de terminaison de liste, query, count, aggregate, lecture, création, mise à jour, suppression et opérations en masse (bulk) de chaque table servie par le backend, ses routes imbriquées et `_batch`, avec leurs paramètres de requête et schémas de réponse. Il ne s'agit pas d'une cartographie complète de l'ensemble de la surface HTTP — les routes d'authentification, de stockage, de fonctions et de cron sont documentées uniquement sur ce site — et les colonnes marquées `.private()` en sont exclues. La `description` d'une table et le `.describe()` d'une colonne constituent ses descriptions.
+La spécification OpenAPI est générée automatiquement à partir de vos tables : elle décrit les points de terminaison de liste, query, count, aggregate, lecture, création, mise à jour, suppression et opérations en masse (bulk) de chaque table servie par le backend, ses routes imbriquées, l'historique et `_batch`, ainsi que les [RPC](/docs/backend/rpc/) que l'appelant peut appeler, avec leurs paramètres de requête et schémas de réponse. Il ne s'agit pas d'une cartographie complète de l'ensemble de la surface HTTP — les routes d'authentification, de stockage, de fonctions et de cron sont documentées uniquement sur ce site — et les colonnes marquées `.private()` en sont exclues. La `description` d'une table et le `.describe()` d'une colonne constituent ses descriptions.
 
 Pour une table avec [`softDelete`](/docs/collections/soft-delete/), la spécification indique qu'une suppression, individuelle ou en masse, déplace la ligne dans la corbeille, et documente `?hard=true` pour les deux types de suppression ainsi que `?deleted=include|only` pour la liste, la lecture unique, le comptage et l'agrégation. L'explorateur d'API de Studio n'envoie que les paramètres mentionnés dans la spécification, c'est donc ce qui lui permet de purger une ligne ou de lister la corbeille.
 

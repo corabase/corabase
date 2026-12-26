@@ -1,5 +1,6 @@
 import { CircleUserIcon, cls, defaultBorderMixin } from "@corabase/ui";
 import { User } from "@corabase/types";
+import { useTranslation } from "../hooks/useTranslation";
 
 /**
  * Component to render a single user with name and email
@@ -7,8 +8,9 @@ import { User } from "@corabase/types";
 export function UserDisplay({
     user
 }: { user: User | null }) {
+    const { t } = useTranslation();
     if (!user) {
-        return <span className={cls("italic", "text-text-disabled dark:text-text-disabled-dark", "text-sm")}>Not set</span>;
+        return <span className={cls("italic", "text-text-disabled dark:text-text-disabled-dark", "text-sm")}>{t("user_not_set")}</span>;
     }
 
     const avatarSizeClass = "w-6 h-6";
@@ -23,7 +25,7 @@ export function UserDisplay({
             {user.photoURL ? (
                 <img
                     src={user.photoURL}
-                    alt={user.displayName || user.email || "User"}
+                    alt={user.displayName || user.email || t("user")}
                     className={cls(
                         "rounded-full object-cover",
                         avatarSizeClass
@@ -38,7 +40,7 @@ export function UserDisplay({
                 />
             )}
             <div className="flex flex-col min-w-0">
-                <span className={cls("font-regular truncate", "text-sm")}>
+                <span dir="auto" className={cls("font-regular truncate text-left", "text-sm")}>
                     {user.displayName || user.email || "-"}
                 </span>
                 {user.displayName && user.email && (

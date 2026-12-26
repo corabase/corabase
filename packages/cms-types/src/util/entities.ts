@@ -1,5 +1,5 @@
 import {
-    EntityStatus
+    RowStatus
 } from "@corabase/types";
 import {
     AdminRow,
@@ -107,7 +107,7 @@ export function updateDateAutoValues<M extends Record<string, unknown>>({
     {
         inputValues: Partial<RowValues<M>>,
         properties: Properties,
-        status: EntityStatus,
+        status: RowStatus,
         timestampNowValue: unknown
     }): RowValues<M> {
     return traverseValuesProperties(
@@ -170,7 +170,7 @@ export function updateUserAutoValues<M extends Record<string, unknown>>({
     {
         inputValues: Partial<RowValues<M>>,
         properties: Properties,
-        status: EntityStatus,
+        status: RowStatus,
         uid: string | undefined
     }): RowValues<M> {
     const result = { ...(inputValues ?? {}) } as Record<string, unknown>;

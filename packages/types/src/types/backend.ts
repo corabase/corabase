@@ -389,6 +389,7 @@ export interface RealtimeChannelsConfig {
 /**
  * Abstract realtime provider interface.
  * Handles real-time subscriptions and notifications for entity changes.
+ * @outsidePromise Between the server and its driver.
  */
 export interface RealtimeProvider {
     /**
@@ -819,6 +820,7 @@ export interface SQLAdmin {
      * Calling `executeSql("BEGIN")` / `executeSql(stmt)` / `executeSql("COMMIT")`
      * separately checks out a different pooled connection per call on `pg.Pool`;
      * multi-statement DDL transactions must use this method instead.
+     * @outsidePromise Between the server and its driver.
      */
     executeSqlTransaction?(statements: readonly string[]): Promise<void>;
 
@@ -831,6 +833,7 @@ export interface SQLAdmin {
      * moved table: each pins its table's columns against `ALTER COLUMN … TYPE`,
      * `DROP COLUMN` and `DROP TABLE`. Optional: without it, run `work` as it
      * is.
+     * @outsidePromise Between the server and its driver.
      */
     aroundSchemaChange?<T>(work: () => Promise<T>): Promise<T>;
 
@@ -840,6 +843,7 @@ export interface SQLAdmin {
      * queue's, created by the server once the driver is up. On Postgres, the
      * `rebase.*` wrappers a database keeps for the names used before 0.40.
      * Call it only where the process provisions the schema. Optional.
+     * @outsidePromise Between the server and its driver.
      */
     syncCompatibilitySchema?(): Promise<void>;
 
@@ -854,13 +858,19 @@ export interface SQLAdmin {
      * outside the pool, run the cheapest round trip, and throw if that does not
      * finish within `timeoutMs`. Optional: without it the health check asks
      * through `executeSql` as before.
+     *
+     * An implementation that can tell, from the same round trip, that the
+     * database takes no writes says so in `readOnly`: it is up, and
+     * `healthCheck()` reports it as a notice rather than a failure.
+     * @outsidePromise Between the server and its driver.
      */
-    probe?(timeoutMs: number): Promise<void>;
+    probe?(timeoutMs: number): Promise<void | { readOnly?: boolean }>;
 
     /**
      * The connection pools this source holds besides the one the server
      * opened for it — the read replica's, the SQL console's direct one —
      * for `/metrics`. Synchronous and free: counts the pools already keep.
+     * @outsidePromise Between the server and its driver.
      */
     poolStats?(): DatabasePoolStats[];
 
@@ -869,6 +879,7 @@ export interface SQLAdmin {
      * `max_connections`, the database's size, the replica's lag. Run every 30
      * seconds by the metrics probe, so the control plane can watch a database
      * it may not be able to reach.
+     * @outsidePromise Between the server and its driver.
      */
     sampleHealth?(): Promise<DatabaseHealthSample>;
 
@@ -888,6 +899,7 @@ export interface SQLAdmin {
      * (`pg_cancel_backend` on a Postgres server; the in-process development
      * database cannot be interrupted, and the run ends on its own), and the
      * promise rejects.
+     * @outsidePromise Between the server and its driver.
      */
     runSqlScript?(sql: string, options?: { database?: string; role?: string; signal?: AbortSignal }): Promise<SqlScriptResult>;
 
@@ -903,11 +915,13 @@ export interface SQLAdmin {
      * every read runs under the session's `statement_timeout`. The session is
      * reset and returned when the cursor is closed — which the caller must do,
      * on success, failure or a reader that went away.
+     * @outsidePromise Between the server and its driver.
      */
     openSqlCursor?(sql: string, options?: { database?: string; role?: string; batchSize?: number }): Promise<SqlCursor>;
 
     /**
      * Fetch the available databases on the server.
+     * @outsidePromise Between the server and its driver.
      */
     fetchAvailableDatabases?(): Promise<string[]>;
 
@@ -917,6 +931,7 @@ export interface SQLAdmin {
      * These are connection-level roles — what the SQL editor can `SET ROLE` to,
      * and what `SecurityRule.pgRoles` targets. They are NOT application roles;
      * for those use {@link fetchApplicationRoles}.
+     * @outsidePromise Between the server and its driver.
      */
     fetchAvailableRoles?(): Promise<string[]>;
 
@@ -927,11 +942,13 @@ export interface SQLAdmin {
      * exposed to policies as `cora.roles()` — what `SecurityRule.roles`
      * matches against. Distinct from {@link fetchAvailableRoles}; the two are
      * not interchangeable.
+     * @outsidePromise Between the server and its driver.
      */
     fetchApplicationRoles?(): Promise<string[]>;
 
     /**
      * Fetch the current database name.
+     * @outsidePromise Between the server and its driver.
      */
     fetchCurrentDatabase?(): Promise<string | undefined>;
 
@@ -946,6 +963,7 @@ export interface SQLAdmin {
      * caller can fall back to polling. `onReconnect` is called each time a
      * dropped connection is listening again: whatever was sent meanwhile is
      * lost. `channel` must be a plain identifier.
+     * @outsidePromise Between the server and its driver.
      */
     listen?(
         channel: string,
@@ -962,6 +980,7 @@ export interface SQLAdmin {
 export interface SchemaAdmin {
     /**
      * Fetch database tables/collections not yet mapped to a Corabase collection.
+     * @outsidePromise Between the server and its driver.
      */
     fetchUnmappedTables?(mappedPaths?: string[]): Promise<string[]>;
 
@@ -969,6 +988,7 @@ export interface SchemaAdmin {
      * Fetch column/field metadata for a single table/collection.
      * The return type is generic — SQL backends return TableMetadata,
      * document backends may return a different shape.
+     * @outsidePromise Between the server and its driver.
      */
     fetchTableMetadata?(tableName: string): Promise<unknown>;
 }
@@ -1332,6 +1352,15 @@ export interface HealthCheckResult {
     latencyMs: number;
     /** Optional details (e.g., pool stats, replication lag). */
     details?: Record<string, unknown>;
+    /**
+     * What an operator should know about a backend that is healthy, as codes:
+     * `auth_schema_newer` while a newer release has moved this database's auth
+     * schema and this process is still to be replaced, `database_read_only`
+     * while the database accepts no writes (a standby after a failover), and
+     * `database_disk_full` for a minute after it refused a write for want of
+     * disk space. `/health` repeats them.
+     */
+    notices?: string[];
 }
 
 /**
@@ -1576,6 +1605,7 @@ export interface RealtimeSocketOptions {
  *   bootstrappers: [postgresBootstrapper, mysqlBootstrapper]
  * });
  * ```
+ * @outsidePromise Between the server and its driver.
  */
 export interface BackendBootstrapper {
     /**
@@ -1667,6 +1697,20 @@ export interface BackendBootstrapper {
     verifyConnection?(driverResult?: InitializedDriver): Promise<void>;
 
     /**
+     * Wait until no other process is provisioning this database, and keep the
+     * others waiting until the returned function is called. Boot holds it from
+     * its first schema change to its last, so replicas that start together
+     * provision one after the other rather than failing each other's statements.
+     *
+     * MUST be released by the database itself when the process dies, and MUST
+     * NOT reject: without the lock, boot goes on as it would with no such hook.
+     *
+     * `boot` is one object for every call of one boot, whose data sources can
+     * share a database: a call MUST NOT wait for what that boot holds itself.
+     */
+    holdProvisioningLock?(driverResult?: InitializedDriver, boot?: object): Promise<() => Promise<void>>;
+
+    /**
      * Bring the database's collection tables up to date, additively.
      *
      * Optional because it is only meaningful for schema-ful drivers. A managed
@@ -1708,12 +1752,16 @@ export interface BackendBootstrapper {
      * MUST be idempotent (re-run on every boot) and MUST NOT be destructive.
      * Runs after auth initialization, because the generated policies call the
      * `auth.*` helper functions and `CREATE POLICY` validates they exist.
+     *
+     * One table's failure does not stop the others. `notApplied` names each
+     * table (`schema.table`, junctions included) left without the policies it
+     * declares, and why; absent or empty, every one of them has them.
      */
     ensureTablePolicies?(
         tables: readonly CompiledTable[],
         driverResult?: InitializedDriver,
         log?: (message: string) => void
-    ): Promise<{ applied: number }>;
+    ): Promise<{ applied: number; notApplied?: { table: string; error: string }[] }>;
 
     /**
      * Apply the project's own SQL — `backend/sql/*.sql`, the functions,
@@ -1809,6 +1857,7 @@ export interface BackendBootstrapper {
 /**
  * Result of `BackendBootstrapper.initializeDriver()`.
  * @group Backend
+ * @outsidePromise Between the server and its driver.
  */
 export interface InitializedDriver {
     /** The DataDriver instance, ready for use. */
@@ -1857,8 +1906,14 @@ export interface InitializedDriver {
      * Absent on a driver that cannot: the apply then says the change is
      * applied and served after a restart (`serving` on the result).
      * Rejecting leaves the driver serving the tables it served before.
+     *
+     * `databaseChanged` is the other occasion: the list is the one it serves,
+     * and the database under it changed (a push or a migration ran). The driver
+     * MUST then read its tables back whatever the list says, and serve what is
+     * left of them: a column that is gone is no longer read, and a relation
+     * that lost its column fails where it is asked for, not every read.
      */
-    refreshTables?(tables: readonly CompiledTable[]): Promise<TableRefreshOutcome>;
+    refreshTables?(tables: readonly CompiledTable[], options?: { databaseChanged?: boolean }): Promise<TableRefreshOutcome>;
 
     /**
      * Re-introspect the live database schema and swap it in without a restart.
@@ -1941,7 +1996,7 @@ export interface AuthSchemaHealth {
     healthy: boolean;
     /** Human-readable descriptions of each mismatch found. Empty when healthy. */
     problems: string[];
-    /** Auth schema version recorded in the database, when it records one. */
+    /** Auth schema version recorded in the database, when it records one. Above `runtimeVersion` on a healthy answer, a newer release has moved the schema under this running process. */
     databaseVersion?: number | null;
     /** Auth schema version this runtime expects. */
     runtimeVersion?: number;

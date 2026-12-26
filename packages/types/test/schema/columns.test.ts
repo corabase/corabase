@@ -79,6 +79,10 @@ describe("col.* — what each builder records", () => {
         expect(col.vector({ dimensions: 3, index: false }).def.vectorIndex).toBe(false);
         expect(col.vector({ dimensions: 3, index: { method: "ivfflat", metric: ["l2", "ip"], lists: 100 } }).def.vectorIndex)
             .toEqual({ method: "ivfflat", metric: ["l2", "ip"], lists: 100 });
+        // The name a search uses is the same index, so no table sees a new one.
+        expect(col.vector({ dimensions: 3, index: { metric: "inner_product" } }).def)
+            .toEqual(col.vector({ dimensions: 3, index: { metric: "ip" } }).def);
+        expect(col.vector({ dimensions: 3, index: { metric: ["l2", "inner_product"] } }).def.vectorIndex).toEqual({ metric: ["l2", "ip"] });
     });
 
     it("records a JSON shape when one is given", () => {

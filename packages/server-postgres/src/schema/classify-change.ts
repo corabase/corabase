@@ -71,7 +71,7 @@ import { planSchema } from "./plan/plan-schema";
 import { plannedColumnEntries } from "./plan/column-order";
 import { renderPgType } from "./plan/render-ddl";
 import { typesAgree } from "./column-type-drift";
-import type { ColumnPlan, ForeignKeyPlan, SchemaPlan, TablePlan } from "./plan/types";
+import type { ColumnPlan, ForeignKeyPlan, SchemaPlan, TablePlan, ViewPlan } from "./plan/types";
 
 /**
  * The vocabulary lives in `@corabase/types` so that `@corabase/server`, which
@@ -373,7 +373,9 @@ export function classifyTableChanges(
                 kind: "add-collection",
                 verdict: "safe",
                 collection: slug,
-                detail: `New table "${slug}" — creates table "${table.table}".`
+                detail: table.kind === "view"
+                    ? `New view "${slug}" — creates view "${table.table}".`
+                    : `New table "${slug}" — creates table "${table.table}".`
             });
             continue;
         }
@@ -399,6 +401,16 @@ export function classifyTableChanges(
         classifyFields(was, table, previous, next, changes, facts, plans);
         if (plans) {
             classifyTable(was, table, servedTableOf(plans.before, slug), servedTableOf(plans.after, slug), changes, facts);
+            const view = plans.before && changedViews(plans.before, plans.after).find(v => v.qualified === qualifiedTable(table));
+            if (view) {
+                changes.push({
+                    kind: "change-constraint",
+                    verdict: "safe",
+                    collection: slug,
+                    detail: `View "${view.qualified}" is created again from its new definition` +
+                        (view.materialized ? ", and its stored rows are computed again." : ".")
+                });
+            }
         }
     }
 
@@ -427,12 +439,22 @@ export function classifyTableChanges(
         Object.assign(change, sourceOnlyOf(change, previous.get(change.collection)));
     }
 
+    return classificationOf(changes);
+}
+
+/** The changes with their worst verdict. */
+export function classificationOf(changes: SchemaChange[]): ClassifiedChanges {
     const verdict = changes.reduce<ChangeVerdict>(
         (worst, change) => (VERDICT_RANK[change.verdict] > VERDICT_RANK[worst] ? change.verdict : worst),
         "safe"
     );
 
     return { changes, verdict, applicable: verdict === "safe" };
+}
+
+/** The views `after` has that `before` had not, or had with another query, key, roles or indexes. */
+export function changedViews(before: SchemaPlan, after: SchemaPlan): ViewPlan[] {
+    return after.views.filter(view => !before.views.some(was => was.qualified === view.qualified && was.hash === view.hash));
 }
 
 /**
@@ -1188,10 +1210,13 @@ function classifyJunctions(
  * A table whose compiled policies differ — a security rule added, removed or
  * changed.
  *
- * Safe: the policies are replaced wholesale whenever the server starts
- * (`ensureTablePolicies`), and nothing about the table's data changes.
- * But it is a change, with an effect on who can read what, and it was planned
- * as none and committed as `chore(schema): no change`.
+ * Safe: an apply writes the policies right after its statements, as every
+ * start does (`ensureTablePolicies`), and nothing about the table's data
+ * changes. But it is a change, with an effect on who can read what.
+ *
+ * Writing them drops the policies of the rules that are gone. A table that is
+ * no longer `managed` gets none written and none dropped, so its policies go on
+ * deciding who reaches the rows, and the change says which.
  *
  * Compared as compiled policies rather than as rules, so a rule spelled
  * differently into the same policy is not a change, and one whose meaning
@@ -1209,19 +1234,24 @@ function classifySecurityRules(before: SchemaPlan, after: SchemaPlan, changes: S
         if (!was || policyKey(was) === policyKey(table)) continue;
         const names = (plan: TablePlan) => new Set(plan.policies.map(p => p.name));
         const added = [...names(table)].filter(name => !names(was).has(name)).length;
-        const removed = [...names(was)].filter(name => !names(table).has(name)).length;
+        const gone = [...names(was)].filter(name => !names(table).has(name));
+        const written = table.rlsMode === "managed";
+        const staying = written ? [] : gone;
         const counts = [
             added > 0 ? `${added} ${added === 1 ? "policy" : "policies"} added` : "",
-            removed > 0 ? `${removed} removed` : ""
+            written && gone.length > 0 ? `${gone.length} removed` : ""
         ].filter(Boolean).join(", ");
+        const stay = staying.length === 0 ? "" :
+            ` ${staying.map(name => `"${name}"`).join(", ")} ${staying.length === 1 ? "stays" : "stay"} in the database and ` +
+            `${staying.length === 1 ? "keeps" : "keep"} deciding who reaches the rows, until you drop ${staying.length === 1 ? "it" : "them"}.`;
         changes.push({
             kind: "change-security-rules",
             verdict: "safe",
             collection: table.slug,
-            detail:
-                `Who can read and write "${table.qualified}" changes${counts ? ` (${counts})` : ""}. Row-level ` +
-                "security policies are replaced at the server's next start — at once under `cora dev`, which " +
-                "restarts on the commit, and at the next deploy elsewhere. Until then the old policies apply."
+            detail: written
+                ? `Who can read and write "${table.qualified}" changes${counts ? ` (${counts})` : ""}. Applying the change writes ` +
+                    `its row-level security policies; committed as source only, they are written at the server's next start.${stay}`
+                : `Corabase no longer writes the row-level security policies of "${table.qualified}".${stay}`
         });
     }
 }
@@ -1291,7 +1321,8 @@ function classifyEnum(
 export function defaultChangeStatements(
     before: readonly CompiledTable[],
     after: readonly CompiledTable[],
-    existingTables: Map<string, Set<string>>
+    /** What the database has; without it, every column both sides declare counts as there. */
+    existingTables?: Map<string, Set<string>>
 ): string[] {
     const beforePlan = tryPlan(before);
     const afterPlan = tryPlan(after);
@@ -1302,7 +1333,7 @@ export function defaultChangeStatements(
         if (!was) continue;
         for (const column of table.columns) {
             const old = was.columns.find(c => c.column === column.column);
-            if (!old || !existingTables.get(table.qualified)?.has(column.column)) continue;
+            if (!old || (existingTables && !existingTables.get(table.qualified)?.has(column.column))) continue;
             if (old.default?.kind === "identity" || column.default?.kind === "identity" || column.generated) continue;
             const from = defaultText(old);
             const to = defaultText(column);

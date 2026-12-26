@@ -177,6 +177,8 @@ isSerialType
 isSoftDeleteRestore
 isTimeOfDayType
 isVectorType
+joinCompositeId
+joinDataPath
 joinTransformPath
 JUNCTION_TABLES_SQL
 junctionPolicyTable
@@ -271,6 +273,8 @@ serializeOrderBy
 softDeleteColumn
 sortCollectionsBySlug
 sortTablesBySlug
+splitCompositeId
+splitDataPath
 sqlRows
 sqlToPolicy
 stampModifier
@@ -303,6 +307,8 @@ toPascalCase
 topLevelIncludeNames
 toSafeIdentifier
 toTableAccessor
+toVectorSearchParams
+uncodedConnectionFailure
 unknownAggregateField
 unknownFilterField
 UnknownFilterOperatorError
@@ -373,6 +379,7 @@ authRoles
 authUid
 BACKGROUND_WORKERS_METRIC
 backupStorageFromEnv
+base64Of
 BATCH_REF_KEY
 blockedAddressReason
 BlockedUrlError
@@ -381,6 +388,9 @@ bucket
 builtInTableClash
 builtInTableClashMessage
 BundleError
+BYTES_TAKEN
+bytesOf
+callerClaims
 classifyProbe
 classifySurface
 cleanupDevPortFile
@@ -539,6 +549,7 @@ isUncountedPath
 isViewDef
 json
 lazyResource
+leavesUnanswered
 LEGACY_ENV_PREFIX
 LEGACY_PROBE_HEADER
 LEGACY_WEBHOOK_DELIVERY_TASK
@@ -751,8 +762,11 @@ assertRelationReadScopes
 assertRelationWriteScopes
 assertUserCreationBodyValid
 assertWriteRequestValid
+base64Of
 builtInTableClash
 builtInTableClashMessage
+BYTES_TAKEN
+bytesOf
 clientReadsNewWireShapes
 compileLoadedSchema
 createDdlBootstrapper
@@ -768,6 +782,7 @@ isAuthTable
 isConcurrentDdlRace
 isDatabaseUnreachable
 isDuplicateObjectRace
+leavesUnanswered
 loadBackendSchema
 logger
 rawQueryLoggingEnabled
@@ -907,6 +922,7 @@ isPublicStoragePath
 isRedactedSecurityRule
 isRelationAggregateSort
 isRelationDef
+isReservedUserId
 isResourceHandle
 isRpcDef
 isSchemaAdmin
@@ -998,6 +1014,7 @@ RELATION_BRAND
 RELEVANCE_SORT_FIELD
 RESERVED_BACKEND_PREFIXES
 reservedPrefixFor
+reservedUserIdProblem
 resetDeclaredQueueConsumers
 resetDeclaredResources
 resetDeclaredSubscriptions

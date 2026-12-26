@@ -1,5 +1,5 @@
 ---
-sourceHash: 805038b41829e7a9
+sourceHash: a1952b6b50c7ac95
 title: Escrita via REST
 sidebar_label: Escrita via REST
 description: Chaves de idempotência, escritas condicionais com ETag e If-Match, operações de campo, upserts em chave natural, return=minimal e lotes entre tabelas.
@@ -25,12 +25,16 @@ Uma escrita aceita os valores documentados pela API REST e nada mais — o
 mesmo formato que uma leitura retorna: uma relação to-one (`belongsTo`, `hasOne`, um
 `via` to-one) como a chave da linha relacionada ou `null`, uma relação to-many como uma lista de chaves
 ou objetos `{ id, _pivot? }`, uma data como texto ISO, um vetor como uma lista de números,
-um geoponto como `{ latitude, longitude }`, um `bytea` como uma
-URL `data:application/octet-stream;base64,`. Uma relação to-one escrita como um
+um geoponto como `{ latitude, longitude }`, um `bytea` como texto base64 (uma URL `data:` também é aceita). Uma relação to-one escrita como um
 objeto (`{ "author": { "id": 5 } }`) resulta em `400 VALIDATION_INVALID_VALUE`
 ("'posts.author' links one 'authors' row: write that row's key …"), e o mesmo ocorre para um
 vetor escrito como `{ "value": [...] }`. Em processo, `corabase.data` também aceita um
 `Date` e um `Buffer` / `Uint8Array`.
+
+Envie apenas os campos que você altera. O JSON não consegue transportar todos os valores que uma
+coluna pode conter: `NaN` e infinito, um decimal com mais de uns 17 dígitos, os microssegundos de um
+timestamp e um `null` JSON armazenado dentro de uma coluna JSON. Uma linha lida e escrita de volta por
+inteiro os perde, também em campos que ninguém editou.
 
 Escrever uma relação `hasMany` ou `hasOne` a partir do pai (`{ "replies": [1, 2] }`
 em uma thread) define a chave estrangeira nas linhas filhas, portanto, está sujeita às
@@ -73,10 +77,28 @@ exclusão lógica anterior é uma requisição diferente, não uma reprodução.
 parâmetros não importa.
 
 Respeitado em `POST`, `PATCH`, `DELETE`, em todas as três rotas `/bulk` e em `/_batch`.
+Quando nenhuma resposta chegou, envie a mesma chave de novo: a escrita é feita uma única vez,
+com o que os hooks dela escreveram por meio de `context.data`. Depois de um `504 WRITE_OUTCOME_UNKNOWN`, envie-a de novo com a chave de
+`details.idempotencyKey`, que está lá também quando foi o SDK que a criou para você. Se ela não
+estiver lá, verifique se a escrita foi armazenada antes de enviá-la de novo: nenhuma chave foi
+enviada, ou ela não foi guardada, como acontece com um chamador que não fez login e com uma escrita
+que cria usuários. (Uma tabela em
+[outro banco de dados](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
+tem uma lacuna.)
+
+O que um hook escreve por meio de uma transação própria (`db.transaction`, não `context.data`) fica
+fora dessa promessa. Quando o resultado dela não é conhecido, o `504` não cita nenhuma chave, e enviar
+a requisição de novo, também com a mesma chave, executa o hook outra vez. O
+[cliente offline](/docs/sdk/offline/) a envia de novo, então faça com que um hook assim possa rodar
+duas vezes sem problemas.
+
 As chaves duram 24 horas e têm escopo restrito ao chamador autenticado; uma
 requisição não autenticada não possui um principal ao qual associar o escopo, portanto o cabeçalho é
-ignorado nesse caso. Um backend que não consiga armazenar chaves ignora o cabeçalho em vez de
-recusar a escrita.
+ignorado nesse caso. Quando o banco de dados não consegue dizer se uma chave foi usada, a
+escrita é recusada com um `503`: envie-a de novo com a mesma chave. Se um banco de dados nunca guardou
+uma chave para este servidor, e se recusa a guardar, o cabeçalho é ignorado; o log diz isso uma vez.
+Uma chave de até 255 caracteres sempre cabe. Uma mais longa do que o banco de dados consegue guardar é
+recusada com `IDEMPOTENCY_KEY_TOO_LONG` (400), e nada é escrito.
 
 `DELETE` é o caso que vale a pena ler duas vezes. Reexecutada sem uma chave, a segunda
 tentativa descobre que a linha sumiu e responde `404` — o que um cliente que está tentando novamente interpreta como
@@ -126,7 +148,7 @@ a primeira ser confirmada, lê o que ela gravou e é recusada com `412`.
 
 ### Operações de campo
 
-O valor de uma propriedade no corpo de um `PATCH` pode ser uma operação sobre o valor
+O valor de uma coluna no corpo de um `PATCH` pode ser uma operação sobre o valor
 armazenado em vez de um valor simples:
 
 ```bash
@@ -137,12 +159,12 @@ curl -X PATCH /api/data/posts/p1 -d '{
 }'
 ```
 
-| Operador | Tipo de propriedade | Torna-se |
+| Operador | Tipo de coluna | Torna-se |
 |----------|---------------------|----------|
-| `$inc` | `number` | `SET col = COALESCE(col, 0) + n` |
-| `$push` | `array` | `array_append(col, …)` ou uma concatenação jsonb |
-| `$pull` | `array` | `array_remove(col, …)` ou uma reagregação jsonb |
-| `$merge` | `map` | `col || '…'::jsonb` (um merge **superficial**) |
+| `$inc` | número | `SET col = COALESCE(col, 0) + n` |
+| `$push` | array | `array_append(col, …)` ou uma concatenação jsonb |
+| `$pull` | array | `array_remove(col, …)` ou uma reagregação jsonb |
+| `$merge` | objeto JSON | `col || '…'::jsonb` (um merge **superficial**) |
 
 O objetivo é evitar a leitura que o chamador não precisa mais fazer. Expressar `views + 1` como um
 valor significa lê-lo primeiro, e duas requisições que leem `4`, somam um e
@@ -150,32 +172,32 @@ escrevem `5` terminam em `5` — sem que nada em nenhuma das respostas indique q
 perdido. Compilada na instrução, a aritmética ocorre dentro do bloqueio da linha
 e não se perde.
 
-Exatamente um operador por campo. Um operador em um tipo de propriedade para o qual não está definido,
+Exatamente um operador por campo. Um operador em um tipo de coluna para o qual não está definido,
 um `$operator` desconhecido ou um operando com formato incorreto resulta em um `400`
 (`INVALID_FIELD_OPERATION`) indicando o campo — um erro de digitação nunca é gravado na
 coluna como um documento JSON.
 
-O `map` é a exceção, porque seu valor *é* um documento JSON e pode conter
-chaves `$` próprias — o `$schema` e o `$id` de um JSON Schema, ou um documento exportado de outro banco de dados. Em um
-`map`, apenas um objeto com exatamente uma chave que seja um dos operadores acima é
+Uma coluna de objeto JSON é a exceção, porque seu valor *é* um documento JSON e pode conter
+chaves `$` próprias — o `$schema` e o `$id` de um JSON Schema, ou um documento exportado de outro banco de dados. Em uma
+coluna assim, apenas um objeto com exatamente uma chave que seja um dos operadores acima é
 uma operação; qualquer outro objeto é armazenado como enviado, com chaves `$` e tudo. Assim,
 `{ "meta": { "$merge": { … } } }` faz o merge, e
 `{ "meta": { "$schema": "https://json-schema.org/draft/2020-12/schema" } }` é
-armazenado. Portanto, um operador com erro de digitação em um `map` também é armazenado; em todos os outros
-tipos, ele ainda é recusado. O cliente offline não possui um schema para diferenciar um `map` de
-qualquer outra coisa, portanto, enquanto estiver offline, ele recusa tal valor como uma operação de campo;
+armazenado. Portanto, um operador com erro de digitação ali também é armazenado; em todos os outros
+tipos, ele ainda é recusado. O cliente offline não possui um schema para diferenciar uma coluna assim de
+qualquer outra, portanto, enquanto estiver offline, ele recusa tal valor como uma operação de campo;
 envie-o assim que a conexão for restabelecida.
 
 As operações se aplicam apenas a atualizações: sobre uma linha que
 ainda não existe não há nada sobre o que operar, portanto elas são recusadas em
 `POST`, em criações via `/bulk` e em upserts.
 
-Uma operação responde à `validation` da propriedade da mesma forma que um valor. Elementos
-inseridos via push são avaliados pelas regras de elemento, chaves mescladas pelas propriedades do map,
+Uma operação responde às regras de `.validate()` da coluna da mesma forma que um valor. Elementos
+inseridos via push são avaliados pelas regras de elemento, chaves mescladas pelas colunas próprias do objeto,
 e o valor que uma operação *produz* pelos limites declarados: `min`,
-`max`, `moreThan`, `lessThan`, `positive` e `negative` de um número, ou os itens `min` e
-`max` de um array. Essa última verificação é uma condição no mesmo `UPDATE`, não uma leitura
-prévia. Em `stock: { validation: { min: 0 } }`, `{ "stock": { "$inc": -1 } }`
+`max`, `moreThan`, `lessThan`, `positive` e `negative` de um número, ou `minItems` e
+`maxItems` de um array. Essa última verificação é uma condição no mesmo `UPDATE`, não uma leitura
+prévia. Em `stock: col.integer().validate({ min: 0 })`, `{ "stock": { "$inc": -1 } }`
 tem sucesso enquanto o estoque for pelo menos 1 e é recusado em 0 com o `400`
 (`VALIDATION_CONSTRAINT`) que `{ "stock": -1 }` recebe, indicando o campo e o
 limite. Dois decrementos concorrentes em um estoque de 1 não podem ambos ser bem-sucedidos, porque
@@ -213,6 +235,9 @@ CONFLICT specification* de dentro de uma transação que já realizou trabalho.
 
 Especificar um destino sem `upsert: true` em uma escrita bulk também resulta em `400`:
 ignorá-lo silenciosamente transformaria uma importação reexecutável em uma importação que gera duplicatas.
+
+Em uma tabela com histórico ou hooks de salvamento, um trigger `BEFORE INSERT` seu pode rodar duas
+vezes em um upsert de uma linha que já existe.
 
 `?onConflict=` é recusado em uma criação aninhada (`INVALID_CONFLICT_TARGET`). A
 linha correspondente poderia residir sob outro registro pai, e o upsert a moveria
@@ -309,7 +334,7 @@ POST /api/data/_batch
     { "op": "create", "table": "orders",
       "values": { "total": 40 }, "ref": "order" },
     { "op": "create", "table": "order_items",
-      "values": { "order_id": { "$ref": "order.id" }, "sku": "A-1" } },
+      "values": { "orderId": { "$ref": "order.id" }, "sku": "A-1" } },
     { "op": "update", "table": "stock",
       "id": "A-1", "values": { "count": { "$inc": -1 } } },
     { "op": "delete", "table": "carts", "id": "c-9" }

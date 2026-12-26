@@ -1,4 +1,4 @@
-import { describe, it, expect, jest } from "@jest/globals";
+import { afterEach, describe, it, expect, jest } from "@jest/globals";
 /**
  * Bot protection on the auth routes.
  *
@@ -17,6 +17,7 @@ import { describe, it, expect, jest } from "@jest/globals";
 import { Hono } from "hono";
 import { HonoEnv } from "../src/api/types";
 import { errorHandler } from "../src/api/errors";
+import { BundleError } from "../src/boot/bundle";
 import { resolveCaptchaOptions } from "../src/boot/options";
 import {
     resolveCaptchaVerifier,
@@ -92,6 +93,15 @@ describe("buildCaptchaMiddlewares", () => {
         expect(Object.keys(built)).toEqual(["login"]);
     });
 
+    it("refuses to boot on a route it does not know, rather than protecting nothing", () => {
+        for (const route of ["signup", "toString"]) {
+            // Deliberately invalid, as routes read from a project's own JSON can be.
+            const { routes } = JSON.parse(JSON.stringify({ routes: [route] }));
+            expect(() => buildCaptchaMiddlewares({ enabled: true, verify: ok, routes }))
+                .toThrow(new RegExp(`"${route}".*register, login, forgotPassword, magicLink, emailOtp`));
+        }
+    });
+
     it("gives an unnamed route nothing, rather than a pass-through", () => {
         const built = buildCaptchaMiddlewares({ enabled: true, verify: ok, routes: ["register"] });
         expect(built.forgotPassword).toBeUndefined();
@@ -160,10 +170,28 @@ describe("the middleware", () => {
         expect(await res.json()).toEqual({ body: { captchaToken: "t", email: "a@b.c" } });
     });
 
-    it("passes the caller's address to the provider as a cross-check", async () => {
-        const verify = jest.fn<CaptchaVerifier>(async () => ({ success: true }));
-        await post(appWith(verify), { captchaToken: "t" }, { "cf-connecting-ip": "203.0.113.7" });
-        expect(verify).toHaveBeenCalledWith({ token: "t", remoteIp: "203.0.113.7" });
+    describe("the address handed to the provider as a cross-check", () => {
+        const saved = process.env.TRUSTED_PROXY_HOPS;
+        afterEach(() => {
+            if (saved === undefined) delete process.env.TRUSTED_PROXY_HOPS;
+            else process.env.TRUSTED_PROXY_HOPS = saved;
+        });
+        const addressPassed = async (headers: Record<string, string>) => {
+            const verify = jest.fn<CaptchaVerifier>(async () => ({ success: true }));
+            expect((await post(appWith(verify), { captchaToken: "t" }, headers)).status).toBe(200);
+            return verify.mock.calls[0][0].remoteIp;
+        };
+
+        it("is what the declared proxy reports, whatever the caller put in its own headers", async () => {
+            process.env.TRUSTED_PROXY_HOPS = "1";
+            expect(await addressPassed({ "x-forwarded-for": "198.51.100.1, 203.0.113.7", "cf-connecting-ip": "198.51.100.2" })).toBe("203.0.113.7");
+        });
+
+        it("is no header at all when no proxy is declared", async () => {
+            process.env.TRUSTED_PROXY_HOPS = "0";
+            // The test has no socket either, so there is no address to pass.
+            expect(await addressPassed({ "x-forwarded-for": "198.51.100.1", "cf-connecting-ip": "198.51.100.2" })).toBeUndefined();
+        });
     });
 });
 
@@ -248,8 +276,24 @@ describe("resolveCaptchaOptions — from the environment", () => {
         expect(resolveCaptchaOptions(env({}))).toBeUndefined();
     });
 
-    it("is undefined with a provider but no secret — it could not verify anything", () => {
-        expect(resolveCaptchaOptions(env({ CAPTCHA_PROVIDER: "turnstile" }))).toBeUndefined();
+    it("refuses the boot with a provider but no secret, naming the variable", () => {
+        // Left off, sign-up ran unprotected while the environment said it was not.
+        for (const secret of [undefined, ""]) {
+            const boot = () => resolveCaptchaOptions(env({ CAPTCHA_PROVIDER: "turnstile", CAPTCHA_SECRET: secret }));
+            expect(boot).toThrow(BundleError);
+            expect(boot).toThrow(/CAPTCHA_SECRET is not set/);
+        }
+    });
+
+    it("refuses the boot on a route it does not know, naming the ones it does", () => {
+        const boot = () => resolveCaptchaOptions(env({
+            CAPTCHA_PROVIDER: "turnstile", CAPTCHA_SECRET: "s", CAPTCHA_ROUTES: "login,signup"
+        }));
+        expect(boot).toThrow(BundleError);
+        expect(boot).toThrow(/CAPTCHA_ROUTES names "signup"/);
+        expect(boot).toThrow(expect.objectContaining({
+            hint: expect.stringContaining("register, login, forgotPassword, magicLink, emailOtp")
+        }));
     });
 
     it("is undefined with a secret but no provider", () => {

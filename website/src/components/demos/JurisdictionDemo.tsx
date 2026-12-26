@@ -171,21 +171,21 @@ const TONES = {
         verdict: "jd.verdict.none"
     },
     eu: {
-        button: "bg-emerald-500/10 text-emerald-300 ring-1 ring-inset ring-emerald-500/30",
+        button: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 ring-1 ring-inset ring-emerald-500/30",
         panel: "bg-emerald-500/[0.03]",
         glow: "radial-gradient(340px 260px at 70% 0%, rgba(16,185,129,0.10), transparent 75%)",
-        badge: "bg-emerald-500/10 text-emerald-300 ring-emerald-500/25",
-        operator: "text-emerald-200",
-        chip: "bg-emerald-500/[0.07] text-emerald-200/90 ring-1 ring-inset ring-emerald-500/25",
+        badge: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 ring-emerald-500/25",
+        operator: "text-emerald-700 dark:text-emerald-200",
+        chip: "bg-emerald-500/[0.07] text-emerald-800 dark:text-emerald-200/90 ring-1 ring-inset ring-emerald-500/25",
         verdict: "jd.verdict.eu"
     },
     us: {
-        button: "bg-amber-500/10 text-amber-300 ring-1 ring-inset ring-amber-500/30",
+        button: "bg-amber-500/10 text-amber-800 dark:text-amber-300 ring-1 ring-inset ring-amber-500/30",
         panel: "bg-amber-500/[0.03]",
         glow: "radial-gradient(340px 260px at 70% 0%, rgba(245,158,11,0.09), transparent 75%)",
-        badge: "bg-amber-500/10 text-amber-300 ring-amber-500/25",
-        operator: "text-amber-200",
-        chip: "bg-amber-500/[0.07] text-amber-200/90 ring-1 ring-inset ring-amber-500/25",
+        badge: "bg-amber-500/10 text-amber-800 dark:text-amber-300 ring-amber-500/25",
+        operator: "text-amber-800 dark:text-amber-200",
+        chip: "bg-amber-500/[0.07] text-amber-800 dark:text-amber-200/90 ring-1 ring-inset ring-amber-500/25",
         verdict: "jd.verdict.us"
     }
 } as const;
@@ -241,7 +241,7 @@ export function JurisdictionDemo({ s = {} }: { s?: Record<string, string> }) {
                                     </span>
                                     {row.hint && (
                                         <span className={`text-[11px] transition-colors duration-300 ${
-                                            constant ? "text-tone-600" : "text-tone-500"
+                                            constant ? "text-tone-500" : "text-tone-400"
                                         }`}>
                                             {T(row.hint)}
                                         </span>

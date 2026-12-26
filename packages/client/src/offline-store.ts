@@ -28,7 +28,11 @@ export interface OfflineCacheRecord extends OfflineCacheEntry {
     key: string;
 }
 
-/** What a mutation has to put back if the server rejects it. */
+/**
+ * What a mutation has to put back if the server rejects it.
+ *
+ * @outsidePromise How the queue replays a write.
+ */
 export interface MutationRollback {
     /**
      * The rows as they were locally *before* this mutation was applied, keyed
@@ -47,6 +51,9 @@ export interface MutationRollback {
  * time-ordered and carries a random suffix, so two browser tabs writing in the
  * same millisecond produce distinct, still-roughly-ordered ids instead of
  * silently overwriting each other's queue entry.
+ *
+ * An `OfflineStore` keeps an entry whole, the members it does not know
+ * included, and hands it back as it was.
  */
 export interface PendingMutation {
     /** Unique, lexicographically sortable identity — also the queue key suffix. */
@@ -64,8 +71,15 @@ export interface PendingMutation {
      * cancel out against a later offline delete: a freshly generated UUID
      * cannot name a row the server already has, while a caller-supplied id
      * can — and there the delete must still replay to remove the server row.
+     * @outsidePromise How the queue replays a write.
      */
     generatedId?: boolean;
+    /**
+     * For a `createMany`: the ids in it the SDK minted, as `generatedId` says of
+     * a create's one. Absent on entries queued up to 0.43.
+     * @outsidePromise How the queue replays a write.
+     */
+    mintedIds?: (string | number)[];
     /** The payload: a row for create/update, an array of rows for createMany. */
     data?: Record<string, unknown> | Record<string, unknown>[];
     /**
@@ -74,6 +88,7 @@ export interface PendingMutation {
      * sent. Kept so a refusal of the merge over one field can be told apart
      * from a refusal of the rest: the merge is split back into these and each
      * replayed on its own, so only the edit the server refuses is undone.
+     * @outsidePromise How the queue replays a write.
      */
     parts?: Record<string, unknown>[];
     upsert?: boolean;
@@ -93,6 +108,7 @@ export interface PendingMutation {
      *
      * A queued create or update is marked too, before its first replay goes
      * out, for the same reason: from then on the server may hold it.
+     * @outsidePromise How the queue replays a write.
      */
     sent?: {
         idempotencyKey: string;
@@ -116,13 +132,22 @@ export interface PendingMutation {
      * the time. Absent on entries from before it was stamped, which are
      * version 1. An entry from a newer layout is never replayed by an older
      * client: it waits for a client that can read it.
+     * @outsidePromise How the queue replays a write.
      */
     schemaVersion?: number;
     /** How many times replay has been attempted (diagnostics for a stuck queue). */
     attempts?: number;
     /** The last replay failure's message, when there was one. */
     lastError?: string;
-    /** Local state to restore if the server rejects this mutation. */
+    /**
+     * Since when the server answers that it does not serve the table, when that was its last answer.
+     * @outsidePromise How the queue replays a write.
+     */
+    unservedSince?: number;
+    /**
+     * Local state to restore if the server rejects this mutation.
+     * @outsidePromise How the queue replays a write.
+     */
     rollback?: MutationRollback;
     /**
      * An `update`'s precondition: the version of the row its edit was made
@@ -186,6 +211,103 @@ export function createMutationId(now: number = Date.now()): string {
     return `${time}-${counter}-${random}`;
 }
 
+/** The last value of a mutation id's counter. */
+const LAST_COUNT = "zzzz";
+
+/**
+ * An id for a write made after the one `last` names: {@link createMutationId}'s
+ * when that already sorts after it.
+ *
+ * The clock alone does not say so. It steps back when the device corrects it,
+ * and each tab counts on its own, so of two writes in one millisecond the later
+ * one can draw the smaller number. Either way the newer write replayed first
+ * and the older one then overwrote it.
+ */
+export function createMutationIdAfter(last: string | undefined, now?: number): string {
+    const id = createMutationId(now);
+    if (last === undefined || compareMutationIds(id, last) > 0) return id;
+    const [merged] = last.split(":");
+    const parts = /^([0-9a-z]{10})-([0-9a-z]{4})-/.exec(merged);
+    // Not an id of this module's making, so nothing to count on from: sorted
+    // after it, and after the pieces it may have been split into.
+    if (!parts) return `${merged}~${id}`;
+    const [, time, count] = parts;
+    const random = id.slice(-8);
+    return count === LAST_COUNT
+        ? `${(parseInt(time, 36) + 1).toString(36).padStart(10, "0")}-0000-${random}`
+        : `${time}-${(parseInt(count, 36) + 1).toString(36).padStart(4, "0")}-${random}`;
+}
+
+/**
+ * The id of the `index`th edit a merged write is split back into — see
+ * `splitCoalesced`. After the merged write's own, before the next write's.
+ */
+export function pieceMutationId(merged: string, index: number): string {
+    return `${merged}:${String(index).padStart(6, "0")}`;
+}
+
+/** Whether this write is one edit of a merged write that was split. */
+export function isPieceMutationId(mutationId: string): boolean {
+    return mutationId.includes(":");
+}
+
+/**
+ * The order writes were made in, by their ids.
+ *
+ * The string order, but for the pieces of a split write: up to 0.43 their
+ * index was not padded, so in the store's order the eleventh edit
+ * (`…:10`) comes before the third (`…:2`). They are put in order by number.
+ */
+export function compareMutationIds(a: string, b: string): number {
+    const left = a.split(":");
+    const right = b.split(":");
+    for (let i = 0; i < Math.max(left.length, right.length); i++) {
+        if (left[i] === undefined) return -1;
+        if (right[i] === undefined) return 1;
+        const order = i === 0 ? 0 : Number(left[i]) - Number(right[i]);
+        if (order) return order;
+        if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
+    }
+    return 0;
+}
+
+// ─── Changing a shared queue ─────────────────────────────────────────────────
+
+/** What one step does to the queue — see {@link SharedQueue.changeQueue}. */
+export interface QueueChange<T> {
+    put?: { key: string; mutation: PendingMutation }[];
+    /** Keys, not mutation ids. */
+    remove?: string[];
+    result: T;
+}
+
+/**
+ * A queue several tabs write to.
+ *
+ * Whether an edit may join the write queued before it, or a delete cancel one
+ * out, depends on whether that write has been sent, and the tab sending it is
+ * often another. Read, decided and written as separate steps, the answer was
+ * out of date by the time it was acted on, and the edit joined a request that
+ * had already left.
+ */
+export interface SharedQueue {
+    /**
+     * Read the entries under `prefix`, in key order (or only those under
+     * `keys`, leaving out what is not there), and write what `decide` makes of
+     * them, as one step that no other tab's can come between.
+     *
+     * An entry `known` answers for is not read again, only checked to be there
+     * still, and goes to `decide` as it is. The last one is always read: it is
+     * the one a tab adding a write may find sent, or merged into, by another.
+     */
+    changeQueue<T>(
+        prefix: string,
+        keys: readonly string[] | undefined,
+        decide: (entries: PendingMutation[]) => QueueChange<T>,
+        known?: (key: string) => PendingMutation | undefined
+    ): Promise<T>;
+}
+
 // ─── Memory ──────────────────────────────────────────────────────────────────
 
 /**
@@ -195,7 +317,7 @@ export function createMutationId(now: number = Date.now()): string {
  * IndexedDB implementation gets the same guarantee for free from structured
  * cloning, and the two must not differ in aliasing behaviour.
  */
-export class MemoryOfflineStore implements OfflineStore {
+export class MemoryOfflineStore implements OfflineStore, SharedQueue {
     private cache = new Map<string, OfflineCacheEntry>();
     private queue = new Map<string, PendingMutation>();
 
@@ -248,6 +370,25 @@ export class MemoryOfflineStore implements OfflineStore {
             .map(([, mutation]) => structuredClone(mutation));
     }
 
+    /** @internal */
+    async changeQueue<T>(
+        prefix: string,
+        keys: readonly string[] | undefined,
+        decide: (entries: PendingMutation[]) => QueueChange<T>,
+        known?: (key: string) => PendingMutation | undefined
+    ): Promise<T> {
+        const read = keys ?? [...this.queue.keys()].filter((key) => key.startsWith(prefix)).sort();
+        const entries = read.flatMap((key, i) => {
+            const held = i < read.length - 1 ? known?.(key) : undefined;
+            const entry = this.queue.get(key);
+            return entry ? [held ?? structuredClone(entry)] : [];
+        });
+        const { put = [], remove = [], result } = decide(entries);
+        for (const { key, mutation } of put) this.queue.set(key, structuredClone(mutation));
+        for (const key of remove) this.queue.delete(key);
+        return result;
+    }
+
     async clear(prefix: string): Promise<void> {
         for (const key of [...this.cache.keys()]) {
             if (key.startsWith(prefix)) this.cache.delete(key);
@@ -259,6 +400,9 @@ export class MemoryOfflineStore implements OfflineStore {
 }
 
 // ─── IndexedDB ───────────────────────────────────────────────────────────────
+
+/** Past this many queued writes to read one by one, all of them are read at once. */
+const MAX_SINGLE_READS = 50;
 
 /**
  * The database's name, frozen from before the rename to Corabase: it holds
@@ -300,12 +444,51 @@ function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
     });
 }
 
+/** A `DOMException` by its name, whichever realm it comes from. */
+function isNamed(error: unknown, name: string): boolean {
+    return typeof error === "object" && error !== null && "name" in error && error.name === name;
+}
+
+/** How long the browser has to open the database. WebKit is known to never answer, and every call waited with it. */
+const OPEN_WAIT_MS = 5_000;
+
+/**
+ * `opening`, or `undefined` when it does not settle in time. Waited in two
+ * halves: a page frozen in the background finds one timer due as it wakes,
+ * before the answer that came meanwhile is handed to it.
+ */
+async function answered<T>(opening: Promise<T>): Promise<T | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const half = () => new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), OPEN_WAIT_MS / 2); });
+    try {
+        return await Promise.race([opening, half().then(half)]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 /** Resolve when the whole transaction commits, not just when the last request returns. */
 function transactionDone(tx: IDBTransaction): Promise<void> {
     return new Promise((resolve, reject) => {
         tx.oncomplete = () => resolve();
-        tx.onabort = tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
+        // Not its `error` event: the transaction has no error to tell before it
+        // is over, so an app was never told that it is out of room.
+        tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
     });
+}
+
+/** What a page holds of the queue in memory, for {@link keepQueue}. */
+type HeldQueue = () => { key: string; mutation: PendingMutation }[];
+const heldQueues = new WeakMap<IndexedDBOfflineStore, HeldQueue>();
+
+/**
+ * Put `held` back whenever the database is found to be gone under an open page:
+ * site data cleared, evicted to make room, or WebKit's database process gone,
+ * which takes a private window's data with it. The writes queued before were
+ * otherwise taken for sent by another tab, and forgotten without a word.
+ */
+export function keepQueue(store: OfflineStore, held: HeldQueue): void {
+    if (store instanceof IndexedDBOfflineStore) heldQueues.set(store, held);
 }
 
 /**
@@ -315,8 +498,12 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
  * strings, so multiple users (scopes) share the database without ever
  * sharing entries.
  */
-export class IndexedDBOfflineStore implements OfflineStore {
+export class IndexedDBOfflineStore implements OfflineStore, SharedQueue {
     private dbPromise?: Promise<IDBDatabase>;
+    /** The connection {@link dbPromise} opened, once it has. */
+    private connection?: IDBDatabase;
+    /** Has this page had the database open? It is not new then, however empty. */
+    private opened = false;
     /**
      * Where everything goes once the database turns out to belong to a newer
      * version of the SDK — see {@link backend}.
@@ -337,19 +524,36 @@ export class IndexedDBOfflineStore implements OfflineStore {
     private async backend(): Promise<IDBDatabase | MemoryOfflineStore> {
         if (this.fallback) return this.fallback;
         try {
-            return await this.open();
+            const db = this.connection ? await this.open() : await answered(this.open());
+            if (db) return db;
+            // Nobody else has what this page holds of the queue: the database
+            // was open here before, and is not to be had now.
+            return this.inMemory(
+                "The browser does not open the offline database on this device. This page keeps its offline data in " +
+                "memory only: what is queued is lost when the page is closed. Reload to try again.",
+                this.opened ? heldQueues.get(this)?.() : undefined
+            );
         } catch (error) {
-            if ((error as { name?: string } | null)?.name !== "VersionError") throw error;
-            if (!this.fallback) {
-                console.warn(
-                    "[corabase offline] The offline database on this device was written by a newer version of the " +
-                    "SDK. This page keeps its offline data in memory only, and leaves that database untouched; " +
-                    "reload to pick up the newer version."
-                );
-                this.fallback = new MemoryOfflineStore();
-            }
-            return this.fallback;
+            if (!isNamed(error, "VersionError")) throw error;
+            return this.inMemory(
+                "The offline database on this device was written by a newer version of the " +
+                "SDK. This page keeps its offline data in memory only, and leaves that database untouched; " +
+                "reload to pick up the newer version."
+            );
         }
+    }
+
+    /**
+     * Work in memory for the life of the page, starting from `queue`, and say
+     * why once. Filled in one go: a queue read half filled looks half sent.
+     */
+    private inMemory(why: string, queue: ReturnType<HeldQueue> = []): MemoryOfflineStore {
+        if (!this.fallback) {
+            console.warn(`[corabase offline] ${why}`);
+            this.fallback = new MemoryOfflineStore();
+            for (const { key, mutation } of queue) void this.fallback.enqueue(key, mutation);
+        }
+        return this.fallback;
     }
 
     private open(): Promise<IDBDatabase> {
@@ -372,15 +576,29 @@ export class IndexedDBOfflineStore implements OfflineStore {
                     }
                     if (!db.objectStoreNames.contains(CACHE_STORE)) db.createObjectStore(CACHE_STORE);
                     if (!db.objectStoreNames.contains(QUEUE_STORE)) db.createObjectStore(QUEUE_STORE);
+                    if (event.oldVersion === 0 && this.opened) {
+                        const queue = request.transaction?.objectStore(QUEUE_STORE);
+                        for (const { key, mutation } of heldQueues.get(this)?.() ?? []) queue?.put(mutation, key);
+                    }
                 };
                 request.onsuccess = () => {
                     const db = request.result;
+                    // Answered after all, to a page that works in memory now.
+                    if (this.fallback) {
+                        db.close();
+                        return;
+                    }
                     // Another tab asking for a newer version needs this
                     // connection out of the way, or its upgrade blocks forever.
                     db.onversionchange = () => {
                         db.close();
-                        this.dbPromise = undefined;
+                        this.forget(db);
                     };
+                    // Closed by the browser: site data cleared, or the storage
+                    // under it failed. The next call opens it again.
+                    db.onclose = () => this.forget(db);
+                    this.connection = db;
+                    this.opened = true;
                     resolve(db);
                 };
                 // Reset so a transient failure (private browsing quota, a
@@ -399,8 +617,39 @@ export class IndexedDBOfflineStore implements OfflineStore {
         return this.dbPromise;
     }
 
+    /** Open again at the next call, unless something already has. */
+    private forget(db: IDBDatabase): void {
+        if (this.connection !== db) return;
+        this.connection = undefined;
+        this.dbPromise = undefined;
+    }
+
+    /**
+     * `step`, and once more on a new connection when the one it was on is lost
+     * under it. WebKit loses it with its database process, which it stops
+     * while an app is in the background, and answers with an `UnknownError`.
+     */
+    private async onceMore<T>(step: () => Promise<T>): Promise<T> {
+        try {
+            return await step();
+        } catch (error) {
+            const lost = this.connection;
+            if (!isNamed(error, "UnknownError") || !lost) throw error;
+            lost.close();
+            this.forget(lost);
+            return step();
+        }
+    }
+
     private async store(db: IDBDatabase, name: string, mode: IDBTransactionMode): Promise<IDBObjectStore> {
-        return db.transaction(name, mode).objectStore(name);
+        try {
+            return db.transaction(name, mode).objectStore(name);
+        } catch (error) {
+            // The connection is closed, and its `close` event has yet to say so.
+            if (!isNamed(error, "InvalidStateError")) throw error;
+            this.forget(db);
+            return (await this.open()).transaction(name, mode).objectStore(name);
+        }
     }
 
     async getCache(key: string): Promise<OfflineCacheEntry | undefined> {
@@ -480,14 +729,80 @@ export class IndexedDBOfflineStore implements OfflineStore {
         await requestToPromise(store.delete(key));
     }
 
-    async listQueue(prefix: string): Promise<PendingMutation[]> {
+    listQueue(prefix: string): Promise<PendingMutation[]> {
+        return this.onceMore(async () => {
+            const db = await this.backend();
+            if (db instanceof MemoryOfflineStore) return db.listQueue(prefix);
+            const store = await this.store(db, QUEUE_STORE, "readonly");
+            // getAll on a key range returns values in key order, which is the
+            // FIFO guarantee this interface promises.
+            const entries = await requestToPromise(store.getAll(prefixRange(prefix)));
+            return entries as PendingMutation[];
+        });
+    }
+
+    /** One readwrite transaction, which IndexedDB runs apart from every other tab's. */
+    changeQueue<T>(
+        prefix: string,
+        keys: readonly string[] | undefined,
+        decide: (entries: PendingMutation[]) => QueueChange<T>,
+        known?: (key: string) => PendingMutation | undefined
+    ): Promise<T> {
+        // Decided once: a change whose connection is lost may have been made
+        // all the same, and decided again on that it would add a second write.
+        let decided: QueueChange<T> | undefined;
+        return this.onceMore(() => this.changeQueueOnce(prefix, keys, (entries) => decided ??= decide(entries), known));
+    }
+
+    private async changeQueueOnce<T>(
+        prefix: string,
+        keys: readonly string[] | undefined,
+        decide: (entries: PendingMutation[]) => QueueChange<T>,
+        known?: (key: string) => PendingMutation | undefined
+    ): Promise<T> {
         const db = await this.backend();
-        if (db instanceof MemoryOfflineStore) return db.listQueue(prefix);
-        const store = await this.store(db, QUEUE_STORE, "readonly");
-        // getAll on a key range returns values in key order, which is the
-        // FIFO guarantee this interface promises.
-        const entries = await requestToPromise(store.getAll(prefixRange(prefix)));
-        return entries as PendingMutation[];
+        if (db instanceof MemoryOfflineStore) return db.changeQueue(prefix, keys, decide, known);
+        const store = await this.store(db, QUEUE_STORE, "readwrite");
+        const done = transactionDone(store.transaction);
+        let outcome: { result: T } | undefined;
+        let failure: unknown;
+        const change = (entries: PendingMutation[]) => {
+            try {
+                const { put = [], remove = [], result } = decide(entries);
+                for (const { key, mutation } of put) store.put(mutation, key);
+                for (const key of remove) store.delete(key);
+                outcome = { result };
+            } catch (error) {
+                failure = error;
+                store.transaction.abort();
+            }
+        };
+        // In the last read's own callback: requests answer in the order they
+        // were made, and the transaction ends once a callback asks nothing.
+        const read = (reads: IDBRequest<PendingMutation[]>[], then: (entries: PendingMutation[]) => void) => {
+            reads[reads.length - 1].onsuccess = () => then(reads.flatMap((request) => request.result));
+        };
+        if (keys) {
+            read(keys.map((key) => store.getAll(key)), change);
+        } else if (known) {
+            const listing = store.getAllKeys(prefixRange(prefix));
+            listing.onsuccess = () => {
+                const held = listing.result.map((key, i) => i < listing.result.length - 1 ? known(String(key)) : undefined);
+                const unread = listing.result.filter((_, i) => held[i] === undefined);
+                if (unread.length === 0) return change([]);
+                // Another tab's whole queue: one request, not one for each.
+                if (unread.length > MAX_SINGLE_READS) return read([store.getAll(prefixRange(prefix))], change);
+                read(unread.map((key) => store.getAll(key)), (entries) => {
+                    let next = 0;
+                    change(held.map((entry) => entry ?? entries[next++]));
+                });
+            };
+        } else {
+            read([store.getAll(prefixRange(prefix))], change);
+        }
+        await done.catch((error: unknown) => { throw failure ?? error; });
+        if (!outcome) throw new Error("The offline queue was not read");
+        return outcome.result;
     }
 
     async clear(prefix: string): Promise<void> {

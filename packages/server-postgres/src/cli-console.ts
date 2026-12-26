@@ -232,7 +232,9 @@ async function openAndRun(
     // subset of the tables.
     const { loadTableSchema } = await import("./schema/load-tables");
     const schemaDir = path.resolve(options.schemaDir || DEFAULT_SCHEMA_DIR);
-    const { tables } = await loadTableSchema(schemaDir);
+    // A headless project has no schema directory by design, and `openCorabase`
+    // reads its tables from the database.
+    const { tables } = options.schemaDir || fs.existsSync(schemaDir) ? await loadTableSchema(schemaDir) : { tables: [] };
     // Writes from the console run the same hook tiers as a server write.
     const hooks = await loadProjectHooks(schemaDir);
 

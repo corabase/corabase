@@ -27,7 +27,7 @@ export const employees = defineTable("employees", {
         reportsToRelation: rel.belongsTo(() => employees, { localKey: "reports_to", onDelete: "no action" }),
         employees: rel.hasMany(() => employees, { foreignKey: "reports_to" }),
         orders: rel.hasMany(() => orders),
-        territories: rel.manyToMany(() => territories, { through: "employee_territories" })
+        territories: rel.manyToMany(() => territories, { through: "employee_territories", onDelete: "no action" })
     },
     rls: "admin-only"
 });

@@ -66,7 +66,7 @@ Pin a port with `cora dev --port 3001`.
 |---|---|---|
 | `--yes` | `init` | Never prompt. **Required when there is no terminal to answer**, such as CI. It skips git init and dependency install — the interactive defaults say yes to both, so pass `--git` / `--install` if you want them |
 | `--headless` | `init` | A backend with no `backend/schema/` and no UI, serving your database's own tables — see [Backend only](/docs/getting-started/headless/) |
-| `--template <name>` | `init` | Start from a template other than the default |
+| `--template <name>` | `init` | `blog` (the default), `ecommerce` or `blank` (no example tables). The first two come with example rows: `pnpm run seed` loads them |
 | `--install` / `--no-install` | `init` | Run the package manager for you, or leave it |
 | `--docker` | `dev` | Use PostgreSQL in a container instead of the managed one. The other commands follow it until `cora dev` runs without it. A `DATABASE_URL` outranks it: then it starts nothing, and says so |
 | `--no-db` | `dev` | Start no database at all — not the container and not the managed one. Set `DATABASE_URL` yourself |
@@ -99,7 +99,7 @@ Boot already creates missing tables — and their
 [RLS](/docs/collections/security-rules/) policies, PostgreSQL's row-level
 security, which is how Corabase enforces who may read a row — additively, so
 `db push` is for what it deliberately leaves alone: any change that is not
-purely additive — a renamed column, a narrowed type, a removed field.
+purely additive — a narrowed type or a removed field.
 
 The scaffold also ships a `docker-compose.yml` with a PostgreSQL service, if you
 want a container rather than an installed Postgres:
@@ -197,8 +197,7 @@ import { productsCms } from "./cms/products";
 
 See [Customizing a table](/docs/frontend/customize-table/).
 
-`cora db push` is for the changes boot deliberately leaves alone — a renamed
-column, a narrowed type, a removed field:
+`cora db push` is for the changes boot deliberately leaves alone — a narrowed type or a removed field:
 
 ```bash
 pnpm run db:push
@@ -206,6 +205,8 @@ pnpm run db:push
 
 It runs on the
 managed database as on your own.
+
+A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 ## Database Commands Reference
 

@@ -1,6 +1,7 @@
 import path from "path";
 import fs from "fs";
 import { execSync } from "child_process";
+import { randomBytes } from "crypto";
 import { createRequire } from "module";
 import { pathToFileURL } from "url";
 import chalk from "chalk";
@@ -8,11 +9,16 @@ import { isCorabaseIndexName } from "./schema/table-index";
 import type { GeneratedColumnDependency } from "./schema/generated-column-conflicts";
 import { readSqlFiles, type SqlFilesPlan } from "./schema/sql-files";
 import { applySqlFilesOn, pgClientSqlFilesSession } from "./schema/sql-files-apply";
-import { dropPolicySql, recreatePolicySql, type PolicyBlockedStatement, type PolicyColumnDependency, type PolicyDefinition } from "./schema/policy-column-conflicts";
+import type { ColumnDependent } from "./schema/column-dependents-sql";
+import type { LiveColumnSetting } from "./schema/plan-removals";
+import type { ChangedSearchColumn } from "./schema/search-column";
+import type { RefusedScratchType, ScratchType } from "./schema/scratch-types";
+import type { LiveVectorColumn, RemovedVectors } from "./schema/removed-vectors";
+import type { PushTransactionContext } from "./schema/push-transaction";
 import { COLUMN_TYPES_SQL, type ExistingColumnType } from "./schema/destructive-sql";
 import { UNDECLARABLE_CONSTRAINTS_SQL, undeclaredConstraintExcludes, type ExistingConstraint } from "./schema/undeclarable-constraints";
-import { atlasExcludePattern, excludePatternParts } from "./schema/atlas-exclude";
-import { EXISTING_TYPES_SQL, unusedTypeExcludes, type ExistingType as UnusedTypeCandidate } from "./schema/unused-types";
+import { CATALOGUE_OBJECTS_SQL, outOfScopeStatements, takenNames, unusedTypeExcludes, type CatalogueObject } from "./schema/plan-scope";
+import { atlasExcludePattern, excludePatternParts, sparingColumns } from "./schema/atlas-exclude";
 import { out, outWarn } from "./cli-output";
 import type { ScratchCreation } from "./cli-scratch-database";
 import { CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA, type CompiledTable, type TableDescriptor } from "@corabase/types";
@@ -417,14 +423,33 @@ const appClients = new Map<string, Promise<PgClient>>();
 
 type PgClient = import("pg").Client;
 
-async function openAppClient(databaseUrl: string, connectionTimeoutMillis?: number): Promise<PgClient> {
+/**
+ * How long a command waits for the server to answer. Without one a connection
+ * no firewall lets through waits for the operating system's own, over a
+ * minute, at every step. Long enough for a database that scaled to zero.
+ */
+const CONNECT_TIMEOUT_MS = 30_000;
+
+/**
+ * {@link CONNECT_TIMEOUT_MS}, or what `connect_timeout` in the URL says: whole
+ * seconds, and 0 for no limit, as every PostgreSQL tool reads it. The `pg`
+ * driver does not read it at all.
+ */
+export function connectTimeoutMs(databaseUrl: string): number {
+    const asked = /[?&]connect_timeout=(-?\d+)(?:&|#|$)/.exec(databaseUrl)?.[1];
+    if (asked === undefined) return CONNECT_TIMEOUT_MS;
+    // A timer takes 2^31-1 ms at most, and fires at once above it.
+    return Math.min(Math.max(Number(asked), 0) * 1000, 2 ** 31 - 1);
+}
+
+async function openAppClient(databaseUrl: string, connectionTimeoutMillis = connectTimeoutMs(databaseUrl)): Promise<PgClient> {
     const open = appClients.get(databaseUrl);
     if (open) return open;
     const opening = (async () => {
         const { Client } = await import("pg");
         const client = new Client({
             connectionString: databaseUrl,
-            ...(connectionTimeoutMillis ? { connectionTimeoutMillis } : {})
+            connectionTimeoutMillis
         });
         // A connection can die while it sits idle between steps — Atlas runs
         // for seconds with this one open. Unheard, that `error` is an uncaught
@@ -436,6 +461,15 @@ async function openAppClient(databaseUrl: string, connectionTimeoutMillis?: numb
         client.on("error", forget);
         client.on("end", forget);
         await client.connect();
+        // A policy, a default or a predicate is read back in the session's
+        // spelling, and compared with what the server read on its own.
+        const { VALUE_FORMATS_STATEMENT } = await import("./connection");
+        try {
+            await client.query(VALUE_FORMATS_STATEMENT);
+        } catch (err) {
+            await client.end().catch(() => undefined);
+            throw err;
+        }
         return client;
     })();
     appClients.set(databaseUrl, opening);
@@ -457,16 +491,12 @@ async function openAppClient(databaseUrl: string, connectionTimeoutMillis?: numb
  * the session — `SET LOCAL` inside their own transaction, or `RESET` — and one
  * that fails part-way through a transaction it opened is rolled back here, so
  * the next step does not meet `current transaction is aborted`.
- *
- * @param options.connectionTimeoutMillis applies only when this call is the one
- *        that connects.
  */
 export async function withAppClient<T>(
     databaseUrl: string,
-    step: (client: PgClient) => Promise<T>,
-    options: { connectionTimeoutMillis?: number } = {}
+    step: (client: PgClient) => Promise<T>
 ): Promise<T> {
-    const client = await openAppClient(databaseUrl, options.connectionTimeoutMillis);
+    const client = await openAppClient(databaseUrl);
     try {
         return await step(client);
     } catch (err) {
@@ -497,10 +527,53 @@ export async function withCompatViewsLiftedAt<T>(databaseUrl: string, work: () =
     );
 }
 
+/** Lets the next process provision, when this one holds the lock. */
+let releaseHeldLock: (() => Promise<void>) | null = null;
+
+/**
+ * Take the lock a boot, a push and a migrate share, until
+ * {@link releaseProvisioningLock} or the end of the command. See
+ * `schema/provisioning-lock.ts`.
+ */
+export async function takeProvisioningLock(databaseUrl: string, purpose: string): Promise<void> {
+    if (releaseHeldLock) return;
+    const { holdProvisioningLock } = await import("./schema/provisioning-lock");
+    releaseHeldLock = await holdProvisioningLock({ connectionString: databaseUrl }, {
+        purpose,
+        warn: message => outWarn(chalk.yellow(`  ⚠️  ${message}`)),
+        servesWork: withinMs => appClientServed(databaseUrl, withinMs)
+    });
+}
+
+/**
+ * Whether this process's connection, which the steps after this run on, is
+ * served now. The question left waiting is answered once the lock is given
+ * back, before the next step's.
+ */
+async function appClientServed(databaseUrl: string, withinMs: number): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const answered = openAppClient(databaseUrl, withinMs).then(client => client.query("SELECT 1")).then(() => true, () => false);
+    const late = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), withinMs); });
+    try {
+        return await Promise.race([answered, late]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/** Give the lock back early: nobody should wait on a question to a person. */
+export async function releaseProvisioningLock(): Promise<void> {
+    const release = releaseHeldLock;
+    releaseHeldLock = null;
+    await release?.();
+}
+
 /** Close every connection {@link withAppClient} opened. Called once, as the command ends. */
 export async function closeAppClients(): Promise<void> {
-    const open = [...appClients.values()];
+    await releaseProvisioningLock();
+    const open = [...appClients.values(), ...scratchHolders.values()];
     appClients.clear();
+    scratchHolders.clear();
     await Promise.all(open.map(async opening => {
         try {
             await (await opening).end();
@@ -546,14 +619,37 @@ export function atlasDevDatabaseUrl(
 
 export function getDevDatabaseUrl(databaseUrl: string): string {
     try {
-        const parsed = new URL(databaseUrl);
-        const dbName = parsed.pathname.slice(1);
-        parsed.pathname = `/${dbName}_dev_diff`;
-        return parsed.toString();
+        return scratchUrl(databaseUrl, databaseNameOf(databaseUrl), SCRATCH_SUFFIX);
     } catch {
-        return databaseUrl + "_dev_diff";
+        return databaseUrl + SCRATCH_SUFFIX;
     }
 }
+
+const SCRATCH_SUFFIX = "_dev_diff";
+
+/** The database a URL names, as the server knows it: a space is `%20` in the URL alone. */
+function databaseNameOf(url: string): string {
+    return decodeURIComponent(new URL(url).pathname.slice(1));
+}
+
+/**
+ * `databaseUrl` with the database `<name><suffix>`, the name cut to leave room
+ * for the suffix. Postgres cuts a name at 63 bytes itself, from the end: beside
+ * a database of 63 the "scratch" one was that same database.
+ */
+function scratchUrl(databaseUrl: string, name: string, suffix: string): string {
+    let base = name;
+    while (Buffer.byteLength(base + suffix) > 63) base = Array.from(base).slice(0, -1).join("");
+    const parsed = new URL(databaseUrl);
+    parsed.pathname = `/${encodeURIComponent(base + suffix)}`;
+    return parsed.toString();
+}
+
+/**
+ * Written on a scratch database this CLI made, so that a later command can
+ * tell one a stopped command left from one somebody made by hand.
+ */
+const SCRATCH_DATABASE_NOTE = "Made by cora for one command, to plan schema changes in. Safe to drop.";
 
 /**
  * Create the scratch database Atlas plans against, and say what happened.
@@ -569,29 +665,73 @@ export function getDevDatabaseUrl(databaseUrl: string): string {
  * The cause is almost always `42501`: `CREATE DATABASE` is a privilege managed
  * providers do not grant, and a Corabase Cloud tenant's role owns its one
  * database and may create no other.
+ *
+ * One that is there with our note on it was left by a command that was stopped
+ * — Ctrl-C, a kill — and may be half filled, which Atlas refuses ("connected
+ * database is not clean") on every push from then on. It is made again.
+ *
+ * Unless a command is planning in it now. Each holds a lock on the name it
+ * uses, for as long as it runs and no longer, and one that finds the name
+ * taken plans in a database of its own beside it: two in one database took it
+ * away from under each other.
  */
 export async function createDevDatabase(databaseUrl: string, devDatabaseUrl: string): Promise<ScratchCreation> {
+    let client: PgClient | undefined;
     try {
-        const { Client } = await import("pg");
-        const parsed = new URL(databaseUrl);
-        const devDbName = new URL(devDatabaseUrl).pathname.slice(1);
-
-        parsed.pathname = "/postgres";
-        const client = new Client({ connectionString: parsed.toString() });
-        await client.connect();
-        try {
-            const res = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [devDbName]);
-            if (res.rowCount !== 0) return { kind: "existed" };
-            await client.query(`CREATE DATABASE "${devDbName}"`);
-            out(chalk.gray(`  ✓ Created validation database "${devDbName}"`));
-            return { kind: "created" };
-        } finally {
-            await client.end();
-        }
+        client = await maintenanceClient(databaseUrl);
+        const name = databaseNameOf(devDatabaseUrl);
+        const free = await lockScratchName(client, name);
+        const { rows: [there] } = await client.query<{ note: string | null }>(
+            "SELECT shobj_description(oid, 'pg_database') AS note FROM pg_database WHERE datname = $1", [name]
+        );
+        if (there && there.note !== SCRATCH_DATABASE_NOTE) return { kind: "existed" };
+        // Refused where another role made it, or somebody is looking into it.
+        const ours = free && (!there || await client.query(`DROP DATABASE ${quoteName(name)}`).then(() => true, () => false));
+        const made = ours
+            ? devDatabaseUrl
+            : scratchUrl(databaseUrl, databaseNameOf(databaseUrl), `_${randomBytes(3).toString("hex")}${SCRATCH_SUFFIX}`);
+        await makeScratchDatabase(client, made);
+        scratchHolders.set(made, client);
+        client = undefined;
+        return ours ? { kind: "created" } : { kind: "created", devDatabaseUrl: made };
     } catch (error) {
         return { kind: "failed", error };
+    } finally {
+        await client?.end().catch(() => undefined);
     }
 }
+
+/** The connection each scratch database was made on, which holds the lock on its name. */
+const scratchHolders = new Map<string, PgClient>();
+
+/** A database is created and dropped from another one. */
+async function maintenanceClient(databaseUrl: string): Promise<PgClient> {
+    const { Client } = await import("pg");
+    const parsed = new URL(databaseUrl);
+    parsed.pathname = "/postgres";
+    const client = new Client({ connectionString: parsed.toString(), connectionTimeoutMillis: connectTimeoutMs(databaseUrl) });
+    client.on("error", () => undefined);
+    await client.connect();
+    return client;
+}
+
+/** "crsd" in ASCII: the advisory lock class of the scratch database names. */
+const SCRATCH_LOCK_CLASS = 1668445028;
+
+/** Whether no other command is using the scratch database of this name. Held until `client` closes. */
+async function lockScratchName(client: PgClient, name: string): Promise<boolean> {
+    const { rows } = await client.query<{ held: boolean }>("SELECT pg_try_advisory_lock($1, hashtext($2)) AS held", [SCRATCH_LOCK_CLASS, name]);
+    return rows[0]?.held === true;
+}
+
+async function makeScratchDatabase(client: PgClient, url: string): Promise<void> {
+    const name = databaseNameOf(url);
+    await client.query(`CREATE DATABASE ${quoteName(name)}`);
+    await client.query(`COMMENT ON DATABASE ${quoteName(name)} IS '${SCRATCH_DATABASE_NOTE}'`);
+    out(chalk.gray(`  ✓ Created validation database "${name}"`));
+}
+
+const quoteName = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
 
 /**
  * Why the scratch database could not be made, and every way to supply one.
@@ -642,20 +782,21 @@ export function describeDevDatabaseFailure(err: unknown, devDbName: string, role
  * worth inspecting.
  */
 export async function dropDevDatabase(databaseUrl: string, devDatabaseUrl: string): Promise<void> {
+    const holder = scratchHolders.get(devDatabaseUrl);
+    scratchHolders.delete(devDatabaseUrl);
     try {
-        const { Client } = await import("pg");
-        const parsed = new URL(databaseUrl);
-        const devDbName = new URL(devDatabaseUrl).pathname.slice(1);
-
-        parsed.pathname = "/postgres";
-        const client = new Client({ connectionString: parsed.toString() });
-        await client.connect();
+        const name = databaseNameOf(devDatabaseUrl);
+        // The connection may not have lived as long as the command, and then
+        // the name was anybody's to take.
+        const held = await holder?.query("SELECT 1").then(() => true, () => false) ?? false;
+        const client = holder && held ? holder : await maintenanceClient(databaseUrl);
         try {
-            await client.query(`DROP DATABASE IF EXISTS "${devDbName}"`);
-            out(chalk.gray(`  ✓ Removed validation database "${devDbName}"`));
+            if (!held && !await lockScratchName(client, name)) return;
+            await client.query(`DROP DATABASE IF EXISTS ${quoteName(name)}`);
         } finally {
-            await client.end();
+            if (client !== holder) await client.end();
         }
+        out(chalk.gray(`  ✓ Removed validation database "${name}"`));
     } catch (err) {
         // Not fatal, and not silent: the push has already succeeded, so the
         // worst case is one database left where `prune` can find it.
@@ -663,6 +804,8 @@ export async function dropDevDatabase(databaseUrl: string, devDatabaseUrl: strin
             `  ⚠  Could not remove the Atlas scratch database: ${err instanceof Error ? err.message : String(err)}\n` +
             "     `cora db branch prune --include-dev-diff` clears them."
         ));
+    } finally {
+        await holder?.end().catch(() => undefined);
     }
 }
 
@@ -676,6 +819,18 @@ export function readSearchDdl(sqlDir: string = generatedSqlDir()): string {
     const searchFile = path.join(sqlDir, "search.sql");
     if (!fs.existsSync(searchFile)) return "";
     return fs.readFileSync(searchFile, "utf-8").trim();
+}
+
+/**
+ * `search.sql` as the transactions it is applied in: the columns, then each
+ * index. Adding a column to a table already there rewrites it and shuts out its
+ * readers, and one transaction for all kept them out for as long again, while
+ * the index was built.
+ */
+export function searchDdlSteps(sql: string): string[] {
+    const isIndex = (line: string): boolean => /^CREATE INDEX IF NOT EXISTS .*;$/.test(line);
+    const lines = sql.split("\n");
+    return [lines.filter(line => !isIndex(line)).join("\n"), ...lines.filter(isIndex)];
 }
 
 /**
@@ -698,8 +853,46 @@ export async function applySearchDdl(
     const sql = readSearchDdl(sqlDir);
     if (!sql) return;
 
-    await withAppClient(databaseUrl, client => client.query(sql));
+    await withAppClient(databaseUrl, async client => {
+        for (const step of searchDdlSteps(sql)) await client.query(step);
+    });
     out(chalk.gray("  ✓ Applied full-text search columns and indexes"));
+}
+
+/** The search columns whose block was edited since they were built: see `changedSearchColumns`. */
+export async function readChangedSearchColumns(databaseUrl: string, schemaDir: string): Promise<ChangedSearchColumn[]> {
+    const { changedSearchColumns } = await import("./schema/search-column");
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const specs = planSchema(await tablesIn(schemaDir)).tables.flatMap(table => table.search ?? []);
+    if (specs.length === 0) return [];
+    return withAppClient(databaseUrl, client => changedSearchColumns(async text => (await client.query(text)).rows, specs));
+}
+
+/** The search columns and indexes the push adds to a table already there: see `missingSearchColumns`. */
+export async function readMissingSearch(databaseUrl: string, schemaDir: string): Promise<{
+    columns: { table: string; column: string }[];
+    indexes: { table: string; index: string; sql: string }[];
+}> {
+    const { missingSearchColumns, missingSearchIndexes } = await import("./schema/search-column");
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const specs = planSchema(await tablesIn(schemaDir)).tables.flatMap(table => table.search ?? []);
+    if (specs.length === 0) return { columns: [], indexes: [] };
+    return withAppClient(databaseUrl, async client => {
+        const query = async (text: string) => (await client.query(text)).rows;
+        return { columns: await missingSearchColumns(query, specs), indexes: await missingSearchIndexes(query, specs) };
+    });
+}
+
+/** Which large tables the plan keeps others waiting for: see `push-lock-notes.ts`. */
+export async function readPushLockNotes(
+    databaseUrl: string,
+    planStatements: readonly string[],
+    searchColumns: readonly { table: string; column: string }[]
+): Promise<string[]> {
+    const { lockNotes, slowPushSteps } = await import("./schema/push-lock-notes");
+    const steps = slowPushSteps(planStatements, searchColumns);
+    if (steps.length === 0) return [];
+    return withAppClient(databaseUrl, client => lockNotes(async text => (await client.query(text)).rows, steps));
 }
 
 /**
@@ -752,69 +945,36 @@ export async function queryGeneratedColumnDependencies(
     });
 }
 
-/**
- * Every `policy → column it reads` edge, for `findPolicyBlockedStatements`:
- * the columns PostgreSQL will not retype while the policy exists.
- */
-export async function queryPolicyColumnDependencies(databaseUrl: string): Promise<PolicyColumnDependency[]> {
-    return withAppClient(databaseUrl, async client => {
-        const res = await client.query(`
-            SELECT n.nspname     AS "schema",
-                   c.relname     AS "table",
-                   a.attname     AS "column",
-                   p.oid::int    AS "policyOid",
-                   p.polname     AS "policy"
-            FROM pg_depend d
-            JOIN pg_policy p     ON d.classid = 'pg_policy'::regclass AND d.objid = p.oid
-            JOIN pg_class c      ON c.oid = d.refobjid
-            JOIN pg_namespace n  ON n.oid = c.relnamespace
-            JOIN pg_attribute a  ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
-            WHERE d.refclassid = 'pg_class'::regclass
-              AND d.refobjsubid > 0
-              AND NOT a.attisdropped;
-        `);
-        return res.rows as PolicyColumnDependency[];
-    });
+/** What the schema in `schemaDir` tells {@link applyPlannedChanges} and {@link readColumnDependents}. */
+async function pushTransactionContext(schemaDir: string): Promise<PushTransactionContext> {
+    const { generatePostgresPoliciesDdl, planTablePolicies } = await import("./schema/generate-postgres-ddl-logic");
+    const { parseExpectedPolicies } = await import("./security/policy-drift");
+    const { loadTables } = await import("./schema/load-tables");
+    const tables = await loadTables(schemaDir);
+    return {
+        declared: parseExpectedPolicies(generatePostgresPoliciesDdl(tables)),
+        protectedTables: planTablePolicies(tables),
+        viewsSql: readViewsDdl()
+    };
+}
+
+/** The policies and views that read a column `plan` drops or retypes. */
+export async function readColumnDependents(databaseUrl: string, schemaDir: string, plan: string): Promise<ColumnDependent[]> {
+    const { dependentsQuery } = await import("./schema/column-dependents-sql");
+    const query = dependentsQuery(plan, (await pushTransactionContext(schemaDir)).declared);
+    if (!query) return [];
+    return withAppClient(databaseUrl, async client => (await client.query(query)).rows as ColumnDependent[]);
 }
 
 /**
- * Run each blocked plan statement with the policies in its way dropped and
- * recreated around it, all in one transaction: see `policy-column-conflicts.ts`
- * for why never in two. A failure rolls everything back, policies included,
- * and is rethrown naming the statement.
+ * Apply a plan with what has to commit beside it, in one transaction: see
+ * `schema/push-transaction.ts`. A failure rolls all of it back but the enum
+ * labels, which `labelled` is told of.
  */
-export async function retypeAroundPolicies(databaseUrl: string, blocked: PolicyBlockedStatement[]): Promise<void> {
-    if (blocked.length === 0) return;
-    await withAppClient(databaseUrl, async client => {
-        await client.query("BEGIN");
-        for (const item of blocked) {
-            const res = await client.query(`
-                SELECT p.polname AS name, n.nspname AS schema, c.relname AS "table",
-                       p.polcmd::text AS command, p.polpermissive AS permissive,
-                       ARRAY(SELECT CASE WHEN r = 0 THEN 'public' ELSE pg_get_userbyid(r)::text END
-                             FROM unnest(p.polroles) AS r) AS roles,
-                       pg_get_expr(p.polqual, p.polrelid) AS using,
-                       pg_get_expr(p.polwithcheck, p.polrelid) AS "withCheck",
-                       obj_description(p.oid, 'pg_policy') AS comment
-                FROM pg_policy p
-                JOIN pg_class c ON c.oid = p.polrelid
-                JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE p.oid = ANY($1::oid[])
-                ORDER BY p.polname
-            `, [item.policies.map(policy => policy.oid)]);
-            const definitions = res.rows as PolicyDefinition[];
-            for (const definition of definitions) await client.query(dropPolicySql(definition));
-            try {
-                await client.query(item.statement);
-            } catch (err) {
-                throw new Error(`${item.statement}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
-            }
-            for (const definition of definitions) {
-                for (const statement of recreatePolicySql(definition)) await client.query(statement);
-            }
-        }
-        await client.query("COMMIT");
-    });
+export async function applyPlannedChanges(databaseUrl: string, schemaDir: string, plan: string, labelled?: (statement: string) => void): Promise<number> {
+    const { runPushTransaction } = await import("./schema/push-transaction");
+    const context = await pushTransactionContext(schemaDir);
+    return withAppClient(databaseUrl, async client => (await runPushTransaction(client, plan, context, labelled)).statements);
 }
 
 /**
@@ -847,6 +1007,13 @@ export async function applySqlFiles(databaseUrl: string, dir: string, options: {
  */
 export async function queryColumnTypes(databaseUrl: string): Promise<ExistingColumnType[]> {
     return withAppClient(databaseUrl, async client => (await client.query<ExistingColumnType>(COLUMN_TYPES_SQL)).rows);
+}
+
+/** What `plan` takes off a column or a table without losing a row, in words. */
+export async function readPlanRemovals(databaseUrl: string, plan: string): Promise<string[]> {
+    const { COLUMN_SETTINGS_SQL, describePlanRemovals } = await import("./schema/plan-removals");
+    const live = await withAppClient(databaseUrl, async client => (await client.query(COLUMN_SETTINGS_SQL)).rows as LiveColumnSetting[]);
+    return describePlanRemovals(plan, live);
 }
 
 /**
@@ -989,7 +1156,12 @@ export async function applyViewsDdl(
     const sql = readViewsDdl(sqlDir);
     if (!sql) return;
 
-    await withAppClient(databaseUrl, client => client.query(sql));
+    await withAppClient(databaseUrl, client => client.query(sql)).catch(async (err: unknown) => {
+        // Read here, not at the top: it loads the server package, which every
+        // command would then wait for at its start.
+        const { viewFailure } = await import("./schema/view-failure");
+        throw viewFailure(err);
+    });
     out(chalk.gray("  ✓ Applied views"));
 }
 
@@ -997,6 +1169,12 @@ export async function applyViewsDdl(
 export async function getTriggerExcludes(schemaDir: string): Promise<string[]> {
     const { triggerExcludePatterns } = await import("./schema/generate-postgres-ddl-logic");
     return triggerExcludePatterns(await tablesIn(schemaDir));
+}
+
+/** The declared CHECKs the migrations already carry unchanged. @see migratedCheckPatterns */
+export async function getMigratedCheckPatterns(schemaDir: string, migrations: string): Promise<string[]> {
+    const { migratedCheckPatterns } = await import("./schema/plan/check-constraints");
+    return migratedCheckPatterns(await tablesIn(schemaDir), migrations);
 }
 
 /**
@@ -1126,16 +1304,15 @@ async function managedIndexNames(schemaDir: string): Promise<Set<string>> {
     return names;
 }
 
-/** Every CHECK and EXCLUDE constraint the database holds. @see UNDECLARABLE_CONSTRAINTS_SQL */
+/** Every CHECK, EXCLUDE, UNIQUE and foreign key constraint the database holds. @see UNDECLARABLE_CONSTRAINTS_SQL */
 export async function queryUndeclarableConstraints(databaseUrl: string): Promise<ExistingConstraint[]> {
     return withAppClient(databaseUrl, async client =>
         (await client.query<ExistingConstraint>(UNDECLARABLE_CONSTRAINTS_SQL)).rows);
 }
 
 /**
- * Patterns keeping Atlas away from the CHECK and EXCLUDE constraints the
- * collections do not declare — which, since a collection cannot declare
- * either, is all of them. See `schema/undeclarable-constraints.ts`.
+ * Patterns keeping Atlas away from the CHECK, EXCLUDE and UNIQUE constraints
+ * the tables do not declare. See `schema/undeclarable-constraints.ts`.
  *
  * Fails CLOSED, like {@link getTableExcludes}: without the catalogue nothing
  * says which constraints are there, and a partial list lets the push drop a
@@ -1153,11 +1330,73 @@ export async function getUndeclaredConstraintExcludes(
         existing = await queryConstraints(databaseUrl);
     } catch (err) {
         throw new ExcludeIntrospectionError(
-            `Failed to introspect the database for CHECK and EXCLUDE constraints: ${err instanceof Error ? err.message : String(err)}`,
+            `Failed to introspect the database for constraints: ${err instanceof Error ? err.message : String(err)}`,
             err
         );
     }
     return undeclaredConstraintExcludes(existing, desiredSql);
+}
+
+/** Everything a plan could name, and the tables it belongs to: see `schema/plan-scope.ts`. */
+export async function queryCatalogueObjects(databaseUrl: string): Promise<CatalogueObject[]> {
+    return withAppClient(databaseUrl, async client => (await client.query<CatalogueObject>(CATALOGUE_OBJECTS_SQL)).rows);
+}
+
+/** Patterns for the types no declared table uses. Fails closed, like {@link getTableExcludes}. */
+export async function getUnusedTypeExcludes(databaseUrl: string, schemaDir: string, desiredSql: string): Promise<string[]> {
+    const managed = await getTableIncludes(schemaDir);
+    try {
+        return unusedTypeExcludes(await queryCatalogueObjects(databaseUrl), managed, desiredSql);
+    } catch (err) {
+        throw new ExcludeIntrospectionError(`Failed to introspect the database for types: ${err instanceof Error ? err.message : String(err)}`, err);
+    }
+}
+
+/** The planned `DROP TYPE`s of a type an undeclared table is of too. See `droppedType` in `schema/plan-scope.ts`. */
+export async function readTypesInUse(databaseUrl: string, schemaDir: string, statements: readonly string[]): Promise<{ statement: string; type: string; tables: string[] }[]> {
+    const { droppedType, TABLES_OF_TYPE_SQL } = await import("./schema/plan-scope");
+    const drops = statements.flatMap(statement => {
+        const type = droppedType(statement);
+        return type === undefined ? [] : [{ statement, type }];
+    });
+    if (drops.length === 0) return [];
+    const declared = await getTableIncludes(schemaDir);
+    return withAppClient(databaseUrl, async client => {
+        const inUse: { statement: string; type: string; tables: string[] }[] = [];
+        for (const drop of drops) {
+            const { rows } = await client.query<{ name: string }>(TABLES_OF_TYPE_SQL, [drop.type]);
+            const tables = rows.map(row => row.name).filter(name => !declared.includes(name));
+            if (tables.length > 0) inUse.push({ ...drop, tables });
+        }
+        return inUse;
+    });
+}
+
+/** The vector columns the declared tables lost: see `schema/removed-vectors.ts`. */
+export async function readRemovedVectors(databaseUrl: string, schemaDir: string): Promise<RemovedVectors> {
+    const { LIVE_VECTOR_COLUMNS_SQL, removedVectors } = await import("./schema/removed-vectors");
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const live = await withAppClient(databaseUrl, async client => (await client.query<LiveVectorColumn>(LIVE_VECTOR_COLUMNS_SQL)).rows);
+    return live.length === 0 ? { gone: [], retyped: [] } : removedVectors(live, planSchema(await tablesIn(schemaDir)));
+}
+
+/** The declared names another kind of object has: see `schema/plan-scope.ts`. */
+export async function readTakenNames(databaseUrl: string, schemaDir: string, desiredSql: string): Promise<string[]> {
+    return takenNames(await queryCatalogueObjects(databaseUrl), await getTableIncludes(schemaDir), desiredSql);
+}
+
+/** {@link sparingColumns} for the declared tables' columns. */
+export async function sparingDeclaredColumns(patterns: readonly string[], schemaDir: string): Promise<string[]> {
+    if (patterns.length === 0) return [];
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    return sparingColumns(patterns, planSchema(await tablesIn(schemaDir)).tables.flatMap(({ schema, table, columns }) =>
+        columns.map(({ column }) => [schema, table, column] as const)));
+}
+
+/** The statements of a plan the push must not run: see `schema/plan-scope.ts`. */
+export async function readOutOfScopeStatements(databaseUrl: string, schemaDir: string, statements: readonly string[], desiredSql: string): Promise<string[]> {
+    if (statements.length === 0) return [];
+    return outOfScopeStatements(statements, await queryCatalogueObjects(databaseUrl), await getTableIncludes(schemaDir), desiredSql);
 }
 
 /** A type by schema and name. */
@@ -1176,12 +1415,51 @@ export interface ExistingTable {
      * excluded and the type not.
      */
     types?: readonly ExistingType[];
+    /** Split into partitions, which Atlas has no model of. */
+    partitioned?: boolean;
+    /** Another table `INHERITS` it, or it another, which Atlas has no model of either. */
+    inherits?: boolean;
 }
 
+/** Throws when the project declares a view this server cannot create. See `schema/server-version.ts`. */
+export async function refuseUnsupportedViews(databaseUrl: string, schemaDir: string): Promise<void> {
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const { assertViewsSupported } = await import("./schema/server-version");
+    const { views } = planSchema(await tablesIn(schemaDir));
+    if (views.length === 0) return;
+    await withAppClient(databaseUrl, client => assertViewsSupported({ query: async (text) => ({ rows: (await client.query(text)).rows }) }, views));
+}
+
+/** A table a push manages and Atlas cannot: its name as `schema.table`, and what it is. */
+export interface TableAtlasLeaves {
+    name: string;
+    is: "partitioned" | "part of an inheritance";
+}
+
+/** The partitioned tables a push manages, and those that inherit or are inherited from. */
+export async function readTablesAtlasLeaves(databaseUrl: string, schemaDir: string): Promise<TableAtlasLeaves[]> {
+    const declared = await getTableIncludes(schemaDir);
+    return (await queryExistingTables(databaseUrl))
+        .filter(t => (t.partitioned || t.inherits) && declared.includes(`${t.schema}.${t.table}`))
+        .map(t => ({ name: `${t.schema}.${t.table}`, is: t.partitioned ? "partitioned" : "part of an inheritance" }));
+}
+
+/**
+ * Every table, view, materialized view and foreign table outside Postgres's
+ * own schemas, whoever owns it.
+ *
+ * From `pg_class`, not `information_schema.tables`, which lists only what this
+ * role holds a privilege on. Atlas lists every one, so another application's
+ * table this login was never granted was missing from the exclude list, and a
+ * push planned `DROP TABLE` for it.
+ */
 export async function queryExistingTables(databaseUrl: string): Promise<ExistingTable[]> {
     return withAppClient(databaseUrl, async client => {
         const res = await client.query<ExistingTable>(`
-            SELECT n.nspname AS "schema", c.relname AS "table", COALESCE(used.types, '[]'::json) AS "types"
+            SELECT n.nspname AS "schema", c.relname AS "table", COALESCE(used.types, '[]'::json) AS "types",
+                   c.relkind = 'p' AS "partitioned",
+                   c.relkind = 'r' AND NOT c.relispartition
+                       AND EXISTS (SELECT 1 FROM pg_inherits i WHERE c.oid IN (i.inhrelid, i.inhparent)) AS "inherits"
             FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace
             LEFT JOIN LATERAL (
@@ -1350,7 +1628,11 @@ export async function getTableExcludes(
         excludes.push(atlasExcludePattern(schema), `${atlasExcludePattern(schema)}.*`);
     }
 
-    const excluded = (t: ExistingTable): boolean => wholeSchemas.has(t.schema) || !includes.includes(`${t.schema}.${t.table}`);
+    // A declared table that is partitioned too: Atlas's free tier reads it as a
+    // plain one and stops the whole push on it ("cannot make a partitioned
+    // table non-partitioned"). One that inherits reads as two tables with a
+    // column each, one sequence between them. The push says it is left alone.
+    const excluded = (t: ExistingTable): boolean => wholeSchemas.has(t.schema) || t.partitioned === true || t.inherits === true || !includes.includes(`${t.schema}.${t.table}`);
     for (const t of existingTables) {
         if (!wholeSchemas.has(t.schema) && elsewhere(t.schema) && excluded(t)) excludes.push(atlasExcludePattern(t.schema, t.table));
     }
@@ -1512,21 +1794,85 @@ export async function readAuthTableNotes(databaseUrl: string, schemaDir: string)
     }
 }
 
+/** What Atlas's scratch database has to be given to plan from `sql`: see `schema/scratch-types.ts`. */
+export async function readScratchTypes(databaseUrl: string, sql: string): Promise<ScratchType[]> {
+    const { LIVE_EXPRESSIONS_SQL, SCRATCH_TYPES_SQL, neededScratchTypes } = await import("./schema/scratch-types");
+    return withAppClient(databaseUrl, async client => {
+        const path = await client.query<{ schemas: string[] }>("SELECT current_schemas(false)::text[] AS schemas");
+        await client.query("BEGIN");
+        try {
+            await client.query("SET LOCAL search_path TO ''");
+            const { rows } = await client.query<Omit<ScratchType, "names" | "usedBy"> & { names: string[] | null; usedBy: string[] | null }>(
+                SCRATCH_TYPES_SQL, [path.rows[0]?.schemas ?? []]
+            );
+            const live = await client.query<{ table: string; sql: string }>(LIVE_EXPRESSIONS_SQL);
+            return neededScratchTypes(rows.map(row => ({ ...row, names: row.names ?? [], usedBy: row.usedBy ?? [] })), sql, live.rows);
+        } finally {
+            await client.query("ROLLBACK");
+        }
+    });
+}
+
+/**
+ * Give the scratch database `types`, and say which it cannot have. On a
+ * connection of its own, closed again: Atlas needs the database to itself.
+ */
+export async function giveScratchTypes(devDatabaseUrl: string, types: readonly ScratchType[], everyEnum: boolean): Promise<{ given: ScratchType[]; refused: RefusedScratchType[] }> {
+    const { scratchTypesSetupSql } = await import("./schema/scratch-types");
+    const { Client } = await import("pg");
+    const client = new Client({ connectionString: devDatabaseUrl });
+    client.on("error", () => undefined);
+    const label = (type: ScratchType): string => `${type.kind} ${type.name}`;
+    const reasonOf = (err: unknown): string => err instanceof Error ? err.message : String(err);
+    const given: ScratchType[] = [];
+    const refused: RefusedScratchType[] = [];
+    try {
+        await client.connect();
+        // Tried once and undone, for the reason: from inside the trigger it
+        // would reach nobody.
+        await client.query("BEGIN");
+        for (const type of types) {
+            await client.query("SAVEPOINT one");
+            try {
+                await client.query(`CREATE SCHEMA IF NOT EXISTS "${type.schema.replace(/"/g, "\"\"")}"`);
+                const there = await client.query<{ there: boolean }>(`SELECT ${type.present} AS there`);
+                if (!there.rows[0]?.there) await client.query(type.create);
+                given.push(type);
+            } catch (err) {
+                refused.push({ label: label(type), reason: reasonOf(err) });
+                await client.query("ROLLBACK TO SAVEPOINT one");
+            }
+        }
+        await client.query("ROLLBACK");
+        if (given.length > 0) await client.query(scratchTypesSetupSql(given, everyEnum));
+        return { given, refused };
+    } catch (err) {
+        return { given: [], refused: types.map(type => ({ label: label(type), reason: reasonOf(err) })) };
+    } finally {
+        await client.end().catch(() => undefined);
+    }
+}
+
+/** Undo {@link giveScratchTypes}. A scratch database that is gone or refuses has nothing left to undo that matters. */
+export async function takeScratchTypesBack(devDatabaseUrl: string): Promise<void> {
+    const { SCRATCH_TYPES_TEARDOWN_SQL } = await import("./schema/scratch-types");
+    const { Client } = await import("pg");
+    const client = new Client({ connectionString: devDatabaseUrl });
+    client.on("error", () => undefined);
+    try {
+        await client.connect();
+        await client.query(SCRATCH_TYPES_TEARDOWN_SQL);
+    } catch {
+        // Left behind, it is replaced by the next run.
+    } finally {
+        await client.end().catch(() => undefined);
+    }
+}
+
 /** The tables declared with `defineAuthTable`, as `schema.table`. */
 export async function authTablesIn(schemaDir: string): Promise<string[]> {
     return (await tablesIn(schemaDir))
         .map(table => table.descriptor)
         .filter(descriptor => descriptor.auth !== undefined)
         .map(descriptor => `${descriptor.schema}.${descriptor.table}`);
-}
-
-/** Patterns for the types no declared table uses. Fails closed, like {@link getTableExcludes}. */
-export async function getUnusedTypeExcludes(databaseUrl: string, schemaDir: string, desiredSql: string): Promise<string[]> {
-    const managed = await getTableIncludes(schemaDir);
-    try {
-        const types = await withAppClient(databaseUrl, async client => (await client.query<UnusedTypeCandidate>(EXISTING_TYPES_SQL)).rows);
-        return unusedTypeExcludes(types, managed, desiredSql);
-    } catch (err) {
-        throw new ExcludeIntrospectionError(`Failed to introspect the database for types: ${err instanceof Error ? err.message : String(err)}`, err);
-    }
 }

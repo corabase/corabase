@@ -34,7 +34,7 @@ import type { BranchDiff, BranchInfo, BranchMergeResult, BranchReferencingRows, 
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { LoadFailureView } from "../load-failure-view";
 import { splitLineDiff } from "./split-line-diff";
-import { formatSchemaTarget, summarizeBranchSchemaDiff } from "./summarizeBranchDiff";
+import { branchDiffHeadline, formatSchemaTarget, summarizeBranchSchemaDiff } from "./summarizeBranchDiff";
 
 /**
  * What a database branch changed, the way a pull request shows it — and the
@@ -291,8 +291,8 @@ function SchemaChanges({ diff }: { diff: BranchDiff }) {
             <div className={cls("rounded-xl border bg-surface-card p-4 space-y-3", defaultBorderMixin)}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                        <Typography variant="subtitle2">Change Guide</Typography>
-                        <Typography variant="caption" color="secondary">{guide.headline}</Typography>
+                        <Typography variant="subtitle2">{t("studio_branch_diff_guide")}</Typography>
+                        <Typography variant="caption" color="secondary">{branchDiffHeadline(guide, t)}</Typography>
                     </div>
                     {guide.mechanical.length > 0 && (
                         <Button
@@ -301,15 +301,15 @@ function SchemaChanges({ diff }: { diff: BranchDiff }) {
                             onClick={() => setShowMechanical((prev) => !prev)}
                         >
                             {showMechanical
-                                ? `Hide ${guide.mechanical.length} index/trigger changes`
-                                : `Show ${guide.mechanical.length} filtered index/trigger changes`}
+                                ? t("studio_branch_diff_hide_mechanical", { count: guide.mechanical.length })
+                                : t("studio_branch_diff_show_mechanical", { count: guide.mechanical.length })}
                         </Button>
                     )}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     {guide.destructive.length > 0 && (
                         <div className="space-y-1">
-                            <Chip size="smallest" colorScheme="red">{`Breaking / Altered (${guide.destructive.length})`}</Chip>
+                            <Chip size="smallest" colorScheme="red">{t("studio_branch_diff_breaking", { count: guide.destructive.length })}</Chip>
                             <ul className="space-y-0.5 pl-1">
                                 {guide.destructive.slice(0, 5).map((c, idx) => (
                                     <li key={idx}>
@@ -323,7 +323,7 @@ function SchemaChanges({ diff }: { diff: BranchDiff }) {
                     )}
                     {guide.access.length > 0 && (
                         <div className="space-y-1">
-                            <Chip size="smallest" colorScheme="yellow">{`Access & RLS (${guide.access.length})`}</Chip>
+                            <Chip size="smallest" colorScheme="yellow">{t("studio_branch_diff_access", { count: guide.access.length })}</Chip>
                             <ul className="space-y-0.5 pl-1">
                                 {guide.access.slice(0, 5).map((c, idx) => (
                                     <li key={idx}>
@@ -337,7 +337,7 @@ function SchemaChanges({ diff }: { diff: BranchDiff }) {
                     )}
                     {guide.additive.length > 0 && (
                         <div className="space-y-1">
-                            <Chip size="smallest" colorScheme="green">{`Additive (${guide.additive.length})`}</Chip>
+                            <Chip size="smallest" colorScheme="green">{t("studio_branch_diff_additive", { count: guide.additive.length })}</Chip>
                             <ul className="space-y-0.5 pl-1">
                                 {guide.additive.slice(0, 5).map((c, idx) => (
                                     <li key={idx}>
@@ -534,7 +534,8 @@ function RowValues({ sample }: { sample: BranchRowChange }) {
 
 function display(value: string | null | undefined): string {
     if (value === null || value === undefined) return "NULL";
-    return value.length > 80 ? `${value.slice(0, 80)}…` : value;
+    const characters = Array.from(value);
+    return characters.length > 80 ? `${characters.slice(0, 80).join("")}…` : value;
 }
 
 function EmptyState({ text }: { text: string }) {

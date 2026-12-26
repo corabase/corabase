@@ -1,10 +1,11 @@
 import type { FieldProps, FormContext, PropertyFieldBindingProps } from "../../types/fields";
 import type { ArrayProperty, Property } from "@corabase/cms-types";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState, useId } from "react";
 
 import { FormexController, getIn, useFormexGetter, useFormexSelector } from "@corabase/forms";
 
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { PropertyFieldBinding } from "../PropertyFieldBinding";
 import { EnumValuesChip } from "../../preview";
@@ -30,7 +31,6 @@ export function BlockFieldBinding({
                                       value,
                                       error,
                                       showError,
-                                      isSubmitting,
                                       setValue,
                                       setFieldValue,
                                       minimalistView: minimalistViewProp,
@@ -40,6 +40,8 @@ export function BlockFieldBinding({
                                       context,
                                       disabled
                                   }: FieldProps<ArrayProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const minimalistView = minimalistViewProp || property.admin?.minimalistView;
     const { t } = useTranslation();
@@ -67,6 +69,7 @@ export function BlockFieldBinding({
             valueField={property.oneOf!.valueField ?? DEFAULT_ONE_OF_VALUE}
             properties={property.oneOf!.properties}
             autoFocus={internalId === lastAddedId}
+            disabled={disabled}
             context={context}
             storeProps={storeProps}
             storedProps={storedProps}/>;
@@ -88,8 +91,8 @@ export function BlockFieldBinding({
                                  addLabel={property.name ? t("add_to_field", { fieldName: property.name }) : t("add_entry")}
                                  buildEntry={buildEntry}
                                  onInternalIdAdded={setLastAddedId}
-                                 disabled={isSubmitting || isDisabled(property)}
-                                 canAddElements={!isDisabled(property)}
+                                 disabled={disabled || isDisabled(property)}
+                                 canAddElements={!disabled && !isDisabled(property)}
                                  onValueChange={(value) => setFieldValue(propertyKey, value)}
                                  newDefaultEntry={{
                                      [property.oneOf!.typeField ?? DEFAULT_ONE_OF_TYPE]: firstOneOfKey,
@@ -99,17 +102,20 @@ export function BlockFieldBinding({
 
         <>
 
-            {!minimalistView &&
-                <ExpandablePanel
-                    innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2"}
-                    initiallyExpanded={expanded}
-                    title={title}>
-                    {body}
-                </ExpandablePanel>}
+            <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
+                {!minimalistView &&
+                    <ExpandablePanel
+                        innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2"}
+                        initiallyExpanded={expanded}
+                        title={title}>
+                        {body}
+                    </ExpandablePanel>}
 
-            {minimalistView && body}
+                {minimalistView && body}
+            </FieldGroup>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                              showError={showError}
                              error={error}
                              disabled={disabled}
@@ -135,6 +141,7 @@ interface BlockEntryProps {
     valueField: string;
 
     autoFocus: boolean;
+    disabled?: boolean;
     /**
      * Record of properties, where the key is the `type` and the value
      * is the corresponding property
@@ -164,11 +171,15 @@ function BlockEntry({
                         valueField,
                         properties,
                         autoFocus,
+                        disabled,
                         context,
                         storedProps,
                         storeProps
                     }: BlockEntryProps) {
 
+    // A stored entry may name none. It is left as it is, its picker empty,
+    // until the user picks one: writing a type on opening made the form dirty,
+    // and emptied the entry's value.
     const type = value && (value[typeField] as string | undefined);
     const [typeInternal, setTypeInternal] = useState<string | undefined>(type ?? undefined);
 
@@ -182,19 +193,6 @@ function BlockEntry({
     const typeValue = useFormexSelector(selectType);
     const getFormex = useFormexGetter();
     const { t } = useTranslation();
-
-    useEffect(() => {
-        if (!type) {
-            // Auto-fix empty blocks silently — set the default type WITHOUT
-            // marking as touched so the form doesn't become dirty on mount.
-            const defaultType = Object.keys(properties)[0];
-            const newSelectedProperty = defaultType ? properties[defaultType] : undefined;
-            setTypeInternal(defaultType);
-            const formex = getFormex();
-            formex.setFieldValue(typeFieldName, defaultType);
-            formex.setFieldValue(valueFieldName, newSelectedProperty ? getDefaultValueFor(newSelectedProperty) : null);
-        }
-    }, []);
 
     useEffect(() => {
         if (type !== typeInternal) {
@@ -218,6 +216,7 @@ function BlockEntry({
             property,
             context,
             autoFocus,
+            disabled,
             partOfArray: false,
             partOfBlock: true,
             minimalistView: true,
@@ -245,6 +244,7 @@ function BlockEntry({
                 placeholder={<Typography variant={"caption"}
                                          className={"px-4 py-2 font-medium"}>{t("type")}</Typography>}
                 size={"medium"}
+                disabled={disabled}
                 fullWidth={true}
                 position={"item-aligned"}
                 value={typeValue !== undefined && typeValue !== null ? typeValue as string : ""}

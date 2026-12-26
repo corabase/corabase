@@ -8,7 +8,7 @@ import { useCollectionRegistryController } from "../hooks/navigation/contexts/Co
 import { useNavigationStateController } from "../hooks/navigation/contexts/NavigationStateContext";
 import { useUrlController } from "../hooks/navigation/contexts/UrlContext";
 import { CircularProgressCenter, cls, Typography } from "@corabase/ui";
-import { useSlotComponent, CollectionScopeProvider } from "@corabase/app";
+import { useSlotComponent, CollectionScopeProvider, useTranslation } from "@corabase/app";
 import { CollectionsScopeContext, isRegistered } from "./CollectionsScopeContext";
 import { CollectionsProvider } from "./CollectionsProvider";
 import { collectionPropOf } from "./collection_prop";
@@ -421,10 +421,11 @@ function CollectionPanelInScope(props: ScopedPanelProps) {
 }
 
 function CollectionNotFound({ className, path }: { className?: string, path: string }) {
+    const { t } = useTranslation();
     return (
         <div className={className}>
             <Typography variant="body2" color="secondary">
-                Collection &quot;{path}&quot; not found.
+                {t("collection_named_not_found", { path })}
             </Typography>
         </div>
     );

@@ -9,7 +9,9 @@
  * `state.json`), keyed by what it is about.
  *
  * The project is `CORABASE_DEV_PROJECT_ROOT`, which `cora dev` sets on the
- * backend it spawns. A process started any other way has no project to
+ * backend it spawns, or else the directory of the `corabase.json` the process
+ * was started beside: `cora start` runs in the project, an ejected server in its
+ * `backend/`. Any other process, a deployed bundle say, has no project to
  * remember in, so it remembers for its own lifetime only.
  *
  * @module
@@ -22,6 +24,11 @@ const NOTICES_FILE = "notices.json";
 
 /** Keys shown by this process, whatever the file said or could be written. */
 const shownThisProcess = new Set<string>();
+
+function startedInProject(): string | undefined {
+    const cwd = process.cwd();
+    return [cwd, path.dirname(cwd)].find(dir => fs.existsSync(path.join(dir, "corabase.json")));
+}
 
 function noticesPath(projectRoot: string): string {
     return projectPath(projectRoot, "stateDir", NOTICES_FILE);
@@ -53,7 +60,7 @@ export function firstTimeForProject(
     if (shownThisProcess.has(key)) return false;
     shownThisProcess.add(key);
 
-    const projectRoot = env.CORABASE_DEV_PROJECT_ROOT;
+    const projectRoot = env.CORABASE_DEV_PROJECT_ROOT || startedInProject();
     if (!projectRoot) return true;
 
     const file = noticesPath(projectRoot);

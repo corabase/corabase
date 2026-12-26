@@ -8,6 +8,7 @@ import {
     type FindParams,
     type FindResult,
     type CorabaseClient,
+    CorabaseApiError,
     unsupportedMethod
 } from "@corabase/types";
 import {
@@ -100,7 +101,9 @@ function memoryDriver(tables: Record<string, Row[]>) {
 // ---------------------------------------------------------------------------
 
 interface FakeCollection {
-    find: (params?: FindParams) => Promise<FindResult>;
+    find?: (params?: FindParams) => Promise<FindResult>;
+    listenById?: (id: string | number, onUpdate: (row: Row | undefined) => void, onError?: (error: Error) => void) => () => void;
+    listenCount?: (params: FindParams | undefined, onUpdate: (count: number) => void, onError?: (error: Error) => void) => () => void;
     findById?: (id: string | number) => Promise<Row | undefined>;
     count?: (params?: FindParams) => Promise<number>;
     listen?: (params: FindParams | undefined, onUpdate: (result: FindResult) => void, onError?: (error: Error) => void) => () => void;
@@ -122,12 +125,12 @@ function fakeClient(collections: Record<string, FakeCollection>) {
         requested.push(slug);
         const fake = collections[slug];
         return fakeSdkTable(slug, {
-            find: fake.find,
+            find: fake.find ?? notAvailable("find"),
             findById: fake.findById ?? notAvailable("findById"),
             count: fake.count ?? notAvailable("count"),
             listen: fake.listen ?? notAvailable("listen"),
-            listenById: notAvailable("listenById"),
-            listenCount: notAvailable("listenCount"),
+            listenById: fake.listenById ?? notAvailable("listenById"),
+            listenCount: fake.listenCount ?? notAvailable("listenCount"),
             aggregate: fake.aggregate ?? notAvailable("aggregate"),
             create: fake.create ?? notAvailable("create"),
             update: fake.update ?? notAvailable("update"),
@@ -593,6 +596,30 @@ describe("row hooks given new arguments", () => {
         expect(during.map(result => [result.rows.length, result.loading])).toEqual(during.map(() => [2, true]));
     });
 
+    it("useRowCount shows neither the previous filter's count nor the previous collection's", async () => {
+        let answer: () => Promise<number> = async () => 214;
+        const { client } = fakeClient({
+            posts: { count: () => answer() },
+            authors: { count: () => new Promise<number>(() => undefined) }
+        });
+        const seen: UseRowCountResult[] = [];
+        const read = (status: string) => () => useRowCount("posts", { status: ["==", status] });
+        const view = render(tree(client, <Seen seen={seen} read={read("draft")}/>));
+        await waitFor(() => expect(seen.at(-1)).toEqual({ count: 214, loading: false }));
+
+        answer = () => new Promise<number>(() => undefined);
+        let from = seen.length;
+        view.rerender(tree(client, <Seen seen={seen} read={read("published")}/>));
+        expect(seen.slice(from)).toEqual(seen.slice(from).map(() => ({ loading: true })));
+
+        answer = async () => 3;
+        view.rerender(tree(client, <Seen seen={seen} read={read("sent")}/>));
+        await waitFor(() => expect(seen.at(-1)).toEqual({ count: 3, loading: false }));
+        from = seen.length;
+        view.rerender(tree(client, <Seen seen={seen} read={() => useRowCount("authors")}/>));
+        expect(seen.slice(from)).toEqual(seen.slice(from).map(() => ({ loading: true })));
+    });
+
     it("useAggregate shows neither the previous params' result nor their error while new params load", async () => {
         let answer: (params: AggregateParams) => Promise<AggregateResult> = async () => [{ count: 3 }];
         const { client } = fakeClient({
@@ -616,6 +643,74 @@ describe("row hooks given new arguments", () => {
         from = seen.length;
         view.rerender(tree(client, <Seen seen={seen} read={read("sent")}/>));
         expect(seen.slice(from)).toEqual(seen.slice(from).map(() => ({ loading: true })));
+    });
+});
+
+/**
+ * The client tells every live subscription `CONNECTION_LOST` once an outage has
+ * lasted a while, and keeps the subscription. What is on screen is what the
+ * user works with until the connection is back.
+ */
+describe("live row hooks while the connection is down", () => {
+    const lost = () => new CorabaseApiError("The realtime connection is down", { code: "CONNECTION_LOST" });
+    const row = { id: 1, title: "First" };
+
+    function live() {
+        const said: { rows?: [(r: FindResult) => void, (e: Error) => void]; row?: [(r: Row | undefined) => void, (e: Error) => void]; count?: [(n: number) => void, (e: Error) => void] } = {};
+        const { client } = fakeClient({
+            posts: {
+                listen: (_params, onUpdate, onError) => { said.rows = [onUpdate, onError!]; return () => undefined; },
+                listenById: (_id, onUpdate, onError) => { said.row = [onUpdate, onError!]; return () => undefined; },
+                listenCount: (_params, onUpdate, onError) => { said.count = [onUpdate, onError!]; return () => undefined; }
+            }
+        });
+        const seen: { rows?: UseRowsResult; row?: UseRowResult; count?: UseRowCountResult } = {};
+        function Screen() {
+            seen.rows = useRows("posts", { limit: 1 });
+            seen.row = useRow("posts", 1);
+            seen.count = useRowCount("posts");
+            return null;
+        }
+        render(<Corabase authController={authController} storageSource={storageSource} client={client}><Screen/></Corabase>);
+        const outage = () => act(() => { said.rows![1](lost()); said.row![1](lost()); said.count![1](lost()); });
+        return { said, seen, outage };
+    }
+
+    it("keep the rows, the row and the count they show, and take what comes after it", () => {
+        const { said, seen, outage } = live();
+        act(() => { said.rows![0](page([row], true)); said.row![0](row); said.count![0](7); });
+        outage();
+        expect(seen.rows).toMatchObject({ rows: [row], total: 1, hasMore: true, loading: false, error: undefined });
+        expect(seen.row).toMatchObject({ row, loading: false, error: undefined });
+        expect(seen.count).toEqual({ count: 7, loading: false });
+
+        act(() => { said.rows![0](page([row, { id: 2 }])); said.row![0](undefined); said.count![0](8); });
+        expect(seen.rows!.rows).toHaveLength(2);
+        expect(seen.row!.row).toBeUndefined();
+        expect(seen.count!.count).toBe(8);
+    });
+
+    it("keep the rows they have when it goes down while loadMore reads a longer window", () => {
+        const { said, seen, outage } = live();
+        act(() => { said.rows![0](page([row], true)); said.row![0](row); said.count![0](7); });
+        act(() => seen.rows!.loadMore());
+        expect(seen.rows!.loading).toBe(true);
+        outage();
+        expect(seen.rows).toMatchObject({ rows: [row], hasMore: true, loading: false, error: undefined });
+    });
+
+    it("say so when nothing had been read yet, and any other error replaces what they show", () => {
+        const { said, seen, outage } = live();
+        outage();
+        for (const result of [seen.rows, seen.row, seen.count]) {
+            expect(result).toMatchObject({ loading: false, error: "The realtime connection is down" });
+        }
+        act(() => { said.rows![0](page([row])); said.row![0](row); said.count![0](7); });
+        const forbidden = new CorabaseApiError("Forbidden", { code: "FORBIDDEN" });
+        act(() => { said.rows![1](forbidden); said.row![1](forbidden); said.count![1](forbidden); });
+        expect(seen.rows).toMatchObject({ rows: [], error: "Forbidden" });
+        expect(seen.row).toMatchObject({ row: undefined, error: "Forbidden" });
+        expect(seen.count).toEqual({ loading: false, error: "Forbidden" });
     });
 });
 

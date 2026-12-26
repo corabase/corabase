@@ -1,5 +1,5 @@
 ---
-sourceHash: 17072ccc3889ed35
+sourceHash: 9e713e16dd274a26
 title: Hook di tabella
 sidebar_label: Hook di tabella
 description: "Esegui codice lato server in ogni fase del ciclo di vita di una tabella con gli hook: restringi le letture, maschera campi, convalida e completa le scritture, reagisci a salvataggi ed eliminazioni e trasforma singole colonne."
@@ -50,8 +50,8 @@ opzionale e il form del pannello consente di creare un record senza di essa.
 :::note[Provieni dalle collection?]
 Gli hook di tabella sono i `callbacks` server di una collection, con lo stesso
 ciclo di vita. Ogni hook riceve il descrittore della tabella come `table`, e `afterRead`
-e gli hook di eliminazione ricevono la riga come `values`. La guida all'aggiornamento per questa
-versione elenca le ridenominazioni.
+e gli hook di eliminazione ricevono la riga come `values`. [Aggiornamento da 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/)
+elenca le ridenominazioni.
 :::
 
 ## Gli hook
@@ -116,15 +116,16 @@ export const tickets = defineTable("tickets", {
 - **Può solo restringere.** `filter` accetta gli stessi filtri di campo di una query;
   `logical` accetta un gruppo `or`/`and` per un ambito come "i miei, o condivisi con
   me", comunque concatenato tramite AND nel suo complesso.
-- **Viene eseguito su ogni percorso di lettura**: l'elenco, un singolo get, il count,
-  l'aggregazione, la ricerca, la lettura vettoriale, un elenco di percorsi nidificati, il refetch realtime
-  alla base di un `.listen()`, e le righe caricate per una relazione o un
-  `?include=`, dove è l'hook della tabella di **destinazione** ad essere applicato.
+- **Viene eseguito su ogni percorso di lettura**: l'elenco, un singolo get, il count, l'aggregazione, la ricerca, la lettura vettoriale, un elenco di percorsi nidificati, il refetch realtime alla base di un `.listen()`, e le righe caricate per una relazione o un `?include=`, dove è l'hook della tabella di **destinazione** ad essere applicato. Su un percorso annidato (`/tickets/2/labels`) viene eseguito anche l'hook della riga superiore: se nasconde il ticket 2, il percorso risponde come se il ticket non esistesse, in lettura e in scrittura.
 - **Un filtro che non può essere compilato rifiuta la richiesta.** Indicare una colonna che la tabella
   non possiede produce un 400, mai una condizione ignorata.
 - **Una scrittura su una riga da esso esclusa è un 404.** Un aggiornamento o un'eliminazione indirizzati a
-  una riga al di fuori dell'ambito vengono rifiutati prima della scrittura. Il rifiuto di una scrittura in base al suo
-  contenuto spetta a `beforeSave`.
+  una riga al di fuori dell'ambito vengono rifiutati prima della scrittura.
+- **Una scrittura che porterebbe una riga fuori dall'ambito viene rifiutata** con 403
+  `WRITE_DENIED`, tranne in due casi: un collegamento modificato dall'altro lato
+  (`PATCH /projects/2 { tasks: [1] }`) e una creazione con `Prefer: return=minimal` su una tabella il cui `rls`
+  permette al chiamante di aggiungere righe ma non di leggerle. Usa `rls` per un confine
+  che deve valere anche lì.
 
 Il controllo di univocità alla base di `.unique()` non viene ristretto: se ristretto,
 risponderebbe "univoco" per un valore che una riga nascosta possiede già.

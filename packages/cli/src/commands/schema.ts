@@ -3,7 +3,7 @@
  */
 import arg from "arg";
 import chalk from "chalk";
-import { ensureDockerDatabase, spawnDriverCli } from "./db";
+import { DATABASE_SOURCE_ENV, ensureDockerDatabase, spawnDriverCli } from "./db";
 import {
     requireProjectRoot,
     requireBackendDir,
@@ -16,7 +16,7 @@ import {
 } from "../utils/project";
 import { recordEvent } from "../telemetry";
 import { wantsHelp } from "../utils/args";
-import { reportSpawnFailure } from "../utils/spawn-error";
+import { childInterrupted, reportSpawnFailure } from "../utils/spawn-error";
 import { argsFromCommand } from "../utils/command-words";
 import { unknownCommand } from "../utils/unknown-command";
 import { DEV_DATABASE_KIND_ENV, devDatabaseKind, managedNotices, prepareDatabaseEnv } from "../dev-db/prepare";
@@ -143,6 +143,8 @@ export async function schemaCommand(subcommand: string | undefined, rawArgs: str
         });
         Object.assign(env, prepared.env);
         env[DEV_DATABASE_KIND_ENV] = prepared.database.kind;
+        // What named the database, for the driver's banners: see `db`.
+        env[DATABASE_SOURCE_ENV] = prepared.database.source;
         for (const line of managedNotices(prepared)) console.log(chalk.gray(`  ${line}`));
     }
 
@@ -162,7 +164,7 @@ export async function schemaCommand(subcommand: string | undefined, rawArgs: str
         // EACCES on the script) printed nothing at all, and this used to exit 1
         // in silence.
         reportSpawnFailure(error);
-        process.exit(ExitCode.Failure);
+        process.exit(childInterrupted(error) ? ExitCode.Interrupted : ExitCode.Failure);
     }
 }
 

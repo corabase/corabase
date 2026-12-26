@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
+import { useEnTranslation } from "./en-translation";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { render } from "@testing-library/react";
 
@@ -23,6 +24,15 @@ const registry: { provider: Provider; disposed: boolean }[] = [];
 const fakeMonaco = {
     KeyMod: { CtrlCmd: 2048 },
     KeyCode: { Enter: 3 },
+    typescript: {
+        ScriptTarget: { ESNext: 99 },
+        ModuleKind: { ESNext: 99 },
+        typescriptDefaults: {
+            setCompilerOptions: () => undefined,
+            setDiagnosticsOptions: () => undefined,
+            addExtraLib: () => ({ dispose: () => undefined })
+        }
+    },
     languages: {
         CompletionItemKind: { Field: 3, Class: 5, Keyword: 17 },
         registerCompletionItemProvider: (_language: string, provider: Provider) => {
@@ -33,9 +43,18 @@ const fakeMonaco = {
     }
 };
 
+/** Each action added to an editor, and whether it was disposed. */
+const actions: { id: string; disposed: boolean }[] = [];
+
 const fakeEditor = {
-    addAction: () => ({ dispose: () => undefined }),
+    addAction: ({ id }: { id: string }) => {
+        const entry = { id, disposed: false };
+        actions.push(entry);
+        return { dispose: () => { entry.disposed = true; } };
+    },
     focus: () => undefined,
+    onKeyDown: () => undefined,
+    onDidBlurEditorText: () => undefined,
     getSelection: () => null,
     getModel: () => null,
     getValue: () => ""
@@ -43,17 +62,22 @@ const fakeEditor = {
 
 jest.mock("@monaco-editor/react", () => ({
     __esModule: true,
+    loader: { init: () => Promise.resolve(fakeMonaco) },
     default: function Editor({ onMount }: { onMount: (editor: unknown, monaco: unknown) => void }) {
-        React.useEffect(() => { onMount(fakeEditor, fakeMonaco); }, [onMount]);
+        // Once per editor, as the real one calls it.
+        const mount = React.useRef(onMount);
+        React.useEffect(() => { mount.current(fakeEditor, fakeMonaco); }, []);
         return <div data-testid="editor"/>;
     }
 }));
 
 jest.mock("@corabase/app", () => ({
+    useTranslation: () => useEnTranslation(),
     useModeController: () => ({ mode: "light", setMode: () => undefined })
 }));
 
 import { MonacoEditor } from "../src/components/SQLEditor/MonacoEditor";
+import { JSMonacoEditor } from "../src/components/JSEditor/JSMonacoEditor";
 
 /** A model holding `text`, with the cursor at its end on one line. */
 function modelOf(text: string) {
@@ -68,6 +92,24 @@ const position = { lineNumber: 1, column: 1 };
 
 beforeEach(() => {
     registry.length = 0;
+    actions.length = 0;
+});
+
+/**
+ * Monaco keeps an action's command, menu entry and shortcut in registries of
+ * the whole page. One that is not disposed holds its editor, and the editor
+ * its elements: every visit to a console left 400 of them behind.
+ */
+describe("a console's run action", () => {
+    it.each([
+        ["SQL", () => <MonacoEditor value="" onChange={() => undefined}/>],
+        ["JS", () => <JSMonacoEditor value="" onChange={() => undefined}/>]
+    ])("%s: is disposed when the editor unmounts", (_console, view) => {
+        const { unmount } = render(view());
+        expect(actions.map(action => action.disposed)).toEqual([false]);
+        unmount();
+        expect(actions.map(action => action.disposed)).toEqual([true]);
+    });
 });
 
 describe("the SQL console's completion provider", () => {

@@ -1,5 +1,5 @@
 ---
-sourceHash: 805038b41829e7a9
+sourceHash: a1952b6b50c7ac95
 title: Schreiben über REST
 sidebar_label: Schreiben über REST
 description: Idempotenz-Schlüssel, bedingte Schreibvorgänge mit ETag und If-Match, Feldoperationen, Upserts auf einem natürlichen Schlüssel, return=minimal und tabellenübergreifende Batches.
@@ -25,12 +25,17 @@ Ein Schreibvorgang akzeptiert die in der REST-API dokumentierten Werte und sonst
 Struktur, die ein Lesevorgang zurückgibt: eine To-One-Relation (`belongsTo`, `hasOne`, ein To-One-
 `via`) als Schlüssel der verknüpften Zeile oder `null`, eine To-Many-Relation als Liste von Schlüsseln
 oder `{ id, _pivot? }`-Objekten, ein Datum als ISO-Text, einen Vektor als Liste von Zahlen,
-einen Geopunkt als `{ latitude, longitude }`, ein `bytea` als
-`data:application/octet-stream;base64,`-URL. Eine To-One-Relation, die als
+einen Geopunkt als `{ latitude, longitude }`, ein `bytea` als Base64-Text (eine `data:`-URL wird ebenfalls angenommen). Eine To-One-Relation, die als
 Objekt geschrieben wird (`{ "author": { "id": 5 } }`), führt zu einem `400 VALIDATION_INVALID_VALUE`
 („'posts.author' links one 'authors' row: write that row's key …“), ebenso wie ein
 Vektor, der als `{ "value": [...] }` geschrieben wird. Im Prozess akzeptiert `corabase.data` auch ein
 `Date` und einen `Buffer` / `Uint8Array`.
+
+Senden Sie nur die Felder, die Sie ändern. JSON kann nicht jeden Wert übertragen, den eine
+Spalte aufnehmen kann: `NaN` und Unendlich, eine Dezimalzahl mit mehr als etwa 17 Stellen, die
+Mikrosekunden eines Zeitstempels und ein in einer JSON-Spalte gespeichertes JSON-`null`. Eine
+Zeile, die gelesen und als Ganzes zurückgeschrieben wird, verliert sie, auch in Feldern, die
+niemand bearbeitet hat.
 
 Das Schreiben einer `hasMany`- oder `hasOne`-Relation vom übergeordneten Element aus (`{ "replies": [1, 2] }`
 auf einem Thread) setzt den Fremdschlüssel auf den untergeordneten Zeilen und unterliegt daher den
@@ -73,10 +78,29 @@ früheren Soft-Deletes ist eine andere Anfrage, keine Wiederholung. Die Reihenfo
 der Parameter spielt keine Rolle.
 
 Wird bei `POST`, `PATCH`, `DELETE`, allen drei `/bulk`-Routen und `/_batch` berücksichtigt.
+Kam keine Antwort, senden Sie denselben Schlüssel erneut: Der Schreibvorgang wird genau einmal ausgeführt, mit dem, was
+seine Hooks über `context.data` geschrieben haben. Nach
+`504 WRITE_OUTCOME_UNKNOWN` senden Sie ihn mit dem Schlüssel in `details.idempotencyKey` erneut, der dort auch dann
+steht, wenn das SDK ihn für Sie erzeugt hat. Steht dort keiner, sehen Sie nach, ob der Schreibvorgang gespeichert wurde,
+bevor Sie ihn erneut senden: Es wurde kein Schlüssel gesendet, oder er wurde nicht aufbewahrt, wie bei einem nicht
+angemeldeten Aufrufer und bei einem Schreibvorgang, der Benutzer anlegt. (Bei einer Tabelle in
+[einer anderen Datenbank](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
+gibt es eine Lücke.)
+
+Was ein Hook über eine eigene Transaktion schreibt (`db.transaction`, nicht `context.data`), fällt
+nicht unter diese Zusage. Ist ihr Ausgang nicht bekannt, nennt der `504` keinen Schlüssel, und die
+Anfrage erneut zu senden, auch unter demselben Schlüssel, führt den Hook noch einmal aus. Der
+[Offline-Client](/docs/sdk/offline/) sendet sie erneut, also muss ein solcher Hook gefahrlos
+zweimal laufen können.
+
 Schlüssel sind 24 Stunden gültig und an den angemeldeten Aufrufer gebunden; eine
 nicht authentifizierte Anfrage hat keinen Principal, auf den sie bezogen werden könnte, daher wird der Header dort
-ignoriert. Ein Backend, das keine Schlüssel speichern kann, ignoriert den Header, anstatt
-den Schreibvorgang zu verweigern.
+ignoriert. Kann die Datenbank nicht sagen, ob ein Schlüssel verwendet wurde, wird der
+Schreibvorgang mit einem `503` abgelehnt: Senden Sie ihn mit demselben Schlüssel erneut. Bei einer
+Datenbank, die für diesen Server noch nie einen Schlüssel aufbewahrt hat und es verweigert, wird
+der Header ignoriert; das Log sagt es einmal. Ein Schlüssel von bis zu 255 Zeichen passt immer.
+Einer, der länger ist, als die Datenbank aufbewahren kann, wird mit `IDEMPOTENCY_KEY_TOO_LONG` (400)
+abgelehnt, und es wird nichts geschrieben.
 
 `DELETE` ist der Fall, den man zweimal lesen sollte. Ohne Schlüssel wiederholt, findet der zweite
 Versuch die Zeile nicht mehr vor und antwortet mit `404` – was ein wiederholender Client als
@@ -126,7 +150,7 @@ der erste committet ist, liest, was dieser geschrieben hat, und wird mit `412` a
 
 ### Feldoperationen
 
-Der Wert einer Eigenschaft im Body eines `PATCH` kann eine Operation auf dem gespeicherten Wert
+Der Wert einer Spalte im Body eines `PATCH` kann eine Operation auf dem gespeicherten Wert
 statt eines einfachen Werts sein:
 
 ```bash
@@ -137,12 +161,12 @@ curl -X PATCH /api/data/posts/p1 -d '{
 }'
 ```
 
-| Operator | Eigenschaftstyp | Wird zu |
+| Operator | Spaltentyp | Wird zu |
 |----------|-----------------|---------|
-| `$inc` | `number` | `SET col = COALESCE(col, 0) + n` |
-| `$push` | `array` | `array_append(col, …)` oder eine jsonb-Verkettung |
-| `$pull` | `array` | `array_remove(col, …)` oder eine jsonb-Re-Aggregation |
-| `$merge` | `map` | `col || '…'::jsonb` (ein **flacher** Merge) |
+| `$inc` | Zahl | `SET col = COALESCE(col, 0) + n` |
+| `$push` | Array | `array_append(col, …)` oder eine jsonb-Verkettung |
+| `$pull` | Array | `array_remove(col, …)` oder eine jsonb-Re-Aggregation |
+| `$merge` | JSON-Objekt | `col || '…'::jsonb` (ein **flacher** Merge) |
 
 Der Sinn liegt im Lesevorgang, den der Aufrufer nicht mehr durchführen muss. Das Ausdrücken von
 `views + 1` als Wert bedeutet, ihn zuerst zu lesen, und zwei Anfragen, die jeweils `4` lesen,
@@ -150,32 +174,32 @@ eins addieren und `5` schreiben, enden bei `5` – ohne dass in einer der Antwor
 dass ein Inkrement verloren ging. Kompiliert in das Statement findet die Arithmetik innerhalb der Zeilensperre
 statt und kann nicht verloren gehen.
 
-Genau ein Operator pro Feld. Ein Operator auf einem Eigenschaftstyp, für den er nicht definiert
+Genau ein Operator pro Feld. Ein Operator auf einem Spaltentyp, für den er nicht definiert
 ist, ein unbekannter `$operator` oder ein Operand mit falscher Struktur führt zu einem `400`
 (`INVALID_FIELD_OPERATION`), der das Feld benennt – ein Tippfehler wird niemals als
 JSON-Dokument in die Spalte geschrieben.
 
-Eine `map` ist die Ausnahme, da ihr Wert ein JSON-Dokument *ist* und eigene
+Eine JSON-Objekt-Spalte ist die Ausnahme, da ihr Wert ein JSON-Dokument *ist* und eigene
 `$`-Schlüssel enthalten kann – etwa `$schema` und `$id` eines JSON-Schemas oder ein aus einer anderen Datenbank exportiertes Dokument. Bei einer
-`map` ist nur ein Objekt mit genau einem Schlüssel, der einer der obigen Operatoren ist,
+solchen Spalte ist nur ein Objekt mit genau einem Schlüssel, der einer der obigen Operatoren ist,
 eine Operation; jedes andere Objekt wird wie gesendet gespeichert, einschließlich der `$`-Schlüssel.
 `{ "meta": { "$merge": { … } } }` führt also einen Merge aus, und
 `{ "meta": { "$schema": "https://json-schema.org/draft/2020-12/schema" } }` wird
-gespeichert. Ein falsch geschriebener Operator auf einer `map` wird daher ebenfalls gespeichert; bei jedem anderen
-Typ wird er weiterhin abgelehnt. Der Offline-Client verfügt über kein Schema, um eine `map` von
-etwas anderem zu unterscheiden, daher lehnt er im Offline-Zustand einen solchen Wert als Feldoperation ab;
+gespeichert. Ein falsch geschriebener Operator wird dort daher ebenfalls gespeichert; bei jedem anderen
+Typ wird er weiterhin abgelehnt. Der Offline-Client verfügt über kein Schema, um eine solche Spalte von
+einer anderen zu unterscheiden, daher lehnt er im Offline-Zustand einen solchen Wert als Feldoperation ab;
 senden Sie ihn, sobald die Verbindung wiederhergestellt ist.
 
 Operationen gelten nur für Aktualisierungen: Bei einer Zeile, die
 noch nicht existiert, gibt es nichts zu bearbeiten, daher werden sie bei
 `POST`, bei `/bulk`-Erstellungen und bei Upserts abgelehnt.
 
-Eine Operation unterliegt der `validation` der Eigenschaft wie ein normaler Wert. Angehängte
-Elemente (pushed) werden nach den Elementregeln bewertet, zusammengeführte Schlüssel nach den Eigenschaften der Map,
+Eine Operation unterliegt den `.validate()`-Regeln der Spalte wie ein normaler Wert. Angehängte
+Elemente (pushed) werden nach den Elementregeln bewertet, zusammengeführte Schlüssel nach den eigenen Spalten des Objekts,
 und der Wert, den eine Operation *erzeugt*, nach den deklarierten Grenzen: `min`,
-`max`, `moreThan`, `lessThan`, `positive` und `negative` einer Zahl, `min`- und
-`max`-Elemente eines Arrays. Diese letzte Prüfung ist eine Bedingung im selben `UPDATE`, kein Lesevorgang
-davor. Bei `stock: { validation: { min: 0 } }` ist `{ "stock": { "$inc": -1 } }`
+`max`, `moreThan`, `lessThan`, `positive` und `negative` einer Zahl, `minItems` und
+`maxItems` eines Arrays. Diese letzte Prüfung ist eine Bedingung im selben `UPDATE`, kein Lesevorgang
+davor. Bei `stock: col.integer().validate({ min: 0 })` ist `{ "stock": { "$inc": -1 } }`
 erfolgreich, solange der Bestand mindestens 1 beträgt, und wird bei 0 mit dem `400`
 (`VALIDATION_CONSTRAINT`) abgewiesen, den auch `{ "stock": -1 }` erhält, unter Nennung des Felds und der
 Grenze. Zwei gleichzeitige Dekremente eines Bestands von 1 können nicht beide erfolgreich sein, da
@@ -211,6 +235,9 @@ mit *there is no unique or exclusion constraint matching the ON CONFLICT specifi
 
 Die Angabe eines Ziels ohne `upsert: true` bei einem Bulk-Schreibvorgang führt ebenfalls zu einem `400`:
 Ein stillschweigendes Ignorieren würde einen wiederholbaren Import in einen duplizierenden verwandeln.
+
+Auf einer Tabelle mit Historie oder Save-Hooks kann ein eigener `BEFORE INSERT`-Trigger bei einem
+Upsert einer bereits vorhandenen Zeile zweimal laufen.
 
 `?onConflict=` wird bei einer verschachtelten Erstellung abgelehnt (`INVALID_CONFLICT_TARGET`). Die
 Zeile, auf die es zutrifft, könnte unter einem anderen übergeordneten Element liegen, und der Upsert würde sie
@@ -307,7 +334,7 @@ POST /api/data/_batch
     { "op": "create", "table": "orders",
       "values": { "total": 40 }, "ref": "order" },
     { "op": "create", "table": "order_items",
-      "values": { "order_id": { "$ref": "order.id" }, "sku": "A-1" } },
+      "values": { "orderId": { "$ref": "order.id" }, "sku": "A-1" } },
     { "op": "update", "table": "stock",
       "id": "A-1", "values": { "count": { "$inc": -1 } } },
     { "op": "delete", "table": "carts", "id": "c-9" }

@@ -179,6 +179,9 @@ export default defineConfig({
                             collapsed: true,
                             items: [
                                 { label: "Which hop", slug: "docs/upgrading" },
+                                { label: "Before 0.44", slug: "docs/upgrading/0-43-to-0-44-before" },
+                                { label: "0.43 → 0.44", slug: "docs/upgrading/0-43-to-0-44" },
+                                { label: "0.44 smaller changes", slug: "docs/upgrading/0-43-to-0-44-smaller" },
                                 { label: "0.42 → 0.43", slug: "docs/upgrading/0-42-to-0-43" },
                                 { label: "0.41 → 0.42", slug: "docs/upgrading/0-41-to-0-42" },
                                 { label: "0.40 → 0.41", slug: "docs/upgrading/0-40-to-0-41" },
@@ -202,6 +205,8 @@ export default defineConfig({
                             ]
                         },
                         { label: "Compatibility", slug: "docs/compatibility" },
+                        { label: "Versioned contracts", slug: "docs/compatibility-contracts" },
+                        { label: "Compatibility gates", slug: "docs/compatibility-gates" },
                         // Published, mirrored from the repo root on every
                         // `generate-all`, linked from the upgrade guide — and
                         // reachable only by typing the URL until now.
@@ -406,6 +411,7 @@ export default defineConfig({
                         { label: "Database Commands", slug: "docs/cli/database" },
                         { label: "cora cloud", slug: "docs/cli/cloud" },
                         { label: "Schema Generation", slug: "docs/cli/schema" },
+                        { label: "Migrations", slug: "docs/cli/migrations" },
                         { label: "Migrate from Supabase", slug: "docs/cli/migrate-supabase" },
                         { label: "rls-check (RLS audit)", slug: "docs/rls-check" }
                     ]
@@ -469,6 +475,7 @@ export default defineConfig({
                 PageFrame: "./src/components/starlight/PageFrame.astro",
                 PageTitle: "./src/components/starlight/PageTitle.astro",
                 Header: "./src/components/starlight/Header.astro",
+                MobileMenuFooter: "./src/components/starlight/MobileMenuFooter.astro",
                 SiteTitle: "./src/components/starlight/SiteTitle.astro",
                 Head: "./src/components/starlight/Head.astro"
             }

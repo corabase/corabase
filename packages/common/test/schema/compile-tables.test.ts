@@ -388,7 +388,10 @@ describe("compileTables — relations", () => {
             },
             rls: "admin-only"
         });
-        const [, m] = compileTables([orgs, members]);
+        const memberships = defineTable("memberships", {
+            columns: { member_id: col.uuid().primaryKey(), org_id: col.uuid().primaryKey() }, rls: "admin-only"
+        });
+        const [, m] = compileTables([orgs, members, memberships]);
         expect(m.relations).toEqual([
             {
                 name: "orgsThrough", kind: "via", target: "orgs", cardinality: "many", writable: true,

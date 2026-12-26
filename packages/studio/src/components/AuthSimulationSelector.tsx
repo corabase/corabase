@@ -63,7 +63,8 @@ export function AuthSimulationSelector({
             </Typography>
             <Button
                 size="small"
-                variant={authMode === "jwt" ? "outlined" : "outlined"}
+                variant="outlined"
+                aria-pressed={authMode === "jwt"}
                 color={authMode === "jwt" ? "primary" : "neutral"}
                 onClick={() => setAuthMode("jwt")}
                 className="rounded-full !px-3 !py-1 !text-xs"
@@ -72,7 +73,8 @@ export function AuthSimulationSelector({
             </Button>
             <Button
                 size="small"
-                variant={authMode === "none" ? "outlined" : "outlined"}
+                variant="outlined"
+                aria-pressed={authMode === "none"}
                 color={authMode === "none" ? "error" : "neutral"}
                 onClick={() => setAuthMode("none")}
                 className="rounded-full !px-3 !py-1 !text-xs"

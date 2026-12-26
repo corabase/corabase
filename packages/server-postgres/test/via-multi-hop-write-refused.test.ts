@@ -21,6 +21,8 @@ import { unusedDb } from "./helpers/spg-c-db";
 const tags: LegacyCollectionConfig = { slug: "tags", name: "Tags", table: "tags", properties: { id: { type: "string", isId: true } } };
 const badges: LegacyCollectionConfig = { slug: "badges", name: "Badges", table: "badges", properties: { id: { type: "string", isId: true } } };
 
+const teams: LegacyCollectionConfig = { slug: "crews", name: "Crews", table: "teams", properties: { id: { type: "string", isId: true } } };
+
 const users: LegacyCollectionConfig = {
     slug: "users",
     name: "Users",
@@ -79,7 +81,7 @@ const users: LegacyCollectionConfig = {
 
 function service(): PersistService {
     const registry = new FixtureTableRegistry();
-    registry.registerMultiple([users, tags, badges]);
+    registry.registerMultiple([users, tags, badges, teams]);
     return new PersistService(unusedDb(), registry);
 }
 
@@ -111,6 +113,11 @@ describe("a create or update naming a via relation", () => {
             .toBe("RELATION_NOT_WRITABLE");
     });
 
+    it("names the rows to write instead as a request does, not by their table", async () => {
+        expect((await refusal(service().save("users", { teamBadge: "b-1" }, "u-1"))).message).toContain("Write the rows of 'crews' directly.");
+        expect((await refusal(service().save("users", { permissions: ["t-3"] }, "u-1"))).message).toContain("Write the rows of 'user_roles', 'role_tags' directly.");
+    });
+
     it("lets a single-hop via through, to-one and to-many, as it shipped", async () => {
         // Past this gate the save goes on to the database this service lacks.
         expect((await refusal(service().save("users", { badge: "b-1" }, "u-1"))).code)
@@ -128,12 +135,14 @@ describe("a create or update naming a via relation", () => {
 describe("a nested write through a via relation", () => {
     it("is refused even for a single-hop one: the nested door does not link through a chain", () => {
         const registry = new FixtureTableRegistry([users, tags, badges]);
+        const parent = registry.requireTable("users");
         const hop: NestedPathHop = {
-            parent: registry.requireTable("users"),
+            parent,
             parentId: "u-1",
             relationKey: "tags",
             relation: relationOfTable(registry, "users", "tags"),
-            target: registry.requireTable("tags")
+            target: registry.requireTable("tags"),
+            ancestors: [{ table: parent, id: "u-1" }]
         };
         expect(() => assertWritableThrough(hop, "users/u-1/tags")).toThrow(expect.objectContaining({ code: "RELATION_NOT_WRITABLE" }));
     });

@@ -44,7 +44,7 @@ directory is scanned rather than imported, so the watcher cannot infer it.)
 ```typescript
 import { createCorabaseClient } from "@corabase/client";
 
-const client = createCorabaseClient({ baseUrl: "http://localhost:3000" });
+const client = createCorabaseClient({ baseUrl: import.meta.env.VITE_API_URL }); // the URL `cora dev` printed
 
 const { message } = await client.functions.invoke<{ message: string }>(
     "hello",                 // the filename, without extension — one path segment
@@ -217,7 +217,7 @@ export default defineFunction((app) => {
 });
 ```
 
-`getUser` returns a narrowed object: `uid` is a string and `roles` is always an array, whatever auth method the caller used. `getUserId(c)` and `getRoles(c)` are shortcuts. `getScopes(c)` is everything the caller may do, as [scope](/docs/backend/roles-and-scopes/) strings: for a person, the data plane, the app's own scopes and their roles' scopes; for an API key, exactly what the key holds.
+`getUser` returns a narrowed object: `uid` is a string and `roles` is always an array, whatever auth method the caller used. Its address is the account's current one, and the token's custom claims are on it, also when an administrator acts as the user. `getUserId(c)` and `getRoles(c)` are shortcuts. `getScopes(c)` is everything the caller may do, as [scope](/docs/backend/roles-and-scopes/) strings: for a person, the data plane, the app's own scopes and their roles' scopes; for an API key, exactly what the key holds.
 
 ### The caller's account
 
@@ -270,7 +270,7 @@ Reading `getUser(c)` is **not** a guard. An anonymous caller gets `undefined` an
 
 ### Scopes and app scopes
 
-`requireAdmin` admits the `admin` role and nobody else. For an action a narrower role or an API key should reach, guard the route with `requireScope`. It takes a built-in [scope](/docs/backend/roles-and-scopes/), or one the app declares under `auth.scopes` on the users collection, such as `"project:deploy": { label: "Deploy projects", target: "project" }`:
+`requireAdmin` admits the `admin` role and nobody else. For an action a narrower role or an API key should reach, guard the route with `requireScope`. It takes a built-in [scope](/docs/backend/roles-and-scopes/), or one the app declares under `auth.scopes` on the users table, such as `"project:deploy": { label: "Deploy projects", target: "project" }`:
 
 ```typescript
 import { defineFunction, requireAuth, requireScope, hasScope } from "@corabase/server/functions";
@@ -337,7 +337,7 @@ export default defineFunction((app, { corabase }) => {
         const id = c.req.param("id");
         await corabase.dataAsAdmin.table<Record<string, unknown>>("jobs").update(id, {
             status: "published",
-            approved_at: new Date().toISOString(),
+            approvedAt: new Date().toISOString(),
         });
         return c.json({ success: true });
     });
@@ -387,8 +387,8 @@ The values are Postgres's, with two spelled as `/api/data` spells them: a `times
 The statement runs in the caller's own transaction, as the restricted `cora_user` role with their identity — the transaction the user-scoped driver opens — so your tables' `rls` rules decide every row, exactly as they do for the SDK. A query that asks for every row gets the caller's.
 
 - **Read-only by default.** Pass `{ write: true }` to insert, update or delete; the insert and update policies still apply.
-- **The query text is yours; values go in `params`** (`$1`, `$2`, …). The caller's identity lives in transaction settings, which SQL can change, so a statement that could — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, more than one statement — is refused with `400 SQL_NOT_ALLOWED` before it runs. Interpolating user input into the text is how that guard would be tested; don't.
-- **What it shares with the SDK.** The policies, and three rules Postgres holds for both: a [materialized view](/docs/collections/views/#materialized-views) serves its rows only to its `roles`, a row of a table declaring `tenant` cannot be moved to another tenant except by a `bypassRoles` caller (`TENANT_IMMUTABLE`), and the server's own functions (`cora.record_history`, `cora.enqueue_job`) are refused. A column the caller may not read — `.private()`, or an `.access({ read })` they lack — is dropped from the rows, as the API drops it, when it is a plain reference to the column (`SELECT *`, `password_hash AS h`); a value *computed* from one (`md5(password_hash)`) is not recognised, so don't compute from it.
+- **The query text is yours; values go in `params`** (`$1`, `$2`, …). The caller's identity lives in transaction settings, which SQL can change, so a statement that could — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, `SELECT … INTO`, more than one statement — is refused with `400 SQL_NOT_ALLOWED` before it runs. So is text Corabase cannot read exactly as Postgres would. Interpolating user input into the text is how that guard would be tested; don't.
+- **What it shares with the SDK.** The policies, and three rules Postgres holds for both: a [materialized view](/docs/collections/views/#materialized-views) serves its rows only to its `roles`, a row of a table declaring `tenant` cannot be moved to another tenant except by a `bypassRoles` caller (`TENANT_IMMUTABLE`), and the server's own functions (`cora.record_history`, `cora.enqueue_job`) are refused. A column the caller may not read — `.private()`, or an `.access({ read })` they lack — is dropped from the rows, as the API drops it, when it is a plain reference to the column (`SELECT *`, `password_hash AS h`); a value *computed* from one (`md5(password_hash)`) and what a view or a function returns are not recognised: see [columns in your own SQL](/docs/collections/field-access/#columns-in-your-own-sql). A table the server withholds because its row-level security is off is refused with `503 TABLE_WITHHELD`.
 - **What it does not share.** `beforeQuery` and `afterRead`, validation, save hooks and history live in Node and do not run.
 
 From a script, [`openCorabase`](/docs/backend/embedding-postgres-driver/) gives you the same: `(await corabase.withAuth(user)).sql(…)`.
@@ -412,7 +412,7 @@ export default defineFunction((app) => {
 });
 ```
 
-It is `getSql(c)` with a different identity: the restricted request role, the admin arm of your policies, read-only unless `{ write: true }`, and the same `SQL_NOT_ALLOWED` guard. Unlike the owner's `corabase.sql()`, it cannot run DDL, and of the auth store it reaches only what an admin reaches through the users collection: sessions, keys and MFA secrets are withheld from the request role, and a password hash is dropped from the rows. A lone statement costs one round trip, as `corabase.sql()` does. From a script, `openCorabase()` has it too.
+It is `getSql(c)` with a different identity: the restricted request role, the admin arm of your policies, read-only unless `{ write: true }`, and the same `SQL_NOT_ALLOWED` guard. Unlike the owner's `corabase.sql()`, it cannot run DDL, and of the auth store it reaches only what an admin reaches through the users table: sessions, keys and MFA secrets are withheld from the request role, and a password hash is dropped from the rows. A lone statement costs one round trip, as `corabase.sql()` does. From a script, `openCorabase()` has it too.
 
 ### 4. `corabase.sql()` — owner SQL, and the one Node-only accessor
 
@@ -541,8 +541,8 @@ export default defineFunction((app, { corabase }) => {
         if (event.type === "checkout.session.completed") {
             const session = event.data.object;
             await corabase.dataAsAdmin.table("subscriptions").create({
-                user_id: session.client_reference_id,
-                stripe_id: session.subscription,
+                userId: session.client_reference_id,
+                stripeId: session.subscription,
                 status: "active",
             });
             // Fulfilment can outlive the response; the 200 tells Stripe to stop retrying.

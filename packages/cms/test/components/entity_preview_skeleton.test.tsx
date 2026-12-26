@@ -21,7 +21,7 @@ jest.mock("../../src/hooks/useSidePanel", () => ({
     useSidePanel: () => ({ open: jest.fn(), close: jest.fn(), replace: jest.fn() })
 }));
 jest.mock("../../src/hooks/useEntityDisplay", () => ({
-    useRowTitle: ({ entity }: { entity: AdminRow<{ fullName: string }> }) => ({
+    useRowTitle: ({ adminRow: entity }: { adminRow: AdminRow<{ fullName: string }> }) => ({
         value: entity.values.fullName,
         source: { key: "fullName", value: entity.values.fullName },
         loading: false
@@ -93,6 +93,11 @@ describe("a relation card while its record loads", () => {
     it("has a line for each line the card shows, in the same wrapper", () => {
         expect(loading.lines).toHaveLength(2);
         expect(loading.lines.map(line => line.className)).toEqual(loaded.lines.map(line => line.className));
+    });
+
+    it("cuts a line of text at its own end, also one that is read from the right", () => {
+        const title = loaded.columns[1].children[0];
+        expect([title, loaded.lines[0]].map(line => line.getAttribute("dir"))).toEqual(["auto", "auto"]);
     });
 
     it("draws a text line in the text's type and an enum as a chip of the chip's size", () => {

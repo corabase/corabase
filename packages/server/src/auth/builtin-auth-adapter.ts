@@ -25,6 +25,7 @@ import type {
 import { Hono } from "hono";
 import { hasAdminRole } from "@corabase/types";
 import { accessTokenRefusalError, judgeAccessToken, replaceUserPassword, type AccessTokenRefusal, type AccessTokenVerdict } from "./token-revocation";
+import { leavePreviousAddress } from "./address-ownership";
 import { customClaimsOf, processJwtService, type JwtService } from "./jwt";
 import type { AccessTokenPayload } from "./jwt";
 import type { AuthLimiters } from "./rate-limiter";
@@ -36,7 +37,7 @@ import { isBootstrapWindowOpen, isUserTableEmpty } from "./registration-policy";
 import { createResetPasswordRoute } from "./reset-password-admin";
 import { createAdminRolesRoute } from "./admin-roles-route";
 import { createAdminUsersRoute } from "./admin-users-route";
-import { prepareAdminUserValues, finalizeAdminUserCreation, authCollectionUserAdmin, SKIP_PASSWORD_POLICY_FIELD } from "./admin-user-ops";
+import { prepareAdminUserValues, finalizeAdminUserCreation, authCollectionUserAdmin, addressLeftBy, SKIP_PASSWORD_POLICY_FIELD } from "./admin-user-ops";
 import type { AuthRepository, OAuthProvider } from "./interfaces";
 import type { AuthHooks, ResolvedAuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
@@ -129,8 +130,6 @@ export interface BuiltinAuthAdapterConfig {
     authHooks?: AuthHooks;
     /** The auth table's `onCreateUser` / `onResetPassword` (`defineAuthTable`'s `auth`), compiled. */
     authTableHooks?: import("@corabase/types").CompiledAuthHooks;
-    /** The users table, whose column rules a new account's metadata is held to. */
-    usersTable?: () => import("@corabase/types").TableDescriptor | undefined;
     /** Enable magic link (passwordless email) login. Requires email service. */
     enableMagicLink?: boolean;
     enableEmailOtp?: boolean;
@@ -148,6 +147,8 @@ export interface BuiltinAuthAdapterConfig {
     magicLinkCreatesUsers?: boolean;
     /** The platform's sign-in door; see `AuthModuleConfig.platformSignIn`. */
     platformSignIn?: import("./platform-signin-routes").PlatformSignInConfig;
+    /** The users table; see `AuthModuleConfig.usersTable`. */
+    usersTable?: () => import("@corabase/types").TableDescriptor | undefined;
 }
 
 /**
@@ -239,12 +240,12 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
     }
 
     /**
-     * The roles a verified access token runs with now, or why it must not be
-     * honoured at all: revoked, or its account deleted or disabled. See
+     * The roles a verified access token runs with now and the account's
+     * address, which the token does not carry, or why it must not be honoured at all: revoked, or its account deleted or disabled. See
      * `judgeAccessToken`. A repository that cannot answer refuses the
      * request (503), as `resolveLiveRoles` does.
      */
-    async function liveRoles(payload: AccessTokenPayload): Promise<string[] | AccessTokenRefusal> {
+    async function liveAccount(payload: AccessTokenPayload): Promise<{ roles: string[]; email?: string } | AccessTokenRefusal> {
         let verdict: AccessTokenVerdict;
         try {
             verdict = await judgeAccessToken(authRepository, payload);
@@ -259,7 +260,7 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
             });
             return verdict.refusal;
         }
-        return verdict.roles ?? await resolveLiveRoles(payload.uid);
+        return { roles: verdict.roles ?? await resolveLiveRoles(payload.uid), email: verdict.email };
     }
 
     /**
@@ -292,12 +293,13 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
         // This is the read that makes `logout`, `change-password`,
         // `reset-password`, `DELETE /auth/sessions` and deleting the account
         // reach the access token instead of only the refresh row.
-        const roles = await liveRoles(payload);
-        if (!Array.isArray(roles)) return roles;
+        const account = await liveAccount(payload);
+        if (typeof account === "string") return account;
+        const { roles } = account;
 
         return {
             uid: payload.uid,
-            email: payload.email ?? "",
+            email: account.email ?? payload.email ?? "",
             displayName: payload.displayName ?? null,
             roles,
             isAdmin: hasAdminRole(roles),
@@ -371,10 +373,13 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
             // What a token minted for this account now would carry, through
             // the same hook and the same filter as a real one: the hook adds
             // facts about the session, and the identity claims it was handed
-            // are dropped, exactly as `verifyAccessToken` drops them.
+            // are dropped, exactly as `verifyAccessToken` drops them. As JSON,
+            // which is how a token carries them: a date is text there, and an
+            // `undefined` is absent.
             let claims: Record<string, unknown> | undefined;
             if (resolvedOps.customizeAccessToken) {
-                claims = customClaimsOf(await resolvedOps.customizeAccessToken({ uid, roles, aal: "aal1" }, user));
+                const minted = await resolvedOps.customizeAccessToken({ uid, roles, aal: "aal1" }, user);
+                claims = customClaimsOf(JSON.parse(JSON.stringify(minted)));
             }
 
             return {
@@ -418,7 +423,8 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
                 refreshTokenReuseIntervalSeconds,
                 refreshTokenReuse,
                 magicLinkCreatesUsers,
-                platformSignIn: config.platformSignIn
+                platformSignIn: config.platformSignIn,
+                usersTable: config.usersTable
             });
         },
 
@@ -599,12 +605,17 @@ function createUserManagementFromRepo(repo: AuthRepository, resolvedOps: Resolve
 
         async updateUser(id: string, data: Partial<AuthCreateUserData>): Promise<AuthUserData | null> {
             const updateData: Record<string, unknown> = {};
+            const previousEmail = data.email === undefined ? undefined : await addressLeftBy(repo, id, data.email);
             if (data.email !== undefined) updateData.email = data.email;
+            if (previousEmail !== undefined) updateData.emailVerified = data.emailVerified ?? false;
             if (data.displayName !== undefined) updateData.displayName = data.displayName;
             if (data.photoUrl !== undefined) updateData.photoUrl = data.photoUrl;
             if (data.metadata !== undefined) updateData.metadata = data.metadata;
             const passwordHash = data.password ? await resolvedOps.hashPassword(data.password) : undefined;
             const user = await repo.updateUser(id, updateData);
+            if (user && previousEmail !== undefined) {
+                await leavePreviousAddress(repo, id, { previousEmail, verified: data.emailVerified === true });
+            }
             // A new password ends the account's sessions, whichever door set
             // it — so it goes through the same helper as every route does,
             // rather than riding along in `updateData`.

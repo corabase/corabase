@@ -11,6 +11,13 @@ Build a blog backend with:
 - **Authors** with profiles
 - **Categories** with a many-to-many relation
 
+Start from an empty project. The default template has `authors` and `posts`
+tables of its own, with other columns:
+
+```bash
+pnpm dlx @corabase/cli init my-blog --template blank
+```
+
 ## Tables
 
 Three files in `backend/schema/`. They hold what the database and the API
@@ -117,8 +124,24 @@ export const articles = defineTable("articles", {
 ```
 
 `rls: "inherit"` on authors and categories takes the `defaultRls` your
-`backend/schema/index.ts` exports — in the scaffold, everyone reads and admins
-write.
+`backend/schema/index.ts` exports. The blank template exports none, so add it
+with the three tables:
+
+```ts no-verify
+// backend/schema/index.ts
+import type { DefaultRls } from "@corabase/server/schema";
+
+export { users } from "./users";
+export { authors } from "./authors";
+export { categories } from "./categories";
+export { articles } from "./articles";
+
+// Everyone reads, admins write.
+export const defaultRls: DefaultRls = [
+    { operation: "select", access: "public" },
+    { operations: ["insert", "update", "delete"], roles: ["admin"] },
+];
+```
 
 ### Who can publish
 
@@ -181,7 +204,7 @@ export const authorsCms = customizeTable<typeof authors>("authors", {
    `backend/schema/index.ts` — a `defineTable` the index does not export
    refuses the boot.
 2. Save the customization files in `frontend/src/cms/` and add them to
-   `<CorabaseCMS tableCustomizations={[articlesCms, authorsCms]}>` in `App.tsx`.
+   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]}>` in `App.tsx`.
 3. With `cora dev` running, that is all: saving regenerates the schema,
    restarts the backend, and boot creates the tables, the junction table and
    their row-level security policies. Outside `cora dev`, against your own

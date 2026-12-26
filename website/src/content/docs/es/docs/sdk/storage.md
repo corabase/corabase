@@ -1,5 +1,5 @@
 ---
-sourceHash: 9441dcfa11737103
+sourceHash: 91f56349eaeb5a3e
 title: Almacenamiento y Archivos
 sidebar_label: Almacenamiento
 description: Sube, descarga, lista y elimina archivos utilizando el módulo de almacenamiento del SDK tipado de Corabase.
@@ -99,15 +99,16 @@ generada para otro.
 
 ### URLs privadas vs. públicas
 
-- **Los archivos privados** obtienen una URL con un **token de descarga de corta duración y delimitado a la ruta** (`?token=…`, 5 minutos a menos que el servidor configure `STORAGE_DOWNLOAD_TOKEN_TTL`, el cual la versión 0.23 no lee), nunca tu token de acceso. Debido a que caduca, **no persistas una URL privada**; almacena la **ruta** del archivo y vuelve a llamar a `getSignedUrl()` cuando lo renderices.
-- **Los archivos públicos** (almacenados bajo el prefijo `public/`; define `storage: { public: true }` en la propiedad, o pasa `public: true` a `putObject`) obtienen una URL **estable, sin token, permanente y almacenable en CDN en caché** sin ida y vuelta al servidor. Es seguro almacenarlas en una base de datos y utilizarlas para enlaces directos.
+- **Los archivos privados** obtienen una URL con un **token de descarga de corta duración y delimitado a la ruta** (`?token=…`, 5 minutos a menos que el servidor configure `STORAGE_DOWNLOAD_TOKEN_TTL`), nunca tu token de acceso. Debido a que caduca, **no persistas una URL privada**; almacena la **ruta** del archivo y vuelve a llamar a `getSignedUrl()` cuando lo renderices.
+- **Los archivos públicos** (almacenados bajo el prefijo `public/`; declara la columna `col.storage({ path, public: true })`, o pasa `public: true` a `putObject`) obtienen una URL **estable, sin token, permanente y almacenable en CDN en caché** sin ida y vuelta al servidor. Es seguro almacenarlas en una base de datos y utilizarlas para enlaces directos.
 
 ### Archivos dentro de texto
 
 El texto que incrusta un archivo —las imágenes en un campo markdown— tampoco
 puede contener una URL privada, por lo que en su lugar contiene una **referencia
-de almacenamiento**: `rebase-storage:posts/cover.png`, con `?storageId=media`
-cuando el archivo está en una fuente con nombre. Eso es lo que el editor markdown
+de almacenamiento**: `corabase-storage:posts/cover.png`, con `?storageId=media`
+cuando el archivo está en una fuente con nombre. (El texto guardado antes de la 0.43
+dice `rebase-storage:`, que se sigue leyendo). Eso es lo que el editor markdown
 del panel de administración escribe para una imagen subida. Intercambia las
 referencias por URLs cuando renderices el texto:
 

@@ -15,7 +15,7 @@ import chalk from "chalk";
 import { out as print, outWarn, outError } from "../cli-output";
 import { closestWord, parseCommandFlags } from "../cli-flags";
 import { redactConnectionPasswords } from "../utils/connection-string";
-import { promptConfirm } from "../cli-prompt";
+import { promptTypedYes } from "../cli-prompt";
 import { checkDatabaseConnectivity } from "../cli-errors";
 import type { StorageController } from "@corabase/server";
 import {
@@ -28,13 +28,16 @@ import {
     resolveConnectionString,
     type TargetCorabaseSchemas,
     withCorabaseSchemaMove,
-    withDatabaseName
+    withDatabaseName,
+    quoteIdentifier
 } from "./pg-tools";
 import {
     applyGlobals,
+    assertDatabaseName,
     BackupToolError,
     CleanRestoreFailed,
     createDump,
+    discardOwnPartials,
     discardPartialDump,
     ensureDatabaseExists,
     findCleanExtras,
@@ -42,6 +45,7 @@ import {
     listBackups,
     preflight,
     readDumpObjects,
+    setDatabaseOwner,
     restoreDump,
     restoreDumpReplacing,
     uploadBackup,
@@ -152,6 +156,28 @@ function backupLocation(flag: string | undefined): string {
         invocationDir: invocationDir(),
         backendDir: process.cwd()
     });
+}
+
+/**
+ * Until the returned function is called, a Ctrl-C or a kill runs `stopped`
+ * before it ends this process, to say and tidy what the stop leaves.
+ * Synchronous, because the `cora` that started this one is gone already.
+ */
+function onStop(stopped: () => void): () => void {
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+    const off = (): void => {
+        for (const each of signals) process.off(each, end);
+    };
+    const end = (signal: NodeJS.Signals): void => {
+        off();
+        try {
+            stopped();
+        } finally {
+            process.kill(process.pid, signal);
+        }
+    };
+    for (const each of signals) process.on(each, end);
+    return off;
 }
 
 function requireConnection(): string {
@@ -288,6 +314,7 @@ const FRAMEWORK_BACKUP_SCHEMAS = ["cora", "rebase"] as const;
 async function serverRegexMatches(connectionString: string, regex: string, name: string): Promise<boolean> {
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     await client.connect();
     try {
         const { rows } = await client.query<{ matches: boolean }>(
@@ -377,16 +404,21 @@ export async function backupCommand(rawArgs: string[]): Promise<void> {
             // Honour an explicit `…/name.dump` path; otherwise treat it as a
             // directory and auto-name the file.
             const explicitFile = dest.path.endsWith(".dump");
+            const outDir = explicitFile ? path.dirname(dest.path) : dest.path;
+            const off = onStop(() => {
+                discardOwnPartials(outDir);
+                outError(chalk.red("\n  ✗ Stopped. No backup was written."));
+            });
             const dump = await createDump({
                 connectionString,
                 dbName,
-                outDir: explicitFile ? path.dirname(dest.path) : dest.path,
+                outDir,
                 fileName: explicitFile ? path.basename(dest.path) : undefined,
                 excludeSchemas: args["--exclude-schema"],
                 noOwner: args["--no-owner"],
                 inheritStdio: true,
                 rowSecurity
-            });
+            }).finally(off);
             await assertDumpValid(dump.localFile);
             print("");
             print(chalk.green(`  ✓ Backup written to ${dump.localFile} (${formatBytes(dump.sizeBytes)})`));
@@ -405,19 +437,22 @@ export async function backupCommand(rawArgs: string[]): Promise<void> {
             });
             try {
                 await assertDumpValid(dump.localFile);
+                // The roles sidecar first: once the dump is there it is listed
+                // and counted as a backup, and a run stopped in between would
+                // leave one that restores without its roles.
+                const globalsUpload = dump.globalsFile && fs.existsSync(dump.globalsFile)
+                    ? await uploadBackup(storage!, dump.globalsFile, dest)
+                    : undefined;
                 const uploaded = await uploadBackup(storage!, dump.localFile, dest);
                 print("");
                 print(chalk.green(`  ✓ Backup uploaded to ${uploaded.storageUrl} (${formatBytes(dump.sizeBytes)})`));
-                // Upload the roles sidecar next to the dump so a restore can
-                // recreate roles the dump's GRANT/RLS statements depend on.
-                if (dump.globalsFile && fs.existsSync(dump.globalsFile)) {
-                    const globalsUpload = await uploadBackup(storage!, dump.globalsFile, dest);
+                if (globalsUpload) {
                     print(chalk.gray(`    ✓ Roles uploaded to ${globalsUpload.storageUrl} (needed so RLS survives a restore).`));
                 }
                 print(chalk.gray("    Ensure this bucket is private — backups may contain secrets and PII."));
             } finally {
-                if (fs.existsSync(dump.localFile)) fs.unlinkSync(dump.localFile);
-                if (dump.globalsFile && fs.existsSync(dump.globalsFile)) fs.unlinkSync(dump.globalsFile);
+                // `createDump` made this directory for the dump alone.
+                fs.rmSync(path.dirname(dump.localFile), { recursive: true, force: true });
             }
         }
         print("");
@@ -454,6 +489,14 @@ export function parseRestoreLine(rawArgs: string[]) {
         throw new Error(
             `\`cora db restore\` restores one backup, and was given ${args._.length}: ` +
             `${args._.map(word => `"${redactConnectionPasswords(word)}"`).join(", ")}. Nothing was run.`
+        );
+    }
+    // `--target-db "$COPY"` with the variable unset. Read as "no flag", the
+    // restore went into DATABASE_URL's own database.
+    if (args["--target-db"]?.trim() === "") {
+        throw new Error(
+            "--target-db is empty, which is what a variable that is not set leaves. Nothing was run. " +
+            "Leave the flag out to restore into the database DATABASE_URL names."
         );
     }
     return args;
@@ -548,6 +591,7 @@ export function describeCleanExtras(schemas: readonly string[], extras: readonly
 async function readTargetCorabaseSchemas(connectionString: string): Promise<TargetCorabaseSchemas> {
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     try {
         await client.connect();
     } catch (err) {
@@ -685,7 +729,7 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
     print("");
 
     // Before anything is downloaded, and in `db push`'s words: see backupCommand.
-    await checkDatabaseConnectivity(baseConnection);
+    await checkDatabaseConnectivity(baseConnection, { mayBeMissing: args["--create-db"] === true });
 
     // Resolve the local file to restore from (download object-storage keys).
     // Also resolve the `.globals.sql` roles sidecar so cluster roles can be
@@ -693,7 +737,14 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
     // statements fail and RLS is silently lost.
     let localFile: string;
     let globalsSql: string | null = null;
-    let cleanupTemp = false;
+    let tmpDir: string | undefined;
+    // What a stop from here on leaves behind, for the reader who pressed Ctrl-C.
+    let left = "Nothing was restored or changed.";
+    let createdTarget = false;
+    const off = onStop(() => {
+        if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+        outError(chalk.red(`\n  ✗ Stopped. ${left}`));
+    });
     try {
         if (/^(s3|gs):\/\//.test(backupArg)) {
             const dest = parseBackupDestination(backupArg.replace(/\/[^/]+$/, ""));
@@ -701,9 +752,8 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
             if (!storage) throw new BackupToolError("Could not resolve storage for the given URL.");
             const key = backupArg.replace(/^(s3|gs):\/\/[^/]+\//, "");
             const bucket = backupArg.replace(/^(s3|gs):\/\/([^/]+)\/.*$/, "$2");
-            const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-restore-"));
+            tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-restore-"));
             localFile = path.join(tmpDir, path.basename(key));
-            cleanupTemp = true;
             // Streamed to disk: buffered, a dump was held twice in memory and
             // one over 2 GiB could not be written in one call at all.
             const object = storage.getObjectStream
@@ -732,6 +782,7 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
         if (args["--create-db"] && !targetDb) {
             throw new BackupToolError("--create-db requires a resolvable target database name (use --target-db).");
         }
+        if (args["--create-db"] && targetDb) assertDatabaseName(targetDb);
 
         // Destructive-action gate. Restores overwrite data; never run without
         // an explicit yes (interactive confirmation or --yes).
@@ -800,7 +851,7 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
             target: targetDb ?? "the target database",
             yes: args["--yes"] === true,
             interactive: process.stdin.isTTY === true,
-            ask: promptConfirm
+            ask: promptTypedYes
         });
         if (!confirmed) {
             // An exit code, so the `finally` still removes a downloaded dump.
@@ -812,6 +863,8 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
         if (args["--create-db"]) {
             const created = await ensureDatabaseExists(baseConnection, targetDb!);
             print(chalk.gray(created ? `  ✓ Created database "${targetDb}".` : `  • Database "${targetDb}" already exists.`));
+            if (created) left = `Nothing was restored: "${targetDb}" was created and is empty.`;
+            createdTarget = created;
         }
 
         // Recreate cluster roles before restoring so GRANT/RLS statements in
@@ -819,6 +872,7 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
         let rolesApplied = 0;
         if (globalsSql) {
             print(chalk.gray("  Recreating cluster roles from the backup's roles sidecar…"));
+            left += " Some of the backup's cluster roles may have been created.";
             const { applied, skipped } = await applyGlobals(
                 targetConnection,
                 globalsSql,
@@ -832,6 +886,21 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
             outWarn(chalk.yellow("     will fail — recreate those roles first, or use a backup that includes its globals."));
         }
 
+        const targetName = targetDb ?? "the target database";
+        left = replacing
+            ? `The restore ran as one transaction, so "${targetName}" holds what it held before.`
+            : `"${targetName}" may hold part of the backup: restore into it again with --clean${createdTarget ? ", or drop it" : ""}.`;
+        if (rolesApplied > 0) left += ` The ${rolesApplied} cluster role(s) recreated before it stay.`;
+        // The database `--create-db` made belongs to whoever restores it, and the
+        // backup's owner is who the app connects as.
+        const handOver = async (): Promise<void> => {
+            if (createdTarget && targetDb && dumped.databaseOwner && !args["--no-owner"]
+                && !await setDatabaseOwner(targetConnection, targetDb, dumped.databaseOwner)) {
+                outWarn(chalk.yellow(`  ⚠️  "${targetDb}" belongs to the role that restored it, not to "${dumped.databaseOwner}" as in the backup.`));
+                outWarn(chalk.yellow("     If the app connects as that role, it cannot start until an administrator runs:"));
+                outWarn(chalk.yellow(`     ALTER DATABASE ${quoteIdentifier(targetDb)} OWNER TO ${quoteIdentifier(dumped.databaseOwner)};`));
+            }
+        };
         try {
             if (replacing) {
                 await restoreDumpReplacing({
@@ -858,6 +927,13 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
                 const { message, hint } = describeCleanRestoreFailure(targetDb ?? "the target database", err, rolesApplied);
                 throw new BackupToolError(message, hint);
             }
+            if (args["--continue-on-error"]) {
+                await handOver();
+                throw new BackupToolError(
+                    `pg_restore ended with the errors above, going on past those it could. "${targetDb ?? "the target database"}" lacks what they name.`,
+                    "Check that the tables they name still have their row rules before an app connects:  cora doctor --policies"
+                );
+            }
             // pg_restore has printed its own error above; execa's repeats the
             // command line, which says nothing the reader can act on.
             throw new BackupToolError(
@@ -867,6 +943,8 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
                     : undefined
             );
         }
+
+        await handOver();
 
         print("");
         print(chalk.green(`  ✓ Restore completed into "${targetDb ?? "the target database"}".`));
@@ -878,9 +956,9 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
         // dump, every row of the database, in the temp directory.
         process.exitCode = 1;
     } finally {
-        if (cleanupTemp && typeof localFile! === "string" && fs.existsSync(localFile!)) {
-            fs.rmSync(path.dirname(localFile!), { recursive: true, force: true });
-        }
+        off();
+        // Whether or not the download got as far as a file.
+        if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 }
 

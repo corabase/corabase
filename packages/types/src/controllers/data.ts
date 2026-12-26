@@ -1,4 +1,4 @@
-import type { VectorSearchParams } from "./data_driver";
+import type { VectorDistanceName } from "../schema/column_options";
 import type { ComputedSortField, SearchMatch } from "../types/search";
 import { WhereFilterOp, FieldPath, NonColumnFieldPath, FilterValues, NullsPlacement, OrderBySpec, OrderByTuple, RelationAggregateSort } from "../types/filter-operators";
 
@@ -409,7 +409,8 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * table's actual relation keys, recursively — see
      * {@link IncludeSpecFor}. The row a read returns still types each relation
      * as optional; the generated `RowWith<A, I>` names the row with the
-     * included ones required.
+     * included ones required. A relation to one row is `null` where there is
+     * none to serve: nothing linked, or a row this caller may not see.
      *
      * An unknown name is a 400 `UNKNOWN_RELATION`. It used to be ignored.
      */
@@ -490,7 +491,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * Supplying the query vector is the caller's job: Corabase stores and
      * searches embeddings, it does not compute them.
      */
-    vectorSearch?: VectorSearchParams;
+    vectorSearch?: VectorSearch;
 
     /**
      * Ask each returned row to explain itself: which declared search fields
@@ -528,6 +529,28 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
 // =============================================================================
 // SDK-facing types — flat rows, no Entity wrapper
 // =============================================================================
+
+/**
+ * A nearest-neighbour search, as {@link FindParams.vectorSearch} takes it.
+ *
+ * @group Data
+ */
+export type VectorSearch = {
+    /** The vector to compare with; as long as the column has dimensions. */
+    vector: number[];
+    /** The distance to order by, `"cosine"` unless said otherwise. */
+    distance?: VectorDistanceName;
+    /** Only rows closer than this. */
+    threshold?: number;
+} & ({
+    /** The `col.vector()` column to compare against. */
+    column: string;
+    property?: undefined;
+} | {
+    /** @deprecated Use `column`. */
+    property: string;
+    column?: undefined;
+});
 
 /**
  * Pagination metadata returned with table queries.
@@ -578,6 +601,29 @@ export interface FindResult<M extends Record<string, unknown> = Record<string, u
     data: (M & QueryComputedFields)[];
     /** Pagination metadata */
     meta: PaginationMeta;
+}
+
+/**
+ * What `find({ count: "none" })` answers: a {@link FindResult} whose `meta`
+ * holds no `total`, because nothing was counted. `hasMore` and `nextCursor` say
+ * whether there is another page.
+ *
+ * @group Data
+ */
+export interface UncountedFindResult<M extends Record<string, unknown> = Record<string, unknown>> {
+    /** Flat rows matching the query, as in {@link FindResult.data}. */
+    data: (M & QueryComputedFields)[];
+    /** Pagination metadata, without the count that was not made. */
+    meta: Omit<PaginationMeta, "total"> & {
+        /**
+         * Still typed, so that this result and a {@link FindResult} pass for
+         * each other.
+         *
+         * @deprecated `undefined` with `count: "none"`: leave `count` out to
+         * have it, or read `hasMore`.
+         */
+        total: number;
+    };
 }
 
 /**
@@ -978,7 +1024,7 @@ export interface SDKQueryBuilderInterface<M extends Record<string, unknown> = Re
     vectorSearch(
         property: Extract<keyof M, string>,
         vector: number[],
-        options?: { distance?: "cosine" | "l2" | "inner_product"; threshold?: number }
+        options?: { distance?: VectorDistanceName; threshold?: number }
     ): this;
     /**
      * Load relations — names, dotted paths (`"comments.author"`), or the
@@ -1332,7 +1378,9 @@ export interface WriteOptions {
      * scope it to, so the key is ignored there. A retry sent while the first
      * attempt is still being answered gets `IDEMPOTENCY_KEY_IN_PROGRESS` (409)
      * and should be sent again. A server that cannot store keys ignores the
-     * header rather than refusing the write.
+     * header rather than refusing the write. A key of 255 characters always
+     * fits; one longer than the database can keep is refused with
+     * `IDEMPOTENCY_KEY_TOO_LONG` (400).
      *
      * The in-process accessor (`context.data`, `corabase.data`) has no store to
      * keep keys in, and refuses one with `UNSUPPORTED_OPTION` rather than
@@ -1412,6 +1460,7 @@ export interface RestoreOptions<M extends Record<string, unknown> = Record<strin
  */
 export interface TrashClient<M extends Record<string, unknown> = Record<string, unknown>, Inc = IncludeSpec> {
     /** The trashed rows matching `params` — `GET /data/<slug>?deleted=only`. */
+    find(params: FindParams<M, Inc> & { count: "none" }): Promise<UncountedFindResult<M>>;
     find(params?: FindParams<M, Inc>): Promise<FindResult<M>>;
     /** How many trashed rows match `params` — `GET /data/<slug>/count?deleted=only`. */
     count(params?: FindParams<M, Inc>): Promise<number>;
@@ -1461,7 +1510,11 @@ export interface SDKTableClient<
      * So `data` is not a wrapper the SDK sometimes adds and sometimes forgets —
      * it is where the pagination metadata lives, and it is present exactly when
      * there is some.
+     *
+     * Asked not to count (`count: "none"`), `find()` answers without
+     * `meta.total`.
      */
+    find(params: FindParams<M, Inc> & { count: "none" }): Promise<UncountedFindResult<M>>;
     find(params?: FindParams<M, Inc>): Promise<FindResult<M>>;
 
     /**
@@ -1735,10 +1788,12 @@ export interface SDKTableClient<
      * ```
      *
      * Matching nothing is not an error: the answer is `[]`. Row-level
-     * security applies as to any write. On a table whose writes run
+     * security narrows the match, as it does in Postgres: a row the caller may
+     * read and not write is left out. On a table whose writes run
      * per-row work — a save hook, history, tenancy, a `beforeQuery`, a trash,
      * per-field access — the matching rows are read under the caller's scope
-     * and updated one by one through the full pipeline, in one transaction.
+     * and updated one by one through the full pipeline, in one transaction,
+     * and a hook that refuses one of them refuses them all.
      *
      * The filter takes at least one condition ({@link FilteredWriteParams}).
      * Shares `createMany`'s row cap when it runs row by row.
@@ -1917,7 +1972,7 @@ export interface SDKTableClient<
     vectorSearch(
         property: Extract<keyof M, string>,
         vector: number[],
-        options?: { distance?: "cosine" | "l2" | "inner_product"; threshold?: number }
+        options?: { distance?: VectorDistanceName; threshold?: number }
     ): SDKQueryBuilderInterface<M, Inc>;
     include(...relations: IncludeArgOf<Inc>[]): SDKQueryBuilderInterface<M, Inc>;
     /** {@link SDKQueryBuilderInterface.fields} */

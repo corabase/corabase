@@ -36,7 +36,9 @@ const ordersCollection: LegacyCollectionConfig = {
     properties: {
         id: { name: "ID", type: "number", isId: true },
         status: { name: "Status", type: "string" }
-    }
+    },
+    // The subscriber below is a guest, and the policies step secures the table.
+    securityRules: [{ operation: "select", access: "public" }]
 };
 
 class CollectingSocket {
@@ -58,8 +60,13 @@ async function boot(url: string, cdc: string, realtime: { subscribe: boolean; pr
     try {
         process.env.DATABASE_DIRECT_URL = url;
         process.env.REALTIME_CDC = cdc;
-        const result = await createPostgresBootstrapper({ connectionString: url, connection: connection.db })
-            .initializeDriver!({ ...tablesFromCollections([ordersCollection]), dataSourceKey: "(default)", realtime });
+        const bootstrapper = createPostgresBootstrapper({ connectionString: url, connection: connection.db });
+        const declared = tablesFromCollections([ordersCollection]);
+        const result = await bootstrapper.initializeDriver({ ...declared, dataSourceKey: "(default)", realtime });
+        // The rest of a server's boot: the request role is granted a table once
+        // its policies are in place, never at connect.
+        await bootstrapper.ensureTablePolicies!(declared.tables, result);
+        await bootstrapper.finalizeSecurityPosture!(result);
         return {
             result,
             end: async () => {

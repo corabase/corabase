@@ -42,7 +42,7 @@
  */
 import type {
     TableDescriptor,
-    VectorIndexOptions,
+    VectorIndexDefinition,
     VectorMetric
 } from "@corabase/types";
 import { toPostgresIdentifier } from "@corabase/utils";
@@ -242,7 +242,7 @@ const distanceOfMetric = (metric: VectorMetric, label: string): VectorDistance =
 };
 
 /** A column's `.vectorIndex()` options, under the index builder's names. */
-const vectorIndexConfigOf = (options: VectorIndexOptions | false, label: string): VectorIndexConfig | false => {
+const vectorIndexConfigOf = (options: VectorIndexDefinition | false, label: string): VectorIndexConfig | false => {
     if (options === false) return false;
     const config: VectorIndexConfig = {};
     if (options.method !== undefined) config.method = options.method;

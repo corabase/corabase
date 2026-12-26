@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e97a8cedce6374d
+sourceHash: b8b0ce53ece5b24c
 title: Hooks globales del backend
 sidebar_label: Hooks globales
 description: "Aplica hooks de ciclo de vida transversales a cada tabla a nivel de servidor: exporta hooks desde backend/hooks.ts, con la misma estructura TableHooks que usan los propios hooks de una tabla."
@@ -11,7 +11,7 @@ Corabase ejecuta los hooks de tabla en dos niveles, ambos del tipo `TableHooks` 
 `@corabase/server/schema`:
 
 - **[Hooks de tabla](/docs/collections/callbacks)**: la clave `hooks` de un `defineTable`. Se ejecutan únicamente para esa tabla.
-- **Hooks globales**: exportados como `hooks` desde `backend/hooks.ts`. Se activan en **cada** tabla, en cada ruta de datos (API REST, WebSocket / tiempo real, MCP, `corabase.dataAsAdmin` en el servidor). El único escritor que no ven es el sistema de autenticación: el registro, el inicio de sesión OAuth y la administración de usuarios por parte del admin escriben filas de usuario directamente y ejecutan los [hooks de autenticación](/docs/backend/authentication/) (`afterUserCreate`, …) en su lugar.
+- **Hooks globales**: exportados como `hooks` desde `backend/hooks.ts`. Se activan en **cada** tabla, en cada ruta de datos (API REST, WebSocket / tiempo real, MCP, `corabase.dataAsAdmin` en el servidor). El único escritor que no ven es el sistema de autenticación: el registro, el inicio de sesión OAuth y la administración de usuarios por parte del admin escriben filas de usuario directamente y ejecutan los [hooks de autenticación](/docs/backend/authentication/) (`afterUserCreate`, …) en su lugar. Un vínculo many-to-many ejecuta los hooks de la fila a la que pertenece: consulta [Relaciones](/docs/collections/relations/#manytomany--through-a-junction).
 
 Usa hooks globales para:
 - **Restricción de filas (row scoping)** — `beforeQuery` en cada tabla, para que las lecturas de un tenant se delimiten en un solo lugar en vez de por tabla. Consulta [`beforeQuery`](/docs/collections/callbacks#beforequery).
@@ -145,6 +145,8 @@ Cada hook recibe un único objeto de propiedades (props). Campos comunes:
 Versiones anteriores decían que `afterSave` y `afterDelete` "se ejecutan después de que la transacción se confirma" y "no bloquean la respuesta HTTP". Nunca hicieron ninguna de las dos cosas. El código escrito en base a esa afirmación —como una llamada a un webhook en `afterSave`— ha estado manteniendo abierta una transacción de base de datos durante el tiempo que dura un viaje de ida y vuelta HTTP, y revirtiendo la fila cada vez que el extremo remoto estaba caído.
 :::
 
+Un fallo de la base de datos dentro de un hook no es un rechazo del hook. Si la base de datos deja de estar disponible, una sentencia supera su tiempo límite o una restricción rechaza algo que el hook escribió, la escritura se revierte y el llamador recibe la respuesta propia de ese fallo (`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), de modo que un cliente que reintenta ante una caída lo sigue haciendo. Captura el error y lanza el tuyo para responder `CALLBACK_REJECTED`.
+
 ### Cuándo se ejecuta `afterSaveError`
 
 Reporta un guardado que falló **en la base de datos o después de ella** — a partir de la sentencia INSERT o UPDATE en adelante. Un guardado rechazado antes de ese punto nunca llegó a la base de datos, por lo que no se notifica al hook al respecto.
@@ -154,7 +156,7 @@ Reporta un guardado que falló **en la base de datos o después de ella** — a 
 | La base de datos rechaza la sentencia: una infracción de clave única o foránea, una restricción check o trigger, una política de seguridad a nivel de fila (`WRITE_DENIED`) | Un rechazo en `beforeSave` — el hook que lo rechazó es el que lo sabe |
 | `afterRead` o `afterSave` lanzan un error (el llamador recibe `CALLBACK_REJECTED`) | Una solicitud rechazada antes del driver: validación (`VALIDATION_*`), un campo que el llamador no tiene permitido escribir, un permiso faltante |
 | La entrada de historial no se puede registrar | Una fila que el llamador no puede direccionar (`404`), un sello de tenant que no tiene permitido establecer |
-| | El commit es rechazado después de que el guardado retornó: `TRANSACTION_ABORTED` (una sentencia fallida capturada por un hook), o una restricción diferida comprobada en el `COMMIT` |
+| | El commit es rechazado después de que el guardado retornó: `TRANSACTION_ABORTED` (una sentencia fallida capturada por un hook; un 503 cuando la base de datos no pudo aceptarla en absoluto: disco lleno, interbloqueo, tiempo agotado), o una restricción diferida comprobada en el `COMMIT` |
 | | Una eliminación — no existe un equivalente para delete |
 
 En una escritura masiva o `_batch`, se ejecuta para la fila que falló; las filas anteriores se revierten con el lote y no se reportan.
@@ -258,7 +260,7 @@ export const hooks: TableHooks = {
 };
 ```
 
-Ten en cuenta lo que esto aporta y lo que cuesta: si la fila de auditoría no se puede escribir, la eliminación tampoco ocurre. Para un registro de auditoría, generalmente esto es lo deseado. Si no es así, captura el error en el hook y acláralo en un comentario.
+Ten en cuenta lo que esto aporta y lo que cuesta: si la fila de auditoría no se puede escribir, la eliminación tampoco ocurre. Para un registro de auditoría, generalmente esto es lo deseado. Si no es así, captura el error en el hook y acláralo en un comentario. Una escritura que un hook hace mediante `context.data` se deshace entera cuando falla, con el trabajo, los trabajos en cola, los webhooks y los eventos de sus hooks, así que un hook puede capturar el fallo y seguir.
 
 ### Lógica específica de tabla
 

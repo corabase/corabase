@@ -132,16 +132,12 @@ export async function seedInitialAdmin(
         return { status: "skipped", reason };
     }
 
-    // The same rule POST /auth/login parses its body with, deliberately reusing
-    // zod rather than approximating it — an address this refuses is an account
-    // nobody can sign in to, and the two have to agree about which those are.
+    // The rule of sign-up, magic links and email codes. A password signs in to
+    // more (`accountAddress`), but the first admin has to have every way in, and
+    // boot is the last moment with somebody reading the message.
     //
-    // `admin@localhost` is the case that found this. It was the default in
-    // quickstart.sh, it seeds without complaint, and it is not a valid address
-    // to `z.string().email()`, so every login with it was a 400. The operator
-    // got a running server, an admin row, `needsSetup: false` — so no first-run
-    // path either — and no way in. Refused here, at boot, where there is still
-    // something to read the message.
+    // `admin@localhost` is the case that found this: the default of
+    // quickstart.sh, an admin row, `needsSetup: false`, and no route that took it.
     if (!z.string().email().max(255).safeParse(email).success) {
         const reason = `CORABASE_ADMIN_EMAIL is not an address the login route accepts: ${email}`;
         logger.error(`❌ ${reason} The initial admin was not created.`);

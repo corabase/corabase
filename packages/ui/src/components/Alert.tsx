@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cls } from "../util";
 import { AlertCircleIcon, AlertTriangleIcon, CheckCircleIcon, InfoIcon, XIcon } from "../icons";
+import { useUiLabels } from "../hooks/UiLabelsContext";
 
 export interface AlertProps {
     children: React.ReactNode;
@@ -91,6 +92,7 @@ export const Alert: React.FC<AlertProps> = ({
                                                 style,
                                                 role
                                             }) => {
+    const labels = useUiLabels();
     const classes = getColorClasses(color);
     const iconSize = getIconSize(size);
 
@@ -113,7 +115,7 @@ export const Alert: React.FC<AlertProps> = ({
             {onDismiss && (
                 <button
                     type="button"
-                    aria-label="Dismiss"
+                    aria-label={labels.dismiss}
                     className={cls(
                         "shrink-0 rounded p-0.5 opacity-60 transition-opacity hover:opacity-100",
                         "focus:outline-none focus-visible:ring-2 focus-visible:ring-current/40")}

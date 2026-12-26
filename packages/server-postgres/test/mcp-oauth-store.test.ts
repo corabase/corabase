@@ -24,6 +24,7 @@ import { PGlite } from "@electric-sql/pglite";
 import type { DataDriver } from "@corabase/types";
 
 import { createOAuthStore, OAUTH_TABLES, type OAuthStore } from "../../server/src/mcp/oauth-store";
+import { patiently } from "./helpers/patiently";
 
 /** A driver whose SQL escape hatch is a real database. */
 function pgliteDriver(db: PGlite): Pick<DataDriver, "admin"> {
@@ -202,10 +203,52 @@ describe("clients", () => {
     });
 });
 
+describe("reclaimUnusedClients", () => {
+    const HOUR = 3_600_000;
+    const register = async (clientId: string, ageMs = 2 * HOUR) => {
+        await store.registerClient({ ...CLIENT, clientId });
+        await db.query("UPDATE cora.oauth_clients SET created_at = $1 WHERE client_id = $2", [new Date(Date.now() - ageMs).toISOString(), clientId]);
+    };
+    const reclaim = () => store.reclaimUnusedClients(new Date(Date.now() - HOUR));
+    const left = async () => (await db.query<{ client_id: string }>("SELECT client_id FROM cora.oauth_clients ORDER BY 1")).rows.map(row => row.client_id);
+
+    it("forgets what nobody approved, and nothing a person still uses", async () => {
+        for (const id of ["abandoned", "lapsed", "consented", "refreshing", "redeeming"]) await register(id);
+        await register("just-registered", 60_000);
+
+        // Approved once, and every token of it long expired: still theirs.
+        await store.recordConsent("user-1", "consented", "data:read");
+        // Connected with the consent row gone, or not written yet.
+        await store.saveRefreshToken("live", { ...REFRESH_RECORD, clientId: "refreshing" }, soon());
+        await store.saveAuthorizationCode("open", { ...CODE_RECORD, clientId: "redeeming" }, soon());
+        // Nothing left of it but history.
+        await store.saveRefreshToken("spent", { ...REFRESH_RECORD, clientId: "lapsed", family: "f2" }, soon());
+        await store.consumeRefreshToken("spent");
+        await store.saveRefreshToken("expired", { ...REFRESH_RECORD, clientId: "lapsed", family: "f3" }, past());
+        await store.saveAuthorizationCode("expired-code", { ...CODE_RECORD, clientId: "lapsed" }, past());
+
+        expect(await reclaim()).toBe(2);
+        expect(await left()).toEqual(["consented", "just-registered", "redeeming", "refreshing"]);
+        expect(await reclaim()).toBe(0);
+    });
+
+    it("takes the oldest first, a batch at a time", async () => {
+        await db.query(`INSERT INTO cora.oauth_clients
+                (client_id, client_name, redirect_uris, grant_types, scope, token_endpoint_auth_method, created_at)
+            SELECT 'c' || lpad(n::text, 4, '0'), 'x', '{}', '{}', '', 'none', now() - interval '3 hours' + n * interval '1 second'
+              FROM generate_series(1, 502) n`);
+        expect(await reclaim()).toBe(500);
+        expect(await left()).toEqual(["c0501", "c0502"]);
+    });
+});
+
 describe("authorization codes", () => {
     it("round-trips a code and its roles", async () => {
         await store.saveAuthorizationCode("code-1", CODE_RECORD, soon());
-        expect(await store.consumeAuthorizationCode("code-1")).toEqual(CODE_RECORD);
+        const issued = Date.now();
+        const spent = await store.consumeAuthorizationCode("code-1");
+        expect(spent).toMatchObject(CODE_RECORD);
+        expect(Math.abs((spent?.issuedAt.getTime() ?? 0) - issued)).toBeLessThan(5_000);
     });
 
     it("is single-use", async () => {
@@ -304,6 +347,59 @@ describe("refresh tokens", () => {
     });
 });
 
+describe("a rotation racing a revocation of its grant", () => {
+    // Every statement commits on its own, so the two interleave. Against a
+    // server with real concurrency (400 pairs, PostgreSQL 18) a refresh sent
+    // twice at once left a live family 130 times, and a Disconnect twice.
+    const live = async () => (await db.query(
+        "SELECT 1 FROM cora.oauth_refresh_tokens WHERE revoked_at IS NULL AND consumed_at IS NULL"
+    )).rows.length;
+
+    const revocations: Array<[string, () => Promise<unknown>]> = [
+        ["a replay", () => store.consumeRefreshToken("rt-1")],
+        ["revokeFamily", () => store.revokeFamily("fam-1")],
+        ["revokeGrant", () => store.revokeGrant("user-1", "mcp_abc")],
+        ["revokeTokenForClient", () => store.revokeTokenForClient("rt-1", "mcp_abc")]
+    ];
+
+    it.each(revocations)("stores no rotated token once %s has run", async (_name, revoke) => {
+        await store.saveRefreshToken("rt-1", REFRESH_RECORD, soon());
+        await store.consumeRefreshToken("rt-1");
+        await revoke();
+        expect(await store.saveRefreshToken("rt-2", REFRESH_RECORD, soon(), { refreshToken: "rt-1" })).toBe(false);
+        expect(await live()).toBe(0);
+    });
+
+    it.each(revocations)("%s also ends the token stored while it waited for the rotation", async (_name, revoke) => {
+        await store.saveRefreshToken("rt-1", REFRESH_RECORD, soon());
+        await store.consumeRefreshToken("rt-1");
+        // An UPDATE that waited on a row lock does not see what that
+        // transaction inserted: the rotated token appears as it returns.
+        const query = db.query.bind(db);
+        let waited = false;
+        const spy = jest.spyOn(db, "query").mockImplementation((async (sql: string, params?: unknown[]) => {
+            const result = await query(sql, params);
+            if (!waited && /UPDATE cora\.oauth_refresh_tokens SET revoked_at/.test(sql.replace(/\s+/g, " "))) {
+                waited = true;
+                await store.saveRefreshToken("rt-2", REFRESH_RECORD, soon());
+            }
+            return result;
+        }) as typeof db.query);
+        await revoke();
+        spy.mockRestore();
+        expect(waited).toBe(true);
+        expect(await live()).toBe(0);
+    });
+
+    it("stores the rotated token when nothing happened to its grant", async () => {
+        await store.saveRefreshToken("rt-1", REFRESH_RECORD, soon());
+        await store.consumeRefreshToken("rt-1");
+        expect(await store.saveRefreshToken("rt-2", REFRESH_RECORD, soon(), { refreshToken: "rt-1" })).toBe(true);
+        expect(await store.consumeRefreshToken("rt-2")).toEqual(REFRESH_RECORD);
+        expect(await store.saveRefreshToken("rt-3", REFRESH_RECORD, soon(), { refreshToken: "never-issued" })).toBe(false);
+    });
+});
+
 describe("peekRefreshToken", () => {
     // What the token endpoint reads before it decides to rotate. It must answer
     // exactly what `consumeRefreshToken` would accept, and change nothing.
@@ -371,6 +467,50 @@ describe("consent and grants", () => {
         expect(grants[0].scope).toBe("data:read data:write data:delete");
     });
 
+    describe("a second consent", () => {
+        const WIDE = "data:read data:write data:delete";
+        const hold = async (token: string, scope: string, over: Partial<typeof REFRESH_RECORD> = {}) =>
+            store.saveRefreshToken(token, { ...REFRESH_RECORD, family: `fam-${token}`, scope, ...over }, soon());
+        const lives = async (...tokens: string[]) => {
+            const live: string[] = [];
+            for (const token of tokens) if (await store.peekRefreshToken(token)) live.push(token);
+            return live;
+        };
+
+        it("ends the earlier grant's wider tokens and codes, and keeps what it covers", async () => {
+            await store.recordConsent("user-1", "mcp_abc", WIDE);
+            await hold("wide", WIDE);
+            await hold("legacy-wide", "mcp:read mcp:write");
+            await hold("same", "data:read");
+            await hold("legacy-same", "mcp:read");
+            await hold("narrower", "data:read:posts");
+            await hold("another-client", WIDE, { clientId: "mcp_two" });
+            await hold("another-person", WIDE, { uid: "user-2" });
+            await store.saveAuthorizationCode("wide-code", { ...CODE_RECORD, scope: WIDE }, soon());
+            await store.saveAuthorizationCode("this-code", CODE_RECORD, soon());
+
+            await store.recordConsent("user-1", "mcp_abc", "data:read");
+
+            expect(await lives("wide", "legacy-wide", "same", "legacy-same", "narrower", "another-client", "another-person"))
+                .toEqual(["same", "legacy-same", "narrower", "another-client", "another-person"]);
+            expect(await store.consumeAuthorizationCode("wide-code")).toBeNull();
+            expect(await store.consumeAuthorizationCode("this-code")).not.toBeNull();
+        });
+
+        it("ends nothing when it widens the grant", async () => {
+            await hold("narrow", "data:read");
+            await store.recordConsent("user-1", "mcp_abc", WIDE);
+            expect(await lives("narrow")).toEqual(["narrow"]);
+        });
+
+        it("ends a wider refresh under way", async () => {
+            await hold("wide", WIDE);
+            await store.consumeRefreshToken("wide");
+            await store.recordConsent("user-1", "mcp_abc", "data:read");
+            expect(await store.saveRefreshToken("next", { ...REFRESH_RECORD, scope: WIDE }, soon(), { refreshToken: "wide" })).toBe(false);
+        });
+    });
+
     it("counts only live refresh tokens", async () => {
         await store.recordConsent("user-1", "mcp_abc", "data:read");
         await store.saveRefreshToken("live", REFRESH_RECORD, soon());
@@ -401,6 +541,21 @@ describe("consent and grants", () => {
         expect(await store.revokeGrant("user-1", "mcp_abc")).toBe(true);
         expect(await store.consumeRefreshToken("rt-1")).toBeNull();
         expect(await store.listGrants("user-1")).toEqual([]);
+    });
+
+    it("voids the codes too: one still to be redeemed, and one being redeemed", async () => {
+        await store.saveAuthorizationCode("open", CODE_RECORD, soon());
+        await store.saveAuthorizationCode("spent", CODE_RECORD, soon());
+        await store.saveAuthorizationCode("theirs", { ...CODE_RECORD, uid: "user-2" }, soon());
+        await store.recordConsent("user-1", "mcp_abc", "data:read");
+        await store.consumeAuthorizationCode("spent");
+
+        await store.revokeGrant("user-1", "mcp_abc");
+
+        expect(await store.consumeAuthorizationCode("open")).toBeNull();
+        expect(await store.saveRefreshToken("rt-1", REFRESH_RECORD, soon(), { code: "spent" })).toBe(false);
+        expect(await store.consumeAuthorizationCode("theirs")).not.toBeNull();
+        expect(await store.saveRefreshToken("rt-2", { ...REFRESH_RECORD, uid: "user-2" }, soon(), { code: "theirs" })).toBe(true);
     });
 
     it("revokes every token in the grant, not only the newest", async () => {
@@ -458,7 +613,7 @@ describe("hostile input reaches the database as data", () => {
 
     it.each(NASTY)("survives %j as an authorization code", async (code) => {
         await store.saveAuthorizationCode(code, CODE_RECORD, soon());
-        expect(await store.consumeAuthorizationCode(code)).toEqual(CODE_RECORD);
+        expect(await store.consumeAuthorizationCode(code)).toMatchObject(CODE_RECORD);
     });
 
     it.each(NASTY)("survives %j as a uid", async (uid) => {
@@ -581,8 +736,9 @@ describe("confirmations", () => {
         await store.consumeConfirmation("old", new Date(Date.now() - 2 * 3600_000));
         await store.consumeConfirmation("trigger-sweep", soon());
         // The sweep is not awaited by the call that starts it.
-        await new Promise(resolve => setTimeout(resolve, 50));
-        const res = await db.query(`SELECT jti FROM cora.mcp_confirmations ORDER BY jti`);
-        expect((res.rows as { jti: string }[]).map(row => row.jti)).toEqual(["trigger-sweep"]);
+        await patiently(async () => {
+            const res = await db.query<{ jti: string }>(`SELECT jti FROM cora.mcp_confirmations ORDER BY jti`);
+            expect(res.rows.map(row => row.jti)).toEqual(["trigger-sweep"]);
+        });
     });
 });

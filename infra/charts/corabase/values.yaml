@@ -78,13 +78,10 @@ config:
   serviceKey: ""
   # ─── The first account ───────────────────────────────────────────────────
   #
-  # A fresh Corabase database has no users, and the registration policy admits
-  # the first registration and makes it an admin — otherwise an empty database
-  # is a dead end, since bootstrapping an admin needs a caller who is already
-  # signed in. On a laptop that is convenient. On this chart it is a race the
-  # operator can lose: the Ingress and its certificate are up before anyone has
-  # opened the sign-up form, so the deployment is reachable, and whoever
-  # registers first is its administrator.
+  # A fresh Corabase database has no users, and these pods run in production,
+  # where nobody who registers is made an administrator: the Ingress and its
+  # certificate are up before anyone has opened the sign-up form, so whoever
+  # got there first would own the deployment.
   #
   # So this chart ships with self-registration OFF and asks who the first
   # account belongs to. The runtime creates it, once, while the user table is
@@ -95,16 +92,16 @@ config:
   # CORABASE_ADMIN_PASSWORD (REBASE_ADMIN_EMAIL / REBASE_ADMIN_PASSWORD still
   # work). Change the password after the first sign-in.
   #
-  # To run an open sign-up instead, set `allowSelfRegistration: true` and leave
-  # the two above empty — but understand that the first person to reach the
-  # form becomes the admin.
+  # `allowSelfRegistration: true` opens sign-up to your users. It does not make
+  # anyone an administrator, so set the two above with it.
   adminEmail: ""
   adminPassword: ""
   allowSelfRegistration: false
   # Origins your frontend is served from. Required in production; "*" is
   # refused by the runtime because the API sends credentials.
   corsOrigins: ""
-  # Extra environment for every unit.
+  # Extra environment for every unit. A whole number arrives as you wrote it;
+  # quote anything longer than 15 digits, which YAML rounds.
   #
   # Topology variables are REFUSED here rather than ignored — the chart owns
   # them, and one set here either does nothing (split, where the chart writes
@@ -247,7 +244,8 @@ staticApps: []
 # Seconds the pod keeps answering after Kubernetes decides to remove it, before
 # SIGTERM. Kubelet signals the pod and removes it from its Service at the same
 # time, so this is what gives the ingress time to stop routing to a process that
-# is about to stop accepting. Zero disables it and reintroduces the race.
+# is about to stop accepting. Zero disables it and reintroduces the race. The
+# pod's termination grace period grows with it, so the drain after it has room.
 preStopDrainSeconds: 5
 
 # ─── Schema ────────────────────────────────────────────────────────────────
@@ -321,6 +319,7 @@ ingress:
   # Proxies between a caller and the runtime. Unset, the chart uses 1 while the
   # ingress below is enabled and 0 when it is not — which is what makes
   # X-Forwarded-For trustworthy and rate limits per-caller rather than per-pod.
+  # It applies to the api and the functions unit alike.
   # Raise it if something of yours sits in front of the ingress: a CDN, a cloud
   # load balancer, another reverse proxy. Too low and every client shares one
   # bucket; too high and a client can forge its own address by sending the

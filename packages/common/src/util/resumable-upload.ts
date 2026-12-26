@@ -125,18 +125,23 @@ export async function uploadResumable(options: ResumableUploadOptions): Promise<
 
     let offset = 0;
     let lastFailure: Error | undefined;
+    // The server answered neither an offset nor a refusal: ask again, rather
+    // than send a chunk from an offset it may be past.
+    let offsetUnknown = false;
     for (let attempt = 0; ;) {
         const end = Math.min(file.size, offset + chunkSize);
         let response: ResumableUploadResponse | undefined;
-        try {
-            response = await send("PATCH", path, {
-                ...tus,
-                "Upload-Offset": String(offset),
-                "Content-Type": "application/offset+octet-stream"
-            }, file.slice(offset, end));
-        } catch (error: unknown) {
-            // No response: the connection dropped. Ask where the upload got to.
-            lastFailure = error instanceof Error ? error : new Error(String(error));
+        if (!offsetUnknown) {
+            try {
+                response = await send("PATCH", path, {
+                    ...tus,
+                    "Upload-Offset": String(offset),
+                    "Content-Type": "application/offset+octet-stream"
+                }, file.slice(offset, end));
+            } catch (error: unknown) {
+                // No response: the connection dropped. Ask where the upload got to.
+                lastFailure = error instanceof Error ? error : new Error(String(error));
+            }
         }
 
         if (response && response.status >= 200 && response.status < 300) {
@@ -165,11 +170,14 @@ export async function uploadResumable(options: ResumableUploadOptions): Promise<
         await sleep(retryDelays[attempt++]);
         // Resume from what the server holds, which may be more than was
         // acknowledged (the chunk arrived, its answer did not) or less.
+        offsetUnknown = false;
         try {
             const progress = await send("HEAD", path, tus);
             if (progress.status === 404) {
                 return { unavailable: "the server no longer knows this upload — another instance may have answered" };
             }
+            // A complete file the store still refuses, or one being stored.
+            offsetUnknown = isRetryable(progress.status);
             const held = Number(progress.header("Upload-Offset"));
             if (progress.status >= 200 && progress.status < 300 && Number.isFinite(held)) offset = held;
         } catch {

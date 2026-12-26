@@ -1,5 +1,6 @@
 import { and, isNotNull, isNull, SQL } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
+import type { FilterCondition, FilterValues, LogicalCondition } from "@corabase/types";
 import { getTableColumns } from "drizzle-orm";
 import { softDeleteColumn as softDeleteColumnOf } from "@corabase/common";
 import { ApiError } from "@corabase/server";
@@ -93,6 +94,26 @@ export function softDeleteCondition(
     const column = softDeleteColumn(table, pg);
     if (!column) return undefined;
     return withDeleted === "only" ? isNotNull(column) : isNull(column);
+}
+
+/**
+ * Whether a filter asks about the trash, by naming the soft-delete field.
+ *
+ * What a purge by filter goes by: it removes live rows, as every filtered
+ * write addresses them, and rows already in the trash only when the filter
+ * says so. A match nobody could have seen in a list is never purged.
+ */
+export function filterNamesTrash(
+    table: RuntimeTable | undefined,
+    filter: FilterValues<string> | undefined,
+    logical: LogicalCondition | undefined
+): boolean {
+    const resolved = resolveSoftDelete(table);
+    if (!resolved) return false;
+    const isTrash = (field: string) => field === resolved.field || field === resolved.columnName;
+    const names = (condition: LogicalCondition | FilterCondition): boolean =>
+        "conditions" in condition ? condition.conditions.some(names) : isTrash(condition.column);
+    return Object.keys(filter ?? {}).some(isTrash) || (logical !== undefined && names(logical));
 }
 
 /**

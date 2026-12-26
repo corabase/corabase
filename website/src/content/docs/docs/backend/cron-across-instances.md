@@ -35,11 +35,12 @@ export default defineCron({
 });
 ```
 
-Three things to know:
+Four things to know:
 
 - **Off by default.** Without `catchUpWindowSeconds`, behaviour is unchanged.
 - **Only the most recent missed slot runs.** Booting after a six-hour outage catches an hourly job up once, not six times. Catch-up stops a run going missing; it does not replay history.
 - **A claims-capable store is required.** Catch-up claims the slot through the same `(job_id, slot)` key the scheduled path uses, which is the only thing distinguishing "this slot never ran" from "this slot already ran on the instance being replaced". With no store attached, catch-up is skipped and a warning is logged — otherwise an instance recycled every 30 minutes would re-run the same hourly job every time it booted.
+- **The window also covers a database that is away.** A slot that comes due then is held until the database answers, and runs once. A run that failed because the database went away under it is made again, so write a handler that can start over. If the window passes first, the slot is recorded as missed, with `success: false` and `result: { "skipped": true, "reason": "missed" }`.
 
 In the ordinary case — a restart minutes after a slot ran normally — the most recent slot is already claimed, so catch-up costs one claim check per job per boot and does nothing.
 
@@ -82,11 +83,11 @@ slot — one query per fire — so a paused job does not spend its slot, and a j
 resumed on one replica runs at its next slot on whichever replica claims it.
 Catch-up at boot reads it too.
 
-If the state cannot be read — the table missing, the database briefly
-unreachable — the scheduler falls back to the `enabled` in the job's file and
-logs a warning. That is deliberate: a scheduled run fails open, as it does when
-the claims table cannot answer, because a broken table must not silently stop
-every job. If the change itself cannot be saved, the `PUT` answers `503` and no
+If the state cannot be read, the scheduler falls back to the `enabled` in the
+job's file and logs a warning. That is deliberate: a scheduled run fails open, as
+it does when the claims table cannot answer, because a broken table must not
+silently stop every job. A job with `catchUpWindowSeconds` waits instead when it
+is the whole database that is away. If the change itself cannot be saved, the `PUT` answers `503` and no
 process is changed.
 
 With `cronPersistence: false` there is

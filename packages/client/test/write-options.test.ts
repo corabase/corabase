@@ -132,6 +132,8 @@ describe("write options", () => {
     });
 
     describe("upsert", () => {
+        beforeEach(() => { mockRequest.mockResolvedValue({ data: [{ id: "1" }] }); });
+
         // A one-row bulk write with `upsert: true` — what the in-process
         // accessor and the offline queue send. The single-row POST reads a
         // body without `?on_conflict=` as a plain insert, so an upsert sent

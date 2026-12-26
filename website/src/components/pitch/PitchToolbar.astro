@@ -1,5 +1,8 @@
 ---
 // Toolbar: slide navigation + PDF export
+import { getLangFromUrl, useTranslatedPath } from "../../i18n/ui";
+
+const translatePath = useTranslatedPath(getLangFromUrl(Astro.url));
 ---
 
 <nav class="pitch-toolbar fixed top-0 inset-x-0 z-50 bg-tone-950/80 backdrop-blur-xl border-b border-tone-700 print:hidden">
@@ -20,7 +23,7 @@
             </button>
             <div class="w-px h-5 bg-tone-800 mx-1"></div>
             <!-- Actions -->
-            <a href="/" class="text-xs text-tone-300 hover:text-tone-max transition-colors px-2 py-1">← Site</a>
+            <a href={translatePath("/")} class="text-xs text-tone-300 hover:text-tone-max transition-colors px-2 py-1">← Site</a>
             <button
                 id="export-pdf-btn"
                 class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors"

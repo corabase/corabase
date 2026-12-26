@@ -31,11 +31,12 @@ import { policyToSecurityRule, CORABASE_INTERNAL_PREFIXES, CORABASE_INTERNAL_SCH
 import { adminRequestPolicyName } from "@corabase/utils";
 import type { JunctionPolicyDescriptor, PostgresPolicy, SecurityRule, TableDescriptor } from "@corabase/types";
 import { PolicyEditor } from "./PolicyEditor";
-import { isCancellation, saveRules } from "./saveRules";
+import { isCancellation, isStaleEdit, saveRules } from "./saveRules";
 import { applyPolicyEdit, type PolicyEditRefusal, type PolicyRule } from "./policyRules";
-import { declaredPoliciesOf, listPolicies, type DeclaredPolicies, type ListedPolicy } from "./policyListing";
+import { declaredPoliciesOf, groupPolicies, listPolicies, type DeclaredPolicies, type ListedPolicy } from "./policyListing";
 import { quoteIdentifier } from "../../utils/sql_utils";
 import { schemaSourceProblem, SchemaSourceProblemAlert } from "../schema-source";
+import { TranslatedAround } from "../TranslatedAround";
 
 export type TableCategory = "collection" | "junction" | "internal" | "other";
 
@@ -180,14 +181,30 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
         },
         [apiBase, apiConfig, schemaEditing, reloadDeclared, confirmDetach]);
 
-    /** Closing the plan dialog is an answer, not a failure — see `saveRules`. */
-    const reportSaveFailure = useCallback((e: unknown) => {
-        if (isCancellation(e)) return;
-        snackbarController.open({ type: "error", message: e instanceof Error ? e.message : String(e) });
-    }, [snackbarController]);
-
     // Hosts key this component by table, so another table starts with nothing open.
     const [editingPolicy, setEditingPolicy] = useState<ListedPolicy | "new" | null>(null);
+
+    /**
+     * Closing the plan dialog is an answer, not a failure — see `saveRules`.
+     * An edit of rules that changed since they were loaded offers to load them
+     * again, which closes the form: what it shows is the rule as it was.
+     */
+    const reportSaveFailure = useCallback((e: unknown) => {
+        if (isCancellation(e)) return;
+        const reload = {
+            label: t("studio_rls_reload_rules"),
+            onClick: () => {
+                setEditingPolicy(null);
+                reloadDeclared();
+                onChanged();
+            }
+        };
+        snackbarController.open({
+            type: "error",
+            message: e instanceof Error ? e.message : String(e),
+            ...(isStaleEdit(e) ? { action: reload } : {})
+        });
+    }, [snackbarController, t, reloadDeclared, onChanged]);
 
     const [confirmToggleRls, setConfirmToggleRls] = useState<{ enabled: boolean; managed: boolean } | null>(null);
     const [confirmDropPolicy, setConfirmDropPolicy] = useState<string | null>(null);
@@ -270,13 +287,19 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
         return servedJunctions.get(`${schemaName}.${tableName}`) ?? null;
     }, [activeDescriptor, servedJunctions, schemaName, tableName]);
 
+    /** A junction between tables whose policies are someone else's gets none from Corabase either. */
+    const activeJunctionManaged = useMemo(() => activeJunction !== null
+        && servedJunctionsOf(declaredTables.filter(({ rls }) => rls.posture !== "external" && rls.posture !== "unmanaged"))
+            .has(`${schemaName}.${tableName}`),
+    [activeJunction, declaredTables, schemaName, tableName]);
+
     const activeTableCategory = classifyTableClient(tableName, schemaName, Boolean(activeJunction) || isJunction, Boolean(activeDescriptor));
 
     const activeRlsPosture = activeDescriptor?.rls.posture;
     const activeTableNonManaged = activeRlsPosture === "external" || activeRlsPosture === "unmanaged";
 
     /** Whether the server re-asserts this table's RLS on every start. */
-    const activeTableManaged = Boolean((activeDescriptor && !activeTableNonManaged) || activeJunction);
+    const activeTableManaged = Boolean((activeDescriptor && !activeTableNonManaged) || activeJunctionManaged);
 
     /**
      * What the server says the table's policies are — `undefined` when it
@@ -306,6 +329,13 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
     const mergedPolicies = useMemo((): ListedPolicy[] =>
         listPolicies([...policies], activeDeclared, tableName).sort((a, b) => a.policyname.localeCompare(b.policyname)),
     [policies, activeDeclared, tableName]);
+    const policyGroups = useMemo(() => groupPolicies(mergedPolicies), [mergedPolicies]);
+
+    const groupTitle = (from: (typeof policyGroups)[number]["from"]): string => {
+        if (from === "corabase") return t("studio_rls_group_corabase");
+        if (from === "database") return t("studio_rls_group_database");
+        return t("studio_rls_group_rule", { rule: activeDeclared?.rules[from]?.name ?? String(from + 1) });
+    };
 
     const handleSave = async (newPolicy: Partial<PostgresPolicy>) => {
         if (!editingPolicy) return;
@@ -464,50 +494,46 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
             )}
             {activeRlsPosture === "external" && (
                 <Alert color="info">
-                    <Typography variant="body2" className="mb-1 font-semibold">External Row-Level Security</Typography>
+                    <Typography variant="body2" className="mb-1 font-semibold">{t("studio_rls_external_title")}</Typography>
                     <Typography variant="caption" className="opacity-80">
-                        This table declares <code>rls: &quot;external&quot;</code>. Postgres enforces row-level security using
-                        policies managed outside Corabase (SQL migrations, Supabase, or a DBA); Corabase does not generate or
-                        overwrite policies for it.
+                        <TranslatedAround sentence="studio_rls_external_body" gap="declaration">
+                            <code>rls: &quot;external&quot;</code>
+                        </TranslatedAround>
                     </Typography>
                 </Alert>
             )}
             {activeRlsPosture === "unmanaged" && (
                 <Alert color="info">
-                    <Typography variant="body2" className="mb-1 font-semibold">Unmanaged Row-Level Security</Typography>
+                    <Typography variant="body2" className="mb-1 font-semibold">{t("studio_rls_unmanaged_title")}</Typography>
                     <Typography variant="caption" className="opacity-80">
-                        This table declares <code>rls: &quot;unmanaged&quot;</code>. Corabase does not enable row-level security
-                        or generate policies for it; access is enforced in application code (hooks, scopes, or routes).
+                        <TranslatedAround sentence="studio_rls_unmanaged_body" gap="declaration">
+                            <code>rls: &quot;unmanaged&quot;</code>
+                        </TranslatedAround>
                     </Typography>
                 </Alert>
             )}
             {activeTableCategory === "internal" && (
                 <Alert color="info">
-                    <Typography variant="body2" className="mb-1 font-semibold">Corabase System Table</Typography>
+                    <Typography variant="body2" className="mb-1 font-semibold">{t("studio_rls_system_title")}</Typography>
                     <Typography variant="caption" className="opacity-80">
-                        This table is managed internally by Corabase. Its security policies are configured automatically.
-                        Editing policies on system tables is an advanced operation.
+                        {t("studio_rls_system_body")}
                     </Typography>
                 </Alert>
             )}
             {activeTableCategory === "junction" && (
                 <Alert color="info">
-                    <Typography variant="body2" className="mb-1 font-semibold">Junction Table</Typography>
+                    <Typography variant="body2" className="mb-1 font-semibold">{t("studio_rls_junction_title")}</Typography>
                     <Typography variant="caption" className="opacity-80">
-                        This is an auto-generated junction table for a many-to-many relation.
-                        Corabase derives its policies: rows are readable when both related rows
-                        are, and writable following the declaring table&apos;s update rules
-                        (plus the server/admin baseline). You can still add RLS policies
-                        directly to broaden access.
+                        {t("studio_rls_junction_body")}
                     </Typography>
                 </Alert>
             )}
 
             {!rlsEnabled && (
                 <Alert color="warning">
-                    <Typography variant="subtitle2">Row Level Security (RLS) is disabled</Typography>
+                    <Typography variant="subtitle2">{t("studio_rls_off_title")}</Typography>
                     <Typography variant="body2" className="mt-1">
-                        Your table is completely readable and writable by anyone with access privileges. Enable RLS to create policies that restrict access to specific rows.
+                        {t("studio_rls_off_body")}
                     </Typography>
                 </Alert>
             )}
@@ -515,60 +541,68 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
             {mergedPolicies.length > 0 && (
                 <div className="flex flex-col gap-3">
                     <Typography variant="subtitle2">{t("studio_rls_policies")}</Typography>
-                    {mergedPolicies.map(policy => (
-                        <Paper key={policy.policyname} className={cls("p-3 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border rounded-lg", defaultBorderMixin)}>
-                            <div className="flex flex-col gap-2 min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <KeyIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
-                                    <Typography variant="body2" className="truncate">{policy.policyname}</Typography>
-                                    {policy.status === "code_only" && (
-                                        <Tooltip title={t("studio_rls_unapplied_tooltip")}>
-                                            <span><StatusDot tone="idle" size="small">{t("studio_rls_unapplied")}</StatusDot></span>
-                                        </Tooltip>
-                                    )}
-                                    {/* The database holds this policy differently from its
-                                        declaration: TO list, command, mode, and whether each
-                                        clause is there — never the clause text. */}
-                                    {policy.drift && policy.drift.length > 0 && (
-                                        <Tooltip title={t("studio_rls_drift_tooltip", { fields: policy.drift.join(", ") })}>
-                                            <span><StatusDot tone="busy" size="small">{`${t("studio_rls_drift")}: ${policy.drift.join(", ")}`}</StatusDot></span>
-                                        </Tooltip>
-                                    )}
-                                    {/* A *drift* signal: the codebase does not declare this policy.
-                                        Without a codebase, or on external/unmanaged tables, live policies
-                                        are not codebase drift. */}
-                                    {policy.status === "live" && hasCodebase && !activeTableNonManaged && (
-                                        <Tooltip title={t("studio_tables_policy_db_only_tooltip")}>
-                                            <span><StatusDot tone="busy" size="small">{t("studio_tables_policy_db_only")}</StatusDot></span>
-                                        </Tooltip>
-                                    )}
-                                </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                    {renderPolicyTag(t("studio_tables_policy_action"), policy.cmd)}
-                                    {renderPolicyTag(t("studio_tables_policy_roles"), Array.isArray(policy.roles) ? policy.roles.join(", ") : String(policy.roles))}
-                                    {policy.qual && renderPolicyTag("USING", policy.qual)}
-                                    {policy.with_check && renderPolicyTag("WITH CHECK", policy.with_check)}
-                                </div>
-                            </div>
-                            <div className="flex gap-2 shrink-0 items-center">
-                                {/* Writes a collection source file, so it needs a codebase on the other end. */}
-                                {policy.status === "live" && savesToCodebase && activeDescriptor && !declaredWithheld && (
-                                    <Button size="small" variant="outlined" onClick={() => void importToCodebase(policy)}>
-                                        {t("studio_tables_policy_import")}
-                                    </Button>
-                                )}
-                                <Button size="small" variant="text" onClick={() => setEditingPolicy(policy)}>
-                                    {t("studio_rls_edit")}
-                                </Button>
-                                {policy.status !== "code_only" && (
-                                    <Tooltip title={t("studio_rls_delete")} asChild={true}>
-                                        <IconButton aria-label={t("studio_rls_delete")} size="small" onClick={() => setConfirmDropPolicy(policy.policyname)}>
-                                            <Trash2Icon size={iconSize.smallest}/>
-                                        </IconButton>
-                                    </Tooltip>
-                                )}
-                            </div>
-                        </Paper>
+                    {policyGroups.map(group => (
+                        <section key={group.from} className="flex flex-col gap-3">
+                            {/* One group is the whole list, and needs no name. */}
+                            {policyGroups.length > 1 && (
+                                <Typography variant="caption" color="secondary" component="h3">{groupTitle(group.from)}</Typography>
+                            )}
+                            {group.policies.map(policy => (
+                                <Paper key={policy.policyname} className={cls("p-3 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border rounded-lg", defaultBorderMixin)}>
+                                    <div className="flex flex-col gap-2 min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <KeyIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
+                                            <Typography variant="body2" className="truncate">{policy.policyname}</Typography>
+                                            {policy.status === "code_only" && (
+                                                <Tooltip title={t("studio_rls_unapplied_tooltip")}>
+                                                    <span><StatusDot tone="idle" size="small">{t("studio_rls_unapplied")}</StatusDot></span>
+                                                </Tooltip>
+                                            )}
+                                            {/* The database holds this policy differently from its
+                                                declaration: TO list, command, mode, and whether each
+                                                clause is there — never the clause text. */}
+                                            {policy.drift && policy.drift.length > 0 && (
+                                                <Tooltip title={t("studio_rls_drift_tooltip", { fields: policy.drift.join(", ") })}>
+                                                    <span><StatusDot tone="busy" size="small">{`${t("studio_rls_drift")}: ${policy.drift.join(", ")}`}</StatusDot></span>
+                                                </Tooltip>
+                                            )}
+                                            {/* A *drift* signal: the codebase does not declare this policy.
+                                                Without a codebase, or on external/unmanaged tables, live policies
+                                                are not codebase drift. */}
+                                            {policy.status === "live" && hasCodebase && !activeTableNonManaged && (
+                                                <Tooltip title={t("studio_tables_policy_db_only_tooltip")}>
+                                                    <span><StatusDot tone="busy" size="small">{t("studio_tables_policy_db_only")}</StatusDot></span>
+                                                </Tooltip>
+                                            )}
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {renderPolicyTag(t("studio_tables_policy_action"), policy.cmd)}
+                                            {renderPolicyTag(t("studio_tables_policy_roles"), Array.isArray(policy.roles) ? policy.roles.join(", ") : String(policy.roles))}
+                                            {policy.qual && renderPolicyTag("USING", policy.qual)}
+                                            {policy.with_check && renderPolicyTag("WITH CHECK", policy.with_check)}
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-2 shrink-0 items-center">
+                                        {/* Writes a collection source file, so it needs a codebase on the other end. */}
+                                        {policy.status === "live" && savesToCodebase && activeDescriptor && !declaredWithheld && (
+                                            <Button size="small" variant="outlined" onClick={() => void importToCodebase(policy)}>
+                                                {t("studio_tables_policy_import")}
+                                            </Button>
+                                        )}
+                                        <Button size="small" variant="text" onClick={() => setEditingPolicy(policy)}>
+                                            {t("studio_rls_edit")}
+                                        </Button>
+                                        {policy.status !== "code_only" && (
+                                            <Tooltip title={t("studio_rls_delete")} asChild={true}>
+                                                <IconButton aria-label={t("studio_rls_delete")} size="small" onClick={() => setConfirmDropPolicy(policy.policyname)}>
+                                                    <Trash2Icon size={iconSize.smallest}/>
+                                                </IconButton>
+                                            </Tooltip>
+                                        )}
+                                    </div>
+                                </Paper>
+                            ))}
+                        </section>
                     ))}
                 </div>
             )}
@@ -592,6 +626,7 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
                 open={confirmToggleRls !== null}
                 loading={confirming}
                 onAccept={applyToggleRls}
+                acceptLabel={confirmToggleRls?.enabled ? t("studio_rls_disable_rls") : t("studio_rls_enable_rls")}
                 onCancel={() => setConfirmToggleRls(null)}
                 title={confirmToggleRls?.enabled ? t("studio_rls_disable_confirm_title") : t("studio_rls_enable_confirm_title")}
                 body={confirmToggleRls?.enabled
@@ -613,6 +648,7 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
                 open={confirmDropPolicy !== null}
                 loading={confirming}
                 onAccept={applyDropPolicy}
+                acceptLabel={t("studio_rls_drop_policy_action")}
                 onCancel={() => setConfirmDropPolicy(null)}
                 title={t("studio_rls_drop_policy_title")}
                 body={t("studio_rls_drop_policy_body", { policy: confirmDropPolicy ?? "", table: tableName })}

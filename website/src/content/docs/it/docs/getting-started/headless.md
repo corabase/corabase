@@ -1,5 +1,5 @@
 ---
-sourceHash: 94574fe8e169da80
+sourceHash: 9b26c64c02ced432
 title: Solo backend (headless)
 sidebar_label: Solo backend
 description: Esegui Corabase come Backend-as-a-Service headless sul tuo database PostgreSQL — un'API REST, autenticazione, storage e realtime, senza pannello di amministrazione e senza backend/schema.
@@ -7,8 +7,7 @@ description: Esegui Corabase come Backend-as-a-Service headless sul tuo database
 
 Corabase ha due forme, e questa pagina riguarda quella che non apre mai un browser: un'API
 REST, autenticazione, storage, realtime e backup su un database PostgreSQL che
-hai già. Nessun pannello di amministrazione, nessun `backend/schema/`. Se stavi
-cercando un'alternativa a Supabase o PostgREST, questa è la soluzione comparabile.
+hai già. Nessun pannello di amministrazione, nessun `backend/schema/`.
 
 Tutto ciò che si trova in questa pagina funziona anche nel progetto completo — è lo stesso server.
 Ciò che `--headless` rimuove è il pacchetto frontend e i file delle tabelle, non
@@ -61,7 +60,9 @@ tra macchine diverse.
 
 Non ce ne sono nel codice: senza `backend/schema/index.ts`, il backend non dichiara alcuna tabella. Il server legge lo schema del database all'avvio e serve
 le tabelle che trova, quindi l'API segue le tue migrazioni: modificando lo schema,
-gli endpoint cambieranno di conseguenza.
+gli endpoint cambieranno di conseguenza. Il server in esecuzione recepisce una modifica da solo sul database di sviluppo gestito, e ovunque il suo ruolo del database possa creare event trigger. Altrove, riavvialo o esegui `NOTIFY cora_schema_changed;` sul database.
+
+L'API scrive le colonne in camelCase: `user_id` in SQL è `userId` in una richiesta, in un filtro e in una risposta.
 
 Una tabella viene servita non appena la row-level security (RLS) è abilitata su di essa. Senza una policy,
 viene servita ma non restituisce alcuna riga, e l'avvio mostrerà un avviso; una policy ne consente l'accesso:
@@ -87,8 +88,7 @@ necessaria a proteggerla.
 Una tabella di join non viene servita in ogni caso: viene interpretata come il collegamento tra le due
 tabelle che unisce. Se ha la RLS disattivata, verrà comunque segnalata all'avvio.
 
-Il controllo viene eseguito all'avvio. Se la RLS viene disabilitata successivamente su una tabella servita, quest'ultima continuerà
-a essere servita finché il riavvio successivo non la ignorerà. L'[audit programmato](/docs/rls-check/)
+Il controllo viene eseguito all'avvio e ogni volta che il server rilegge lo schema. Se la RLS viene disabilitata su una tabella servita e il server non ne viene a conoscenza, quest'ultima continuerà a essere servita finché il riavvio successivo non la ignorerà. L'[audit programmato](/docs/rls-check/)
 la segnala prima, ed è disattivato per impostazione predefinita.
 
 :::note
@@ -122,12 +122,22 @@ Lo scaffold headless
 installa Atlas in `backend/`, quindi `cora db push`, `cora db generate`
 e `pnpm run db:migrate` funzionano su quelle tabelle come in qualsiasi altro progetto.
 
-## Utilizzo
+## Crea il primo account
 
-Tramite HTTP:
+Qui non c'è una schermata di accesso, quindi crea il primo account dal terminale, mentre `pnpm run dev` è in esecuzione:
 
 ```bash
-curl "$CORABASE_URL/api/data/posts?limit=10"
+pnpm exec cora users create you@example.com --role admin --password <a password>
+```
+
+Con il `docker-compose.yml` del progetto generato, il server crea invece l'account indicato in `CORABASE_ADMIN_EMAIL`.
+
+## Utilizzo
+
+Tramite HTTP, con il token di accesso di un account che ha effettuato l'accesso (`accessToken` nella risposta di `POST /api/auth/login`):
+
+```bash
+curl "$CORABASE_URL/api/data/posts?limit=10" -H "Authorization: Bearer <accessToken>"
 ```
 
 Oppure con il client type-safe, già incluso come dipendenza dello scaffold
@@ -170,12 +180,12 @@ Se ogni richiesta di dati risponde con questo:
 significa che il progetto non dichiara tabelle nel codice *e* il database non ha fornito
 nulla da servire. Prima della versione 0.31 il codice era `NO_COLLECTIONS`. È la prima risposta attesa da un progetto
 headless puntato verso un database vuoto, ed è un 404 invece di un 500 perché
-non c'è alcun errore — semplicemente non c'è ancora nulla da servire.
+non c'è alcun errore — semplicemente non c'è ancora nulla da servire. Quando il server serve almeno una tabella, una richiesta a una che non serve risponde `404 TABLE_NOT_FOUND`.
 
 Tre passaggi permettono di risolvere il problema, nell'ordine consigliato per la verifica:
 
 1. **Il database non ha tabelle.** Creale — tramite una migrazione, SQL diretto o un
-   file `defineTable` associato a `cora db push` — e riavvia.
+   file `defineTable` associato a `cora db push`. Se il server in esecuzione non le recepisce, riavvialo.
 2. **Le tabelle non hanno la row-level security abilitata**, quindi l'avvio le ha
    ignorate. Il log di avvio elenca ciascuna tabella insieme all'SQL per abilitarla. Abilitala e aggiungi una policy,
    come illustrato sopra. Anche la

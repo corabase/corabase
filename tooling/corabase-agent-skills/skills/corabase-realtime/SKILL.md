@@ -214,7 +214,7 @@ A write costs **one read per distinct question asked by a distinct principal** o
 
 - **Filter each user's list on a column with `==` or `in`.** Such a list is asked to refetch only when the changed row matched its filter before the write or matches it after, so `listen({ where: { owner: ["==", me] } })` held by 5,000 users costs one read per write, not 5,000. It decides only *who* refetches; every list still reads under its own subscriber's scope.
 - **A list narrowed only by RLS** (the same unfiltered `listen()` watched by a thousand signed-in users) is a thousand reads on every write to it. Put the owner filter in the query too.
-- The pre-filter judges `==` / `in` on text, varchar, uuid, enum, integer and boolean columns. Anything it cannot judge asks every list, as before: other operators, `include`, a table with an `afterRead` hook or a field-level hook, a delete through the API, and an external `UPDATE` / `DELETE` read from the WAL on a table without `REPLICA IDENTITY FULL` (the trigger capture sends only the key, so it rules out only lists filtered on the key).
+- The pre-filter judges `==` / `in` on text, varchar, uuid, enum, integer and boolean columns. Anything it cannot judge asks every list, as before: other operators, `include`, a table with an `afterRead` hook of its own or a field-level hook, a bulk upsert, a permanent delete on a table that links to itself with change capture off, and an external `UPDATE` / `DELETE` read from the WAL on a table without `REPLICA IDENTITY FULL` (the trigger capture sends only the key, so it rules out only lists filtered on the key).
 
 ## Subscription Deduplication and Caching
 
@@ -552,7 +552,7 @@ Outgoing frames are batched into one `pg_notify` per ~10ms window, leading-edge 
 
 1. **The Postgres bus needs a direct connection.** `LISTEN` is session state, so it must not go through pgBouncer or any transaction-mode pooler. Corabase uses `DATABASE_DIRECT_URL` when set.
 
-2. **`pg_notify` caps payloads at 8000 bytes.** On a **retained** channel a large message travels as a `(channel, seq)` pointer and each instance reads the body back — no size limit. On an **ephemeral** channel it cannot: the message is delivered locally, the sender gets a `CHANNEL_BUS_PAYLOAD_TOO_LARGE` error, and a warning names the channel. The fix is always the same — add a retention rule for that channel.
+2. **`pg_notify` caps payloads at 8000 bytes.** On a **retained** channel a large message travels as a `(channel, seq)` pointer and each instance reads the body back — no size limit. On an **ephemeral** channel it is sent in parts, up to 1 MiB. Above that the message is delivered locally only and the sender gets a `CHANNEL_BUS_PAYLOAD_TOO_LARGE` error: add a retention rule for that channel.
 
 With a bus active, presence rosters live in `cora.channel_presence` (created automatically), so `presence_state` answers for the whole cluster. Rows whose instance stops heartbeating are reaped after the 30s presence timeout, which is also how a crashed pod's clients disappear from everyone's roster.
 
@@ -753,7 +753,7 @@ The client SDK (`CorabaseWebSocketClient`) automatically reconnects when the con
 ### Reconnection sequence:
 
 1. Connection drops → `onclose` fires.
-2. Client sets `isAuthenticated = false`. Requests already written to the dead socket are rejected with `CONNECTION_LOST` and **not** re-sent (the server may have run them). Requests made while down wait in a queue, for up to 30s from the call, then fail with `REQUEST_TIMEOUT`.
+2. Client sets `isAuthenticated = false`. Requests already written to the dead socket are rejected with `CONNECTION_LOST` and **not** re-sent (the server may have run them). Requests made while down wait in a queue, for up to 30s from the call, then fail with `REQUEST_TIMEOUT`. Once the outage is reported (`client.ws.state` is `disconnected`), a request dials at once instead and fails with `CONNECTION_LOST` if that attempt fails; it was not sent.
 3. Reconnect after the backoff delay.
 4. On successful reconnect:
    - Auto-authenticates if `getAuthToken` is configured.

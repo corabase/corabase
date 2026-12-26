@@ -10,7 +10,7 @@ Corabase runs table hooks at two levels, both of the `TableHooks` type from
 `@corabase/server/schema`:
 
 - **[Table hooks](/docs/collections/callbacks)**: the `hooks` key of a `defineTable`. They run only for that table.
-- **Global hooks**: exported as `hooks` from `backend/hooks.ts`. They fire on **every** table, on every data path (REST API, WebSocket / realtime, MCP, server-side `corabase.dataAsAdmin`). The one writer they do not see is the auth system: sign-up, OAuth sign-in and the admin's user management write user rows directly and run the [auth hooks](/docs/backend/authentication/) (`afterUserCreate`, …) instead.
+- **Global hooks**: exported as `hooks` from `backend/hooks.ts`. They fire on **every** table, on every data path (REST API, WebSocket / realtime, MCP, server-side `corabase.dataAsAdmin`). The one writer they do not see is the auth system: sign-up, OAuth sign-in and the admin's user management write user rows directly and run the [auth hooks](/docs/backend/authentication/) (`afterUserCreate`, …) instead. A many-to-many link runs the hooks of the row that owns it: see [Relations](/docs/collections/relations/#manytomany--through-a-junction).
 
 Use global hooks for:
 - **Row scoping** — `beforeQuery` on every table, so a tenant's reads are narrowed in one place instead of per table. See [`beforeQuery`](/docs/collections/callbacks#beforequery).
@@ -164,6 +164,12 @@ been holding a database transaction open for the length of an HTTP round trip,
 and rolling the row back whenever the remote end was down.
 :::
 
+A database failure inside a hook is not the hook's refusal. If the database goes
+away, a statement times out or a constraint refuses something the hook wrote, the
+write is rolled back and the caller gets that failure's own answer
+(`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), so a client that retries an outage
+still does. Catch the error and throw your own to answer `CALLBACK_REJECTED`.
+
 ### When `afterSaveError` runs
 
 It reports a save that failed **at the database or after it** — from the
@@ -175,7 +181,7 @@ the database, so the hook is not told about it.
 | The database refuses the statement: a unique or foreign key violation, a check constraint or trigger, a row-level security policy (`WRITE_DENIED`) | A `beforeSave` refusal — the hook that refused is the one that knows |
 | `afterRead` or `afterSave` throws (the caller gets `CALLBACK_REJECTED`) | A request refused before the driver: validation (`VALIDATION_*`), a field the caller may not write, a missing permission |
 | The history entry cannot be recorded | A row the caller cannot address (`404`), a tenant stamp it may not set |
-| | The commit is refused after the save returned: `TRANSACTION_ABORTED` (a failed statement a hook caught), or a deferred constraint checked at `COMMIT` |
+| | The commit is refused after the save returned: `TRANSACTION_ABORTED` (a failed statement a hook caught; a 503 when the database could not take it at all: disk full, deadlock, timeout), or a deferred constraint checked at `COMMIT` |
 | | A delete — there is no delete counterpart |
 
 In a bulk or `_batch` write it runs for the row that failed; the rows before it
@@ -297,7 +303,9 @@ export const hooks: TableHooks = {
 
 Note what this buys and what it costs: if the audit row cannot be written, the
 delete does not happen either. For an audit trail that is usually what you want.
-If it is not, catch the error in the hook and say so in a comment.
+If it is not, catch the error in the hook and say so in a comment. A write a hook
+makes through `context.data` is undone whole when it fails, with its hooks' work,
+jobs, webhooks and events, so a hook may catch the failure and go on.
 
 ### Table-Specific Logic
 

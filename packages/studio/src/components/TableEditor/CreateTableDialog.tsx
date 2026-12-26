@@ -1,13 +1,13 @@
 import React, { useState } from "react";
 import {
     Button,
-    Chip,
     cls,
     defaultBorderMixin,
     Dialog,
     DialogActions,
     DialogContent,
     DialogTitle,
+    FilterChip,
     IconButton,
     iconSize,
     PlusIcon,
@@ -156,26 +156,26 @@ export function CreateTableDialog({ open, onOpenChange, schema, onCreated }: {
                         {columns.map((column, index) => (
                             <div key={index} className={cls("grid grid-cols-12 gap-2 items-center p-2 rounded-md border", defaultBorderMixin)}>
                                 <div className="col-span-3">
-                                    <TextField size="small" placeholder="column_name" value={column.name} onChange={(event) => update(index, { name: event.target.value })}/>
+                                    <TextField size="small" aria-label={t("studio_tables_column_name")} placeholder="column_name" value={column.name} onChange={(event) => update(index, { name: event.target.value })}/>
                                 </div>
                                 <div className="col-span-3">
-                                    <Select size="small" value={column.type} onValueChange={(value) => update(index, { type: String(value) })}>
+                                    <Select size="small" aria-label={t("studio_tables_sql_type")} value={column.type} onValueChange={(value) => update(index, { type: String(value) })}>
                                         {SQL_TYPES.map(type => <SelectItem key={type} value={type}>{type}</SelectItem>)}
                                     </Select>
                                 </div>
                                 <div className="col-span-3">
-                                    <TextField size="small" placeholder={t("studio_tables_default_optional_placeholder")} value={column.defaultExpr}
+                                    <TextField size="small" aria-label={t("studio_tables_default_expr")} placeholder={t("studio_tables_default_optional_placeholder")} value={column.defaultExpr}
                                         onChange={(event) => update(index, { defaultExpr: event.target.value })}/>
                                 </div>
                                 <div className="col-span-2 flex items-center gap-1">
-                                    <Chip size="small" colorScheme={column.primaryKey ? "blueLight" : "grayLight"}
+                                    <FilterChip size="small" active={column.primaryKey} title={t("studio_tables_constraint_primary_key")}
                                         onClick={() => update(index, { primaryKey: !column.primaryKey, nullable: !column.primaryKey ? false : column.nullable })}>
                                         PK
-                                    </Chip>
-                                    <Chip size="small" colorScheme={!column.nullable ? "orangeLight" : "grayLight"}
+                                    </FilterChip>
+                                    <FilterChip size="small" active={!column.nullable} title="NOT NULL"
                                         onClick={() => update(index, { nullable: !column.nullable })}>
                                         NN
-                                    </Chip>
+                                    </FilterChip>
                                 </div>
                                 <div className="col-span-1 flex justify-end">
                                     <IconButton size="small" aria-label={t("studio_tables_remove_draft_column")}

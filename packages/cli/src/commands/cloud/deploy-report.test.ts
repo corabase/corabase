@@ -155,6 +155,70 @@ function deploy(...flags: string[]): Promise<void> {
     return deployCommand(["node", "cora", "cloud", "deploy", "--bundle-dir", bundleDir, "--no-source", ...flags], "songbuzz");
 }
 
+describe("a prebuilt bundle's age", () => {
+    /** What a build into `outDir` leaves in `.corabase/` as it starts to compile. */
+    const buildBegan = (outDir: string, at: string): void => {
+        const file = path.join(project, ".corabase", "tsconfig.bundle.json");
+        write(project, ".corabase/tsconfig.bundle.json", JSON.stringify({
+            compilerOptions: { outDir: path.relative(path.dirname(file), outDir) }
+        }));
+        fs.utimesSync(file, new Date(at), new Date(at));
+    };
+    const said = async (): Promise<string> => {
+        const lines: string[] = [];
+        vi.mocked(console.error).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+        vi.spyOn(process.stderr, "write").mockImplementation(chunk => { lines.push(String(chunk)); return true; });
+        await deploy();
+        return plain([...lines, ...stdout].join("\n"));
+    };
+    const built = `This bundle was built ${new Date("2026-10-20T00:00:00Z").toLocaleString()}.`;
+
+    // After a failed build the directory holds the one before, and this shipped it without a word.
+    it("is said, with a warning when a later build into it did not finish", async () => {
+        buildBegan(bundleDir, "2026-10-21T09:00:00Z");
+        const text = await said();
+        expect(text).toContain(built);
+        expect(text).toContain(`The last \`cora build\` (${new Date("2026-10-21T09:00:00Z").toLocaleString()}) did not finish`);
+    });
+
+    it.each([
+        ["no build left a trace", () => undefined],
+        ["the last build is this one", () => buildBegan(bundleDir, "2026-10-19T23:59:59Z")],
+        ["the last build went elsewhere", () => buildBegan(path.join(project, "dist-bundle"), "2026-10-21T09:00:00Z")]
+    ])("is said without one when %s", async (_, before) => {
+        before();
+        const text = await said();
+        expect(text).toContain(built);
+        expect(text).not.toContain("did not finish");
+    });
+});
+
+describe("a bundle upload that fails", () => {
+    const failed = async (upload: () => Promise<Response>): Promise<string> => {
+        vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) =>
+            String(input).includes("/deploy/bundle/upload") ? upload() : new Response("not found", { status: 404 })));
+        const lines: string[] = [];
+        vi.mocked(console.error).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+        await expect(deploy()).rejects.toThrow(Exited);
+        return plain(lines.join("\n"));
+    };
+
+    // "✗ fetch failed", and nothing about what had or had not happened.
+    it("says the connection dropped, and that nothing was deployed", async () => {
+        const text = await failed(() => Promise.reject(new TypeError("fetch failed", { cause: new Error("other side closed") })));
+        expect(text).toMatch(/The connection to https:\/\/cp-report-\d+\.example failed while the bundle was being uploaded: other side closed/);
+        expect(text).toContain("Nothing was deployed");
+    });
+
+    it("shows the control plane's sentence, and not the JSON around it", async () => {
+        const envelope = JSON.stringify({ error: { message: "The bundle is 1.2 GB; the limit is 1 GB.", code: "PAYLOAD_TOO_LARGE" } });
+        const text = await failed(async () => new Response(envelope, { status: 413 }));
+        expect(text).toContain("Uploading the bundle was refused (413): The bundle is 1.2 GB; the limit is 1 GB.");
+        expect(text).not.toContain("{");
+        expect(await failed(async () => new Response("upstream down", { status: 502 }))).toContain("(502): upstream down");
+    });
+});
+
 describe("a followed deploy that succeeded", () => {
     it("prints each app's URL and confirms the new version is live", async () => {
         await deploy();

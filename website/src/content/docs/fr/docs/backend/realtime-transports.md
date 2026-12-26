@@ -1,5 +1,5 @@
 ---
-sourceHash: 95d959d8becea7d5
+sourceHash: 76d95bf35293d5c4
 title: Le temps réel entre instances
 sidebar_label: Temps réel entre instances
 description: "Comment les canaux de diffusion et la présence fonctionnent à travers plusieurs processus serveur : le bus LISTEN/NOTIFY, les responsabilités de chaque instance et l'écriture de votre propre transport."
@@ -164,6 +164,8 @@ export class MyChannelBus implements ChannelBus {
     }
 }
 ```
+
+Un membre ajouté à `ChannelBus` avant la 2.0 est optionnel : votre implémentation continue donc de compiler.
 
 Transmettez l'instance là où un nom intégré irait normalement :
 

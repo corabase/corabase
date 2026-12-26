@@ -1,5 +1,5 @@
 ---
-sourceHash: 399e8fd0da6aa1c0
+sourceHash: 1d5e9c3a48978e84
 title: Tables
 sidebar_label: Tables
 description: "Déclarez des tables Postgres dans backend/schema avec defineTable : colonnes, relations et posture de sécurité au niveau des lignes obligatoire. Chaque table devient du SQL, des politiques, des routes REST, temps réel et MCP, ainsi que des types SDK."
@@ -48,7 +48,7 @@ Trois points méritent d'être soulignés à partir de cet exemple avant toute c
 :::note[Vous venez des collections ?]
 Les tables remplacent les fichiers `config/collections` des versions précédentes. Le CMS
 lit ses valeurs par défaut à partir des tables ; ses propres personnalisations résident dans le
-frontend. Le guide de mise à niveau de cette version couvre cette migration.
+frontend. [Mise à niveau de 0.30 à 0.31](/docs/upgrading/0-30-to-0-31/) couvre cette migration.
 :::
 
 ## Le répertoire `backend/schema`
@@ -152,7 +152,7 @@ Le pipeline allant de la déclaration à la base de données est décrit dans
 | `search` | Recherche textuelle intégrale pondérée sur les colonnes désignées. Voir [Recherche](/docs/backend/search/). |
 | `indexes` | Index, chacun avec la requête qu'il optimise. Voir [Index](/docs/backend/indexes/). |
 | `hooks` | Hooks de cycle de vie côté serveur. Voir [Hooks de table](/docs/collections/callbacks/). |
-| `strictWrites` | Une écriture nommant une colonne que la table ne déclare pas renvoie une 400. `false` l'accepte, pour une colonne qui existe dans la base de données sans être déclarée (remplie par un trigger, par exemple). La colonne doit néanmoins exister. |
+| `strictWrites` | Une écriture nommant une colonne que la table ne déclare pas renvoie une 400. `false` l'accepte, pour une colonne qui existe dans la base de données sans être déclarée (remplie par un trigger, par exemple). La colonne doit néanmoins exister. Aucune lecture ne la renvoie tant que vous ne la déclarez pas. |
 | `metadata` | Toutes les données que vous souhaitez servir avec le descripteur de la table. Corabase ne les lit pas. |
 
 Deux autres définitions partagent la plupart de ces clés :
@@ -183,6 +183,10 @@ partager un nom, un slug ou une table SQL. Le slug est important au-delà de l'U
 des clés étrangères et des colonnes de jonction en sont dérivés, donc modifier le slug d'une
 table déjà déployée peut renommer des colonnes. Définissez `slug` explicitement lorsqu'il
 doit différer du nom de la table, et n'y touchez plus ensuite.
+
+Une table dont le nom SQL commence par `drizzle_` ou `rebase_` n'est pas servie : le serveur la
+prend pour des données internes, et une requête vers elle répond 500. Donnez à la table un autre
+nom SQL.
 
 ## Clés primaires
 

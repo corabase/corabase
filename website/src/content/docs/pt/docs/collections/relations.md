@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef7d3cb95489b4e
+sourceHash: 2c5e92682ef61993
 title: Relations
 sidebar_label: Relations
 description: "Vincule tabelas com rel.belongsTo, hasOne, hasMany, manyToMany e via: chaves estrangeiras vinculadas ou derivadas, tabelas de junção com colunas _pivot, regras de exclusão, regras de nomenclatura e joins multi-hop."
@@ -36,8 +36,8 @@ destino não seja uma tabela ou view do schema é recusada nesse momento.
 
 :::note[Vindo de collections?]
 Relações não são mais propriedades. A coluna de chave estrangeira de um `belongsTo` é
-derivada da relação ou vinculada a uma coluna que você declara. O guia de atualização
-desta versão mostra o mapeamento.
+derivada da relação ou vinculada a uma coluna que você declara. [Atualizando de 0.30 para 0.31](/docs/upgrading/0-30-to-0-31/)
+mostra o mapeamento.
 :::
 
 ## Os cinco tipos
@@ -156,7 +156,7 @@ chamador não especifica nenhuma. Trata-se de uma chave de ordenação ou vária
 no formato `[column, "asc" | "desc", nulls?]`, indicando as colunas do destino:
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 A ordenação declarada se aplica a um include, a uma leitura de relação com pai único e a uma
@@ -198,6 +198,10 @@ origem não pode determinar a qual delas uma linha relacionada pertence. Uma lin
 O `manyToMany` vincula linhas por meio de uma tabela de junção criada pelo Corabase, com
 segurança em nível de linha (RLS) própria. A remoção de um vínculo exclui a linha da junção, nunca
 o destino.
+
+Um vínculo pertence à linha cuja relação o contém. Adicionar um, editar seu `_pivot` ou removê-lo, por `projects/1/members` ou como parte de um `PATCH` do projeto, é uma atualização do projeto: exige o direito de atualizá-lo, e executa os hooks de salvamento, os carimbos de atualização, o webhook e o evento em tempo real do projeto. Um `beforeSave` que lança um erro recusa o vínculo. Os hooks do destino só são executados quando o próprio destino é criado ou escrito, então remover um vínculo nunca executa os hooks de exclusão dele.
+
+Um vínculo para uma linha que você não pode ver é armazenado; um id que não existe é recusado.
 
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
@@ -275,6 +279,11 @@ vínculo deve armazenar:
 Colunas pivot aceitam todos os modificadores de coluna, exceto `.primaryKey()`: a chave
 da junção é composta por suas duas colunas de vínculo.
 
+Um vínculo é uma linha da tabela de junção. Tirá-lo da lista remove essa linha com tudo o
+que ela contém e, se você declarar a junção como uma tabela própria, os hooks dessa tabela não
+são executados. Para uma tabela com conteúdo, como os itens de um pedido, declare um
+`hasMany` para ela e grave as linhas dela.
+
 ### `_count`: quantas linhas relacionadas existem
 
 A inclusão de uma relação to-many (`hasMany`, `manyToMany`, um `via` to-many) pode
@@ -311,17 +320,24 @@ Cada etapa faz o join com `table`, onde `from` nomeia uma coluna da tabela anter
 tabela, no caso do primeiro passo) e `to` uma coluna de `table`. Uma lista de colunas em ambos
 os lados faz o join sobre uma chave composta: `on: { from: ["company_code", "region_id"], to:
 ["code", "region_id"] }`. Uma lista de condições em `on` faz o join de uma linha que atenda a qualquer
-uma delas e opera em modo somente leitura.
+uma delas.
 
 `cardinality` é `"many"`, a menos que você defina `"one"`. Duas cadeias podem receber
 operações de escrita, da mesma forma que o tipo correspondente aceita:
 
-- uma cadeia **to-one** de **uma etapa**: a linha de destino contém a chave, como em
-  `hasOne`;
-- uma cadeia **to-many** de **duas etapas através de uma tabela** intermediária: essa
-  tabela armazena os vínculos, como em `manyToMany` (sem `_pivot`).
+- uma cadeia **to-one** de **uma etapa** até uma coluna do destino que não seja a chave primária
+  dele: a linha de destino contém a chave, como em `hasOne`;
+- uma cadeia **to-many** de **duas etapas através de uma tabela que contém somente vínculos**,
+  como em `manyToMany` (sem `_pivot`). Essa tabela precisa estar declarada, conter a chave para
+  as duas pontas e, além delas, somente colunas que o banco de dados preenche, como um id ou um
+  timestamp com valor padrão. Uma constante como valor padrão não conta: uma
+  `quantity` com o padrão `1` pode conter o que alguém informou, e a cadeia é então somente
+  leitura.
 
-Qualquer outra cadeia opera em modo somente leitura. Uma criação ou atualização que a nomeie será recusada com
+Qualquer outra cadeia opera em modo somente leitura: gravar vínculos remove e insere linhas da
+tabela intermediária, o que levaria o conteúdo junto. O mesmo vale para uma cadeia que faz o join
+por uma chave composta ou por uma lista de condições. Em vez disso, grave diretamente as linhas da
+tabela intermediária. Uma criação ou atualização que a nomeie será recusada com
 `400 RELATION_NOT_WRITABLE`, assim como qualquer escrita aninhada através de um `via`.
 
 Uma cadeia pode passar por uma tabela que a leitura já contém — um `via` de uma tabela
@@ -345,6 +361,8 @@ vínculo `manyToMany` é excluído junto com qualquer uma das linhas (`cascade`)
 não pode existir sem seu registro pai; não significa que a exclusão do pai deve
 excluir a linha. Especifique `"cascade"` quando for esse o objetivo: é o único
 valor que remove linhas que você não nomeou explicitamente.
+
+O Postgres aplica essas regras por conta própria, e o Corabase não vê as linhas que elas afetam. Elas não executam hooks, não registram histórico e não enviam webhooks. Exclua as linhas pela API antes quando isso importar.
 
 ## Nomes
 

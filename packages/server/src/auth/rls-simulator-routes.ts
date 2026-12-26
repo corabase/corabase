@@ -32,7 +32,7 @@ import { scopeDataDriver } from "./rls-scope";
 import { accessOf } from "./access";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
 import type { ImpersonationCredential, ImpersonationUserResolver } from "./impersonation";
-import { callerOf, decideSimulation, maskedFieldsFor } from "./simulation";
+import { callerOf, decideSimulation, maskedFieldsFor, scopeOfSimulated } from "./simulation";
 
 export interface RlsSimulatorRouteConfig {
     /** The tables this backend serves, as they are now. */
@@ -173,12 +173,7 @@ export function createRlsSimulatorRoutes(config: RlsSimulatorRouteConfig): Hono<
             try {
                 const driver = config.driverFor(table);
                 const [visible, total] = await Promise.all([
-                    scopeDataDriver(driver, {
-                        uid: identity.uid,
-                        roles: identity.roles,
-                        isAnonymous: identity.isAnonymous,
-                        ...(identity.claims ? { claims: identity.claims } : {})
-                    }).then(scoped => countRows(scoped, table)),
+                    scopeDataDriver(driver, scopeOfSimulated(identity)).then(scoped => countRows(scoped, table)),
                     scopeDataDriver(driver, callerIdentity).then(scoped => countRows(scoped, table))
                 ]);
                 view.visibleRows = visible;

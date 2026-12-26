@@ -33,11 +33,13 @@ import {
     failPassingOn,
     freshAccessToken,
     warn,
+    refreshNotAnswered,
     reportError,
     resolveTimeoutMs,
     note,
     fetchTenantBaseDomain,
     projectHost,
+    uploadArchive,
     type CloudClient,
     billingAccountIdOf
 } from "./context";
@@ -106,6 +108,7 @@ import {
     type RuntimeLogsQuery
 } from "./runtime-logs";
 import { buildBundle, UNVENDORED_COST, unvendoredReason } from "../../bundle";
+import { projectStateWritePath } from "../../utils/project-files";
 import { buildAssetApp } from "../build";
 import { foldableApps, foldFrontendIntoBundle } from "../../fold-static";
 import { checkStaticSyntax, formatSyntaxErrors, type StaticSyntaxError } from "../../static-syntax-check";
@@ -230,7 +233,8 @@ function progress(line: string): void {
 async function uploadToken(client: CloudClient, url: string): Promise<string> {
     try {
         return await freshAccessToken(client);
-    } catch {
+    } catch (error) {
+        if (refreshNotAnswered(error)) reportError(error, `Failed to refresh your session for ${url}`);
         fail(
             `Your session for ${url} has expired.`,
             "Run `cora cloud login` to sign in again, then deploy again.",
@@ -238,6 +242,9 @@ async function uploadToken(client: CloudClient, url: string): Promise<string> {
         );
     }
 }
+
+/** Under an upload that failed: nothing after it ran. */
+const NOTHING_DEPLOYED = "Nothing was deployed: what is live stays as it is. Run the command again to retry.";
 
 /** Upload a build-context tarball; returns the opaque `source` ref for deploy. */
 async function uploadSource(url: string, token: string, projectId: string, tarPath: string): Promise<string> {
@@ -250,15 +257,15 @@ async function uploadSource(url: string, token: string, projectId: string, tarPa
         );
     }
     progress(chalk.gray(`  Uploading source (${sizeMb} MB)...`));
-    const res = await fetch(`${url}/api/functions/deploy/upload?projectId=${encodeURIComponent(projectId)}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`,
-"Content-Type": "application/gzip" },
-        body: bytes
-    });
-    if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        fail(`Source upload failed (${res.status}): ${body || res.statusText}`);
+    let res: Response;
+    try {
+        res = await uploadArchive("the source", `${url}/api/functions/deploy/upload?projectId=${encodeURIComponent(projectId)}`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/gzip" },
+            body: bytes
+        });
+    } catch (error) {
+        fail(error instanceof Error ? error.message : String(error), NOTHING_DEPLOYED);
     }
     const data = (await res.json()) as { source?: string };
     if (!data.source) fail("Upload endpoint did not return a source reference.");
@@ -472,12 +479,58 @@ app: target.app as CorabaseBackendAppConfig };
         // bundle deploys as cleanly as a vendored one, so nothing later says it.
         const unvendored = unvendoredReason(result);
         if (unvendored) warn(`Dependencies not bundled: ${unvendored}`, UNVENDORED_COST);
+    } else {
+        sayWhenBuilt(projectRoot, bundleDir);
     }
 
     await uploadAndTrigger({ ...opts,
 projectRoot,
 bundleDir,
 onPacked: releaseBuild });
+}
+
+/**
+ * When a build into `bundleDir` began after the bundle there was built, and
+ * did not replace it: a type error, or Ctrl-C. `undefined` when there was none,
+ * or nothing says so — a build refused before it compiles leaves no trace.
+ *
+ * Read off the tsconfig every build writes as it starts to compile, which
+ * names the directory it builds into. The bundle's own date comes after it.
+ */
+function unfinishedBuildSince(projectRoot: string, bundleDir: string, builtAt: string): Date | undefined {
+    const tsconfigPath = projectStateWritePath(projectRoot, "tsconfig.bundle.json");
+    try {
+        const { mtime } = fs.statSync(tsconfigPath);
+        const tsconfig: { compilerOptions?: { outDir?: unknown } } = JSON.parse(fs.readFileSync(tsconfigPath, "utf8"));
+        const outDir = tsconfig.compilerOptions?.outDir;
+        if (typeof outDir !== "string" || !(mtime.getTime() > Date.parse(builtAt))) return undefined;
+        const target = path.resolve(path.dirname(tsconfigPath), outDir);
+        return fs.realpathSync(target) === fs.realpathSync(bundleDir) ? mtime : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * How old a prebuilt bundle is. Its directory keeps the last build that
+ * finished, so after one that did not, this deploys what was there before.
+ */
+function sayWhenBuilt(projectRoot: string, bundleDir: string): void {
+    let builtAt: string | undefined;
+    try {
+        builtAt = readBundleManifest(bundleDir).build?.createdAt;
+    } catch {
+        // `uploadAndTrigger` refuses it, and says why.
+    }
+    if (!builtAt) return;
+    progress(chalk.gray(`  This bundle was built ${fmtDate(builtAt)}.`));
+    const unfinished = unfinishedBuildSince(projectRoot, bundleDir, builtAt);
+    if (unfinished) {
+        warn(
+            `The last \`cora build\` (${unfinished.toLocaleString()}) did not finish, so this bundle is the one built before it.`,
+            "Fix the build and run it again to deploy what the project holds now."
+        );
+    }
 }
 
 /** Printed under a successful deploy: the way back, where it is needed. */
@@ -667,7 +720,7 @@ async function uploadAndTrigger(opts: {
             return uploaded.bundleId;
         });
     } catch (e) {
-        fail(e instanceof Error ? e.message : String(e));
+        fail(e instanceof Error ? e.message : String(e), NOTHING_DEPLOYED);
         return;
     }
 

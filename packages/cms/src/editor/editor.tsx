@@ -1,19 +1,20 @@
 "use client";
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { EditorState, Selection } from "prosemirror-state";
-import { cls, defaultBorderMixin, Separator, TextareaAutosize, useInjectStyles } from "@corabase/ui";
+import { cls, defaultBorderMixin, Separator, TextareaAutosize, Typography, useInjectStyles } from "@corabase/ui";
 import { useTranslation } from "@corabase/app";
 import { EditorBubble, ImageBubble, SlashCommandMenu, TableBubble, type JSONContent } from "./components";
 import { NodeSelector } from "./selectors/node-selector";
 import { LinkSelector } from "./selectors/link-selector";
 import { TextButtons } from "./selectors/text-buttons";
 import { removeClassesFromJson } from "./utils/remove_classes";
-import { parser, serializer } from "./markdown";
+import { parser, serializer, visualEditorKeeps } from "./markdown";
 import { EditorAIController } from "./types";
 import { useProseMirror } from "./hooks/useProseMirror";
 import { ProseMirrorContext } from "./hooks/useProseMirrorContext";
 import { highlightCommands } from "./extensions/HighlightDecorationExtension";
 import { schema } from "./schema";
+import { useFormPendingEdits } from "../form/form_pending_edits";
 
 export type CustomEditorComponent = {
   name: string,
@@ -69,8 +70,11 @@ export const RichTextEditor = ({
   const [openNode, setOpenNode] = useState(false);
   const [openLink, setOpenLink] = useState(false);
 
-  const [isMarkdownMode, setIsMarkdownMode] = useState(false);
-  const [internalMarkdown, setInternalMarkdown] = useState<string>("");
+  // The visual editor writes back what it parsed. A text it cannot hold in full
+  // stays in its Markdown source, where an edit changes only what was edited.
+  const [sourceOnly, setSourceOnly] = useState(() => typeof content === "string" && !visualEditorKeeps(content));
+  const [isMarkdownMode, setIsMarkdownMode] = useState(sourceOnly);
+  const [internalMarkdown, setInternalMarkdown] = useState<string>(sourceOnly && typeof content === "string" ? content : "");
 
   useEffect(() => {
     if (!isMarkdownMode) return;
@@ -88,7 +92,10 @@ export const RichTextEditor = ({
         setInternalMarkdown(serializer.serialize(view.state.doc));
       }
       setIsMarkdownMode(true);
+    } else if (!visualEditorKeeps(internalMarkdown)) {
+      setSourceOnly(true);
     } else {
+      setSourceOnly(false);
       if (view) {
         const newDoc = parser.parse(internalMarkdown);
         if (newDoc) {
@@ -150,7 +157,8 @@ onJsonContentChange };
     initialContent: content,
     editable: !disabled,
     handleImageUpload,
-    resolveImageSrc
+    resolveImageSrc,
+    placeholder: t("editor_placeholder")
   });
 
   // When `version` changes externally (e.g. form discard/reset), re-parse the
@@ -174,8 +182,15 @@ onJsonContentChange };
     } catch (e) {
       console.warn("[RichTextEditor] Could not reset editor content:", e);
     }
+    const contentIsSourceOnly = typeof content === "string" && !visualEditorKeeps(content);
+    setSourceOnly(contentIsSourceOnly);
+    if (contentIsSourceOnly) {
+      setIsMarkdownMode(true);
+    } else if (sourceOnly) {
+      setIsMarkdownMode(false);
+    }
     // Also reset raw-markdown textarea if the user is in source mode
-    if (isMarkdownMode) {
+    if (isMarkdownMode || contentIsSourceOnly) {
       setInternalMarkdown(typeof content === "string" ? content : "");
     }
     // Reset the settling window so the replacement dispatch above is NOT
@@ -225,6 +240,16 @@ onJsonContentChange };
     return () => dom.removeEventListener("blur", handleBlur);
   }, [view]);
 
+  // A Save from the keyboard leaves the focus here, so the form asks for what
+  // was typed since the last report: it was left out of the save.
+  const pendingEdits = useFormPendingEdits();
+  const reportRef = useRef<() => void>(() => undefined);
+  reportRef.current = () => {
+    if (isMarkdownMode) callbacksRef.current.onMarkdownContentChange?.(internalMarkdown);
+    else if (view?.hasFocus() && (hasUserEditedRef.current || Date.now() - mountTimeRef.current >= 500)) flushChanges(view.state);
+  };
+  useEffect(() => pendingEdits?.onFlush(() => reportRef.current()), [pendingEdits]);
+
 
   useEffect(() => {
     if (view) {
@@ -244,10 +269,10 @@ onJsonContentChange };
       <button
         type="button"
         onClick={handleToggleMarkdown}
-        title={isMarkdownMode ? "Switch to Visual Editor" : "Switch to Markdown"}
+        title={isMarkdownMode ? t("editor_switch_to_visual") : t("editor_switch_to_markdown")}
         className="absolute top-2 right-2 z-10 px-2 py-1 text-xs font-medium text-surface-400 hover:text-surface-700 dark:text-surface-600 dark:hover:text-surface-300 transition-colors opacity-50 hover:opacity-100 bg-transparent rounded"
       >
-        {isMarkdownMode ? "Visual" : "Markdown"}
+        {isMarkdownMode ? t("editor_visual") : "Markdown"}
       </button>
 
       <ProseMirrorContext.Provider value={useMemo(() => ({ state,
@@ -304,6 +329,8 @@ view }), [state, view])}>
         {isMarkdownMode && (
           <TextareaAutosize
             value={internalMarkdown}
+            aria-label="Markdown"
+            readOnly={disabled}
             onChange={handleMarkdownChange}
             onBlur={handleMarkdownBlur}
             className={cls(
@@ -317,6 +344,12 @@ view }), [state, view])}>
               boxShadow: "none"
             }}
           />
+        )}
+
+        {isMarkdownMode && sourceOnly && (
+          <Typography variant="caption" color="secondary" component="div" className="px-12 pb-4">
+            {t("markdown_source_only")}
+          </Typography>
         )}
 
       </ProseMirrorContext.Provider>
@@ -444,6 +477,9 @@ ul[data-type="taskList"] li[data-checked="true"] > div > p {
   background-color:  rgb(51 65 85);
 }
 .prose-base table p { margin: 0; }
+
+/* Each paragraph in the direction of its own text, as it is typed. */
+.ProseMirror :is(p, h1, h2, h3, h4, h5, h6) { unicode-bidi: plaintext; }
 
 .drag-handle {
   position: absolute;

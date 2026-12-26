@@ -37,6 +37,9 @@ const SWITCH_GEOMETRY = {
     }
 } as const;
 
+/** Forced colours (Windows high contrast) drop every fill, and the knob is only a fill. */
+const KNOB_IN_FORCED_COLORS = "forced-colors:forced-color-adjust-none forced-colors:bg-[ButtonText]";
+
 export type BooleanSwitchProps = {
     value: boolean | null;
     className?: string;
@@ -46,6 +49,8 @@ export type BooleanSwitchProps = {
     "aria-label"?: string;
     /** The id of the element whose text names the switch. */
     "aria-labelledby"?: string;
+    /** The id of the text that describes the control — the error under it, a hint. */
+    "aria-describedby"?: string;
     id?: string;
 } & ({
     allowIndeterminate: true;
@@ -106,6 +111,8 @@ export const BooleanSwitch = React.forwardRef(function BooleanSwitch({
                 // separated from it by a gap — the switch is small and has room
                 // around it, the same exception Checkbox and Slider take.
                 "focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card",
+                // Rings are dropped there too, and the outline that stands in is always on.
+                "forced-colors:focus-visible:outline-4",
                 className
             )}
             {...props}
@@ -114,6 +121,7 @@ export const BooleanSwitch = React.forwardRef(function BooleanSwitch({
                 key={"knob"}
                 className={cls(
                     "block rounded-full transition-transform duration-100 ease-out transform will-change-auto shadow-sm",
+                    KNOB_IN_FORCED_COLORS,
                     // A glyph on the track, not a surface: the numbered grey is the
                     // knob's own colour on both themes.
                     "bg-surface-400",
@@ -126,6 +134,7 @@ export const BooleanSwitch = React.forwardRef(function BooleanSwitch({
                 key={"knob"}
                 className={cls(
                     "block rounded-full transition-transform duration-100 ease-out transform will-change-auto shadow-sm",
+                    KNOB_IN_FORCED_COLORS,
                     disabled ? "bg-surface-300 dark:bg-surface-600" : (value ? "bg-white shadow" : "bg-surface-500 dark:bg-surface-400"),
                     SWITCH_GEOMETRY[size].knob,
                     value ? SWITCH_GEOMETRY[size].on : SWITCH_GEOMETRY[size].off

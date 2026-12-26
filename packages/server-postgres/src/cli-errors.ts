@@ -2,7 +2,8 @@ import chalk from "chalk";
 import { outWarn, outError } from "./cli-output";
 import { extractCauseMessage } from "./utils/error-cause";
 import { redactConnectionPasswords } from "./utils/connection-string";
-import { detectProjectPackageManager, withAppClient, type ProjectPackageManager } from "./cli-helpers";
+import { explainRefusedView } from "./schema/server-version";
+import { detectProjectPackageManager, withAppClient, workspaceMemberDir, type ProjectPackageManager } from "./cli-helpers";
 
 /**
  * Detect whether an error (or AggregateError wrapping multiple attempts)
@@ -28,6 +29,17 @@ export function isEconnrefused(err: unknown): boolean {
         return isEconnrefused(e.cause);
     }
     return false;
+}
+
+/**
+ * The host no DNS server knows (`ENOTFOUND`) or could be asked about
+ * (`EAI_AGAIN`), or null when the error is something else.
+ */
+export function hostNotFound(err: unknown): string | null {
+    if (!err || typeof err !== "object") return null;
+    const e = err as { code?: string; hostname?: string; cause?: unknown };
+    if (e.code === "ENOTFOUND" || e.code === "EAI_AGAIN") return e.hostname ?? "";
+    return hostNotFound(e.cause);
 }
 
 /**
@@ -95,6 +107,32 @@ export function isUntrustedServerCertificate(err: unknown): boolean {
     return false;
 }
 
+/** What is wrong with a server certificate besides who signed it, by Node's code. */
+const REFUSED_CERTIFICATE_CODES: Record<string, "expired" | "early" | "host"> = {
+    CERT_HAS_EXPIRED: "expired",
+    CERT_NOT_YET_VALID: "early",
+    ERR_TLS_CERT_ALTNAME_INVALID: "host"
+};
+
+/**
+ * Whether the server's certificate was refused for its dates or for the host
+ * it names, and which; null for any other failure. Read through Drizzle's
+ * `cause` and a dual-stack `AggregateError`, like the ones above.
+ */
+export function refusedServerCertificate(err: unknown): "expired" | "early" | "host" | null {
+    if (!err || typeof err !== "object") return null;
+    if ("code" in err && typeof err.code === "string" && Object.hasOwn(REFUSED_CERTIFICATE_CODES, err.code)) {
+        return REFUSED_CERTIFICATE_CODES[err.code];
+    }
+    if (err instanceof AggregateError) {
+        for (const inner of err.errors) {
+            const refused = refusedServerCertificate(inner);
+            if (refused) return refused;
+        }
+    }
+    return "cause" in err ? refusedServerCertificate(err.cause) : null;
+}
+
 /**
  * The database a connection was refused by because it is closed to new
  * connections (`ALLOW_CONNECTIONS false`), or null.
@@ -117,6 +155,37 @@ export function closedDatabaseName(err: unknown): string | null {
         }
     }
     return "cause" in err ? closedDatabaseName(err.cause) : null;
+}
+
+/**
+ * The database the server says it does not have (3D000), or null.
+ *
+ * By the code alone: Atlas's stderr names its scratch database in the same
+ * sentence, and that one is not the reader's to create.
+ */
+export function missingDatabaseName(err: unknown): string | null {
+    if (!err || typeof err !== "object") return null;
+    if ("code" in err && err.code === "3D000") {
+        const message = "message" in err && typeof err.message === "string" ? err.message : "";
+        return /database "(.+)" does not exist/.exec(message)?.[1] ?? "";
+    }
+    return "cause" in err ? missingDatabaseName(err.cause) : null;
+}
+
+/** What the operating system says when nothing answers, as opposed to refusing. */
+const NO_ANSWER = new Set(["ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "EHOSTDOWN", "ENETDOWN"]);
+
+/**
+ * Whether nothing answered at the address: a firewall, an allowlist, a VPN
+ * that is off. `pg` says its own connection timeout without a code.
+ */
+export function isNoAnswer(err: unknown): boolean {
+    if (!err || typeof err !== "object") return false;
+    if ("code" in err && typeof err.code === "string" && NO_ANSWER.has(err.code)) return true;
+    if ("message" in err && typeof err.message === "string"
+        && /^(?:timeout expired|Connection terminated due to connection timeout)$/.test(err.message)) return true;
+    if (err instanceof AggregateError && err.errors.some(isNoAnswer)) return true;
+    return "cause" in err && isNoAnswer(err.cause);
 }
 
 /**
@@ -259,6 +328,77 @@ function formatConnectionRefusedBanner(databaseUrl: string, err?: unknown): stri
 }
 
 /**
+ * Format a diagnostic banner for a host name that does not resolve.
+ */
+function formatHostNotFoundBanner(databaseUrl: string, host: string, err: unknown): string {
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  Cannot find the database host "${host || parseHostInfo(databaseUrl)}"\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        driverReasonLine(err) +
+        `  The name does not resolve to an address. Common fixes:\n` +
+        `\n` +
+        `    • Check the host for a typo in ${connectionStringPlace(databaseSource())}\n` +
+        `    • Write @ # / : in the password as %40 %23 %2F %3A: the host is\n` +
+        `      read from what follows them\n` +
+        `    • A name from docker-compose.yml only resolves between its\n` +
+        `      containers: from this machine, use localhost\n` +
+        `    • Check this machine's network or VPN\n` +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/**
+ * Format a diagnostic banner for a server that answers nothing at all.
+ */
+function formatNoAnswerBanner(databaseUrl: string, err: unknown): string {
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  PostgreSQL at ${parseHostInfo(databaseUrl)} does not answer\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        driverReasonLine(err) +
+        `  Nothing there accepted or refused the connection. Common fixes:\n` +
+        `\n` +
+        `    • Check this machine's network or VPN\n` +
+        `    • Allow this machine's address in the database's firewall\n` +
+        `      or IP allowlist\n` +
+        `    • Check the host and port in ${connectionStringPlace(databaseSource())}\n` +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/**
+ * Format a diagnostic banner for a server that has no database of that name.
+ */
+function formatMissingDatabaseBanner(databaseUrl: string, database: string, err: unknown): string {
+    // `cora db branch switch` named it, so the branch is what is gone.
+    const fixes = databaseSource() === "branch"
+        ? "    • Leave the branch: cora db branch switch --off\n"
+        : `    • Create it, connected to the server's postgres database:\n` +
+          `        CREATE DATABASE "${(database || "<name>").replace(/"/g, '""')}";\n` +
+          `    • Or correct the name in ${connectionStringPlace(databaseSource())}\n`;
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  Database "${database}" does not exist at ${parseHostInfo(databaseUrl)}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        driverReasonLine(err) +
+        `  The server is running, and has no database of that name:\n` +
+        `\n` +
+        fixes +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/**
  * Format a diagnostic banner for authentication failures.
  */
 function formatAuthFailureBanner(databaseUrl: string, err?: unknown): string {
@@ -360,6 +500,31 @@ function formatUntrustedCertificateBanner(databaseUrl: string): string {
     );
 }
 
+/** The banner for a server certificate refused for its dates or the host it names. */
+function formatRefusedCertificateBanner(databaseUrl: string, refused: "expired" | "early" | "host", err: unknown): string {
+    const headline = { expired: "has expired", early: "is not valid yet", host: "is for another host" }[refused];
+    const fixes = refused === "host"
+        ? [
+            "Connect by a name the certificate lists, or have one issued for this host",
+            "To encrypt without checking the name, use sslmode=no-verify"
+        ]
+        : [
+            ...(refused === "expired" ? ["Renew it on the database server, then reload PostgreSQL (SELECT pg_reload_conf())"] : []),
+            `Check this machine's clock, which says ${new Date().toISOString()}`
+        ];
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  The certificate of the PostgreSQL server at ${parseHostInfo(databaseUrl)} ${headline}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        driverReasonLine(err) +
+        fixes.map((fix) => `    • ${fix}\n`).join("") +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
 /**
  * Format a diagnostic banner for a database closed to new connections.
  *
@@ -399,10 +564,15 @@ function formatClosedDatabaseBanner(databaseUrl: string, database: string, err?:
 }
 
 /**
- * Format a diagnostic banner for a dependency-drop failure during `db push`.
- * Explains that the database may be left partially migrated and how to recover.
+ * Format a diagnostic banner for something Postgres would not drop because
+ * another object still uses it.
  *
- * The DROP reads the connection string from `cora db url`, as the NOT NULL
+ * It used to say to drop it again `CASCADE`. For a column a policy reads that
+ * drops the policy, and a table that loses a restrictive one answers rows it
+ * refused; for a type it drops every column of the type, data and all. So this
+ * says how to find what uses it, and leaves the choice there.
+ *
+ * The query reads the connection string from `cora db url`, as the NOT NULL
  * box's backfill does: on the managed development database `.env` leaves
  * `DATABASE_URL` unset, and the shell has none.
  */
@@ -410,28 +580,219 @@ function formatDependencyDropBanner(manager: ProjectPackageManager = detectProje
     return (
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `  ❌  Schema push failed: a type/table could not be dropped\n` +
-        `      because other objects still depend on it.\n` +
+        `  ❌  Postgres would not drop something other objects still use.\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
         `\n` +
-        `  ${chalk.yellow("The database may now be partially migrated.")} Atlas applies\n` +
-        `  statements individually, so earlier changes in this push may\n` +
-        `  already be committed while later ones failed.\n` +
+        `  The statement was rolled back, with everything in its transaction.\n` +
         `\n` +
-        `  This commonly happens when a table is removed but an enum\n` +
-        `  type it defined is still referenced. To recover:\n` +
+        `  Something Corabase does not manage uses it: a view, a function or a\n` +
+        `  policy written in SQL, or for a type, a column of a table that\n` +
+        `  backend/schema does not declare. To see what:\n` +
         `\n` +
-        `    1. Inspect the leftover object named in the error above.\n` +
-        `    2. Drop it with CASCADE, e.g.:\n` +
-        `         psql "$(${projectCorabaseCommand(manager)} db url)" -c 'DROP TYPE "<name>" CASCADE;'\n` +
-        `    3. Re-run:  ${chalk.bold.green("cora db push")}\n` +
+        `    ${chalk.bold(`psql "$(${projectCorabaseCommand(manager)} db url)" -c '\\d+ "<table>"'`)}\n` +
         `\n` +
-        `  Prefer a safe, versioned workflow? Use ${chalk.bold("cora db generate")}\n` +
-        `  + ${chalk.bold("cora db migrate")} instead of push for destructive changes.\n` +
+        `  and for a type, the columns that have it:\n` +
+        `\n` +
+        `    ${chalk.bold(`SELECT attrelid::regclass, attname FROM pg_attribute WHERE atttypid = '"<type>"'::regtype;`)}\n` +
+        `\n` +
+        `  Change or drop what you find, then run the command again.\n` +
+        `\n` +
+        `  ${chalk.yellow("Do not add CASCADE to the DROP.")} It deletes everything in the way too:\n` +
+        `  a policy, which can open the table to callers it refused, or every\n` +
+        `  column of the type with its data.\n` +
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
     );
 }
+
+/**
+ * Whether a migration stopped on a column, a type or a table that a policy or a
+ * view reads.
+ */
+export function isBlockedByReader(text: string): boolean {
+    return /other objects depend on it|cannot alter type of a column used (?:in a policy definition|by a view or rule)/.test(text);
+}
+
+/**
+ * How out of a migrations directory that a file nobody can apply has stopped.
+ *
+ * Until 0.44 `cora db generate` wrote a dropped or retyped column as Atlas
+ * planned it, without taking the policies and views that read it out of the
+ * way. Such a file fails wherever those exist, and `db generate` replays every
+ * file on an empty database first, so it fails there as well: the project could
+ * neither apply the migration nor write another. The file never ran, so the way
+ * out is to have it written again.
+ */
+export function formatBlockedMigrationBanner(options: {
+    version: string;
+    /** Path of the migration file, relative to where the command runs. */
+    file: string;
+    /** `file://…`, as Atlas takes it. */
+    migrationsUrl: string;
+    /** It uses an enum label it adds, rather than changing a column something reads. */
+    label?: boolean;
+    manager?: ProjectPackageManager;
+}): string {
+    const manager = options.manager ?? detectProjectPackageManager();
+    const cora = projectCorabaseCommand(manager);
+    const atlas = cora.replace(/cora$/, "atlas");
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        (options.label
+            ? `  ❌  Migration ${options.version} cannot run: it uses a label it adds to\n` +
+              `      an enum, which PostgreSQL refuses in one transaction.\n`
+            : `  ❌  Migration ${options.version} cannot run: a policy or a view reads\n` +
+              `      a column it drops or retypes.\n`) +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        (options.label
+            ? `  A Corabase release from 0.44 on writes the label into a migration of its\n` +
+              `  own, before the one that uses it. This one changed nothing here: a\n` +
+              `  migration that fails is rolled back.\n`
+            : `  It was written by a Corabase release before 0.44, which did not take\n` +
+              `  those out of the way. It changed nothing here: a migration that fails\n` +
+              `  is rolled back. While the file is there, ${chalk.bold("db generate")} stops on it too.\n`) +
+        `\n` +
+        `  Have it written again:\n` +
+        `\n` +
+        `    ${chalk.bold.green(`rm ${options.file}`)}\n` +
+        `    ${chalk.bold.green(`${atlas} migrate hash --dir ${options.migrationsUrl}`)}\n` +
+        `    ${chalk.bold.green(`${cora} db generate <name>`)}\n` +
+        `\n` +
+        `  Copy anything you added to the file by hand into the new one.\n` +
+        `\n` +
+        (options.label ? "" :
+            `  If another database has already applied it, keep the file instead: a\n` +
+            `  database without those policies ran it. Add, above the statement that\n` +
+            `  fails, a DROP POLICY IF EXISTS "<policy>" ON "<table>"; for each policy\n` +
+            `  that reads the column (the end of the file creates the declared ones\n` +
+            `  again), and run the ${chalk.bold("migrate hash")} above.\n` +
+            `\n`) +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/** What to do about migrations Atlas passes over because this database's history begins after them. */
+export function formatMigrationsNotRun(options: {
+    /** The files, by name. */
+    files: readonly string[];
+    /** `file://…`, as Atlas takes it. */
+    migrationsUrl: string;
+    now?: Date;
+    manager?: ProjectPackageManager;
+}): string {
+    const [first] = options.files;
+    const dir = options.migrationsUrl.replace(/^file:\/\//, "");
+    const atlas = projectCorabaseCommand(options.manager ?? detectProjectPackageManager()).replace(/cora$/, "atlas");
+    const version = (options.now ?? new Date()).toISOString().replace(/\D/g, "").slice(0, 14);
+    return [
+        chalk.yellow(`  ⚠️  ${options.files.length} migration${options.files.length === 1 ? " was" : "s were"} not run: older than the first one this database ran, and Atlas`),
+        chalk.yellow("      runs only what comes after it."),
+        ...options.files.map(file => `       ${dir}/${file}`),
+        "     To run one here, give it a version that comes last, and migrate again:",
+        `       mv ${dir}/${first} ${dir}/${first.replace(/^\d+/, version)}`,
+        `       ${atlas} migrate hash --dir ${options.migrationsUrl}`
+    ].join("\n");
+}
+
+/** The first migration whose file is not the one `atlas.sum` lists: Atlas stops there and names no other. */
+export interface ChangedMigration {
+    name: string;
+    version: string;
+    change: "edited" | "added" | "removed";
+}
+
+/** `\tL3: 20260102000000_two.sql was edited`, as `atlas migrate validate` says it. */
+export function parseChangedMigration(text: string): ChangedMigration | null {
+    const match = /^\s*L\d+: (.+\.sql) was (edited|added|removed)\s*$/m.exec(text);
+    if (!match) return null;
+    const change = match[2] === "added" ? "added" : match[2] === "removed" ? "removed" : "edited";
+    return { name: match[1], version: match[1].replace(/\.sql$/, "").split("_")[0], change };
+}
+
+/**
+ * What to do about a migration edited after `cora db generate` wrote it, which
+ * the docs ask for to rename a column: Atlas says only `checksum mismatch`.
+ *
+ * The command is printed and never run. `atlas.sum` is what stops an edit to a
+ * migration a database has already run, and Atlas asks nothing further once the
+ * checksums agree: that database would keep the old change, unsaid.
+ */
+export function formatChangedMigrationBanner(options: {
+    /** Path of the migration file, relative to where the command runs. */
+    file: string;
+    change: ChangedMigration["change"];
+    /** Whether this database is past the migration; null when it could not be asked. */
+    passed: boolean | null;
+    /** `file://…`, as Atlas takes it. */
+    migrationsUrl: string;
+    manager?: ProjectPackageManager;
+    /** The workspace member the command runs in ({@link workspaceMemberDir}). */
+    member?: string | null;
+}): string {
+    const cora = projectCorabaseCommand(options.manager ?? detectProjectPackageManager());
+    const member = options.member === undefined ? workspaceMemberDir() : options.member;
+    const where = member ? `, in ${member}/` : "";
+    const hash = `    ${chalk.bold.green(`${cora.replace(/cora$/, "atlas")} migrate hash --dir ${options.migrationsUrl}`)}\n`;
+    const happened = {
+        edited: "was changed after it was generated.",
+        added: "was added, and atlas.sum does not list it.",
+        removed: "is listed in atlas.sum and is not there."
+    }[options.change];
+    const putBack =
+        `  Put the file back as it was, and write the change as a new migration:\n` +
+        `\n` +
+        `    ${chalk.bold.green(`${cora} db generate <name>`)}\n`;
+    // One that was added has run nowhere under this name, as far as its file says.
+    const advice = options.passed && options.change !== "added"
+        ? `  This database has already run it and does not run it again, so the change\n` +
+          `  would never arrive here.\n` +
+          `\n` +
+          putBack +
+          `\n` +
+          `  Only where no database has to run the change, such as a new comment,\n` +
+          `  record the files as they are instead${where}:\n` +
+          `\n` +
+          hash
+        : `  If you meant to, record the files as they are now${where}, and run\n` +
+          `  the same command again:\n` +
+          `\n` +
+          hash +
+          (options.change === "added" ? "" :
+              `\n` +
+              `  Not if ${options.passed === null ? "a" : "another"} database has already run it: that one does not run it again.\n` +
+              putBack);
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  ${options.file} ${happened}\n` +
+        `      No migration was run or written.\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        advice +
+        `\n` +
+        `  The command records every file of the directory, and this is only the\n` +
+        `  first that differs: look at the ones after it too.\n` +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/** Whether the database has recorded `version` or a later one; null when it cannot be read. */
+async function isPastMigration(databaseUrl: string | undefined, version: string): Promise<boolean | null> {
+    if (!databaseUrl) return null;
+    try {
+        const { compareMigrationVersions, latestRecordedMigration } = await import("./schema/migrate-baseline");
+        const latest = await latestRecordedMigration(databaseUrl);
+        return latest !== null && compareMigrationVersions(version, latest) <= 0;
+    } catch {
+        return null;
+    }
+}
+
+/** The URLs whose unknown failure was said: a command that asks twice repeats nothing. */
+const warnedUrls = new Set<string>();
 
 /**
  * Pre-flight check: verify that the database is reachable before running
@@ -439,16 +800,27 @@ function formatDependencyDropBanner(manager: ProjectPackageManager = detectProje
  *
  * Exits with code 1 and a friendly banner on known failure modes.
  * On unknown errors, logs a warning and allows the caller to proceed.
+ *
+ * @param options.mayBeMissing the caller creates the database itself
+ *        (`db restore --create-db`), so its absence is not a failure.
  */
-export async function checkDatabaseConnectivity(databaseUrl: string): Promise<void> {
+export async function checkDatabaseConnectivity(databaseUrl: string, options: { mayBeMissing?: boolean } = {}): Promise<void> {
+    const waiting = setTimeout(() => {
+        outWarn(chalk.gray(`  Waiting for PostgreSQL at ${parseHostInfo(databaseUrl)} to answer…`));
+    }, 3_000);
     try {
         // On the command's own connection, which every step after this uses
         // too — so a probe that passes leaves it open rather than closing a
         // connection the next step would reopen. See `withAppClient`.
-        await withAppClient(databaseUrl, client => client.query("SELECT 1"), { connectionTimeoutMillis: 5000 });
+        await withAppClient(databaseUrl, client => client.query("SELECT 1"));
     } catch (err: unknown) {
         if (isEconnrefused(err)) {
             outError(formatConnectionRefusedBanner(databaseUrl, err));
+            process.exit(1);
+        }
+        const missingHost = hostNotFound(err);
+        if (missingHost !== null) {
+            outError(formatHostNotFoundBanner(databaseUrl, missingHost, err));
             process.exit(1);
         }
         if (isAuthFailure(err)) {
@@ -459,14 +831,37 @@ export async function checkDatabaseConnectivity(databaseUrl: string): Promise<vo
             outError(formatSslNotEnabledBanner(databaseUrl));
             process.exit(1);
         }
+        if (isUntrustedServerCertificate(err)) {
+            outError(formatUntrustedCertificateBanner(databaseUrl));
+            process.exit(1);
+        }
+        const refused = refusedServerCertificate(err);
+        if (refused) {
+            outError(formatRefusedCertificateBanner(databaseUrl, refused, err));
+            process.exit(1);
+        }
         const closed = closedDatabaseName(err);
         if (closed) {
             outError(formatClosedDatabaseBanner(databaseUrl, closed, err));
             process.exit(1);
         }
+        if (isNoAnswer(err)) {
+            outError(formatNoAnswerBanner(databaseUrl, err));
+            process.exit(1);
+        }
+        const missingDatabase = missingDatabaseName(err);
+        if (missingDatabase !== null) {
+            if (options.mayBeMissing) return;
+            outError(formatMissingDatabaseBanner(databaseUrl, missingDatabase, err));
+            process.exit(1);
+        }
+        if (warnedUrls.has(databaseUrl)) return;
+        warnedUrls.add(databaseUrl);
         // Unknown error — warn but don't block; let the downstream tool surface details
         outWarn(chalk.yellow(`  ⚠  Could not verify database connectivity: ${err instanceof Error ? err.message : String(err)}`));
         outWarn(chalk.gray("    Proceeding anyway — the command may fail if the database is unreachable."));
+    } finally {
+        clearTimeout(waiting);
     }
 }
 
@@ -479,6 +874,10 @@ export function diagnoseDbError(err: unknown, databaseUrl?: string): string | nu
     if (isEconnrefused(err)) {
         return formatConnectionRefusedBanner(databaseUrl || "", err);
     }
+    const missingHost = hostNotFound(err);
+    if (missingHost !== null) {
+        return formatHostNotFoundBanner(databaseUrl || "", missingHost, err);
+    }
     if (isAuthFailure(err)) {
         return formatAuthFailureBanner(databaseUrl || "", err);
     }
@@ -488,9 +887,20 @@ export function diagnoseDbError(err: unknown, databaseUrl?: string): string | nu
     if (isUntrustedServerCertificate(err)) {
         return formatUntrustedCertificateBanner(databaseUrl || "");
     }
+    const refused = refusedServerCertificate(err);
+    if (refused) {
+        return formatRefusedCertificateBanner(databaseUrl || "", refused, err);
+    }
     const closed = closedDatabaseName(err);
     if (closed) {
         return formatClosedDatabaseBanner(databaseUrl || "", closed, err);
+    }
+    if (isNoAnswer(err)) {
+        return formatNoAnswerBanner(databaseUrl || "", err);
+    }
+    const missingDatabase = missingDatabaseName(err);
+    if (missingDatabase !== null) {
+        return formatMissingDatabaseBanner(databaseUrl || "", missingDatabase, err);
     }
     if (isDependencyDropError(err)) {
         return formatDependencyDropBanner();
@@ -811,7 +1221,7 @@ export function formatNotNullViolationBanner(
         `\n` +
         remedies.map((r, i) => `    ${i + 1}. ${r}`).join("") +
         `\n` +
-        `  ${chalk.gray("Nothing in this push was applied: Atlas applies it as one transaction.")}\n` +
+        `  ${chalk.gray("None of the planned changes was applied: they are one transaction.")}\n` +
         `  ${chalk.gray("`cora dev` would have kept the column nullable instead:")}\n` +
         `  ${chalk.gray("boot sets NOT NULL only when it is safe.")}\n` +
         `\n` +
@@ -845,9 +1255,10 @@ export function formatEnumLabelDropBanner(drop: { label: string; enumType: strin
         `  to an enum but never taken out of one, so renaming an id reads as a\n` +
         `  removal and a push cannot carry it.\n` +
         `\n` +
-        `  ${chalk.yellow("Nothing was applied.")} ${chalk.bold("cora dev")} accepts this same edit — boot adds\n` +
-        `  new labels and never removes one — so the two paths disagree by\n` +
-        `  design, and the old label would simply have stayed behind, unused.\n` +
+        `  ${chalk.yellow("None of the planned changes was applied.")} ${chalk.bold("cora dev")} accepts\n` +
+        `  this same edit — boot adds new labels and never removes one — so the\n` +
+        `  two paths disagree by design, and the old label would simply have\n` +
+        `  stayed behind, unused.\n` +
         `\n` +
         `  To keep the id: put "${label}" back and change only its label text.\n` +
         `\n` +
@@ -929,6 +1340,7 @@ async function generatedColumnsBlocking(
     try {
         const { Client } = await import("pg");
         const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5000 });
+        client.on("error", () => undefined);
         await client.connect();
         try {
             const res = await client.query<GeneratedColumnBlocker>(`
@@ -981,8 +1393,8 @@ export function formatGeneratedColumnRefusalBanner(
         `\n` +
         named +
         `  PostgreSQL will not retype a column while a GENERATED ALWAYS AS …\n` +
-        `  STORED expression reads it, and Atlas applies a push as one\n` +
-        `  transaction — ${chalk.yellow("nothing in this push was applied.")}\n` +
+        `  STORED expression reads it, and the planned changes are one\n` +
+        `  transaction — ${chalk.yellow("none of them was applied.")}\n` +
         `\n` +
         `  A table's ${chalk.bold("search")} column is dropped and rebuilt around the apply\n` +
         `  by the push itself. If that is the column named above, run the push\n` +
@@ -1032,7 +1444,7 @@ export function formatUncastableRetypeBanner(refusal: { column: string; type: st
         `\n` +
         `  The table now declares this column as ${type}, and PostgreSQL has\n` +
         `  no implicit conversion from what the column holds today. Atlas stops\n` +
-        `  at the first such statement — ${chalk.yellow("nothing in this push was applied")}, and a\n` +
+        `  at the first such statement — ${chalk.yellow("none of the planned changes was applied")}, and a\n` +
         `  --dry-run cannot show the rest of the plan until this one is settled.\n` +
         `\n` +
         `  Three ways forward:\n` +
@@ -1087,6 +1499,7 @@ async function duplicateValues(
     try {
         const { Client } = await import("pg");
         const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5000 });
+        client.on("error", () => undefined);
         await client.connect();
         try {
             // Identifiers from the failed statement, quoted; no value is interpolated.
@@ -1120,8 +1533,8 @@ export function formatUniqueBuildFailureBanner(
         `\n` +
         listed +
         `  PostgreSQL will not build "${failure.index}" while two rows share a\n` +
-        `  value, and Atlas applies a push as one transaction — ${chalk.yellow("nothing in")}\n` +
-        `  ${chalk.yellow("this push was applied.")}\n` +
+        `  value, and the planned changes are one transaction — ${chalk.yellow("none of")}\n` +
+        `  ${chalk.yellow("them was applied.")}\n` +
         `\n` +
         `  Find them:\n` +
         `    ${chalk.gray(`SELECT ${cols}, count(*) FROM ${table} GROUP BY ${cols} HAVING count(*) > 1;`)}\n` +
@@ -1139,6 +1552,7 @@ async function countRows(databaseUrl: string | undefined, table: string): Promis
     try {
         const { Client } = await import("pg");
         const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5000 });
+        client.on("error", () => undefined);
         await client.connect();
         try {
             // Identifier interpolation, and it has to be: the name comes from
@@ -1185,8 +1599,8 @@ export function formatForeignGeneratedColumnBanner(
         `  transaction — so this refusal would roll back every other statement\n` +
         `  in the push with it.\n` +
         `\n` +
-        `  ${chalk.yellow("Nothing was applied.")} Corabase rebuilds the generated columns it made\n` +
-        `  itself (a table's ${chalk.bold("search")} block) around the apply. It has no\n` +
+        `  ${chalk.yellow("None of the planned changes was applied.")} Corabase rebuilds the\n` +
+        `  generated columns it made itself (a table's ${chalk.bold("search")} block) around the apply. It has no\n` +
         `  definition for this one, and a dropped generated expression is not\n` +
         `  recoverable from anywhere but your own migration.\n` +
         `\n` +
@@ -1200,6 +1614,30 @@ export function formatForeignGeneratedColumnBanner(
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
     );
+}
+
+/**
+ * The scratch database holds something, so Atlas will not plan in it. One this
+ * command had just made got it from `template1`; any other was left by a
+ * command an older release stopped in, or is somebody's own.
+ */
+function formatScratchNotCleanBanner(devDatabase: string | undefined, madeNow: boolean): string {
+    const intro = `  Atlas plans in an empty database, and ${devDatabase ? `"${devDatabase}"` : "the one it was given"} is not empty. Nothing was changed.`;
+    const derived = devDatabase !== undefined && devDatabase.endsWith("_dev_diff");
+    const fix = madeNow
+        ? [
+            "  It was made just now, so that came from the server's template1, which every new",
+            "  database is a copy of. Remove it there, or point CORABASE_ATLAS_DEV_URL at an empty database."
+        ]
+        : derived
+            ? [
+                "  A command that was stopped may have left it that way. If nothing in it is yours, run",
+                "  this on the server's postgres database, then the command again:",
+                "",
+                `    DROP DATABASE "${devDatabase.replace(/"/g, "\"\"")}";`
+            ]
+            : ["  Empty it, or point CORABASE_ATLAS_DEV_URL at one that is."];
+    return ["", intro, ...fix, ""].join("\n");
 }
 
 /**
@@ -1218,10 +1656,56 @@ export async function diagnoseAtlasFailure(context: {
     latestMigrationVersion?: string | null;
     /** DATABASE_URL is the managed development database (PGlite). */
     managedDatabase?: boolean;
+    /** The empty database Atlas planned against. */
+    devDatabase?: string;
+    /** Whether this command made it. */
+    devDatabaseMadeNow?: boolean;
+    /** The migrations directory, and a migration's file and text by version. */
+    migrations?: {
+        url: string;
+        read(version: string): { file: string; sql: string } | null;
+        /** What `atlas migrate validate` says of the directory. */
+        validate(): Promise<string>;
+    };
 }): Promise<string | null> {
     const { domain, args, stderr, databaseUrl } = context;
 
     if (parseConnectionEof(stderr)) return formatConnectionEofBanner(context.managedDatabase === true);
+
+    const refusedView = explainRefusedView(stderr);
+    if (refusedView) return refusedView;
+
+    if (/connected database is not clean/.test(stderr)) return formatScratchNotCleanBanner(context.devDatabase, context.devDatabaseMadeNow === true);
+
+    if (domain === "migrate" && isBlockedByReader(stderr) && /\bDROP\s+(?:COLUMN|TABLE)\b|\sTYPE\s/i.test((parseFailedStatement(stderr) ?? "").replace(/^DROP TYPE\b/i, ""))) {
+        const version = parseFailedMigrationVersion(stderr);
+        const migration = version ? context.migrations?.read(version) : null;
+        // A file of this release asks the database what is in the way, so what
+        // stops it is something else, which the general explanation covers.
+        if (version && context.migrations && migration && !migration.sql.includes("$cora_release$")) {
+            return formatBlockedMigrationBanner({ version, file: migration.file, migrationsUrl: context.migrations.url });
+        }
+    }
+
+    if (domain === "migrate" && context.migrations && /unsafe use of new value .* of enum type/.test(stderr)) {
+        const version = parseFailedMigrationVersion(stderr);
+        const migration = version ? context.migrations.read(version) : null;
+        if (version && migration) {
+            return formatBlockedMigrationBanner({ version, file: migration.file, migrationsUrl: context.migrations.url, label: true });
+        }
+    }
+
+    const changed = domain === "migrate" && context.migrations && stderr.includes("checksum mismatch")
+        ? parseChangedMigration(await context.migrations.validate())
+        : null;
+    if (changed && context.migrations) {
+        return formatChangedMigrationBanner({
+            file: `${context.migrations.url.replace(/^file:\/\//, "")}/${changed.name}`,
+            change: changed.change,
+            passed: await isPastMigration(databaseUrl, changed.version),
+            migrationsUrl: context.migrations.url
+        });
+    }
 
     if (domain === "migrate" && args.includes("apply")) {
         const provisioned = parseAlreadyProvisioned(stderr);

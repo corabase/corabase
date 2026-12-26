@@ -606,6 +606,11 @@ function parseWindowParam(raw: unknown, name: string, minimum: number, code: str
     return value;
 }
 
+/** A list route's `?offset=`, 0 when absent: the rule of {@link parseWindowParam}, for a route with its own window. */
+export function resolveListOffsetParam(raw: string | undefined): number {
+    return raw ? parseWindowParam(raw, "offset", 0, "INVALID_OFFSET") : 0;
+}
+
 /**
  * Parse query parameters into QueryOptions
  */
@@ -860,7 +865,8 @@ export function parseQueryOptions(
         const queryVector = decoded as number[];
 
         const distance = aliasedValue(query, "vectorDistance", "vector_distance");
-        const distanceParam = distance.value ? String(distance.value) : "cosine";
+        // `ip` is what pgvector and the column's index call the inner product.
+        const distanceParam = distance.value === "ip" ? "inner_product" : distance.value ? String(distance.value) : "cosine";
         if (distanceParam !== "cosine" && distanceParam !== "l2" && distanceParam !== "inner_product") {
             throw invalidParam(
                 `Invalid \`${distance.name}\`: ${distanceParam}. Expected: cosine, l2, or inner_product`,

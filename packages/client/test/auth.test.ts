@@ -2,6 +2,8 @@ import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals
 import { createAuth, createMemoryStorage, createCookieStorage, CorabaseSession, AuthChangeEvent } from "../src/auth";
 import type { CorabaseSession as TypesCorabaseSession, User } from "@corabase/types";
 import { AUTH_FLOW_HEADER } from "@corabase/types";
+import { resetDeprecationWarningsForTests } from "@corabase/common";
+import { createPersonalKeys } from "../src/api-keys";
 import { Transport, CorabaseApiError } from "../src/transport";
 import { createMockTransport as createSharedMockTransport, type RequestAnswer } from "./support/fake-transport";
 import { jsonResponse } from "./support/responses";
@@ -616,9 +618,10 @@ user: mockUser }));
             expect(storage.getItem("corabase_auth")).toBeNull();
             expect(transport.setToken).toHaveBeenCalledWith(null);
             expect(listener).toHaveBeenCalledWith("SIGNED_OUT", null);
+            // The access token says which session it is when the refresh token no longer can.
             expect(mockFetch).toHaveBeenCalledWith("http://localhost/api/v1/auth/logout", {
                 method: "POST",
-                headers: { "Content-Type": "application/json", [AUTH_FLOW_HEADER]: "json" },
+                headers: { "Content-Type": "application/json", Authorization: "Bearer fake-jwt", [AUTH_FLOW_HEADER]: "json" },
                 body: JSON.stringify({ refreshToken: "fake-refresh" })
             });
         });
@@ -996,6 +999,66 @@ message: "Sent" });
         });
     });
 
+    describe("What a stolen session could make last", () => {
+        const refusal = Object.assign(new Error("Enter your current password"), { code: "REAUTHENTICATION_REQUIRED", details: { needs: "password" } });
+
+        it("mfa.enroll and approveDeviceLogin send the password they are given, and pass on what a refusal asks for", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockRequest.mockResolvedValue({});
+            await auth.mfa.enroll({ friendlyName: "Phone", password: "pw" });
+            await auth.approveDeviceLogin("ABCD-EFGH", { password: "pw" });
+            await auth.approveDeviceLogin("ABCD-EFGH");
+            expect(mockRequest.mock.calls.map(([path, init]) => [path, JSON.parse(String(init?.body))])).toEqual([
+                ["/auth/mfa/enroll", { friendlyName: "Phone", password: "pw" }],
+                ["/auth/device/approve", { userCode: "ABCD-EFGH", password: "pw" }],
+                ["/auth/device/approve", { userCode: "ABCD-EFGH" }]
+            ]);
+
+            mockRequest.mockReset();
+            mockRequest.mockRejectedValue(refusal);
+            await expect(auth.mfa.enroll()).rejects.toBe(refusal);
+            await expect(auth.approveDeviceLogin("ABCD-EFGH")).rejects.toBe(refusal);
+        });
+
+        it("startProviderLink trades the password for a proof the link is made with", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            const proof = { linkProof: "proof-1", expiresAt: "2026-10-03T10:00:00.000Z" };
+            mockRequest.mockResolvedValueOnce(proof);
+            expect(await auth.startProviderLink("github", { password: "pw" })).toEqual(proof);
+            expect(mockRequest).toHaveBeenLastCalledWith("/auth/link/github/start", { method: "POST", body: JSON.stringify({ password: "pw" }) });
+
+            mockRequest.mockResolvedValueOnce({ success: true });
+            await auth.linkProvider("github", { code: "c" }, { linkProof: "proof-1" });
+            const [path, init] = mockRequest.mock.lastCall!;
+            expect([path, JSON.parse(String(init?.body))]).toEqual(["/auth/link/github", { code: "c", linkProof: "proof-1" }]);
+        });
+
+        it("linkProvider with a password proves it first, and links nothing when that is refused", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockRequest.mockResolvedValueOnce({ linkProof: "proof-2", expiresAt: "2026-10-03T10:00:00.000Z" }).mockResolvedValueOnce({ success: true });
+            await auth.linkProvider("google", { idToken: "t" }, { password: "pw" });
+            expect(mockRequest.mock.calls.map(([path, init]) => [path, JSON.parse(String(init?.body))])).toEqual([
+                ["/auth/link/google/start", { password: "pw" }],
+                ["/auth/link/google", { idToken: "t", linkProof: "proof-2" }]
+            ]);
+
+            mockRequest.mockReset();
+            mockRequest.mockRejectedValueOnce(refusal);
+            await expect(auth.linkProvider("google", { idToken: "t" }, { password: "no" })).rejects.toBe(refusal);
+            expect(mockRequest).toHaveBeenCalledTimes(1);
+        });
+
+        it("a personal key is created with the password beside what it may do", async () => {
+            mockRequest.mockResolvedValue({ key: {} });
+            const keys = createPersonalKeys(transport);
+            await keys.createKey({ name: "ci", scopes: [] }, { password: "pw" });
+            await keys.createKey({ name: "ci", scopes: [] });
+            expect(mockRequest.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+                { name: "ci", scopes: [], password: "pw" }, { name: "ci", scopes: [] }
+            ]);
+        });
+    });
+
     describe("Email change", () => {
         it("changeEmail asks the server to mail the new address, as the signed-in user", async () => {
             const auth = createAuth(transport, { storage: createMemoryStorage() });
@@ -1005,6 +1068,17 @@ message: "Sent" });
 
             expect(mockRequest).toHaveBeenCalledWith("/auth/change-email", { method: "POST", body: JSON.stringify({ newEmail: "New@b.c" }) });
             expect(result).toEqual({ pendingEmail: "new@b.c", expiresAt: "2026-10-03T10:00:00.000Z" });
+        });
+
+        it("changeEmail sends the password it is given, and passes on what a refusal asks for", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockRequest.mockResolvedValueOnce({ success: true, pendingEmail: "new@b.c", expiresAt: "2026-10-03T10:00:00.000Z" });
+            await auth.changeEmail("new@b.c", { password: "pw" });
+            expect(mockRequest).toHaveBeenCalledWith("/auth/change-email", { method: "POST", body: JSON.stringify({ newEmail: "new@b.c", password: "pw" }) });
+
+            const refusal = Object.assign(new Error("Enter your current password"), { code: "REAUTHENTICATION_REQUIRED", details: { needs: "password" } });
+            mockRequest.mockRejectedValueOnce(refusal);
+            await expect(auth.changeEmail("new@b.c")).rejects.toBe(refusal);
         });
 
         it("changeEmail marks the signed-in user's change as waiting", async () => {
@@ -1105,8 +1179,30 @@ message: "Sent" });
                 method: "POST",
                 body: JSON.stringify({ email: "user@example.com", password: "pw" })
             }));
-            expect(result.user.uid).toBe("usr_1");
+            expect(result).toMatchObject({ confirmationRequired: false, user: { uid: "usr_1" } });
             expect(auth.getSession()?.accessToken).toBe("fake-jwt");
+        });
+
+        it("linkAnonymous keeps the guest's session until the address is confirmed, then verifyEmail adopts the account's", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockFetch.mockResolvedValueOnce(jsonResponse({
+                user: { uid: "g1", email: "anon_1@anonymous.local", roles: [], isAnonymous: true },
+                tokens: { accessToken: "guest-1", refreshToken: "refresh-1", accessTokenExpiresAt: Date.now() + 3_600_000 }
+            }));
+            await auth.signInAnonymously();
+            mockRequest.mockResolvedValueOnce({ success: true, confirmationRequired: true, message: "Check your inbox" });
+
+            expect(await auth.linkAnonymous("user@example.com", "pw")).toEqual({ confirmationRequired: true, user: null, accessToken: null, refreshToken: null });
+            expect(auth.getSession()).toMatchObject({ accessToken: "guest-1", user: { isAnonymous: true } });
+
+            mockFetch.mockResolvedValueOnce(jsonResponse({
+                success: true, passwordRemoved: false, removedProviders: [],
+                user: { uid: "g1", email: "user@example.com", roles: [], isAnonymous: false },
+                tokens: { accessToken: "account-1", refreshToken: "refresh-2", accessTokenExpiresAt: Date.now() + 3_600_000 }
+            }));
+            await auth.verifyEmail("the-token");
+            expect(auth.getSession()).toMatchObject({ accessToken: "account-1", user: { uid: "g1", isAnonymous: false } });
+            auth.stopAutoRefresh();
         });
     });
 
@@ -1126,6 +1222,25 @@ message: "Sent" });
                 body: JSON.stringify({ friendlyName: "Phone" })
             }));
             expect(result.recoveryCodes).toEqual(["a", "b"]);
+        });
+
+        it("enroll's `totp.qrUri` is `totp.uri` by its old name, and says so once", async () => {
+            resetDeprecationWarningsForTests();
+            const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockRequest.mockResolvedValueOnce({
+                factor: { id: "f1", factorType: "totp" },
+                totp: { secret: "S", uri: "otpauth://x", qrUri: "otpauth://x" },
+                recoveryCodes: null
+            });
+
+            const { totp } = await auth.mfa.enroll();
+            expect(totp.uri).toBe("otpauth://x");
+            expect(warn).not.toHaveBeenCalled();
+            expect([totp.qrUri, totp.qrUri]).toEqual(["otpauth://x", "otpauth://x"]);
+            expect({ ...totp }).toEqual({ secret: "S", uri: "otpauth://x", qrUri: "otpauth://x" });
+            expect(warn.mock.calls.map(call => String(call[0]))).toEqual([expect.stringContaining("use `totp.uri`")]);
+            warn.mockRestore();
         });
 
         it("listFactors unwraps the envelope", async () => {
@@ -1185,6 +1300,24 @@ message: "Sent" });
 
             await auth.revokeSession("sess_1");
             expect(mockRequest).toHaveBeenCalledWith("/auth/sessions/sess_1", { method: "DELETE" });
+        });
+
+        it("revokeSession says no address change is waiting any more, since the server cancelled it", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockFetch.mockResolvedValueOnce(jsonResponse({
+                user: { uid: "u1", email: "old@b.c", roles: [], pendingEmail: "new@b.c" },
+                tokens: { accessToken: "access-1", refreshToken: "refresh-1", accessTokenExpiresAt: Date.now() + 3_600_000 }
+            }));
+            await auth.signInWithEmail("old@b.c", "pw");
+            const events: AuthChangeEvent[] = [];
+            auth.onAuthStateChange((event) => { events.push(event); });
+            mockRequest.mockResolvedValueOnce({ success: true });
+
+            await auth.revokeSession("other-device");
+
+            expect(auth.getSession()?.user.pendingEmail).toBeNull();
+            expect(events).toContain("USER_UPDATED");
+            auth.stopAutoRefresh();
         });
 
         it("revokeSession encodes the session id", async () => {

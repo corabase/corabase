@@ -24,12 +24,16 @@ A write takes the values the REST API documents and nothing else — the
 same shape a read returns: a to-one relation (`belongsTo`, `hasOne`, a to-one
 `via`) as the related row's key or `null`, a to-many relation as a list of keys
 or `{ id, _pivot? }` objects, a date as ISO text, a vector as a list of numbers,
-a geopoint as `{ latitude, longitude }`, a `bytea` as a
-`data:application/octet-stream;base64,` URL. A to-one relation written as an
+a geopoint as `{ latitude, longitude }`, a `bytea` as base64 text (a `data:` URL is accepted too). A to-one relation written as an
 object (`{ "author": { "id": 5 } }`) is a `400 VALIDATION_INVALID_VALUE`
 ("'posts.author' links one 'authors' row: write that row's key …"), and so is a
 vector written as `{ "value": [...] }`. In process, `corabase.data` also takes a
 `Date` and a `Buffer` / `Uint8Array`.
+
+Send only the fields you change. JSON cannot carry every value a column can hold: `NaN`
+and infinity, a decimal of more than about 17 digits, the microseconds of a timestamp, and
+a JSON `null` stored inside a JSON column. A row that is read and written back whole loses
+those, also in fields nobody edited.
 
 Writing a `hasMany` or `hasOne` relation from the parent (`{ "replies": [1, 2] }`
 on a thread) sets the foreign key on the child rows, so it is held to that key's
@@ -72,10 +76,28 @@ earlier soft delete is a different request, not a replay. The order of its
 parameters does not matter.
 
 Honoured on `POST`, `PATCH`, `DELETE`, all three `/bulk` routes and `/_batch`.
+When no answer came, send the same key again: the write is done once, with what its hooks
+wrote through `context.data`. After
+`504 WRITE_OUTCOME_UNKNOWN`, send it again with the key in `details.idempotencyKey`, which is
+there also when the SDK made it for you. If it is not there, look whether the write was
+stored before sending it again: no key was sent, or it was not kept, as for a caller who is
+not signed in and for a write that creates users. (A table in
+[another database](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
+has one gap.)
+
+What a hook writes through a transaction of its own (`db.transaction`, not `context.data`)
+is outside that promise. When its outcome is not known, the `504` names no key, and sending
+the request again, also under the same key, runs the hook again. The
+[offline client](/docs/sdk/offline/) does send it again, so make such a hook safe to run
+twice.
+
 Keys live for 24 hours and are scoped to the signed-in caller; an
 unauthenticated request has no principal to scope one to, so the header is
-ignored there. A backend that cannot store keys ignores the header rather than
-refusing the write.
+ignored there. When the database cannot say whether a key was used, the write is
+refused with a `503`: send it again with the same key. A database that has never
+kept a key for this server, and refuses to, has the header ignored; the log says
+so once. A key of up to 255 characters always fits. One longer than the database
+can keep is refused with `IDEMPOTENCY_KEY_TOO_LONG` (400), and nothing is written.
 
 `DELETE` is the case worth reading twice. Replayed without a key, the second
 attempt finds the row gone and answers `404` — which a retrying client reads as
@@ -125,7 +147,7 @@ the first to commit, reads what it wrote, and is refused with `412`.
 
 ### Field operations
 
-A property's value in a `PATCH` body may be an operation on the stored value
+A column's value in a `PATCH` body may be an operation on the stored value
 rather than a value:
 
 ```bash
@@ -136,12 +158,12 @@ curl -X PATCH /api/data/posts/p1 -d '{
 }'
 ```
 
-| Operator | Property type | Becomes |
+| Operator | Column type | Becomes |
 |----------|---------------|---------|
-| `$inc` | `number` | `SET col = COALESCE(col, 0) + n` |
-| `$push` | `array` | `array_append(col, …)`, or a jsonb concatenation |
-| `$pull` | `array` | `array_remove(col, …)`, or a jsonb re-aggregation |
-| `$merge` | `map` | `col || '…'::jsonb` (a **shallow** merge) |
+| `$inc` | number | `SET col = COALESCE(col, 0) + n` |
+| `$push` | array | `array_append(col, …)`, or a jsonb concatenation |
+| `$pull` | array | `array_remove(col, …)`, or a jsonb re-aggregation |
+| `$merge` | JSON object | `col || '…'::jsonb` (a **shallow** merge) |
 
 The point is the read the caller no longer makes. Expressing `views + 1` as a
 value means reading it first, and two requests that each read `4`, add one and
@@ -149,32 +171,32 @@ write `5` end at `5` — with nothing in either response saying an increment wen
 missing. Compiled into the statement, the arithmetic happens inside the row lock
 and cannot lose.
 
-Exactly one operator per field. An operator on a property type it is not defined
+Exactly one operator per field. An operator on a column type it is not defined
 on, an unknown `$operator`, or an operand of the wrong shape is a `400`
 (`INVALID_FIELD_OPERATION`) naming the field — a misspelling is never written to
 the column as a JSON document.
 
-A `map` is the exception, because its value *is* a JSON document and may carry
-`$` keys of its own — a JSON Schema's `$schema` and `$id`, a document exported from another database. On a
-`map`, only an object with exactly one key that is one of the operators above is
+A JSON object column is the exception, because its value *is* a JSON document and may carry
+`$` keys of its own — a JSON Schema's `$schema` and `$id`, a document exported from another database. On
+such a column, only an object with exactly one key that is one of the operators above is
 an operation; any other object is stored as sent, `$` keys and all. So
 `{ "meta": { "$merge": { … } } }` merges, and
 `{ "meta": { "$schema": "https://json-schema.org/draft/2020-12/schema" } }` is
-stored. A misspelled operator on a `map` is therefore stored too; on every other
-type it is still refused. The offline client has no schema to tell a `map` from
-anything else, so while offline it refuses such a value as a field operation;
+stored. A misspelled operator there is therefore stored too; on every other
+type it is still refused. The offline client has no schema to tell such a column from
+any other, so while offline it refuses such a value as a field operation;
 send it once the connection is back.
 
 Operations apply to updates only: over a row that
 does not exist yet there is nothing to operate on, so they are refused on
 `POST`, on `/bulk` creates, and on upserts.
 
-An operation answers to the property's `validation` as a value does. Pushed
-elements are judged by the element rules, merged keys by the map's properties,
+An operation answers to the column's `.validate()` rules as a value does. Pushed
+elements are judged by the element rules, merged keys by the object's own columns,
 and the value an operation *produces* by the declared bounds: a number's `min`,
-`max`, `moreThan`, `lessThan`, `positive` and `negative`, an array's `min` and
-`max` items. That last check is a condition on the same `UPDATE`, not a read
-before it. On `stock: { validation: { min: 0 } }`, `{ "stock": { "$inc": -1 } }`
+`max`, `moreThan`, `lessThan`, `positive` and `negative`, an array's `minItems` and
+`maxItems`. That last check is a condition on the same `UPDATE`, not a read
+before it. On `stock: col.integer().validate({ min: 0 })`, `{ "stock": { "$inc": -1 } }`
 succeeds while the stock is at least 1 and is refused at 0 with the `400`
 (`VALIDATION_CONSTRAINT`) that `{ "stock": -1 }` gets, naming the field and the
 bound. Two concurrent decrements of a stock of 1 cannot both succeed, because
@@ -213,6 +235,9 @@ CONFLICT specification* from inside a transaction that has already done work.
 
 Naming a target without `upsert: true` on a bulk write is also a `400`: silently
 ignoring it turns a re-runnable import into a duplicating one.
+
+On a table with history or save hooks, a `BEFORE INSERT` trigger of your own may run twice
+for an upsert of a row that is already there.
 
 `?onConflict=` is refused on a nested create (`INVALID_CONFLICT_TARGET`). The
 row it matched could live under another parent, and the upsert would move it
@@ -309,7 +334,7 @@ POST /api/data/_batch
     { "op": "create", "table": "orders",
       "values": { "total": 40 }, "ref": "order" },
     { "op": "create", "table": "order_items",
-      "values": { "order_id": { "$ref": "order.id" }, "sku": "A-1" } },
+      "values": { "orderId": { "$ref": "order.id" }, "sku": "A-1" } },
     { "op": "update", "table": "stock",
       "id": "A-1", "values": { "count": { "$inc": -1 } } },
     { "op": "delete", "table": "carts", "id": "c-9" }

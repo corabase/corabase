@@ -6,8 +6,9 @@ import {
     policy
 } from "@corabase/types";
 import type { ColumnDescriptor, RelationDescriptor, TableDescriptor } from "@corabase/types";
-import { getPolicyOperations } from "@corabase/utils";
+import { getPolicyNamesForRule, getPolicyOperations, toPostgresIdentifier } from "@corabase/utils";
 import { securityRuleToConditions } from "./policy/securityRuleToConditions";
+import { requiresServerOrAdmin } from "./policy/compileRulePolicies";
 import { tableDefaultPoliciesDisabled } from "./auth-default-policies";
 import { claimCastOf, policyTableFromDescriptor, type PolicyColumn, type PolicyTable } from "./policy/policy-table";
 
@@ -44,7 +45,9 @@ import { claimCastOf, policyTableFromDescriptor, type PolicyColumn, type PolicyT
  *     update rules are inherited as restrictive junction rules; if one of them
  *     cannot be embedded, the whole derived write grant for that side is
  *     suppressed — granting without the author's gate would be looser than the
- *     parent itself.
+ *     parent itself. Both clauses of an update rule are asked of the owning row:
+ *     its `USING`, and the `check` / `withCheck` it states, since a link leaves
+ *     that row as it is.
  *
  * **Embeddability.** A parent rule is embedded by moving its condition inside
  * `EXISTS (SELECT 1 FROM parent WHERE parent.pk = junction.fk AND <condition>)`.
@@ -150,6 +153,34 @@ function coversUpdate(rule: SecurityRule): boolean {
 }
 
 /**
+ * What the `TO` clause of a rule with `pgRoles` asks: whether the role running
+ * the statement has the privileges of one of them, as Postgres decides which
+ * policies apply. Undefined for a rule every role gets.
+ *
+ * The junction has one write policy for all the rules it inherits, so the
+ * database roles of each cannot be its `TO` clause. A role the database does
+ * not have is held by nobody.
+ */
+function heldByPgRoles(rule: SecurityRule): PolicyExpression | undefined {
+    if (!rule.pgRoles || rule.pgRoles.includes("public")) return undefined;
+    const names = [...rule.pgRoles].sort().map(role => `'${role.replace(/'/g, "''")}'`).join(", ");
+    return policy.raw("(SELECT coalesce(bool_or(pg_has_role(current_user, r.oid, 'USAGE')), false) " +
+        `FROM pg_catalog.pg_roles r WHERE r.rolname IN (${names || "NULL"}))`);
+}
+
+/** Whether a rule's `WITH CHECK` says something else than its `USING`. */
+function statesItsOwnCheck(rule: SecurityRule): boolean {
+    const { usingExpr, withCheckExpr } = securityRuleToConditions(rule);
+    return JSON.stringify(usingExpr) !== JSON.stringify(withCheckExpr);
+}
+
+/** A rule's `USING`, and its `WITH CHECK` when `checked`; `null` for a clause it does not have, which denies. */
+function clausesOf(rule: SecurityRule, checked: boolean): (PolicyExpression | null)[] {
+    const { usingExpr, withCheckExpr } = securityRuleToConditions(rule);
+    return checked ? [usingExpr, withCheckExpr] : [usingExpr];
+}
+
+/**
  * One end of a junction, as the policy compiler reads it: the table, and the
  * junction column holding its key.
  *
@@ -176,6 +207,19 @@ export interface PolicyJunction {
     endpoints: [PolicyJunctionEndpoint, PolicyJunctionEndpoint];
     /** Every table that declares a relation through this junction. */
     declaringSides: PolicyJunctionEndpoint[];
+}
+
+/**
+ * The name of the grant that reads a junction's links. On a table name of 54
+ * bytes or more, Postgres would store `<table>_default_edge_read` as it stores
+ * the admin's read grant, and the schema was refused; there, it is named as a
+ * rule whose operations collide is. `isDerivedJunctionPolicyName` in
+ * `@corabase/server-postgres` knows both.
+ */
+function junctionReadPolicyName(table: string): string {
+    const name = `${table}_default_edge_read`;
+    if (toPostgresIdentifier(name) !== toPostgresIdentifier(`${table}_default_admin_read`)) return name;
+    return getPolicyNamesForRule({ name, operations: ["select", "insert"] }, table)[0];
 }
 
 /**
@@ -209,7 +253,7 @@ export function junctionRules(spec: PolicyJunction): SecurityRule[] {
     // The EXISTS subqueries run under the caller's role, so each endpoint's
     // own RLS applies inside them — visibility is delegated, not copied.
     rules.push({
-        name: `${spec.table}_default_edge_read`,
+        name: junctionReadPolicyName(spec.table),
         operations: ["select"],
         condition: policy.and(
             existsEndpoint(spec.endpoints[0]),
@@ -225,34 +269,52 @@ export function junctionRules(spec: PolicyJunction): SecurityRule[] {
         const permissive = updateRules.filter(r => r.mode !== "restrictive");
         const restrictive = updateRules.filter(r => r.mode === "restrictive");
 
+        // An update asks its `USING` of the row as it is and its `WITH CHECK` of
+        // the row it leaves. A link leaves the owning row as it is, so both are
+        // asked of that one row. A rule that states no check of its own has one
+        // clause, asked once.
+        const checked = permissive.some(statesItsOwnCheck);
+
         // Embed the restrictive gates first: if any of them cannot be carried
         // over, granting writes from this side would be looser than the parent
         // itself allows — so the whole side's grant is suppressed.
         const embeddedGates: PolicyExpression[] = [];
         let gatesEmbeddable = true;
         for (const gate of restrictive) {
-            const using = securityRuleToConditions(gate).usingExpr;
-            const embedded = using ? embedParentExpression(using) : null;
-            if (!embedded) {
-                gatesEmbeddable = false;
-                break;
+            const holder = heldByPgRoles(gate);
+            for (const clause of clausesOf(gate, statesItsOwnCheck(gate))) {
+                const embedded = clause ? embedParentExpression(clause) : null;
+                if (!embedded) {
+                    gatesEmbeddable = false;
+                    break;
+                }
+                // A gate `TO` a database role restrains nobody else.
+                embeddedGates.push(holder ? policy.or(policy.not(holder), embedded) : embedded);
             }
-            embeddedGates.push(embedded);
         }
         if (!gatesEmbeddable) continue;
 
-        const grants: PolicyExpression[] = [];
-        for (const rule of permissive) {
-            const using = securityRuleToConditions(rule).usingExpr;
-            const embedded = using ? embedParentExpression(using) : null;
-            if (embedded) grants.push(embedded);
-        }
-        if (grants.length === 0) continue;
+        // One list of alternatives for each clause: Postgres lets one rule
+        // admit the row and another the row it becomes.
+        const grants = (checked ? [0, 1] : [0]).map(clause => {
+            const alternatives: PolicyExpression[] = [];
+            for (const rule of permissive) {
+                const expression = clausesOf(rule, checked)[clause];
+                const embedded = expression ? embedParentExpression(expression) : null;
+                if (!embedded) continue;
+                // Whoever passes an admin-only clause may write every link by the
+                // baseline, so its database roles are not asked: the policy is the
+                // same whether the rule names `cora_admin` or the compiler adds it.
+                const holder = requiresServerOrAdmin(expression) ? undefined : heldByPgRoles(rule);
+                alternatives.push(holder ? policy.and(holder, embedded) : embedded);
+            }
+            return alternatives;
+        });
+        if (grants.some(alternatives => alternatives.length === 0)) continue;
 
         // "May update the owning row": any permissive grant, AND every gate.
-        const condition = embeddedGates.length > 0
-            ? policy.and(policy.or(...grants), ...embeddedGates)
-            : policy.or(...grants);
+        const required = [...grants.map(alternatives => policy.or(...alternatives)), ...embeddedGates];
+        const condition = required.length > 1 ? policy.and(...required) : required[0];
 
         writeGrants.push(existsEndpoint(side, condition));
     }
@@ -306,9 +368,9 @@ export interface TableJunction {
     table: string;
     /** Always `public`: the planner creates every junction there. */
     schema: string;
-    /** The two endpoints, in [source, target] order of the first declaring relation. */
+    /** The two endpoints, in [source, target] order of the first declaring relation, by slug. */
     endpoints: [TableJunctionSide, TableJunctionEndpoint];
-    /** Every table that declares a relation through this junction, in input order. */
+    /** Every table that declares a relation through this junction, by slug. */
     declaringSides: TableJunctionSide[];
     /**
      * The junction's own columns beyond the two keys (`pivot`), merged across
@@ -331,15 +393,17 @@ export interface TableJunction {
  * table that links to it to resolve its junction. Filtering views out before
  * the call loses every junction into a view.
  *
- * Input order decides the endpoints' order and the sides' — sort by slug at
- * the boundary, as the planner does.
+ * The endpoints and the sides come in slug order, whatever order the
+ * descriptors arrive in. The derived rules are written in it, and a boot plans
+ * the `tables` array as the project wrote it while `db push` sorts it: each
+ * replaced the other's policies, on every start and every push.
  *
  * @group Policies
  */
 export function resolveTableJunctions(descriptors: readonly TableDescriptor[]): Map<string, TableJunction> {
     const bySlug = new Map(descriptors.map(descriptor => [descriptor.slug, descriptor]));
     const junctions = new Map<string, TableJunction>();
-    for (const descriptor of descriptors) {
+    for (const descriptor of [...descriptors].sort((a, b) => a.slug.localeCompare(b.slug))) {
         if (descriptor.kind === "view") continue;
         for (const relation of descriptor.relations) {
             if (relation.kind !== "manyToMany") continue;
@@ -417,7 +481,8 @@ export function junctionPolicyTable(junction: TableJunction): PolicyTable {
     // replace it.
     for (const column of junction.pivot) {
         if (column.key === JUNCTION_PIVOT_KEY || column.key in columns) continue;
-        columns[column.key] = { column: column.column, claimCast: claimCastOf(column.type) };
+        const site = { schema: junction.schema, table: junction.table, column: column.column };
+        columns[column.key] = { column: column.column, claimCast: claimCastOf(column.type, site) };
     }
     return {
         slug: junction.table,

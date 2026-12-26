@@ -1,4 +1,5 @@
-import React, { useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import React, { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect";
 import { FormexController } from "./types";
 
 
@@ -33,8 +34,6 @@ function createFormexStore(controller: FormexController<any>): FormexStore {
     };
     return store;
 }
-
-const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export const useFormex = <T = any>() => {
     const ctx = useContext(FormexContext);

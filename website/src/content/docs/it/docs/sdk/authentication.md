@@ -1,6 +1,6 @@
 ---
-sourceHash: de14fd7d4802c91b
-title: Autenticazione
+sourceHash: 16e91aec1ec21ec0
+title: Autenticazione nell'SDK
 sidebar_label: Autenticazione
 description: Autenticazione lato client con Corabase SDK — accesso con email/password, provider OAuth, gestione delle sessioni e listener dello stato di autenticazione.
 ---
@@ -160,15 +160,17 @@ L'account è reale: dispone di un ID, di ruoli e di una sessione, quindi la row-
 `linkAnonymous` è il metodo per renderlo permanente. L'utente **mantiene il proprio ID**, quindi tutto ciò che ha creato da anonimo rimane suo:
 
 ```typescript
-await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
+const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
 ```
+
+Con [`requireEmailVerification`](/docs/backend/email-verification/) attivo risponde come `signUp()`: `confirmationRequired` è `true`, `user` è `null`, e l'ospite resta autenticato come ospite finché non viene seguito il link nell'email. Un indirizzo che ha già un account riceve la stessa risposta.
 
 | Errore | Significato |
 |---------|-------|
 | `ANONYMOUS_AUTH_DISABLED` (403) | Il backend non ha abilitato l'autenticazione anonima, oppure l'ha disattivata dopo l'accesso dell'ospite: un ospite diventa un account solo finché `allowAnonymous` è attivo |
 | `REGISTRATION_DISABLED` (403) | La registrazione è disattivata sul backend, e convertire un ospite in account equivale a una registrazione |
 | `NOT_ANONYMOUS` (400) | La sessione corrente appartiene a un account normale |
-| `EMAIL_EXISTS` (409) | L'indirizzo ha già un account associato — effettua l'accesso con quello |
+| `EMAIL_EXISTS` (409) | L'indirizzo ha già un account associato — effettua l'accesso con quello. Mai restituito con `requireEmailVerification` attivo |
 
 Un ospite che non torna più rimane memorizzato come riga. Un amministratore può ripulire questi record con `client.admin.listGuests()`, `client.admin.deleteGuest(uid)` e `client.admin.deleteGuests({ lastSeenBefore })`, oppure su Corabase Cloud con [`cora cloud guests`](/docs/cli/cloud/#guests). Questi metodi agiscono esclusivamente sugli ospiti, e `deleteGuests` funziona a lotti: ripetilo finché `remaining` non è 0, impostando `offset` sul numero di record saltati finora.
 
@@ -177,10 +179,12 @@ Un ospite che non torna più rimane memorizzato come riga. Un amministratore pu�
 `signInWithGoogle` e i metodi analoghi effettuano l'*accesso* dell'utente. `linkProvider` associa l'identità di un provider all'account già autenticato, consentendo alla stessa persona di accedere tramite una qualsiasi delle modalità configurate:
 
 ```typescript
-await client.auth.linkProvider("google", { idToken });
+await client.auth.linkProvider("google", { idToken }, { password });
 ```
 
-La sessione certifica già la titolarità dell'account, pertanto, a differenza dell'accesso, non richiede che il provider abbia verificato l'email e i due indirizzi non devono necessariamente coincidere. L'operazione ha esito positivo in modo idempotente (`alreadyLinked: true`) se quell'identità è già presente su questo account, mentre viene rifiutata con `IDENTITY_ALREADY_LINKED` (409) se appartiene a un altro account.
+Un account con password la fornisce; uno senza deve aver effettuato l'accesso negli ultimi 10 minuti, e un ospite non fornisce nulla. Altrimenti la chiamata viene rifiutata con `REAUTHENTICATION_REQUIRED` (403), e `details.needs` dice cosa chiedere: `password` o `recent_sign_in`. Un flusso che lascia la pagina per il provider scambia prima la password con una prova, valida 10 minuti: `const { linkProof } = await client.auth.startProviderLink("github", { password })`, poi `linkProvider("github", { code, redirectUri }, { linkProof })`.
+
+A differenza dell'accesso, non richiede che il provider abbia verificato l'email, e i due indirizzi non devono necessariamente coincidere. L'operazione ha esito positivo in modo idempotente (`alreadyLinked: true`) se quell'identità è già presente su questo account, mentre viene rifiutata con `IDENTITY_ALREADY_LINKED` (409) se appartiene a un altro account.
 
 ## Ricerca di un utente tramite email
 
@@ -201,7 +205,7 @@ Registrazione di un fattore, secondo passaggio dell'accesso, codici di ripristin
 await client.auth.signOut();
 ```
 
-Questo revoca il refresh token sul server, cancella la sessione locale ed emette un evento `SIGNED_OUT`.
+Questo cancella la sessione locale, emette `SIGNED_OUT` e revoca la sessione sul server. In modalità cookie, se il server non è raggiungibile, l'uscita viene ricordata nello storage del browser: la sessione non viene ripristinata al caricamento successivo, e il server viene avvisato allora.
 
 ## Gestione della sessione
 
@@ -325,7 +329,7 @@ function useCurrentUser() {
 
 Un ripristino che comporta un aggiornamento (un token memorizzato scaduto o la modalità cookie) viene notificato a `onAuthStateChange` come `TOKEN_REFRESHED`; un token memorizzato ancora valido viene adottato in modo trasparente. Di conseguenza, un listener non può segnalare quando il ripristino è terminato: un avvio che non emette eventi è indistinguibile da uno ancora in corso. Attendi `isInitialized()` per accertarlo e usa il listener per i cambiamenti successivi.
 
-`restoreOutcome()` indica l'esito del ripristino una volta risolto `isInitialized()`: `"restored"`, `"none"` (nulla da ripristinare), `"refused"` (il server ha rifiutato la sessione) o `"unreachable"` (il server non è stato raggiunto, quindi la sessione non è stata né confermata né rifiutata). In modalità cookie, `"unreachable"` senza alcuna sessione è l'unico caso in cui lo stato di "disconnesso" non può essere considerato certo:
+`restoreOutcome()` indica l'esito del ripristino una volta risolto `isInitialized()`: `"restored"`, `"none"` (nulla da ripristinare), `"refused"` (il server ha rifiutato la sessione) o `"unreachable"` (il server non è stato raggiunto, quindi la sessione non è stata né confermata né rifiutata). Dopo un'uscita che il server non ha ancora confermato è `"none"`. In modalità cookie, `"unreachable"` senza alcuna sessione è l'unico caso in cui lo stato di "disconnesso" non può essere considerato certo:
 
 ```typescript
 await client.auth.isInitialized();
@@ -351,9 +355,9 @@ unsubscribe();
 
 | Evento | Quando |
 |-------|------|
-| `SIGNED_IN` | Un accesso o una registrazione sono stati completati |
+| `SIGNED_IN` | Un accesso o una registrazione sono stati completati o, in modalità cookie, un refresh ha rilevato che un altro account ha effettuato l'accesso da un'altra scheda. Le richieste fatte come account precedente vengono rifiutate, non inviate di nuovo |
 | `TOKEN_REFRESHED` | L'access token è stato rinnovato — compreso il rinnovo automatico che ripristina una sessione al caricamento della pagina |
-| `USER_UPDATED` | `updateUser()` ha modificato il profilo, `linkAnonymous()` ha convertito un ospite in un account, `changeEmail()` ha avviato la modifica dell'indirizzo o `confirmEmailChange()` ha trasferito questo account al nuovo indirizzo |
+| `USER_UPDATED` | `updateUser()` ha modificato il profilo, `linkAnonymous()` o un provider collegato ha convertito un ospite in un account, `changeEmail()` ha avviato la modifica dell'indirizzo o `confirmEmailChange()` ha trasferito questo account al nuovo indirizzo |
 | `SIGNED_OUT` | Una disconnessione, `revokeAllSessions()` o un aggiornamento che è fallito definitivamente |
 
 ## Gestione della password
@@ -421,11 +425,13 @@ Un utente autenticato trasferisce il proprio account a un altro indirizzo. Nulla
 
 ```typescript
 // Mails a link to the new address, and a notice to the current one
-const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example");
+const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example", { password });
 
 // On the page the link opens (<frontend>/confirm-email-change?token=…):
 const { email, removedProviders } = await client.auth.confirmEmailChange(token);
 ```
+
+Serve la password attuale: un accesso recente non la sostituisce. Un account senza password deve aver effettuato l'accesso negli ultimi 10 minuti.
 
 Il link è valido per 24 ore; `getUser()` segnala l'indirizzo in attesa come `pendingEmail`. La conferma non richiede alcuna sessione e un client autenticato con quell'account adotta il nuovo indirizzo emettendo `USER_UPDATED`. I motivi di rifiuto sono elencati in [Modifica di un indirizzo email](/docs/backend/auth-endpoints/#changing-an-email-address).
 
@@ -443,7 +449,7 @@ await client.auth.revokeSession(sessionId);
 await client.auth.revokeAllSessions();
 ```
 
-Ogni access token specifica l'accesso a cui appartiene, pertanto esattamente una voce presenta `isCurrentSession: true`: quella del dispositivo richiedente. La revoca di una sessione termina contemporaneamente il refresh token e l'access token di quel dispositivo a partire dalla richiesta successiva, sia via HTTP che su una connessione socket realtime aperta. La disconnessione (`signOut()`) esegue la stessa operazione per il dispositivo che si disconnette. Un access token emesso prima di questa versione non identifica alcuna sessione e continua a funzionare fino alla sua scadenza, entro un'ora.
+Ogni access token specifica l'accesso a cui appartiene, pertanto esattamente una voce presenta `isCurrentSession: true`: quella del dispositivo richiedente. La revoca di una sessione termina contemporaneamente il refresh token e l'access token di quel dispositivo a partire dalla richiesta successiva, sia via HTTP che su una connessione socket realtime aperta. La disconnessione (`signOut()`) esegue la stessa operazione per il dispositivo che si disconnette.
 
 ## Configurazione dell'autenticazione
 

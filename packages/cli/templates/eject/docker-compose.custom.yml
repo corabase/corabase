@@ -4,8 +4,7 @@
 # runs YOUR backend/src/index.ts, rather than mounting a bundle into the
 # published Corabase runtime.
 #
-#   docker compose -f docker-compose.custom.yml up -d db
-#   cora db push                                    # once
+#   cora db push --docker       # once: starts the database, creates your tables
 #   docker compose -f docker-compose.custom.yml up --build
 #
 # What you gave up by ejecting: the platform no longer upgrades the server
@@ -22,7 +21,10 @@ name: {{PROJECT_NAME}}
 
 services:
   db:
-    image: postgres:18-alpine
+    # The image docker-compose.yml runs, because both files use the same volume.
+    # The alpine image has no `vector` extension, and its C library sorts text
+    # differently, so it would read the text indexes written by this one wrongly.
+    image: pgvector/pgvector:pg18
     restart: unless-stopped
     environment:
       POSTGRES_USER: cora_app
@@ -33,7 +35,8 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cora_app -d corabase"]
+      # Over TCP: the first start runs a temporary server on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cora_app -d corabase"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -44,6 +47,9 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    # The server takes up to 15 s to finish what is in flight when it is
+    # stopped. Compose kills a container after 10 s unless told otherwise.
+    stop_grace_period: 20s
     ports:
       - "${PORT:-3001}:3001"
     env_file: .env

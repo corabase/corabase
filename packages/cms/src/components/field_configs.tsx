@@ -392,6 +392,16 @@ get Field() { return MarkdownEditorFieldBinding; } }
     }
 };
 
+/** A field kind as the panel writes it; an app's own is named by the app. */
+export function fieldKindName(config: PropertyConfig, t: (key: string) => string): string {
+    const builtIn = Object.values(DEFAULT_FIELD_CONFIGS).some(({ key, name }) => key === config.key && name === config.name);
+    const key = `field_kind_${config.key}`;
+    return builtIn && !NAMED_ALIKE.has(config.key) ? t(key) : config.name;
+}
+
+/** Kinds whose name is one word in every language. */
+const NAMED_ALIKE = new Set(["markdown", "url", "email"]);
+
 export function getDefaultFieldConfig(property: Property): PropertyConfig | undefined {
     const fieldId = getDefaultFieldId(property);
     if (!fieldId) {

@@ -18,6 +18,8 @@
  * - A table another session holds is given up on within the boot's lock
  *   budget, leaving nothing behind, instead of queueing indefinitely.
  * - Reads and writes are not blocked while a build runs.
+ * - A shutdown in the middle of a build that will not end soon lets the pool
+ *   close, and Postgres finishes the index by itself.
  * - The bootstrapper never builds them before it serves: `ensureTables`
  *   with `deferIndexBuilds` plans and leaves them.
  *
@@ -30,7 +32,7 @@ import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
 import { ensureTables, readExistingSchema } from "../../src/schema/ensure-tables.js";
 import { generatePostgresDdl } from "../../src/schema/generate-postgres-ddl-logic.js";
-import { buildDeferredIndexes, poolIndexBuildSession } from "../../src/schema/deferred-index-build.js";
+import { buildDeferredIndexes, poolIndexBuildSession, scheduleDeferredIndexBuild } from "../../src/schema/deferred-index-build.js";
 import { planTableSchemaEnsure } from "../../src/schema/ensure-tables.js";
 import { compileSet } from "../helpers/plan-tables";
 
@@ -261,4 +263,32 @@ describe("deferred foreign-key index builds", () => {
             await pool.end();
         }
     }, 300_000);
+
+    it("a shutdown mid-build closes the pool, and Postgres finishes the index", async () => {
+        const { url } = await preUpgradeDatabase(100);
+        // A transaction that wrote to the table: the build waits for it.
+        const writer = new pg.Client({ connectionString: url });
+        await writer.connect();
+        await writer.query("BEGIN");
+        await writer.query("INSERT INTO posts (title, author_id) VALUES ('open', 1)");
+        const pool = new pg.Pool({ connectionString: url, max: 2 });
+        const index = planTableSchemaEnsure(compileSet(collections), await readExistingSchema(queryable(pool), ["public"]))
+            .deferredIndexes.find(d => d.table === "posts")!;
+        const name = index.indexName;
+        try {
+            const build = scheduleDeferredIndexBuild(poolIndexBuildSession(pool), [index], { delayMs: 0 });
+            build.start();
+            await expect.poll(() => indexes(url), { timeout: 10_000 }).toMatchObject({ [name]: false });
+
+            const stopping = Date.now();
+            await build.stop();
+            await pool.end();
+            expect(Date.now() - stopping).toBeLessThan(6_000);
+            expect(await indexes(url)).toMatchObject({ [name]: false });
+        } finally {
+            await writer.query("COMMIT");
+            await writer.end();
+        }
+        await expect.poll(() => indexes(url), { timeout: 10_000 }).toMatchObject({ [name]: true });
+    }, 60_000);
 });

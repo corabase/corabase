@@ -12,7 +12,7 @@ import path from "path";
 import { execFileSync } from "child_process";
 import net from "net";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { cloudLinked, nextStepsLine, npmFailure, upgradeCommand, type UpgradeIo } from "./upgrade";
+import { askNpm, cloudLinked, nextStepsLine, npmFailure, npmViewVersion, upgradeCommand, type UpgradeIo } from "./upgrade";
 
 class Exited extends Error {
     constructor(readonly code: number) {
@@ -116,7 +116,7 @@ describe("cora upgrade --json", () => {
         expect(await run(["--to", "0.21.0", "--no-install", "--json"], fake)).toBe(0);
 
         const doc = JSON.parse(stdout.join("\n"));
-        expect(Object.keys(doc)).toEqual(["target", "changed", "skipped", "overrides", "unreadable", "installed", "dryRun", "wouldRefuse", "skills", "projectFiles", "rowNames", "slots", "slotLeftovers", "runtimeImage", "legacyCommands", "runtimeVersionPins"]);
+        expect(Object.keys(doc)).toEqual(["target", "changed", "skipped", "overrides", "unreadable", "installed", "dryRun", "wouldRefuse", "skills", "projectFiles", "removedNames", "nameLeftovers", "rowNames", "slots", "slotLeftovers", "runtimeImage", "legacyCommands", "runtimeVersionPins"]);
         expect(doc).toMatchObject({ target: "0.21.0", installed: false, dryRun: false, wouldRefuse: null });
         expect(doc.changed).toEqual([
             { file: "backend/package.json", name: "@corabase/server", field: "dependencies", from: "^0.19.1", to: "^0.21.0" },
@@ -316,6 +316,30 @@ describe("cora upgrade --json", () => {
         expect(text).toContain("CORABASE_VERSION");
     });
 
+    it("names the runtime image a scaffold pins in .env, when it stays older than the packages", async () => {
+        write(".git/HEAD", "ref: refs/heads/main\n");
+        write("corabase.json", JSON.stringify({ corabase: "^1", apps: { backend: { type: "backend", runtime: "managed" } } }));
+        write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+        write("backend/package.json", JSON.stringify({ dependencies: { "@corabase/server": "^0.42.0" } }, null, 2) + "\n");
+        write("docker-compose.yml", "# change CORABASE_VERSION and restart\nservices:\n  api:\n    image: corabase/server:${CORABASE_VERSION:-latest}\n");
+        write(".env", "CORABASE_VERSION=0.42.0\n");
+        process.chdir(root);
+
+        expect(await run(["--to", "0.43.0", "--no-install", "--dry-run"], io())).toBe(0);
+        const text = stdout.join("\n");
+        expect(text).toContain("docker-compose.yml:4 tags the runtime image with ${CORABASE_VERSION}, which .env pins to 0.42.0.");
+        expect(text).toContain("set CORABASE_VERSION=0.43.0 in .env");
+        expect(text).not.toContain("REBASE_VERSION; compose");
+
+        // Already there, or no release to compare: nothing to say.
+        for (const value of ["0.43.0", "0.43.1", "latest", "my-build"]) {
+            write(".env", `CORABASE_VERSION=${value}\n`);
+            stdout.length = 0;
+            expect(await run(["--to", "0.43.0", "--no-install", "--dry-run"], io())).toBe(0);
+            expect(stdout.join("\n"), value).not.toContain("tags the runtime image");
+        }
+    });
+
     it("keeps the edits and exits non-zero when the install fails", async () => {
         project();
         const fake = io({ install: vi.fn(async () => { throw new Error("ERR_PNPM_NO_MATCHING_VERSION"); }) });
@@ -427,7 +451,7 @@ describe("cora upgrade, for a person", () => {
 
         // eslint-disable-next-line no-control-regex
         const text = stdout.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
-        expect(text).toContain("Run `cora migrate collections-to-tables`, then `cora build`, then `cora cloud deploy`.");
+        expect(text).toContain("Run `cora migrate collections-to-tables`, then type-check the project, then run `cora build`, then `cora cloud deploy`.");
         expect(text).toContain("tables are still in config/collections");
         expect(text).not.toContain("Run `cora build`, then");
     });
@@ -538,7 +562,7 @@ describe("the next step cora upgrade names", () => {
             write(link, JSON.stringify({ projectId: "p1", url: "https://app.corabase.dev" }));
             stdout = [];
             expect(await run(["--to", "0.21.0"], io())).toBe(0);
-            expect(stdout.join("\n")).toContain("Run `cora build`, then `cora cloud deploy`.");
+            expect(stdout.join("\n")).toContain("Type-check the project, then run `cora build`, then `cora cloud deploy`.");
             // The upgrade moves a legacy `.rebase/` to `.corabase/`.
             fs.rmSync(path.join(root, ".corabase", "cloud.json"), { force: true });
             fs.rmSync(path.join(root, link), { force: true });
@@ -551,7 +575,7 @@ describe("the next step cora upgrade names", () => {
         expect(await run(["--to", "0.21.0"], io())).toBe(0);
 
         const text = stdout.join("\n");
-        expect(text).toContain("Then build and deploy it the way this project does.");
+        expect(text).toContain("Type-check the project, then build and deploy it the way this project does.");
         expect(text).not.toContain("cora cloud deploy");
     });
 
@@ -562,21 +586,22 @@ describe("the next step cora upgrade names", () => {
         expect(await run(["--to", "0.32.0"], io())).toBe(0);
         const text = stdout.join("\n");
         expect(text).toContain("commit, then build and deploy it the way this project does.");
-        expect(text).toContain("Run `cora migrate collections-to-tables`, then build and deploy it the way this project does.");
+        expect(text).toContain("Run `cora migrate collections-to-tables`, then type-check the project, then build and deploy it the way this project does.");
         expect(text).not.toContain("cora cloud deploy");
     });
 
     it("spells every combination as one sentence", () => {
-        expect(nextStepsLine({ cloud: true, migrateFirst: false })).toBe("Run `cora build`, then `cora cloud deploy`.");
-        expect(nextStepsLine({ cloud: true, migrateFirst: true }))
-            .toBe("Run `cora migrate collections-to-tables`, then `cora build`, then `cora cloud deploy`.");
-        expect(nextStepsLine({ cloud: true, migrateFirst: false, install: "pnpm install" }))
-            .toBe("Install with `pnpm install`, then run `cora build`, then `cora cloud deploy`.");
-        expect(nextStepsLine({ cloud: false, migrateFirst: false })).toBe("Then build and deploy it the way this project does.");
-        expect(nextStepsLine({ cloud: false, migrateFirst: false, install: "npm install" }))
-            .toBe("Install with `npm install`, then build and deploy it the way this project does.");
-        expect(nextStepsLine({ cloud: false, migrateFirst: true, install: "npm install" }))
-            .toBe("Install with `npm install`, then run `cora migrate collections-to-tables`, then build and deploy it the way this project does.");
+        const typeCheck = "`backend` and `frontend`";
+        expect(nextStepsLine({ cloud: true, typeCheck, migrateFirst: false }))
+            .toBe("Type-check `backend` and `frontend`, then run `cora build`, then `cora cloud deploy`.");
+        expect(nextStepsLine({ cloud: true, typeCheck, migrateFirst: true }))
+            .toBe("Run `cora migrate collections-to-tables`, then type-check `backend` and `frontend`, then run `cora build`, then `cora cloud deploy`.");
+        expect(nextStepsLine({ cloud: true, typeCheck, migrateFirst: false, install: "pnpm install" }))
+            .toBe("Install with `pnpm install`, then type-check `backend` and `frontend`, then run `cora build`, then `cora cloud deploy`.");
+        expect(nextStepsLine({ cloud: false, typeCheck, migrateFirst: false }))
+            .toBe("Type-check `backend` and `frontend`, then build and deploy it the way this project does.");
+        expect(nextStepsLine({ cloud: false, typeCheck, migrateFirst: true, install: "npm install" }))
+            .toBe("Install with `npm install`, then run `cora migrate collections-to-tables`, then type-check `backend` and `frontend`, then build and deploy it the way this project does.");
     });
 
     it("takes only a link file that holds a JSON object as a link", () => {
@@ -804,7 +829,59 @@ describe("cora upgrade with the development database running", () => {
     });
 });
 
+describe("npmViewVersion", () => {
+    // npm retries after 10 and 60 seconds by default: `cora init` and `cora
+    // upgrade` without a network said nothing for 70 seconds.
+    it("asks once more at most, and at once", () => {
+        const args = npmViewVersion("@corabase/server@1.0.0");
+        expect(args.slice(0, 3)).toEqual(["view", "@corabase/server@1.0.0", "version"]);
+        expect(args).toContain("--fetch-retries=1");
+        expect(args).toContain("--fetch-retry-mintimeout=1000");
+        expect(args).toContain("--fetch-retry-maxtimeout=1000");
+    });
+
+    // A registry that took 12 seconds failed, under an `.npmrc` allowing it 60.
+    it("leaves the time an answer may take to the reader's npm configuration", () => {
+        expect(npmViewVersion("@corabase/server@1.0.0").join(" ")).not.toContain("--fetch-timeout");
+    });
+});
+
+describe("askNpm", () => {
+    // Behind a firewall that drops packets, `cora init` was silent for two and a half minutes.
+    it("says what it is waiting for when npm takes more than 3 seconds, and nothing when it does not", async () => {
+        const npmAnswering = (seconds: number) => {
+            const bin = path.join(root, `bin-${seconds}`);
+            fs.mkdirSync(bin);
+            fs.writeFileSync(path.join(bin, "npm"), `#!/bin/sh\nsleep ${seconds}\necho 1.2.3\n`, { mode: 0o755 });
+            vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH}`);
+        };
+        try {
+            npmAnswering(0);
+            expect(await askNpm("@corabase/cli@latest")).toBe("1.2.3");
+            expect(stderr).toEqual([]);
+
+            npmAnswering(4);
+            expect(await askNpm("@corabase/cli@latest")).toBe("1.2.3");
+            expect(stderr.join("\n")).toContain("Waiting for the npm registry to answer");
+            expect(stdout).toEqual([]);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    }, 15_000);
+});
+
 describe("npmFailure", () => {
+    it("gives the failure, not a warning about npm's configuration or a bare code above it", () => {
+        const stderr = [
+            'npm warn Unknown env config "store-dir". This will error in a future major version of npm.',
+            "npm error code ENOTFOUND",
+            "npm error syscall getaddrinfo",
+            "npm error errno ENOTFOUND",
+            "npm error network request to https://registry.npmjs.org/@corabase%2fserver failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org"
+        ].join("\n");
+        expect(npmFailure(Object.assign(new Error("Command failed"), { stderr }))).toContain("reason: getaddrinfo ENOTFOUND");
+    });
+
     it("prints npm's reason, not the command line that failed", () => {
         const err = Object.assign(new Error("Command failed with exit code 1: npm view '@corabase/cli@nope' version"), {
             stderr: "npm error code E404\nnpm error 404 No match found for version nope\nnpm error 404\nnpm error A complete log of this run can be found in: /x.log\n"
@@ -928,5 +1005,152 @@ describe("cora upgrade refreshes the project's agent skills", () => {
 
         expect(read("package.json")).toContain("0.21.0");
         expect(stdout.join("\n")).toContain("were not refreshed. Run `cora skills install`");
+    });
+});
+
+describe("the names 0.43 removed", () => {
+    /** A project on 0.42 whose hello function reads `ctx.rebase`. */
+    function onRebaseNames(extra = ""): void {
+        project();
+        write("package.json", JSON.stringify({ devDependencies: { "@corabase/cli": "0.42.0" } }, null, 2) + "\n");
+        write("backend/package.json", JSON.stringify({ dependencies: { "@corabase/server": "^0.42.0" } }, null, 2) + "\n");
+        write("pnpm-workspace.yaml", "packages:\n  - backend\n");
+        write("backend/functions/hello.ts", `import { defineFunction } from "@corabase/server";\n${extra}export default defineFunction((app, { rebase }) => { rebase.data; });\n`);
+    }
+
+    it("follow the pins, and the run ends in the next step when nothing is left", async () => {
+        onRebaseNames();
+        expect(await run(["--to", "0.43.0"], io())).toBe(0);
+
+        expect(read("backend/functions/hello.ts")).toContain("(app, { corabase }) => { corabase.data; }");
+        const text = stdout.join("\n");
+        expect(text).toContain("Renamed what 0.43 removed");
+        expect(text).toContain("✓ Moved 2 entries");
+        expect(text).toContain("Type-check the project, then build and deploy it the way this project does.");
+    });
+
+    it("are listed last, with no tick, when one is left to the project", async () => {
+        onRebaseNames("import { callerScopes } from \"@corabase/server\";\n");
+        expect(await run(["--to", "0.43.0"], io())).toBe(0);
+
+        const text = stdout.join("\n");
+        expect(text).not.toContain("✓");
+        expect(text).toContain("⚠ Moved 2 entries");
+        const end = stdout.filter(line => line !== "").slice(-3).join("\n");
+        expect(end).toContain("1 place in your source to finish by hand");
+        expect(end).toContain("backend/functions/hello.ts:2  `callerScopes` is no longer exported by `@corabase/server`: write `getScopes(c) ?? []`");
+        expect(end).toContain("When they are done: type-check the project, then build and deploy it the way this project does.");
+
+        // The next run, with nothing to move, still does not say the project is ready.
+        installedPackages("0.43.0");
+        stdout = [];
+        expect(await run(["--to", "0.43.0"], io())).toBe(0);
+        expect(stdout.join("\n")).not.toContain("✓");
+        expect(stdout.join("\n")).toContain("hello.ts:2");
+    });
+
+    it("are reported the same by a dry run, which writes nothing", async () => {
+        onRebaseNames("import { callerScopes, rebase as db } from \"@rebasepro/server\";\ndb.data;\n");
+        const before = read("backend/functions/hello.ts");
+        expect(await run(["--to", "0.43.0", "--dry-run", "--json"], io())).toBe(0);
+        const dry = JSON.parse(stdout.join("\n"));
+        expect(read("backend/functions/hello.ts")).toBe(before);
+
+        stdout = [];
+        expect(await run(["--to", "0.43.0", "--no-install", "--json"], io())).toBe(0);
+        const real = JSON.parse(stdout.join("\n"));
+        expect(dry.removedNames).toEqual(["backend/functions/hello.ts"]);
+        expect(dry.nameLeftovers).toHaveLength(1);
+        for (const key of ["removedNames", "nameLeftovers", "rowNames", "slots", "slotLeftovers"]) expect(dry[key]).toEqual(real[key]);
+    });
+
+    it("are followed by the ones the target renamed, and not by a later release's", async () => {
+        onRebaseNames("import type { EntityStatus } from \"@corabase/types\";\nexport const status: EntityStatus = \"new\";\n");
+        expect(await run(["--to", "0.43.0"], io())).toBe(0);
+        expect(read("backend/functions/hello.ts")).toContain("status: EntityStatus");
+        expect(await run(["--to", "0.44.0-canary.1"], io())).toBe(0);
+        expect(read("backend/functions/hello.ts")).toContain("status: RowStatus");
+    });
+
+    /** A project on 0.43 that meets each change 0.44 makes under the same name. */
+    function onTheOldAnswers(): void {
+        project();
+        write("package.json", JSON.stringify({ scripts: { order: "cora functions invoke order --field sku=7", ls: "cora api /x -F a=1" }, devDependencies: { "@corabase/cli": "0.43.0" } }, null, 2) + "\n");
+        write("backend/package.json", JSON.stringify({ dependencies: { "@corabase/server": "^0.43.0" } }, null, 2) + "\n");
+        write("backend/tsconfig.json", "{}\n");
+        write("frontend/tsconfig.json", "{}\n");
+        write("pnpm-workspace.yaml", "packages:\n  - backend\n");
+        write("scripts/api.sh", "#!/bin/sh\n# cora api /x --field a=1\npnpm exec cora functions invoke hello \\\n    --raw-field name=007 \"$@\"\ngh api /x --field a=1\n");
+        write("frontend/src/Account.tsx", [
+            "import { CollectionCardViewBinding } from \"@corabase/cms\";",
+            "import type { CollectionToolbarProps } from \"@corabase/cms-types\";",
+            "export const Bar = ({ parentEntityIds, path }: CollectionToolbarProps) => <i>{parentEntityIds.at(-1)}{path}</i>;",
+            "export const Cards = (props: any) => <CollectionCardViewBinding {...props} onEntityClick={(entity) => open(entity.id)}/>;",
+            "export async function secure(client: any, email: string, password: string) {",
+            "    await client.auth.changeEmail(email);",
+            "    await client.auth.mfa.enroll({ friendlyName: \"Phone\" });",
+            "    const { user } = await client.auth.linkAnonymous(email, password);",
+            "    return user.uid;",
+            "}",
+            ""
+        ].join("\n"));
+    }
+
+    it("are followed, on the move to 0.44, by what keeps its name and does something else", async () => {
+        onTheOldAnswers();
+        expect(await run(["--to", "1.0.0"], io())).toBe(0);
+        expect(read("frontend/src/Account.tsx")).toContain("({ parentRowIds, path }: CollectionToolbarProps) => <i>{parentRowIds.at(-1)}");
+
+        const lines = stdout.filter(line => line !== "");
+        expect(lines.join("\n")).not.toContain("✓");
+        const listed = lines.slice(lines.findIndex(line => line.includes("6 places in your source to finish by hand")) + 1);
+        expect(listed.map(line => line.trim().replace(/^(\S+ +`[^`]+`).*/, "$1"))).toEqual([
+            "frontend/src/Account.tsx:4  `onEntityClick`",
+            "frontend/src/Account.tsx:6  `changeEmail()`",
+            "frontend/src/Account.tsx:7  `enroll()`",
+            "frontend/src/Account.tsx:8  `linkAnonymous()`",
+            "package.json:3  `--field`",
+            "scripts/api.sh:3  `--field`",
+            "When they are done: type-check `backend` and `frontend`, then build and deploy it the way this project does."
+        ]);
+    });
+
+    it("are listed on the first run from a release published as @rebasepro too, whose factories took positional arguments", async () => {
+        onTheOldAnswers();
+        for (const file of ["package.json", "backend/package.json"]) write(file, read(file).replace("@corabase/", "@rebasepro/").replace("0.43.0", "0.38.1"));
+        write("backend/src/db.ts", "import { createPostgresDatabaseConnection } from \"@rebasepro/server-postgres\";\nexport const connection = createPostgresDatabaseConnection(process.env.DATABASE_URL!, { max: 5 });\n");
+        expect(await run(["--to", "1.0.0", "--json"], io())).toBe(0);
+        expect(JSON.parse(stdout.join("\n")).nameLeftovers.map((left: { file: string; line: number }) => `${left.file}:${left.line}`)).toEqual([
+            ...[4, 6, 7, 8].map(line => `frontend/src/Account.tsx:${line}`), "package.json:3", "scripts/api.sh:3"
+        ]);
+        expect(read("backend/src/db.ts")).toContain("createPostgresDatabaseConnection({");
+    });
+
+    it("lists those once: not on a project already there, nor on a move to a release before", async () => {
+        onTheOldAnswers();
+        expect(await run(["--to", "0.43.1", "--json"], io())).toBe(0);
+        expect(JSON.parse(stdout.join("\n")).nameLeftovers).toEqual([]);
+
+        // An install that fails ends the run before it can list them, so the one that finishes it does.
+        const failing = io();
+        failing.install.mockRejectedValueOnce(new Error("offline"));
+        expect(await run(["--to", "1.0.0", "--json"], failing)).toBe(1);
+        stdout = [];
+        expect(await run(["--to", "1.0.0", "--json"], io())).toBe(0);
+        expect(JSON.parse(stdout.join("\n")).nameLeftovers).toHaveLength(6);
+
+        installedPackages("1.0.0");
+        stdout = [];
+        expect(await run(["--to", "1.0.0", "--json"], io())).toBe(0);
+        // The deprecated prop is read from the source, and stays until it is gone.
+        expect(JSON.parse(stdout.join("\n")).nameLeftovers).toEqual([expect.objectContaining({ line: 4 })]);
+    });
+
+    it("stay as they are on a move to a release that still has them", async () => {
+        onRebaseNames();
+        write("frontend/src/a.tsx", "import { RecordForm } from \"@corabase/cms\";\nexport const A = RecordForm;\n");
+        expect(await run(["--to", "0.42.1", "--json"], io())).toBe(0);
+        expect(read("backend/functions/hello.ts")).toContain("{ rebase }");
+        expect(read("frontend/src/a.tsx")).toContain("RecordForm");
     });
 });

@@ -6,7 +6,7 @@
  * index, a CHECK constraint, the search and vector columns Corabase applies
  * itself. Atlas reads each one as a line of CSV with `.` for the separator, and
  * each field as a glob; the flag itself is a line of CSV too, separated by
- * commas. So a name is not a pattern as it stands. Measured (1.2.3 and 1.4.4):
+ * commas. So a name is not a pattern as it stands. Measured on 1.4.4:
  *
  *  - a `.` in a name makes one more part, and Atlas refuses the whole command,
  *    `too many parts in pattern` — so every push fails on that database;
@@ -18,7 +18,8 @@
  *    the same silent end; and a `"` where CSV expects none fails the command.
  *
  * So each part is escaped on its own: glob syntax with `\`, and a part holding
- * a `.`, a `"` or a line break is quoted the way CSV quotes. Exact both ways:
+ * a `.`, a `"` or a line break is quoted the way CSV quotes. Exact both ways, on
+ * each of 1.3.3, 1.3.4, 1.3.10, 1.4.0, 1.4.2 and 1.4.4 (30 awkward names):
  * a pattern that also matched a near-namesake (`?` for a `.`) kept Atlas from a
  * table of the project's, and the push said it had finished. The commas are
  * the flag's business: {@link atlasExcludeFlag}.
@@ -31,12 +32,15 @@
 /** `text` as one CSV field, quoted when it holds one of `special`. */
 const csvField = (text: string, special: RegExp): string => special.test(text) ? `"${text.replace(/"/g, "\"\"")}"` : text;
 
+/** What on a table is not a column, as Atlas selects it: a UNIQUE or an EXCLUDE is an index there. */
+const NOT_A_COLUMN = "[type=index|check|fk|trigger]";
+
 /**
  * One part of an Atlas `--exclude` pattern that matches exactly this name. A
  * carriage return is the one character no CSV carries through, so it is a `?`.
  */
-export function atlasExcludeSegment(name: string): string {
-    return csvField(name.replace(/[\\*?[\]]/g, ch => `\\${ch}`).replace(/\r/g, "?"), /[".\n]/);
+export function atlasExcludeSegment(name: string, selector = ""): string {
+    return csvField(name.replace(/[\\*?[\]]/g, ch => `\\${ch}`).replace(/\r/g, "?") + selector, /[".\n]/);
 }
 
 /**
@@ -52,6 +56,22 @@ export function atlasExcludePattern(...parts: string[]): string {
 /** A pattern as the value of one `--exclude`. */
 export function atlasExcludeFlag(pattern: string): string {
     return csvField(pattern, /[",\n]/);
+}
+
+/**
+ * `patterns` for indexes, constraints and triggers, none of them hiding a
+ * column in `columns` (each `[schema, table, column]`). A pattern goes by name
+ * alone, so a hand-made index called `total` kept Atlas from ever seeing the
+ * new column `total`.
+ */
+export function sparingColumns(patterns: readonly string[], columns: readonly (readonly [string, string, string])[]): string[] {
+    const declared = new Map(columns.map(column => [atlasExcludePattern(...column), column]));
+    return patterns.map(pattern => {
+        const column = declared.get(pattern);
+        if (column === undefined) return pattern;
+        const [schema, table, name] = column;
+        return `${atlasExcludePattern(schema, table)}.${atlasExcludeSegment(name, NOT_A_COLUMN)}`;
+    });
 }
 
 /**

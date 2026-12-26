@@ -1,5 +1,5 @@
 ---
-sourceHash: 160856df2bca465a
+sourceHash: 451aa48b3aa64e9e
 title: Abonnements en temps réel
 sidebar_label: Temps réel
 description: Abonnez-vous aux modifications de données en direct avec le SDK typé Corabase grâce aux écouteurs temps réel basés sur WebSocket.
@@ -203,13 +203,13 @@ useEffect(() => {
 
 Le client WebSocket gère l'authentification automatiquement :
 
-- Lors de la **connexion** ou du **rafraîchissement du jeton**, un socket déjà ouvert prend en compte le nouvel identifiant. Un rafraîchissement, ou une connexion avec le compte déjà détenu, envoie le jeton dans un message `authenticate` ; une connexion avec un compte différent — y compris un visiteur qui se connecte — reconstruit le socket, qui s'authentifie sous ce compte et réémet chaque abonnement et canal actif. Si aucun socket n'est ouvert, rien ne se passe — se connecter n'est pas une demande de temps réel, et un socket ouvert ultérieurement s'authentifiera de lui-même.
-- Lors de la **déconnexion**, la connexion WebSocket est coupée. Le client reste utilisable ; un abonnement ultérieur se reconnecte anonymement.
+- Lors de la **connexion** ou du **rafraîchissement du jeton**, un socket déjà ouvert prend en compte le nouvel identifiant. Un rafraîchissement, ou une connexion avec le compte déjà détenu, envoie le jeton dans un message `authenticate` ; une connexion avec un compte différent — y compris un visiteur qui se connecte — reconstruit le socket, qui s'authentifie sous ce compte et réémet chaque abonnement et canal actif. Si aucun socket n'est ouvert, il n'en est ouvert un que si un abonnement ou un canal rejoint est encore détenu ; ceux-ci sont rouverts sous le nouveau compte.
+- Lors de la **déconnexion**, la connexion WebSocket est coupée. Le client reste utilisable ; un abonnement ultérieur se reconnecte anonymement. Les abonnements encore détenus sont rouverts à la prochaine connexion.
 - Si la connexion est interrompue, le client **se reconnecte automatiquement** et rétablit tous les abonnements actifs. Il ne cesse jamais d'essayer tant qu'un abonnement ou un canal rejoint existe ; le délai entre les tentatives augmente jusqu'à un maximum de 30 secondes.
-- Si le serveur met fin à la session du socket — l'utilisateur s'est déconnecté de partout, cette session a été révoquée, le compte a été supprimé ou le jeton a expiré avant qu'un rafraîchissement n'atteigne le socket —, il ferme le socket avec le code `4001`. Le client se reconnecte comme après n'importe quelle interruption, en s'authentifiant avec la session détenue à ce moment-là (rafraîchie si possible), ou de manière anonyme s'il n'y en a pas. La révocation d'un rôle ne ferme pas le socket : elle s'applique à partir de la trame suivante. Voir [Authentification & RLS](/docs/backend/realtime/#authentication--rls).
+- Si le serveur met fin à la session du socket — l'utilisateur s'est déconnecté de partout, cette session a été révoquée, le compte a été supprimé ou le jeton a expiré avant qu'un rafraîchissement n'atteigne le socket —, il ferme le socket avec le code `4001`. Le client se reconnecte comme après n'importe quelle interruption, en s'authentifiant avec la session détenue à ce moment-là (rafraîchie si possible), ou de manière anonyme s'il n'y en a pas. La révocation d'un rôle ne ferme pas le socket : elle s'applique à partir de la trame de données suivante. Voir [Authentification & RLS](/docs/backend/realtime/#authentication--rls).
 - Si la connexion reste interrompue pendant plus d'environ 15 secondes, le callback `onError` de chaque abonnement (et le `onError` de chaque canal rejoint) est appelé **une seule fois** avec une `CorabaseApiError` dont le `code` est `CONNECTION_LOST`. L'abonnement n'est pas interrompu : continuez d'afficher ce que vous avez, marquez-le comme potentiellement obsolète et attendez. Lorsque le socket est de retour, le prochain `onUpdate` de l'abonnement transportera tout ce qui a été écrit entre-temps.
 - `client.ws.state` représente l'état de la connexion — `idle`, `connecting`, `connected`, `reconnecting`, `disconnected` ou `closed` — et `client.ws.onStateChange(listener)` est notifié de chaque changement. `disconnected` est l'état dans lequel `CONNECTION_LOST` a été signalé.
-- Les requêtes envoyées via le socket sont délivrées **au plus une fois (at-most-once)**. Une requête envoyée au moment de la perte de connexion échoue avec `CONNECTION_LOST` et n'est jamais renvoyée, car le serveur a pu déjà l'exécuter. Une requête attendant toujours un socket après 30 secondes échoue avec `REQUEST_TIMEOUT` sans avoir été envoyée.
+- Les requêtes envoyées via le socket sont délivrées **au plus une fois (at-most-once)**. Une requête envoyée au moment de la perte de connexion échoue avec `CONNECTION_LOST` et n'est jamais renvoyée, car le serveur a pu déjà l'exécuter. Une requête attendant toujours un socket après 30 secondes échoue avec `REQUEST_TIMEOUT` sans avoir été envoyée. Une requête faite dans l'état `disconnected` demande aussitôt une nouvelle connexion et, si cette tentative échoue, échoue avec `CONNECTION_LOST`, elle aussi sans avoir été envoyée.
 
 Tous les éléments de la liste après la déconnexion ont été introduits dans la version 0.24.
 
@@ -265,12 +265,12 @@ await channel.join();                             // socket opens here
 
 Cela est particulièrement important pour les applications recevant un trafic déconnecté significatif — pages marketing, vues publiques en lecture seule, outils orientés anonymat d'abord — qui payaient auparavant le coût d'une connexion à chaque chargement de page simplement pour rendre le temps réel disponible.
 
-Un abonnement à une table nécessite un utilisateur connecté (une connexion anonyme suffit). Un visiteur sans session est refusé avec `Authentication required`, même sur une table dont `find()` lui renvoie les lignes. Les canaux n'en nécessitent pas.
+Un abonnement à une table nécessite un utilisateur connecté (une connexion anonyme suffit). Un visiteur sans session est refusé avec `Authentication required`, même sur une table dont `find()` lui renvoie les lignes : `onError` est prévenu une fois, et l'abonnement s'ouvre à la prochaine connexion. Les canaux n'en nécessitent pas.
 
 Deux comportements associés :
 
 - `realtime: false` reste une désactivation explicite : aucun socket ne sera jamais ouvert, et `client.realtime.channel()` lève une exception. Il en va de même pour `listen()` et `listenById()` — ils peuvent toujours être appelés, et sur un client sans socket, ils lèvent une `CorabaseClientError` indiquant l'option qui permettrait de les activer. `observe()` ne lève pas d'erreur : il se dégrade en une simple requête (fetch).
-- `client.close()` est définitif. Il libère le socket et son minuteur de reconnexion, et rien de ce qui est mis en file d'attente par la suite ne relancera la connexion. Sous Node, un socket ouvert maintient la boucle d'événements active, de sorte qu'un script qui ne l'appelle jamais ne s'arrêtera pas de lui-même.
+- `client.close()` est définitif. Il libère le socket et son minuteur de reconnexion, et rien de ce qui est mis en file d'attente par la suite ne relancera la connexion. Sous Node, un socket ouvert maintient la boucle d'événements active, tout comme un abonnement ou un canal rejoint pendant une panne, de sorte qu'un script qui ne l'appelle jamais ne s'arrêtera pas de lui-même.
 
 ### Maintenir un groupe sur une seule instance
 
@@ -429,7 +429,7 @@ Il gère également deux détails de protocole faciles à négliger lors du trav
 - **La liste des présents n'est pas envoyée lors de l'adhésion.** Le premier `presence_diff` reçu par un client qui rejoint le canal ne contient que lui-même ; la liste existante doit être demandée explicitement. `join()` s'en charge pour vous.
 - **La présence expire après 30 secondes.** `track()` n'est pas un enregistrement persistant — sans renvoi périodique, vous disparaissez silencieusement de la liste des autres participants tout en étant toujours connecté et toujours sur la page. Le SDK envoie un battement de cœur (heartbeat) toutes les 20 secondes, et s'arrête lors de `untrack()` / `leave()`.
 
-Une reconnexion supprime également l'appartenance au canal et la présence côté serveur ; le SDK rejoint à nouveau le canal, redemande la liste et réenregistre la présence automatiquement.
+Une reconnexion supprime également l'appartenance au canal et la présence côté serveur ; le SDK rejoint à nouveau le canal, redemande la liste et réenregistre la présence automatiquement. `track()` prend toutefois fin avec la session : rappelez-le après une déconnexion ou une connexion sous un autre compte.
 
 ## Quand utiliser le temps réel
 

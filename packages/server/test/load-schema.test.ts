@@ -396,3 +396,58 @@ describe("loadBackendSchema — a compiled schema whose relative imports have no
         expect(error.message).not.toContain("cora build");
     });
 });
+
+describe("a mistake in one module of the schema", () => {
+    // The import that fails is the index's, so the index was the file named:
+    // the module with the typo, and the line, had to be found by hand.
+    it("names the module and the line of a builder that does not exist", async () => {
+        write("index.ts", `export { notes } from "./notes";`);
+        write("notes.ts", table("notes").replace("title: col.text()", "\n        title: Reflect.get(col, \"txt\")()"));
+
+        const error = await schemaLoadError();
+
+        expect(error.message).toMatch(/notes\.ts, line 5\b/);
+        expect(error.message).not.toContain("index.ts");
+        expect(path.basename(error.file ?? "")).toBe("notes.ts");
+    });
+
+    it("names the module and the line of an import its file does not export", async () => {
+        write("index.ts", `export { notes } from "./notes";`);
+        write("notes.ts", `// Notes.\nimport { user } from "./users";\nexport const notes = user;\n`);
+        write("users.ts", "export const users = 1;\n");
+
+        // As Node words it: the place is above the error, and no frame has it.
+        const refused = new SyntaxError("The requested module './users' does not provide an export named 'user'");
+        refused.stack = `${path.join(dir, "notes.ts")}:2\nimport { user } from "./users";\n         ^\n` +
+            `${refused.name}: ${refused.message}\n    at ModuleJob._instantiate (node:internal/modules/esm/module_job:226:21)`;
+        const error = await loadBackendSchema(dir, {
+            projectRoot: false,
+            importModule: () => Promise.reject(refused)
+        }).then(() => undefined, (caught: unknown) => caught);
+
+        if (!isSchemaLoadError(error)) throw error;
+        expect(error.message).toMatch(/notes\.ts, line 2\b/);
+        expect(error.message).toContain("does not provide an export named 'user'");
+        expect(path.basename(error.file ?? "")).toBe("notes.ts");
+    });
+
+    it("names the module, the line and the value of an rls that is no posture", async () => {
+        write("index.ts", `export { notes } from "./notes";`);
+        write("notes.ts", table("notes", `"inhert"`));
+
+        const error = await schemaLoadError();
+
+        expect(error.message).toMatch(/notes\.ts, line 3\b/);
+        expect(error.message).toContain('`rls: "inhert"` is not a posture');
+    });
+
+    it("spells the builder as it was written, not as the TypeScript loader compiled it", async () => {
+        write("index.ts", `export { notes } from "./notes";`);
+        write("notes.ts", table("notes"));
+        const importModule = async (): Promise<Record<string, unknown>> => {
+            throw new TypeError("_schema.col.txt is not a function");
+        };
+
+        await expect(loadBackendSchema(dir, { importModule })).rejects.toThrow(/^col\.txt is not a function$/m);
+    });
+});

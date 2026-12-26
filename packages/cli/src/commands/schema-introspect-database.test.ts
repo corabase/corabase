@@ -103,6 +103,9 @@ describe("schema introspect", () => {
 
         expect(spawned.env?.DATABASE_URL).toBe("postgresql://u:pw@db.local:5432/legacy");
         expect(spawned.env?.CORABASE_DEV_DATABASE_KIND).toBe("external");
+        // What the driver's "Cannot connect" names. Without it a refused
+        // connection sent the reader to a `.env` that played no part.
+        expect(spawned.env?.CORABASE_DATABASE_SOURCE).toBe("flag");
     });
 
     it("leaves the commands that never connect alone", async () => {

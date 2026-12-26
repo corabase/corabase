@@ -1,11 +1,13 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { GeopointProperty } from "@corabase/cms-types";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { IconButton, TextField, Trash2Icon } from "@corabase/ui";
 
 import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { getIconForProperty } from "../../util/property_utils";
+import { useFormPendingEdits, useFormSettled } from "../form_pending_edits";
+import { useTranslation } from "@corabase/app";
 
 /** Latitude runs −90…90, longitude −180…180. Anything else is not a place. */
 const LAT_RANGE: [number, number] = [-90, 90];
@@ -33,6 +35,18 @@ export function readCoordinates(value: unknown): Coordinates | null {
 }
 
 const inRange = (n: number, [min, max]: [number, number]) => n >= min && n <= max;
+
+/** Whether the text of one coordinate can never be one: not a number, or off the globe. */
+const isInvalid = (text: string, range: [number, number]) =>
+    text.trim() !== "" && (!Number.isFinite(Number(text)) || !inRange(Number(text), range));
+
+/** The two inputs' text for a value. */
+function textsOf(coordinates: Coordinates | null): { lat: string; lng: string } {
+    return {
+        lat: coordinates ? String(coordinates.latitude) : "",
+        lng: coordinates ? String(coordinates.longitude) : ""
+    };
+}
 
 /**
  * Field binding for `type: "geopoint"`.
@@ -63,65 +77,87 @@ export function GeopointFieldBinding({
     hideLabel,
     size = "large"
 }: FieldProps<GeopointProperty>) {
+    const { t } = useTranslation();
 
     const coordinates = readCoordinates(value);
 
     // Held as text while editing: a half-typed "-" or "12." is not a number
     // yet, and rounding it through `Number` on every keystroke fights the user.
-    const [latText, setLatText] = useState(() => coordinates ? String(coordinates.latitude) : "");
-    const [lngText, setLngText] = useState(() => coordinates ? String(coordinates.longitude) : "");
+    const errorId = useId();
+    const [texts, setTexts] = useState(() => textsOf(coordinates));
 
+    // The coordinates the text was last written as. The text is the user's
+    // while it stands for the value: written back from it, `-0` became `0` on
+    // the way to `-0.5`.
+    const coordinatesKey = JSON.stringify(coordinates);
+    const writtenKey = useRef(coordinatesKey);
     useEffect(() => {
-        const next = readCoordinates(value);
-        setLatText(next ? String(next.latitude) : "");
-        setLngText(next ? String(next.longitude) : "");
-    }, [coordinates?.latitude, coordinates?.longitude]);
+        if (coordinatesKey === writtenKey.current) return;
+        writtenKey.current = coordinatesKey;
+        setTexts(textsOf(coordinates));
+    }, [coordinatesKey]);
 
-    const commit = useCallback((rawLat: string, rawLng: string) => {
+    const latInvalid = isInvalid(texts.lat, LAT_RANGE);
+    const lngInvalid = isInvalid(texts.lng, LNG_RANGE);
+
+    // One side filled and the other still empty is a location half typed, not
+    // a location. Written, the empty side would go through `Number("")`, which
+    // is 0 and perfectly finite, and drop the point in the Gulf of Guinea.
+    const halfEntered = (texts.lat.trim() === "") !== (texts.lng.trim() === "");
+
+    const localError = latInvalid
+        ? t("latitude_range", { min: LAT_RANGE[0], max: LAT_RANGE[1] })
+        : lngInvalid
+            ? t("longitude_range", { min: LNG_RANGE[0], max: LNG_RANGE[1] })
+            : halfEntered
+                ? t("location_needs_both")
+                : undefined;
+
+    const edit = (next: { lat: string; lng: string }) => {
+        setTexts(next);
+        const lat = next.lat.trim();
+        const lng = next.lng.trim();
         // Both empty means "no location", which is different from 0,0 — a real
-        // point in the Gulf of Guinea, and the classic way a cleared field
-        // turns into a wrong one.
-        if (rawLat.trim() === "" && rawLng.trim() === "") {
+        // point in the Gulf of Guinea.
+        if (lat === "" && lng === "") {
+            writtenKey.current = JSON.stringify(null);
             setValue(null);
             return;
         }
-        // One side filled and the other still empty is a location half typed,
-        // not a location. Committing it would send the empty side through
-        // `Number("")`, which is 0 and perfectly finite — so typing a latitude
-        // and pausing used to write longitude 0 and drop the point in the Gulf
-        // of Guinea. Hold until both sides are there; `halfEntered` below says
-        // so in the meantime.
-        if (rawLat.trim() === "" || rawLng.trim() === "") return;
+        // Text that is no location stays out of the value, and is held back below.
+        if (lat === "" || lng === "" || isInvalid(lat, LAT_RANGE) || isInvalid(lng, LNG_RANGE)) return;
+        const point = { latitude: Number(lat), longitude: Number(lng) };
+        writtenKey.current = JSON.stringify(point);
+        setValue(point);
+    };
 
-        const latitude = Number(rawLat);
-        const longitude = Number(rawLng);
-        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
-        setValue({ latitude, longitude });
-    }, [setValue]);
+    // A Save does not go ahead without text that could not be written. Refused
+    // only then: half typed, it holds up no autosave of another field. A stored
+    // value that is out of range is not an edit, and is left alone.
+    const stored = textsOf(coordinates);
+    const isHeldBack = localError !== undefined && (texts.lat !== stored.lat || texts.lng !== stored.lng);
+    const [refused, setRefused] = useState<typeof texts | undefined>(undefined);
+    const pendingEdits = useFormPendingEdits();
+    const latestPending = { commit: () => setRefused(texts), error: () => refused === texts ? localError : undefined };
+    const pendingRef = useRef(latestPending);
+    pendingRef.current = latestPending;
+    useEffect(() => {
+        if (!isHeldBack) return undefined;
+        return pendingEdits?.register(propertyKey, {
+            commit: () => pendingRef.current.commit(),
+            error: () => pendingRef.current.error()
+        });
+    }, [isHeldBack, pendingEdits, propertyKey]);
+    useFormSettled((settled) => {
+        if (settled === "discarded") setTexts(stored);
+    });
 
     const handleClear = useCallback((e: React.MouseEvent) => {
         e.stopPropagation();
         e.preventDefault();
-        setLatText("");
-        setLngText("");
+        setTexts({ lat: "", lng: "" });
         setValue(null);
     }, [setValue]);
-
-    const latNumber = Number(latText);
-    const lngNumber = Number(lngText);
-    const latInvalid = latText.trim() !== "" && (!Number.isFinite(latNumber) || !inRange(latNumber, LAT_RANGE));
-    const lngInvalid = lngText.trim() !== "" && (!Number.isFinite(lngNumber) || !inRange(lngNumber, LNG_RANGE));
-
-    // One side filled and the other empty is not a point.
-    const halfEntered = (latText.trim() === "") !== (lngText.trim() === "");
-
-    const localError = latInvalid
-        ? `Latitude must be between ${LAT_RANGE[0]} and ${LAT_RANGE[1]}`
-        : lngInvalid
-            ? `Longitude must be between ${LNG_RANGE[0]} and ${LNG_RANGE[1]}`
-            : halfEntered
-                ? "A location needs both a latitude and a longitude"
-                : undefined;
 
     return (
         <div className="flex flex-col gap-2 w-full">
@@ -144,38 +180,38 @@ export function GeopointFieldBinding({
                 <TextField
                     className="flex-1"
                     size={size}
-                    label="Latitude"
-                    value={latText}
+                    label={t("latitude")}
+                    value={texts.lat}
                     autoFocus={autoFocus}
                     disabled={disabled}
                     error={showError ? Boolean(error) || latInvalid : latInvalid}
+                    aria-describedby={latInvalid || (showError && error) ? errorId : undefined}
                     onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-                        setLatText(e.target.value);
-                        commit(e.target.value, lngText);
+                        edit({ ...texts, lat: e.target.value });
                     }}
-                    placeholder="e.g. 41.3874"
+                    placeholder={t("coordinate_example", { value: "41.3874" })}
                     inputClassName="font-mono"
                 />
                 <TextField
                     className="flex-1"
                     size={size}
-                    label="Longitude"
-                    value={lngText}
+                    label={t("longitude")}
+                    value={texts.lng}
                     disabled={disabled}
                     error={showError ? Boolean(error) || lngInvalid : lngInvalid}
+                    aria-describedby={lngInvalid || (showError && error) ? errorId : undefined}
                     onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-                        setLngText(e.target.value);
-                        commit(latText, e.target.value);
+                        edit({ ...texts, lng: e.target.value });
                     }}
-                    placeholder="e.g. 2.1686"
+                    placeholder={t("coordinate_example", { value: "2.1686" })}
                     inputClassName="font-mono"
                 />
-                {!disabled && (latText || lngText) && (
+                {!disabled && (texts.lat || texts.lng) && (
                     <IconButton
                         size="small"
                         onClick={handleClear}
-                        className="shrink-0 text-text-secondary hover:text-red-500"
-                        aria-label="Clear location"
+                        className="shrink-0 text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500"
+                        aria-label={t("clear_location")}
                     >
                         <Trash2Icon size={14}/>
                     </IconButton>
@@ -183,9 +219,10 @@ export function GeopointFieldBinding({
             </div>
 
             <FieldHelperText
+                id={errorId}
                 includeDescription={includeDescription}
                 showError={showError || Boolean(localError)}
-                error={error || localError}
+                error={localError || error}
                 disabled={disabled}
                 property={property}
             />

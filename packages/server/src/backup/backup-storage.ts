@@ -56,7 +56,7 @@ export function backupStorageFromEnv(
         region: env.S3_REGION || "auto",
         accessKeyId: env.S3_ACCESS_KEY_ID,
         secretAccessKey: env.S3_SECRET_ACCESS_KEY,
-        endpoint: env.S3_ENDPOINT,
+        endpoint: env.S3_ENDPOINT || undefined,
         // Unset stays unset, so the controller decides from the endpoint.
         forcePathStyle: parseEnvBoolean(env.S3_FORCE_PATH_STYLE)
     });

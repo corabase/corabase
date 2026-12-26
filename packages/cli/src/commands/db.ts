@@ -1756,6 +1756,7 @@ async function switchBranch(projectRoot: string, rawArgs: readonly string[]): Pr
     // Verified before the pointer is written, not after.
     const { Client } = await import("pg");
     const client = new Client({ connectionString: base });
+    client.on("error", () => undefined);
     try {
         await client.connect();
     } catch (error) {
@@ -1824,8 +1825,8 @@ const DB_ACTION_HELP: Record<string, { usage: string; summary: string; notes?: s
                 + "as left in force). Never on a table backend/schema does not declare. Gated like a dropped column.",
             "Declared validation that Postgres can enforce exactly becomes CHECK constraints, added NOT VALID so rows "
                 + "already stored never block the push. --validate-checks then validates them, naming any rule an existing row breaks.",
-            "--yes approves non-destructive pushes. It still approves destructive ones too in this release, with a "
-                + "deprecation warning; from the next release it will not — pass --allow-destructive for those.",
+            "--yes is accepted and approves nothing: a push that destroys no data asks for nothing, and one that does needs "
+                + "--allow-destructive. Until 0.44 --yes approved those too.",
             `--schema-dir <dir>: ${SCHEMA_DIR_FLAG_HELP}.`,
             DATABASE_TARGET_HELP,
             DATABASE_FLAGS_HELP

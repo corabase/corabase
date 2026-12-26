@@ -16,11 +16,11 @@
 import { PGlite } from "@electric-sql/pglite";
 import type { SecurityOperation, SecurityRule } from "@corabase/types";
 import type { LegacyCollectionConfig, LegacyPostgresCollectionConfig } from "@corabase/common/migrate";
-import { applyPoliciesFile, stampableTables } from "../src/cli-push";
+import { applyDeclaredPolicies, stampableTables } from "../src/cli-push";
 import { lockTables, policyStampSql } from "../src/schema/ensure-policies";
 import { generatePostgresPoliciesDdl, planTablePolicies } from "../src/schema/generate-postgres-ddl-logic";
 import { formatPolicyPushPlan, planPolicyPush, policyPlanChanges, type PolicyPushPlan } from "../src/schema/push-policy-plan";
-import { checkPolicyDrift, dropOrphanedPolicies, type Queryable } from "../src/security/policy-drift";
+import type { Queryable } from "../src/security/policy-drift";
 import { RLS_BOOTSTRAP_STATEMENTS } from "../src/schema/rls-bootstrap-sql";
 import { compileSet } from "./helpers/plan-tables";
 
@@ -105,8 +105,7 @@ async function push(client: Queryable, collections: LegacyCollectionConfig[]): P
     const statements = stampableTables(planTablePolicies(compileSet(collections)), policiesSql)
         .map(plan => policyStampSql(plan))
         .filter((statement): statement is string => statement !== undefined);
-    await applyPoliciesFile(client, policiesSql, { statements });
-    await dropOrphanedPolicies(client, await checkPolicyDrift(client, compileSet(collections)), compileSet(collections));
+    await applyDeclaredPolicies(client, compileSet(collections), policiesSql, { statements }, { adminRoleAvailable: true });
 }
 
 const keys = (refs: { schema: string; table: string; name: string }[]): string[] =>

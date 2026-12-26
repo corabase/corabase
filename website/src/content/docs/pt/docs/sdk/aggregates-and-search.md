@@ -1,5 +1,5 @@
 ---
-sourceHash: 94d8da3a93467955
+sourceHash: 07118cc4ee35d78c
 title: Agregações e busca
 sidebar_label: Agregações e busca
 description: "Conte, some e agrupe com o SDK, filtre dentro de colunas JSON e execute busca textual e vetorial a partir do cliente."
@@ -323,7 +323,7 @@ com `meta.hasMore`, que permanece exato.
 
 ### O que você precisa fornecer
 
-- **pgvector.** Uma propriedade `vector` compila para uma coluna `VECTOR(n)`, e
+- **pgvector.** Uma coluna `vector` compila para uma coluna `VECTOR(n)`, e
   esse tipo vem da extensão `vector`. O Corabase irá instalá-la para você, mas
   apenas onde você permitir expressamente:
 
@@ -355,7 +355,7 @@ de dados que nunca possui o pgvector.
 
 O `cora db generate` anexa esse arquivo à migration que ele escreve, para que
 uma migration executada em um banco de dados novo também crie a coluna. Uma
-alteração apenas na propriedade vector não gera nenhuma migration, pois o schema
+alteração apenas na coluna vector não gera nenhuma migration, pois o schema
 comparado pelo Atlas permanece inalterado — o `db generate` avisa quando isso
 acontece.
 
@@ -367,20 +367,19 @@ com a tabela e informado na inicialização. Cosseno porque é essa a métrica q
 exatamente um operador, de modo que uma consulta `l2` contra um índice de cosseno
 silenciosamente volta a realizar uma varredura completa.
 
-Ajuste-o ou desative-o na propriedade:
+Ajuste-o ou desative-o na coluna:
 
 ```ts
-embedding: {
-    type: "vector",
+embedding: col.vector({
     dimensions: 1536,
     // Defaults: one HNSW index, cosine. Any of these may be omitted.
     index: {
-        method: "hnsw",              // or "ivfflat"
-        distance: ["cosine", "l2"],  // one index each
-        m: 24,                       // hnsw
-        efConstruction: 128          // hnsw
+        method: "hnsw",            // or "ivfflat"
+        metric: ["cosine", "l2"],  // one index each
+        m: 24,                     // hnsw
+        efConstruction: 128        // hnsw
     }
-}
+}),
 ```
 
 `index: false` mantém intencionalmente a varredura exata. Acima de 2000

@@ -207,6 +207,8 @@ describe("requireEmailVerification (confirm-first)", () => {
         expect(first.json).toMatchObject({ success: true, confirmationRequired: true });
         expect(first.json.tokens).toBeUndefined();
 
+        // Not within a minute of the first link, which this one voids.
+        [...w.store.users.values()].find(u => u.email === VICTIM)!.emailVerificationSentAt = new Date(Date.now() - 61_000);
         const again = await w.register(ATTACKER_PASSWORD);
         expect(again).toEqual(first);
         // The existing, unconfirmed account is mailed its link again; the

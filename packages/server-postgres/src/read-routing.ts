@@ -26,6 +26,7 @@
  *
  * @module
  */
+import { uncodedConnectionFailure } from "@corabase/common";
 import { logger } from "@corabase/server";
 
 /** How reads are routed, from `CORABASE_READ_STICKY_MS` / `CORABASE_READ_MAX_LAG_MS`. */
@@ -123,14 +124,6 @@ const REPLICA_NETWORK_CODES = new Set([
     "ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "ETIMEDOUT", "EPIPE"
 ]);
 
-const REPLICA_POOL_MESSAGES = [
-    "timeout exceeded when trying to connect",
-    "Connection terminated due to connection timeout",
-    "Connection terminated unexpectedly",
-    "Client has encountered a connection error and is not queryable",
-    "Query read timeout"
-];
-
 /**
  * Whether a read that failed on the standby should be run again on the
  * primary: the standby (or the way to it) failed, anywhere down the cause
@@ -144,27 +137,43 @@ export function isReplicaFallbackError(error: unknown, depth = 0): boolean {
     if (typeof code === "string" && (REPLICA_NETWORK_CODES.has(code) || (/^[0-9A-Z]{5}$/.test(code) && isReplicaSqlState(code)))) {
         return true;
     }
-    const message = Reflect.get(error, "message");
-    if (typeof message === "string" && REPLICA_POOL_MESSAGES.some(m => message.startsWith(m))) return true;
+    if (uncodedConnectionFailure(Reflect.get(error, "message"))) return true;
     if (error instanceof AggregateError && error.errors.some(e => isReplicaFallbackError(e, depth + 1))) return true;
     return isReplicaFallbackError(Reflect.get(error, "cause"), depth + 1);
 }
 
+/** The age of the last transaction the standby replayed, in milliseconds. */
+const LAST_REPLAY_AGE_MS = "EXTRACT(EPOCH FROM (now() - pg_last_xact_replay_timestamp())) * 1000";
+
 /**
  * Replay lag in milliseconds, as the standby sees it: zero when it has
- * replayed everything it received (an idle primary sends nothing, and the
- * last replayed transaction's age would otherwise grow without bound), else
- * the age of the last transaction it replayed. Zero on a server that is not
- * in recovery — a read URL that names a primary has no lag. `null` when the
- * standby cannot say.
+ * replayed everything it received and is still receiving (an idle primary
+ * sends nothing, and the last replayed transaction's age would otherwise grow
+ * without bound), else the age of the last transaction it replayed. Zero on a
+ * server that is not in recovery — a read URL that names a primary has no lag.
+ * `null` when the standby cannot say.
+ *
+ * "Still receiving" is a WAL receiver that is streaming. Once the connection to
+ * the primary is lost nothing more arrives, so what was received and what was
+ * replayed stay equal however far the primary moves on. A role without
+ * `pg_read_all_stats` sees the receiver's row with its `status` null; there is
+ * no row at all without a receiver.
  */
 export const REPLICA_LAG_SQL = `SELECT CASE
     WHEN NOT pg_is_in_recovery() THEN 0
-    WHEN pg_last_wal_receive_lsn() IS NOT NULL AND pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0
-    ELSE EXTRACT(EPOCH FROM (now() - pg_last_xact_replay_timestamp())) * 1000
+    WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn()
+        AND EXISTS (SELECT 1 FROM pg_stat_wal_receiver WHERE COALESCE(status, 'streaming') = 'streaming') THEN 0
+    ELSE ${LAST_REPLAY_AGE_MS}
 END AS lag_ms`;
 
-/** Run {@link REPLICA_LAG_SQL} on `pool`, in milliseconds. */
+/**
+ * {@link REPLICA_LAG_SQL} for a role that may not read `pg_stat_wal_receiver`,
+ * as a managed provider can arrange: without knowing whether anything still
+ * arrives, equal positions prove nothing, and the age is what is left.
+ */
+const REPLICA_LAG_WITHOUT_RECEIVER_SQL =
+    `SELECT CASE WHEN NOT pg_is_in_recovery() THEN 0 ELSE ${LAST_REPLAY_AGE_MS} END AS lag_ms`;
+
 /**
  * What a probe asks of a pool: one statement, answered with its rows. A
  * `pg.Pool` is one. The rows are read as they arrive, not as a declared shape.
@@ -173,8 +182,23 @@ export interface RowsQueryable {
     query(text: string): Promise<{ rows: Record<string, unknown>[] }>;
 }
 
+/** Pools refused `pg_stat_wal_receiver`, so a sample a second is not a refusal a second in the server's log. */
+const receiverRefused = new WeakSet<RowsQueryable>();
+
+/** Run {@link REPLICA_LAG_SQL} on `pool`, in milliseconds. */
 export async function readReplicaLagMs(pool: RowsQueryable): Promise<number | null> {
-    const result = await pool.query(REPLICA_LAG_SQL);
+    if (receiverRefused.has(pool)) return lagOf(await pool.query(REPLICA_LAG_WITHOUT_RECEIVER_SQL));
+    try {
+        return lagOf(await pool.query(REPLICA_LAG_SQL));
+    } catch (error: unknown) {
+        // 42501: insufficient privilege.
+        if (!error || typeof error !== "object" || Reflect.get(error, "code") !== "42501") throw error;
+        receiverRefused.add(pool);
+        return lagOf(await pool.query(REPLICA_LAG_WITHOUT_RECEIVER_SQL));
+    }
+}
+
+function lagOf(result: { rows: Record<string, unknown>[] }): number | null {
     const raw = result.rows[0]?.lag_ms;
     if (raw === null || raw === undefined) return null;
     const lag = Number(raw);

@@ -1,9 +1,10 @@
 import { hasRowId } from "../util/identity";
+import { joinDataPath } from "@corabase/common";
 import type { RowCustomViewParams, AdminCollection } from "@corabase/cms-types";
 import type { FormContext } from "../types/fields";
 import type { PluginFormActionProps } from "@corabase/cms-types";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EntityStatus } from "@corabase/types";
+import { RowStatus } from "@corabase/types";
 import { Property, AdminRow } from "@corabase/cms-types";
 import { PluginProviderStack, useSlotComponent, CollectionScopeProvider, getAdminRowChildViews } from "@corabase/app";
 
@@ -12,6 +13,7 @@ import { EntityViewBody, useReadOnlyFormContext } from "./EntityViewBody";
 import { EntityIdentityBar } from "./EntityIdentityBar";
 import { SplitListCloseButton } from "./CollectionViewBinding/SplitListCloseButton";
 import { SplitListShowButton } from "./CollectionViewBinding/SplitListShowButton";
+import { RecordNotFound } from "./RecordNotFound";
 import { EntityInspector, InspectorTab } from "./EntityInspector";
 import { EntityFormSkeleton } from "../form/components/EntityFormSkeleton";
 import { CircularProgressCenter, iconSize } from "@corabase/ui";
@@ -62,11 +64,17 @@ import {
     ENTITY_VIEW_TAB_LABEL_CLASS,
     tabOfSelectedView
 } from "../util/view_constants";
+import { readRenamedProps, withOldNames, type OrOldNames, type GivenSlotProps } from "@corabase/cms-types";
+import { ROW_ID, RECORD_ADDRESS } from "../util/old_names";
+import { renderBuilder } from "../util/render_builder";
+import { keepsHistory } from "../util/keeps_history";
 
 export type BarActionsParams = {
     values: object,
-    status: EntityStatus,
+    status: RowStatus,
     path: string,
+    rowId?: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId?: string | number;
     /** Always false here — this view reads a record, it does not edit one. */
     dirty: boolean;
@@ -74,6 +82,8 @@ export type BarActionsParams = {
 
 export type OnTabChangeParams<M extends Record<string, unknown>> = {
     path: string;
+    rowId?: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId?: string | number;
     selectedTab?: string;
     collection: AdminCollection<M>;
@@ -82,10 +92,14 @@ export type OnTabChangeParams<M extends Record<string, unknown>> = {
 export interface DetailViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> {
     path: string;
     collection: AdminCollection<M>;
-    entityId: string | number;
+    rowId: string | number;
+    /** @deprecated Use `rowId` instead. */
+    entityId?: string | number;
     selectedTab?: string;
     parentCollectionSlugs: string[];
-    parentEntityIds: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
+    parentEntityIds?: string[];
     onTabChange?: (props: OnTabChangeParams<M>) => void;
     onEditClick?: () => void;
     /**
@@ -110,12 +124,11 @@ export interface DetailViewBindingProps<M extends Record<string, unknown> = Reco
     onShowList?: () => void;
 }
 
-export function DetailViewBinding<M extends Record<string, unknown>>({
-    entityId,
-    ...props
-}: DetailViewBindingProps<M>) {
-
-    const { t } = useTranslation();
+export function DetailViewBinding<M extends Record<string, unknown>>(given: OrOldNames<DetailViewBindingProps<M>, typeof RECORD_ADDRESS>) {
+    const {
+        rowId: entityId,
+        ...props
+    } = readRenamedProps<DetailViewBindingProps<M>>("DetailViewBinding", given, RECORD_ADDRESS);
 
     const {
         entity,
@@ -137,15 +150,13 @@ export function DetailViewBinding<M extends Record<string, unknown>>({
     }
 
     if (!dataLoading && !entity) {
-        return <CenteredView>
-            <Typography variant="label">{t("entity_not_found")}</Typography>
-        </CenteredView>;
+        return <RecordNotFound collection={props.collection} path={props.path}/>;
     }
 
     const content = (
         <DetailViewBindingInner<M>
             {...props}
-            entityId={entityId}
+            rowId={entityId}
             entity={entity}
             dataLoading={dataLoading}
         />
@@ -160,11 +171,11 @@ export function DetailViewBinding<M extends Record<string, unknown>>({
 
 function DetailViewBindingInner<M extends Record<string, unknown>>({
     path,
-    entityId,
+    rowId: entityId,
     selectedTab: selectedTabProp,
     collection,
     parentCollectionSlugs,
-    parentEntityIds,
+    parentRowIds,
     onTabChange,
     onEditClick,
     onCloseRequest,
@@ -233,7 +244,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
     const customViews = collection.rowViews ?? [];
     const customViewsCount = customViews?.length ?? 0;
     const includeJsonView = collection.includeJsonView === undefined ? true : collection.includeJsonView;
-    const includeHistoryView = Boolean(collection.history);
+    const includeHistoryView = keepsHistory(collection);
     // Same split as the edit view: the strip is for destinations, the inspector
     // for the developer tools that used to sit in front of them.
     const hasAdditionalViews = customViewsCount > 0 || subcollectionsCount > 0;
@@ -284,10 +295,10 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
     });
 
     // Plugin slots
-    const formActionTopProps: PluginFormActionProps = useMemo(() => ({
+    const formActionTopProps: GivenSlotProps<"form.actions.top"> = useMemo(() => ({
         id: entityId,
         parentCollectionSlugs,
-        parentEntityIds,
+        parentRowIds,
         path,
         status: "existing",
         collection: collection!,
@@ -295,7 +306,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
         formContext: readOnlyFormContext as FormContext<Record<string, unknown>> | undefined,
         openRowMode: layout,
         disabled: true
-    }), [entityId, parentCollectionSlugs, parentEntityIds, path, collection, context, readOnlyFormContext, layout]);
+    }), [entityId, parentCollectionSlugs, parentRowIds, path, collection, context, readOnlyFormContext, layout]);
     const pluginActionsTop = useSlot("form.actions.top", formActionTopProps);
 
     // The record's own actions, as on the edit view: a read-only record is
@@ -310,12 +321,12 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
             id: String(usedEntity.id),
             path,
             collection: collection as AdminCollection,
-            context,
+            context: adminContext,
             sidePanelController: adminContext.sidePanelController,
             openRowMode: layout,
             navigateBack: leaveRecord
         }
-        : undefined, [usedEntity, usedRow, path, collection, context, adminContext.sidePanelController, layout, leaveRecord]);
+        : undefined, [usedEntity, usedRow, path, collection, adminContext, layout, leaveRecord]);
     const recordActions = useRecordActions({
         collection,
         path,
@@ -357,15 +368,15 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
                 role="tabpanel">
                 <ErrorBoundary>
                     <Suspense fallback={<CircularProgressCenter />}>
-                        {readOnlyFormContext && <Builder
-                            collection={collection}
-                            parentCollectionSlugs={parentCollectionSlugs}
-                            parentEntityIds={parentEntityIds}
-                            row={usedRow}
-                            id={usedEntity ? String(usedEntity.id) : undefined}
-                            modifiedValues={usedEntity?.values}
-                            formContext={readOnlyFormContext as FormContext<Record<string, unknown>>}
-                        />}
+                        {readOnlyFormContext && renderBuilder(Builder, {
+                            collection,
+                            parentCollectionSlugs,
+                            parentRowIds,
+                            row: usedRow,
+                            id: usedEntity ? String(usedEntity.id) : undefined,
+                            modifiedValues: usedEntity?.values,
+                            formContext: readOnlyFormContext as FormContext<Record<string, unknown>>
+                        })}
                     </Suspense>
                 </ErrorBoundary>
             </div>;
@@ -378,7 +389,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
         const subcollectionId = subcollection.slug;
         // By slug, like the path it extends: the data layer hands the driver
         // the stored path, `path` included, for the whole of it at once.
-        const newFullPath = usedEntity ? `${path}/${usedEntity?.id}/${removeInitialAndTrailingSlashes(subcollection.slug)}` : undefined;
+        const newFullPath = usedEntity ? `${path}/${joinDataPath([usedEntity.id])}/${removeInitialAndTrailingSlashes(subcollection.slug)}` : undefined;
 
         if (activeTab !== subcollectionId) return null;
         return (
@@ -392,7 +403,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
                         ? <ResolvedCollectionView
                             path={newFullPath}
                             parentCollectionSlugs={[...parentCollectionSlugs, collection.slug]}
-                            parentEntityIds={[...parentEntityIds, String(usedEntity?.id)]}
+                            parentRowIds={[...parentRowIds, String(usedEntity?.id)]}
                             updateUrl={false}
                             {...subcollection}
                             openRowMode={layout} />
@@ -414,12 +425,12 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
     const onSideTabClick = useCallback((value: string) => {
         userHasChangedTab.current = true;
         setSelectedTab(value);
-        onTabChange?.({
+        onTabChange?.(withOldNames("onTabChange", {
             path,
-            entityId,
+            rowId: entityId,
             selectedTab: value === MAIN_TAB_VALUE ? undefined : value,
             collection
-        });
+        }, ROW_ID));
     }, [onTabChange, path, entityId, collection]);
 
     // The record's body, drawn where `RowDetail` draws it.
@@ -431,7 +442,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
             formContext={readOnlyFormContext}
             openRowMode={layout}
             parentCollectionSlugs={parentCollectionSlugs}
-            parentEntityIds={parentEntityIds}
+            parentRowIds={parentRowIds}
         />
         : null;
 
@@ -512,11 +523,11 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
     const fullScreenButton = !barActions && // Not in split: the list panel beside it carries the close control,
     // and an expand button there competes with it.
     (layout === "side_panel" || layout === "dialog") && hasRowId(entityId) ? (
-        <Tooltip title={"Open full screen"}>
-            <IconButton aria-label={"Open full screen"}
+        <Tooltip title={t("open_full_screen")}>
+            <IconButton aria-label={t("open_full_screen")}
                 size="small"
                 onClick={() => {
-                    const entityUrl = urlController.buildUrlCollectionPath(`${path}/${entityId}`);
+                    const entityUrl = urlController.buildUrlCollectionPath(`${path}/${joinDataPath([entityId])}`);
                     navigate(`${entityUrl}#full`);
                 }}
             >
@@ -588,13 +599,13 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
             trailing={<>
                 {pluginActionsTop}
                 {fullScreenButton}
-                {barActions?.({
+                {barActions?.(withOldNames("barActions", {
                     path,
-                    entityId,
+                    rowId: entityId,
                     values: usedEntity?.values ?? {},
                     status: "existing",
                     dirty: false
-                })}
+                }, ROW_ID))}
             </>}
         />
 

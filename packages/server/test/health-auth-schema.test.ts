@@ -47,8 +47,8 @@ describe("createHealthCheck", () => {
         // returned `healthy: true`.
         const mismatch: AuthSchemaHealth = {
             healthy: false,
-            problems: ["database is at auth schema version 3, this runtime understands 2"],
-            databaseVersion: 3,
+            problems: ["refresh_tokens is missing session_id"],
+            databaseVersion: 2,
             runtimeVersion: 2
         };
 
@@ -56,6 +56,20 @@ describe("createHealthCheck", () => {
 
         expect(result.healthy).toBe(false);
         expect(result.details).toEqual({ authSchema: mismatch });
+    });
+
+    it("stays healthy, with a notice, when a newer release moved the schema under this process", async () => {
+        // The old side of a rolling upgrade: unhealthy, every instance left the
+        // load balancer together, before a new one could start.
+        const check = createHealthCheck(driver(), async () => ({ healthy: true, problems: [], databaseVersion: 3, runtimeVersion: 2 }));
+
+        expect(await check()).toMatchObject({ healthy: true, notices: ["auth_schema_newer"] });
+        expect(await check()).toMatchObject({ healthy: true, notices: ["auth_schema_newer"] });
+    });
+
+    it("gives no notice when the versions agree, or the database is not stamped", async () => {
+        expect((await createHealthCheck(driver(), async () => ({ ...healthySchema, databaseVersion: 3, runtimeVersion: 3 }))()).notices).toBeUndefined();
+        expect((await createHealthCheck(driver(), async () => ({ ...healthySchema, databaseVersion: null, runtimeVersion: 3 }))()).notices).toBeUndefined();
     });
 
     it("still probes the database first, so a dead database is not masked by a passing auth probe", async () => {

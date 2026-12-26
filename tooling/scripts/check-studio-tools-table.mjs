@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SOURCE = path.join(ROOT, "packages/studio/src/components/CorabaseStudio.tsx");
 const DOC = path.join(ROOT, "website/src/content/docs/docs/studio/index.md");
-const EN = path.join(ROOT, "packages/app/src/locales/en.ts");
+const EN = path.join(ROOT, "packages/app/src/locales/en_start.ts");
 const NAVIGATION = path.join(ROOT, "packages/cms/src/hooks/navigation/utils.ts");
 
 const red = (s) => `\x1b[31m${s}\x1b[0m`;

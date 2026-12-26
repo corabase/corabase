@@ -16,6 +16,7 @@ import { ApiError, errorHandler } from "../api/errors";
 import type { AuthRepository } from "./interfaces";
 import { createRequireAuth } from "./middleware";
 import { assertMayManageAccount, requireScope } from "./access";
+import { readAdminBody, resetPasswordBody } from "./admin-user-bodies";
 import type { AuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
 import { generateSecurePassword, generateSecureToken, hashToken } from "./admin-user-ops";
@@ -72,8 +73,7 @@ export function createResetPasswordRoute(config: ResetPasswordRouteConfig): Hono
         let emailDeliveryFailed = false;
 
         // Parse optional body — if a password is provided, set it directly
-        const body = await c.req.json().catch(() => ({}));
-        const chosenPassword = body.password ? body.password as string : undefined;
+        const chosenPassword = readAdminBody(resetPasswordBody, await c.req.json().catch(() => ({}))).password || undefined;
 
         if (chosenPassword) {
             const validation = ops.validatePasswordStrength(chosenPassword);

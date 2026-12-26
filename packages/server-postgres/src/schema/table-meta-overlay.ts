@@ -1,6 +1,7 @@
 import {
     normalizeColumnAccess,
     type ColumnAccess,
+    type ColumnDescriptor,
     type ColumnStorage,
     type SearchConfig,
     type SearchWeight,
@@ -8,6 +9,7 @@ import {
     type TenantSource
 } from "@corabase/types";
 import type { QueryableClient } from "./introspect-db-queries";
+import { extractPgError } from "../utils/pg-error-utils";
 
 /**
  * Row shape of `cora.table_meta`: BaaS-level metadata stored in PostgreSQL
@@ -152,7 +154,7 @@ export async function readTableMetaOverlays(
         }
     } catch (err) {
         // 42P01 (undefined_table) or 3F000 (invalid_schema_name) — table_meta not created yet.
-        const code = isRecord(err) ? err.code : undefined;
+        const code = extractPgError(err)?.code;
         if (code !== "42P01" && code !== "3F000") {
             throw err;
         }
@@ -188,11 +190,19 @@ export function applyTableMetaOverlays(
         const privateSet = new Set(meta.private_columns ?? []);
         const readonlySet = new Set(meta.readonly_columns ?? []);
 
+        // A setting may name a column in SQL or as the API does. Where one
+        // column's key is another's name in SQL (`tenant_id` beside
+        // `tenantId`), it is the one that has the name in SQL.
+        const sqlNames = new Set(descriptor.columns.map(col => col.column));
+        const namesOf = (col: ColumnDescriptor): string[] => (col.key === col.column || sqlNames.has(col.key) ? [col.column] : [col.key, col.column]);
+        const settingOf = <T>(settings: Record<string, T> | null, col: ColumnDescriptor): T | undefined =>
+            namesOf(col).map(name => settings?.[name]).find(setting => setting !== undefined);
+
         const columns = descriptor.columns.map(col => {
-            const access = meta.column_access?.[col.key] ?? meta.column_access?.[col.column];
-            const storage = meta.column_storage?.[col.key] ?? meta.column_storage?.[col.column];
-            const isPrivate = privateSet.has(col.key) || privateSet.has(col.column);
-            const isReadOnly = readonlySet.has(col.key) || readonlySet.has(col.column);
+            const access = settingOf(meta.column_access, col);
+            const storage = settingOf(meta.column_storage, col);
+            const isPrivate = namesOf(col).some(name => privateSet.has(name));
+            const isReadOnly = namesOf(col).some(name => readonlySet.has(name));
 
             if (!access && !storage && !isPrivate && !isReadOnly) return col;
             return {
@@ -205,7 +215,7 @@ export function applyTableMetaOverlays(
         });
 
         const hasColumn = (name: string): string | undefined =>
-            columns.find(c => c.key === name || c.column === name)?.key;
+            columns.find(col => namesOf(col).includes(name))?.key;
 
         const softDeleteKey = meta.soft_delete_column ? hasColumn(meta.soft_delete_column) : undefined;
         const tenantKey = meta.tenant_column ? hasColumn(meta.tenant_column) : undefined;

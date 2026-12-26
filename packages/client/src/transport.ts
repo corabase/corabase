@@ -1,6 +1,6 @@
 import { AggregateParams, type FilterCondition, FindParams as TypesFindParams, impersonationHeaders, type IncludeSpec, type LogicalCondition, CorabaseApiError, CLIENT_VERSION_HEADER, SCHEMA_VERSION_HEADER } from "@corabase/types";
 import { CLIENT_IDENTIFIER } from "./version";
-import { type IncludeNode, IncludeSpecError, normalizeInclude, RESERVED_QUERY_KEYS, resolveFindWindow, serializeFilter, serializeInclude, serializeLogicalCondition, serializeOrderBy } from "@corabase/common";
+import { type IncludeNode, IncludeSpecError, normalizeInclude, RESERVED_QUERY_KEYS, resolveFindWindow, serializeFilter, serializeInclude, serializeLogicalCondition, serializeOrderBy, toVectorSearchParams } from "@corabase/common";
 
 // The canonical client error now lives in `@corabase/types` so every package
 // (client, auth, …) throws one type. Re-exported here to preserve the historical
@@ -358,8 +358,8 @@ function findParamPairs(params?: FindParams, deleted?: SoftDeletedRows): [string
     // The server keys vector search off `vector_search` naming the property and
     // `vector` carrying the embedding as a JSON array; both must be present or
     // it ignores the pair entirely.
-    if (params.vectorSearch) {
-        const vs = params.vectorSearch;
+    const vs = toVectorSearchParams(params.vectorSearch);
+    if (vs) {
         pairs.push(["vector_search", vs.property]);
         pairs.push(["vector", JSON.stringify(vs.vector)]);
         if (vs.distance) pairs.push(["vector_distance", vs.distance]);
@@ -570,14 +570,48 @@ function isTokenRefusal(body: Record<string, unknown>): boolean {
 const tokenRefusals = new WeakSet<object>();
 
 /**
- * Did the server refuse the token a request was sent with, rather than the
- * request? The code alone cannot tell: `UNAUTHORIZED` answers an expired token
- * and a caller who sent none, and only the transport knows which it was.
+ * Did the server refuse the token a request was sent with, and could no other
+ * be had for now? The code alone cannot tell: `UNAUTHORIZED` answers an expired
+ * token and a caller who sent none, and only the transport knows which it was.
+ * Not when a renewed token was refused too: asking again will not help then.
  *
  * @internal
  */
 export function isTokenRefusedError(error: unknown): boolean {
     return typeof error === "object" && error !== null && tokenRefusals.has(error);
+}
+
+/** See {@link isForeignAnswer}. */
+const foreignAnswers = new WeakSet<object>();
+
+/**
+ * Did something other than the API answer: a success that is not JSON, or an
+ * error without the API's envelope? A hotel's sign-in page, a proxy whose
+ * backend is being replaced, a web server that serves `index.html` for every
+ * path. It has not read the request, so it has not judged it.
+ *
+ * @internal
+ */
+export function isForeignAnswer(error: unknown): boolean {
+    return typeof error === "object" && error !== null && foreignAnswers.has(error);
+}
+
+/**
+ * The refusal of a request made as an account that is no longer the one signed
+ * in, raised instead of sending it as the account that is.
+ *
+ * Counted with the refused tokens: it says nothing against the request, so a
+ * queued write that meets it keeps its place in its author's queue.
+ *
+ * @internal
+ */
+export function accountChangedError(): CorabaseClientError {
+    const error = new CorabaseClientError(
+        "Another account has signed in since this request was made, so it was not sent. Make it again as the account signed in now.",
+        { code: "NOT_SIGNED_IN" }
+    );
+    tokenRefusals.add(error);
+    return error;
 }
 
 /**
@@ -634,6 +668,16 @@ export interface Transport {
      * the token then. Optional so a hand-written transport need not have it.
      */
     setTokenRefresher?: (refresher: TokenRefresher | null) => void;
+    /**
+     * Install the hook that says which account this transport's own token is
+     * for, or `undefined` for nobody. A request waits for a token to be
+     * renewed, and is sent again after a refusal; when the account has become
+     * another one meanwhile, it is refused rather than sent as that account.
+     *
+     * Not consulted when an auth token getter is installed. Optional so a
+     * hand-written transport need not have it.
+     */
+    setAccount?: (account: (() => string | undefined) | null) => void;
     readonly baseUrl: string;
     readonly apiPath: string;
     /** See {@link CorabaseClientConfig.storageUrlOrigin}. Undefined = use `baseUrl`. */
@@ -702,6 +746,23 @@ export function parseRetryAfter(header: string | null): number | undefined {
     const at = Date.parse(header);
     if (Number.isNaN(at)) return undefined;
     return Math.max(0, Math.round((at - Date.now()) / 1000));
+}
+
+/**
+ * The body of an answer that has begun. One cut off mid-way rejects with the
+ * runtime's own `TypeError`; it is the network failing, and told as that.
+ *
+ * @internal
+ */
+export async function readAnswer<T>(body: Promise<T>): Promise<T> {
+    try {
+        return await body;
+    } catch (e) {
+        throw new CorabaseApiError(
+            `The connection failed while the server's answer was being read: ${e instanceof Error ? e.message : String(e)}`,
+            { status: 0, code: "NETWORK_ERROR", cause: e }
+        );
+    }
 }
 
 function resolveBaseUrl(configured?: string): string {
@@ -797,6 +858,9 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
     const heldToken = (): string | undefined => (setTokenValue ? setTokenValue.token : config.token);
     let tokenGetter: (() => Promise<string | null>) | undefined;
     let tokenRefresher: TokenRefresher | undefined;
+    let accountOf: (() => string | undefined) | undefined;
+    /** The account whose token a request would carry now, when that is known. */
+    const account = (): string | undefined => (tokenGetter ? undefined : accountOf?.());
     let onUnauthorizedHandler = config.onUnauthorized;
     /** Once per client, never per request — log spam is its own bug. */
     let anonymousWarningIssued = false;
@@ -870,11 +934,13 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
             : "This usually means the request reached something other than the Corabase API — a single-page-app " +
               "fallback serving index.html, or a proxy error page — so check the API URL configuration " +
               "(e.g. VITE_API_URL).";
-        return new CorabaseApiError(
+        const error = new CorabaseApiError(
             `The server answered ${status} with a body that is not JSON, so there is nothing to return. ` +
             `${cause} The body began: ${JSON.stringify(text.slice(0, 120))}`,
             { status, code: "INVALID_JSON_RESPONSE", ...(type ? { details: { contentType: type } } : {}) }
         );
+        foreignAnswers.add(error);
+        return error;
     }
 
     /**
@@ -975,8 +1041,22 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
     async function requestRaw(path: string, init?: RequestInit, meta?: ResponseMeta): Promise<Response> {
         const url = resolveBaseUrl(config.baseUrl) + apiPath + path;
 
+        // Whose request this is. Everything below waits, and the account can
+        // change meanwhile: signed in to here, or found by a refresh, since the
+        // refresh cookie is shared with every other tab.
+        const asked = account();
+        const accountChanged = (): boolean => {
+            const now = account();
+            return asked !== undefined && now !== undefined && now !== asked;
+        };
+
         const activeToken = await tokenForRequest();
+        if (accountChanged()) throw accountChangedError();
         let sentToken = activeToken;
+        // A write sent as nobody is not sent again as whoever signed in while
+        // it was on its way: they did not make it. A read is nobody's.
+        const writes = init?.method !== undefined && init.method !== "GET";
+        const nowSomeones = (): boolean => writes && !activeToken && asked === undefined && account() !== undefined;
 
         warnIfAnonymousServerClient(activeToken);
 
@@ -985,12 +1065,14 @@ headers: getHeaders(activeToken, init) });
         // A body read to decide on a refresh is spent; it is kept here so the
         // error built from the same response can still quote it.
         let readText: string | undefined;
+        let renewed = false;
 
         if (res.status === 401 && onUnauthorizedHandler) {
             readText = await res.text().catch(() => "");
-            if (isTokenRefusal(parseBody(readText) ?? {})) {
+            if (isTokenRefusal(parseBody(readText) ?? {}) && !accountChanged() && !nowSomeones()) {
                 const retried = await onUnauthorizedHandler();
-                if (retried) {
+                if (retried && !accountChanged()) {
+                    renewed = true;
                     let retryToken = heldToken();
                     if (tokenGetter) {
                         try {
@@ -1028,7 +1110,8 @@ headers: getHeaders(retryToken, init) });
             // status is the answer and the message falls back to `statusText`.
             const body = parseBody(text) ?? {};
             const error = errorFrom(res, body, fallbackMessage);
-            if (res.status === 401 && sentToken && isTokenRefusal(body)) tokenRefusals.add(error);
+            if (res.status === 401 && sentToken && !renewed && isTokenRefusal(body)) tokenRefusals.add(error);
+            if (typeof getErrorField(body, "code") !== "string") foreignAnswers.add(error);
             throw error;
         }
 
@@ -1042,12 +1125,7 @@ headers: getHeaders(retryToken, init) });
 
         // Not caught: a body cut off mid-way is a network failure of a request
         // the server may have applied, and `""` would read as an empty answer.
-        const text = await res.text().catch((e: unknown) => {
-            throw new CorabaseApiError(
-                `The connection failed while the server's answer was being read: ${e instanceof Error ? e.message : String(e)}`,
-                { status: 0, code: "NETWORK_ERROR", cause: e }
-            );
-        });
+        const text = await readAnswer(res.text());
         /**
          * `undefined` when the body was there and could not be read as JSON.
          *
@@ -1076,6 +1154,7 @@ headers: getHeaders(retryToken, init) });
         setAuthTokenGetter(getter: () => Promise<string | null>) { tokenGetter = getter; },
         setOnUnauthorized(handler: () => Promise<boolean>) { onUnauthorizedHandler = handler; },
         setTokenRefresher(refresher: TokenRefresher | null) { tokenRefresher = refresher ?? undefined; },
+        setAccount(source: (() => string | undefined) | null) { accountOf = source ?? undefined; },
         get baseUrl() { return resolveBaseUrl(config.baseUrl); },
         get apiPath() { return apiPath; },
         get storageUrlOrigin() { return config.storageUrlOrigin?.replace(/\/$/, "") || undefined; },

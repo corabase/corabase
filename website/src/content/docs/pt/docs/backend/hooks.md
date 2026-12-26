@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e97a8cedce6374d
+sourceHash: b8b0ce53ece5b24c
 title: Hooks Globais de Backend
 sidebar_label: Hooks Globais
 description: "Aplique hooks de ciclo de vida transversais a todas as tabelas no nível do servidor: exporte hooks de backend/hooks.ts, no mesmo formato TableHooks que os hooks da própria tabela usam."
@@ -11,7 +11,7 @@ O Corabase executa hooks de tabela em dois níveis, ambos do tipo `TableHooks` d
 `@corabase/server/schema`:
 
 - **[Hooks de tabela](/docs/collections/callbacks)**: a chave `hooks` de um `defineTable`. Eles são executados apenas para essa tabela.
-- **Hooks globais**: exportados como `hooks` a partir de `backend/hooks.ts`. Eles são acionados em **todas** as tabelas, em todos os caminhos de dados (API REST, WebSocket / realtime, MCP, `corabase.dataAsAdmin` no lado do servidor). O único gravador que eles não veem é o sistema de autenticação: cadastro (sign-up), login via OAuth e o gerenciamento de usuários pelo admin gravam linhas de usuários diretamente e executam os [auth hooks](/docs/backend/authentication/) (`afterUserCreate`, …) em vez disso.
+- **Hooks globais**: exportados como `hooks` a partir de `backend/hooks.ts`. Eles são acionados em **todas** as tabelas, em todos os caminhos de dados (API REST, WebSocket / realtime, MCP, `corabase.dataAsAdmin` no lado do servidor). O único gravador que eles não veem é o sistema de autenticação: cadastro (sign-up), login via OAuth e o gerenciamento de usuários pelo admin gravam linhas de usuários diretamente e executam os [auth hooks](/docs/backend/authentication/) (`afterUserCreate`, …) em vez disso. Um vínculo many-to-many executa os hooks da linha à qual pertence: veja [Relações](/docs/collections/relations/#manytomany--through-a-junction).
 
 Use hooks globais para:
 - **Escopo de linhas (Row scoping)** — `beforeQuery` em todas as tabelas, para que as leituras de um tenant sejam restritas em um único lugar em vez de por tabela. Consulte [`beforeQuery`](/docs/collections/callbacks#beforequery).
@@ -165,6 +165,12 @@ por exemplo — esteve mantendo uma transação de banco de dados aberta durante
 ida e volta (round trip) HTTP, revertendo a linha sempre que o serviço remoto estava fora do ar.
 :::
 
+Uma falha do banco de dados dentro de um hook não é uma recusa do hook. Se o banco de dados
+sai do ar, uma instrução excede o tempo limite ou uma restrição recusa algo que o hook
+gravou, a escrita é revertida e o chamador recebe a resposta da própria falha
+(`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), então um cliente que tenta de novo após uma
+queda continua fazendo isso. Capture o erro e lance o seu para responder `CALLBACK_REJECTED`.
+
 ### Quando o `afterSaveError` é executado
 
 Ele relata um salvamento que falhou **no banco de dados ou após ele** — a partir da
@@ -176,7 +182,7 @@ ao banco de dados, portanto, o hook não é notificado sobre ele.
 | O banco de dados recusa a instrução: uma violação de chave única ou estrangeira, uma restrição de verificação (check constraint) ou trigger, uma política de segurança em nível de linha (`WRITE_DENIED`) | Uma recusa de `beforeSave` — o hook que recusou é o que sabe |
 | `afterRead` ou `afterSave` lança um erro (o chamador recebe `CALLBACK_REJECTED`) | Uma requisição recusada antes do driver: validação (`VALIDATION_*`), um campo que o chamador não pode gravar, uma permissão ausente |
 | A entrada do histórico não pode ser registrada | Uma linha que o chamador não pode acessar (`404`), uma marca de tenant (tenant stamp) que não pode ser definida |
-| | O commit é recusado após o retorno do salvamento: `TRANSACTION_ABORTED` (uma instrução com falha capturada por um hook), ou uma restrição adiada verificada no `COMMIT` |
+| | O commit é recusado após o retorno do salvamento: `TRANSACTION_ABORTED` (uma instrução com falha capturada por um hook; um 503 quando o banco de dados não pôde aceitá-la de forma alguma: disco cheio, deadlock, tempo esgotado), ou uma restrição adiada verificada no `COMMIT` |
 | | Uma exclusão — não há equivalente para deleção |
 
 Em uma gravação em lote ou `_batch`, ele é executado para a linha que falhou; as linhas anteriores
@@ -298,7 +304,9 @@ export const hooks: TableHooks = {
 
 Observe os prós e contras: se a linha de auditoria não puder ser gravada, a
 exclusão também não acontece. Para uma trilha de auditoria, geralmente é isso que se deseja.
-Caso contrário, capture o erro dentro do hook e explicite isso em um comentário.
+Caso contrário, capture o erro dentro do hook e explicite isso em um comentário. Uma gravação
+que um hook faz por meio de `context.data` é desfeita por inteiro quando falha, com o trabalho, os jobs,
+os webhooks e os eventos dos hooks dela, então um hook pode capturar a falha e continuar.
 
 ### Lógica Específica por Tabela
 

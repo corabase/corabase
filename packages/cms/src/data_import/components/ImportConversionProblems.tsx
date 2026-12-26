@@ -39,7 +39,9 @@ function cellText(value: unknown): string {
 export function ImportConversionProblems({ problems }: { problems: ImportConversionProblem[] }) {
     const { t } = useTranslation();
     if (problems.length === 0) return null;
-    return <Alert color="warning" outerClassName="mx-4 mt-2">
+    // The space around it is padding: an alert is as wide as its parent, and
+    // with margins of its own its right edge was cut off by the dialog.
+    return <div className="px-4 pt-2"><Alert color="warning">
         <Typography variant="body2" className="font-medium">
             {t("import_problems_title", { count: problems.length })}
         </Typography>
@@ -70,5 +72,5 @@ export function ImportConversionProblems({ problems }: { problems: ImportConvers
                     </Typography>}
             </li>)}
         </ul>
-    </Alert>;
+    </Alert></div>;
 }

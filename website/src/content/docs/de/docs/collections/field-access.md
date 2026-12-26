@@ -1,5 +1,5 @@
 ---
-sourceHash: 5565ae2ca966b811
+sourceHash: 7c18bb1983fe8865
 title: Feldzugriff
 sidebar_label: Feldzugriff
 description: "Lese- und Schreibberechtigungen pro Spalte nach Rolle mit .access(), Spalten, die den Server nie verlassen mit .private(), und Spalten, die Clients nicht schreiben können mit .readOnly(). Ein Aufrufer, den die Richtlinien der Zeile durchlassen, erhält dennoch keine Spalte, die seine Rollen nicht lesen dürfen."
@@ -287,6 +287,19 @@ Mandanten nicht wechseln und ihr Schlüssel kann sich nicht ändern. Sicherheit 
 Lesevorgänge über `corabase.dataAsAdmin` besitzen die `admin`-Rolle, sodass eine Rollenregel
 nichts vor ihnen verbirgt. `[]` tut dies weiterhin — auch vor `dataAsAdmin`. Verwenden Sie
 [`corabase.sql()`](/docs/backend/custom-functions), wenn Sie die rohe Spalte benötigen.
+
+## Spalten in Ihrem eigenen SQL
+
+`.private()` und `.access({ read })` gelten für die eigenen Spalten einer Tabelle. SQL, das mit `getSql(c)` als der
+Aufrufer läuft, gibt den Wert trotzdem zurück, wenn er durch eine View, eine Funktion, ein `UNION`, einen Cast oder eine
+Referenz auf die ganze Zeile kommt (`SELECT t FROM t`). Lassen Sie die Spalte aus der View oder der Funktion weg.
+
+Darf keine Abfrage eines Aufrufers den Wert erreichen, legen Sie ihn in einer eigenen Tabelle mit
+`rls: "admin-only"` ab, und erstellen Sie Views über diese Tabelle `WITH (security_invoker = true)`: Eine gewöhnliche
+View liest als ihr Eigentümer und überspringt die Regeln. Entziehen Sie `cora_user` das Recht auf die Spalte nicht. Die
+API braucht es, und Corabase vergibt es erneut.
+
+Ein [RPC](/docs/backend/rpc/#what-it-answers), der eine Zeile einer Tabelle zurückgibt, ist an die Regeln der Tabelle gebunden.
 
 ## Validierung
 

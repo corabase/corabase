@@ -1,5 +1,5 @@
 ---
-sourceHash: 05f4c58f92b20282
+sourceHash: a936434125982f9a
 title: Modifica live dello schema
 description: Crea e modifica tabelle su un backend in esecuzione — la modifica viene scritta in backend/schema, prima salvata con commit nel repository, poi applicata.
 ---
@@ -37,12 +37,12 @@ proveniente da `@corabase/types`.
 | `createTable` | un nuovo `backend/schema/<name>.ts` che contiene la tabella, esportato da `index.ts` |
 | `deleteTable` | rimuove il file e la sua esportazione |
 | `addColumn` `{ key, column, before? }` | una colonna, prima di quella indicata da `before`, oppure in fondo |
-| `changeColumn` `{ key, column }` | riscrive la catena del builder di una colonna; un `.transform()` definito su di essa viene mantenuto |
+| `changeColumn` `{ key, column }` | riscrive le chiamate che cambiano nella catena del builder di una colonna; tutto il resto rimane, compresi un `.transform()` e i commenti |
 | `renameColumn` `{ key, to, column }` | rinomina la chiave, mantenendo la colonna SQL |
 | `removeColumn` `{ key }`, `moveColumn` `{ key, before? }` | rimuove o riordina una colonna |
 | `addRelation`, `changeRelation` `{ name, relation }`, `removeRelation` `{ name }` | una voce `rel.*`; il `target` della relazione è uno slug |
 | `setRls` `{ rls }` | la postura: `"admin-only"`, `"external"`, `"unmanaged"`, `"inherit"` o un elenco di regole |
-| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule }`, `removeRule` `{ index }` | una regola dell'elenco |
+| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule, expected? }`, `removeRule` `{ index, expected? }` | una regola dell'elenco. Con `expected`, la regola che hai visto in quella posizione, la modifica viene rifiutata quando ora ce n'è un'altra |
 | `setOption` `{ option, value }` | `description`, `tenant`, `softDelete`, `history`, `search`, `indexes`, `strictWrites`, `defaultPolicies` o `metadata`; `null` lo rimuove |
 
 Una colonna viaggia sotto forma della sua definizione — il tipo Postgres come `{ kind: … }` e i
@@ -366,10 +366,7 @@ modifica.
 
 ## Quando il file cambia durante la modifica
 
-Una modifica viene preparata sulla base dei file così come sono. Se uno di essi cambia
-su disco prima che la modifica venga applicata — un salvataggio nell'IDE, un altro processo — l'applicazione
-non scrive nulla e risponde con 409 `SCHEMA_EDIT_STALE_FILE`. Esegui nuovamente la modifica
-sul file nello stato in cui si trova adesso.
+Una modifica viene preparata sulla base dei file così come sono. Se uno di essi cambia su disco prima che la modifica venga applicata — un salvataggio nell'IDE, un altro processo — l'applicazione non scrive nulla e risponde con 409 `SCHEMA_EDIT_STALE_FILE`. Esegui nuovamente la modifica sul file nello stato in cui si trova adesso. Una modifica di una regola il cui `expected` non corrisponde più riceve la stessa risposta.
 
 ## Dove funziona
 
@@ -384,6 +381,8 @@ di tale sorgente determina dove viene eseguito:
   `CORABASE_LIVE_SCHEMA_REPOSITORY` per un bundle): il sorgente viene letto da GitHub e la modifica
   viene committata lì, quindi funziona ovunque, inclusa la produzione. Questa è la modalità di
   attivazione per un bundle compilato.
+
+Una modifica live cambia solo il database predefinito. Una modifica a una tabella su un altro database viene rifiutata, e può essere committata solo come sorgente, perché il prossimo avvio la applichi.
 
 | Distribuzione | Funziona |
 |---|---|
@@ -430,6 +429,7 @@ Il processo che ha applicato la modifica la serve immediatamente: le sue route R
 descrittori `GET /api/schema/tables` e il pannello di amministrazione recepiscono la modifica
 senza riavvio. Le altre repliche, e questo processo dopo un riavvio, servono le tabelle
 con cui è stato compilato il bundle finché la pipeline non compila e distribuisce il commit.
+Una colonna che hai appena reso privata può ancora essere letta attraverso di loro fino ad allora.
 
 Pertanto, una modifica attende che quella precedente sia servita. Una modifica pianificata
 rispetto a tabelle rispetto a cui il repository è già più avanti committerebbe file di schema generati

@@ -390,7 +390,7 @@ describe("createCronStore", () => {
             const [sql, options] = exec.mock.calls[0]!;
             expect(sql).toContain("INSERT INTO cora.cron_claims");
             expect(sql).toContain("ON CONFLICT (job_id, slot) DO NOTHING");
-            expect(options?.params).toEqual(["j1", SLOT]);
+            expect(options?.params).toEqual(["j1", SLOT, expect.any(String)]);
         });
 
         it("returns false when the slot is already claimed (no row returned)", async () => {
@@ -428,6 +428,41 @@ describe("createCronStore", () => {
                 throw drizzleError("42P01", 'relation "cora.cron_claims" does not exist');
             }))!;
             await expect(store.tryClaimRun("j1", SLOT)).rejects.toThrow("Failed query");
+        });
+    });
+
+    describe("a write whose answer was lost", () => {
+        const SLOT = "2026-07-18T12:00:00.000Z";
+        const lost = () => new Error("Connection terminated unexpectedly");
+
+        /** A claims table that stores the first claim and loses the answer to it. */
+        function claimsTable(owner?: string) {
+            let claimedAt: unknown = owner;
+            let answers = 0;
+            return createCronStore(makeDriver(async (sql, options) => {
+                const mine = options?.params?.[2];
+                if (sql.includes("INSERT INTO")) {
+                    const won = claimedAt === undefined;
+                    claimedAt ??= mine;
+                    if (answers++ === 0) throw lost();
+                    return won ? [{ job_id: "j1" }] : [];
+                }
+                return claimedAt === mine ? [{ job_id: "j1" }] : [];
+            }))!;
+        }
+
+        it("leaves a claim that was stored with the process that made it", async () => {
+            const store = claimsTable();
+            await expect(store.tryClaimRun("j1", SLOT)).rejects.toThrow("terminated");
+            await expect(store.tryClaimRun("j1", SLOT)).resolves.toBe(true);
+            // Asked and answered: the slot is taken from then on.
+            await expect(store.tryClaimRun("j1", SLOT)).resolves.toBe(false);
+        });
+
+        it("does not take another process's claim for its own", async () => {
+            const store = claimsTable("2026-07-18 12:00:00.000123+00");
+            await expect(store.tryClaimRun("j1", SLOT)).rejects.toThrow("terminated");
+            await expect(store.tryClaimRun("j1", SLOT)).resolves.toBe(false);
         });
     });
 
@@ -603,11 +638,26 @@ describe("createCronStore", () => {
             expect(sql).not.toContain("counted");
         });
 
-        it("does not write the run twice after any other failure", async () => {
-            // A statement that failed after it committed would be logged — and
-            // counted — a second time.
+        it("says so when the database gave no answer, and writes the run once when asked again", async () => {
+            // The statement may have committed before the connection was lost,
+            // so the row keeps its id, and a row already there is not counted.
+            const exec = jest.fn<ExecuteSql>()
+                .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+                .mockResolvedValue([]);
+            const store = createCronStore(makeDriver(exec))!;
+            await expect(store.insertLog(entry)).rejects.toThrow("terminated");
+            await store.insertLog(entry);
+            await store.insertLog({ ...entry });
+
+            const ids = exec.mock.calls.map(([, options]) => options?.params?.[0]);
+            expect(ids[1]).toBe(ids[0]);
+            expect(ids[2]).not.toBe(ids[0]);
+            expect(exec.mock.calls[1]![0]).toContain("ON CONFLICT (id) DO NOTHING");
+        });
+
+        it("reports any other failure and does not try again", async () => {
             jest.spyOn(logger, "error").mockImplementation(() => undefined);
-            const exec = jest.fn<ExecuteSql>().mockRejectedValue(new Error("Connection terminated unexpectedly"));
+            const exec = jest.fn<ExecuteSql>().mockRejectedValue(drizzleError("22P02", "invalid input syntax for type json"));
             await createCronStore(makeDriver(exec))!.insertLog(entry);
             expect(exec).toHaveBeenCalledTimes(1);
         });

@@ -501,6 +501,15 @@ describe("database branch diff and merge", () => {
         expect(mood?.after).toContain("('happy', 'sad', 'angry')");
     });
 
+    it("compares and merges a table whose columns are named like the query's own aliases", async () => {
+        await freshBranch("letters", "CREATE TABLE letters (id int PRIMARY KEY, t text, r text, e text, k text, h text); INSERT INTO letters VALUES (1, 'a', 'b', 'c', 'd', 'e'), (2, 'x', 'x', 'x', 'x', 'x')");
+        await branch("letters", "UPDATE letters SET t = 'changed' WHERE id = 1; INSERT INTO letters VALUES (3, 'new')");
+        const diff = await diffDatabaseBranch(admin, "letters");
+        expect(diff.data).toEqual([expect.objectContaining({ table: "letters", inserted: 1, updated: 1, deleted: 0 })]);
+        await mergeDatabaseBranch(admin, "letters", { expectedFingerprint: diff.fingerprint });
+        expect(await on("letters", "SELECT id, t, r FROM letters ORDER BY id")).toEqual([{ id: 1, t: "changed", r: "b" }, { id: 2, t: "x", r: "x" }, { id: 3, t: "new", r: null }]);
+    });
+
     describe("a row the branch deleted that rows the target wrote since still reference", () => {
         // `rb_<name>` is the branch's database; the parent is `<name>`.
         const SETUP = `

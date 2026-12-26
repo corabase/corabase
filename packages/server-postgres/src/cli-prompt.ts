@@ -24,18 +24,37 @@ import readline from "readline";
  * sends it down the path that says "Aborted" and cleans up.
  */
 export async function promptConfirm(question: string): Promise<boolean> {
-    if (!process.stdin.isTTY) return false;
+    return await promptAnswer(question) === "yes";
+}
+
+/**
+ * The same for a question that says "Type 'yes'", before a change that cannot
+ * be undone: only the whole word counts, a "y" does not.
+ */
+export async function promptTypedYes(question: string): Promise<boolean> {
+    return await promptAnswer(question, /^yes$/i) === "yes";
+}
+
+/**
+ * The same question for a command that goes on after a no: there Ctrl-C has
+ * to be told apart, or it would carry on with what the person meant to stop.
+ */
+export async function promptAnswer(question: string, yes = /^y(es)?$/i): Promise<"yes" | "no" | "interrupted"> {
+    if (!process.stdin.isTTY) return "no";
+    let interrupted = false;
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     try {
         const answer = await new Promise<string>((resolve) => {
             rl.once("SIGINT", () => {
+                interrupted = true;
                 process.stdout.write("\n");
                 resolve("");
             });
             rl.once("close", () => resolve(""));
             rl.question(question, resolve);
         });
-        return /^y(es)?$/i.test(answer.trim());
+        if (interrupted) return "interrupted";
+        return yes.test(answer.trim()) ? "yes" : "no";
     } finally {
         rl.close();
     }

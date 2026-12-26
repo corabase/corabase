@@ -14,17 +14,23 @@
         "packages/server/src/api/rest/**",
         "packages/server/src/api/data-exception.ts",
         "packages/server/src/api/errors.ts",
+        "packages/server/src/api/receive-body.ts",
         "packages/server/src/api/refuse.ts",
         "packages/server/src/api/wire-shapes.ts",
         "packages/server/src/api/closed-database.ts",
         "packages/server/src/api/index.ts",
         "packages/server/src/api/mount.ts",
         "packages/server/src/api/openapi-generator.ts",
+        "packages/server/src/api/openapi-shared.ts",
         "packages/server/src/api/root-error-handler.ts",
+        "packages/server/src/api/thrown-values.ts",
         "packages/server/src/api/types.ts",
         "packages/server/src/api/contract-routes.ts",
         "packages/server-postgres/src/PostgresBackendDriver.ts",
+        "packages/server-postgres/src/lost-connection.ts",
         "packages/server-postgres/src/pipelined-transaction.ts",
+        "packages/server-postgres/src/transaction-clients.ts",
+        "packages/server-postgres/src/leave-with-client.ts",
         "packages/server-postgres/src/types/**",
         "packages/server-postgres/src/PostgresAdapter.ts",
         "packages/server-postgres/src/data-transformer.ts",
@@ -39,6 +45,7 @@
         "packages/client/src/sdk_query_builder.ts",
         "packages/server/src/services/driver-registry.ts",
         "packages/server/src/services/request-driver.ts",
+        "packages/server/src/services/routed-driver.ts",
         "packages/server/src/db/**",
         "packages/server/src/driver.ts"
       ],
@@ -63,6 +70,11 @@
           "date": "2026-12-22",
           "commit": "123114638baa",
           "by": "sweep-2026-12-22"
+        },
+        {
+          "date": "2026-12-25",
+          "commit": "67ee20001cf9",
+          "by": "hardening-2026-12-25"
         }
       ]
     },
@@ -117,6 +129,11 @@
           "date": "2026-12-19",
           "commit": "ed2a839d7373",
           "by": "nightly-2026-12-19"
+        },
+        {
+          "date": "2026-12-25",
+          "commit": "67ee20001cf9",
+          "by": "hardening-2026-12-25"
         }
       ]
     },
@@ -178,6 +195,11 @@
           "date": "2026-10-25",
           "commit": "ad58760e55fa",
           "by": "sweep-2026-10-24"
+        },
+        {
+          "date": "2026-12-25",
+          "commit": "67ee20001cf9",
+          "by": "hardening-2026-12-25"
         }
       ]
     },
@@ -210,6 +232,11 @@
           "date": "2026-10-25",
           "commit": "ad58760e55fa",
           "by": "sweep-2026-10-24"
+        },
+        {
+          "date": "2026-12-25",
+          "commit": "67ee20001cf9",
+          "by": "hardening-2026-12-25"
         }
       ]
     },
@@ -246,6 +273,11 @@
           "date": "2026-10-25",
           "commit": "ad58760e55fa",
           "by": "sweep-2026-10-24"
+        },
+        {
+          "date": "2026-12-25",
+          "commit": "67ee20001cf9",
+          "by": "hardening-2026-12-25"
         }
       ]
     },
@@ -380,6 +412,7 @@
         "packages/app/src/index.ts",
         "packages/app/src/vitePlugin.ts",
         "packages/app/src/backend_guard.ts",
+        "packages/app/src/chunk_groups.ts",
         "packages/app/src/precompress_plugin.ts",
         "packages/app/src/preload_fonts_plugin.ts"
       ],
@@ -404,6 +437,11 @@
           "date": "2026-12-22",
           "commit": "123114638baa",
           "by": "sweep-2026-12-22"
+        },
+        {
+          "date": "2026-12-25",
+          "commit": "67ee20001cf9",
+          "by": "hardening-2026-12-25"
         }
       ]
     },
@@ -533,6 +571,7 @@
         "packages/server-postgres/src/connection.ts",
         "packages/server-postgres/src/connection-budget.ts",
         "packages/server-postgres/src/pooled-database.ts",
+        "packages/server-postgres/src/pooled-value-formats.ts",
         "packages/server-postgres/src/read-routing.ts",
         "packages/server-postgres/src/database-health.ts",
         "packages/server-postgres/src/pool-disconnects.ts",

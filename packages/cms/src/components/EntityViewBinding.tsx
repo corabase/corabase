@@ -11,7 +11,7 @@ import {
     ErrorBoundary,
     paperMixin
 } from "@corabase/ui";
-import { getFormFieldKeys, resolveFormLayout } from "@corabase/app";
+import { getFormFieldKeys, resolveFormLayout, useTranslation } from "@corabase/app";
 import { useAuthController, useCustomizationController, useCorabaseContext } from "@corabase/app";
 import { getValueInPath } from "@corabase/utils";
 
@@ -26,6 +26,8 @@ import { isFieldShown } from "../form/FormFieldsContext";
 import { useEntityDisplayValues } from "../hooks/useEntityDisplay";
 import { useRailVisible } from "../form/components/useRailVisible";
 import { PropertyPreview } from "../preview";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+import { ROW } from "../util/old_names";
 
 /** Nothing can be in error in a view that cannot be submitted. */
 const NO_ERRORS: ReadonlySet<string> = new Set<string>();
@@ -72,7 +74,10 @@ export function readOnlyFieldKeys(
  * @group Components
  */
 export interface RowViewBindingProps<M extends Record<string, unknown>> {
-    entity: AdminRow<M>;
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<M>;
+    /** @deprecated Use `adminRow` instead. */
+    entity?: AdminRow<M>;
     collection: AdminCollection<M>;
     path: string;
     className?: string;
@@ -124,9 +129,9 @@ export interface RowViewBindingProps<M extends Record<string, unknown>> {
  * one; a value is bare text, so the rows and sections are opened up rather than
  * inheriting spacing sized for inputs.
  */
-export function RowViewBinding<M extends Record<string, unknown>>(
-    {
-        entity,
+export function RowViewBinding<M extends Record<string, unknown>>(given: OrOldNames<RowViewBindingProps<M>, typeof ROW>) {
+    const {
+        adminRow: entity,
         collection,
         path,
         className,
@@ -134,7 +139,8 @@ export function RowViewBinding<M extends Record<string, unknown>>(
         openRowMode = "full_screen",
         formContext,
         fields
-    }: RowViewBindingProps<M>) {
+    } = readRenamedProps<RowViewBindingProps<M>>("RowViewBinding", given, ROW);
+    const { t } = useTranslation();
 
     const authController = useAuthController();
     const customizationController = useCustomizationController();
@@ -144,7 +150,7 @@ export function RowViewBinding<M extends Record<string, unknown>>(
     // renders have to come *out* of the layout, and the layout is resolved here.
     const display = useEntityDisplayValues<M>({
         collection,
-        entity
+        adminRow: entity
     });
 
     // A view showing some fields shows only those, so no header: it draws
@@ -355,7 +361,7 @@ export function RowViewBinding<M extends Record<string, unknown>>(
             ...layout.sections,
             {
                 key: "__rail",
-                title: "Settings",
+                title: t("settings_heading"),
                 collapsible: false,
                 collapsed: false,
                 fields: layout.sidebar

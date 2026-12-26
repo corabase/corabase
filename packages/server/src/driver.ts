@@ -13,6 +13,7 @@
  */
 export {
     ApiError,
+    BYTES_TAKEN,
     DATABASE_UNAVAILABLE_MESSAGE,
     RUNTIME_DEFAULT_MAX_BODY_SIZE,
     assertFieldOpsValid,
@@ -24,8 +25,10 @@ export {
     assertRelationWriteScopes,
     assertUserCreationBodyValid,
     assertWriteRequestValid,
+    base64Of,
     builtInTableClash,
     builtInTableClashMessage,
+    bytesOf,
     clientReadsNewWireShapes,
     compileLoadedSchema,
     createDdlBootstrapper,
@@ -40,6 +43,7 @@ export {
     isConcurrentDdlRace,
     isDatabaseUnreachable,
     isDuplicateObjectRace,
+    leavesUnanswered,
     loadBackendSchema,
     logger,
     rawQueryLoggingEnabled,

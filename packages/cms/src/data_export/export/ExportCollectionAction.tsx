@@ -32,23 +32,37 @@ import { fetchAllRowsForExport, forEachEntityPageForExport, MAX_EXPORT_ROWS } fr
 import { resolveAdditionalExportValues } from "./additional_fields";
 import { resolveEntitySelection, selectionQueryToFindParams } from "../../selection/resolve_selection";
 import type { BuiltInCollectionActionProps } from "../../components/CollectionViewBinding/builtin_action_props";
+import { readRenamedProps, withOldNames, type OrOldNames } from "@corabase/cms-types";
+import { ROW_COUNT, COLLECTION_ACTIONS, PARENT_ROW_IDS } from "../../util/old_names";
 
 const DOCS_LIMIT = 500;
 
-export function ExportCollectionAction<M extends Record<string, unknown>, USER extends User>({
-    collection,
-    path,
-    collectionEntitiesCount,
-    selectionController,
-    tableController,
-    onAnalyticsEvent,
-    exportAllowed,
-    notAllowedView
-}: BuiltInCollectionActionProps<M, USER, AdminCollection<M>> & {
-    exportAllowed?: (props: { collectionEntitiesCount: number, path: string, collection: AdminCollection }) => boolean;
-    notAllowedView?: React.ReactNode;
-    onAnalyticsEvent?: (event: string, params?: any) => void;
-}) {
+type ExportCollectionActionProps<M extends Record<string, unknown>, USER extends User> =
+    BuiltInCollectionActionProps<M, USER, AdminCollection<M>> & {
+        exportAllowed?: (props: {
+            rowCount: number,
+            /** @deprecated Use `rowCount` instead. */
+            collectionEntitiesCount: number,
+            path: string,
+            collection: AdminCollection
+        }) => boolean;
+        notAllowedView?: React.ReactNode;
+        onAnalyticsEvent?: (event: string, params?: any) => void;
+    };
+
+export function ExportCollectionAction<M extends Record<string, unknown>, USER extends User>(
+    given: OrOldNames<ExportCollectionActionProps<M, USER>, typeof PARENT_ROW_IDS>
+) {
+    const {
+        collection,
+        path,
+        rowCount,
+        selectionController,
+        tableController,
+        onAnalyticsEvent,
+        exportAllowed,
+        notAllowedView
+    } = readRenamedProps<ExportCollectionActionProps<M, USER>>("ExportCollectionAction", given, COLLECTION_ACTIONS);
 
     const { t } = useTranslation();
 
@@ -78,14 +92,14 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
     // Said before the download starts, not discovered halfway through it: the
     // walk refuses rather than writing a short file, so the dialog has to name
     // the ceiling it is about to hit.
-    const rowsToExport = exportSelection ? selectionController?.selectedCount : collectionEntitiesCount;
+    const rowsToExport = exportSelection ? selectionController?.selectedCount : rowCount;
     const tooManyToExport = rowsToExport !== undefined && rowsToExport > MAX_EXPORT_ROWS;
 
-    const canExport = !exportAllowed || exportAllowed({
-        collectionEntitiesCount: collectionEntitiesCount ?? 0,
+    const canExport = !exportAllowed || exportAllowed(withOldNames("exportAllowed", {
+        rowCount: rowCount ?? 0,
         path,
         collection
-    });
+    }, ROW_COUNT));
 
     const [dataLoading, setDataLoading] = React.useState<boolean>(false);
     const [dataLoadingError, setDataLoadingError] = React.useState<Error | undefined>();
@@ -100,6 +114,18 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
     const handleClose = useCallback(() => {
         setOpen(false);
     }, [setOpen]);
+
+    // The export running now. Cancelled, it reads no further page and saves no
+    // file: closing the dialog alone left it reading the table to the end.
+    const running = React.useRef<{ aborted: boolean } | undefined>(undefined);
+    const handleCancel = useCallback(() => {
+        if (running.current) {
+            running.current.aborted = true;
+            running.current = undefined;
+            setDataLoading(false);
+        }
+        handleClose();
+    }, [handleClose]);
 
     const fetchAdditionalFields = useCallback((entities: AdminRow<M>[]) => resolveAdditionalExportValues({
         entities,
@@ -118,8 +144,12 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
         setDataLoading(true);
         setDataLoadingError(undefined);
         setProgress({ loaded: 0 });
+        const signal = { aborted: false };
+        running.current = signal;
         try {
-            const onProgress = (loaded: number, total: number | undefined) => setProgress({ loaded, total });
+            const onProgress = (loaded: number, total: number | undefined) => {
+                if (!signal.aborted) setProgress({ loaded, total });
+            };
             const accessor = dataClient.table(path) as { find: (params?: any) => Promise<any> };
 
             const additionalHeaders = [
@@ -149,7 +179,8 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
                 selection,
                 accessor,
                 maxRows: MAX_EXPORT_ROWS,
-                onProgress
+                onProgress,
+                signal
             });
 
             if (exportType === "csv") {
@@ -170,16 +201,19 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
                 if (exportSelection) {
                     await writePage(await resolveSelected(exportSelection));
                 } else {
-                    await forEachEntityPageForExport<M>({ accessor, params: findParams, onProgress, onPage: writePage });
+                    await forEachEntityPageForExport<M>({ accessor, params: findParams, onProgress, signal, onPage: writePage });
                 }
+                if (signal.aborted) return false;
                 downloadBlob(writer.finish(), `${collection.name}.csv`, "text/csv");
             } else {
                 const data = exportSelection
                     ? await resolveSelected(exportSelection)
-                    : await fetchAllRowsForExport<M>({ accessor, params: findParams, onProgress });
+                    : await fetchAllRowsForExport<M>({ accessor, params: findParams, onProgress, signal });
+                const additionalData = signal.aborted ? undefined : await fetchAdditionalFields(data);
+                if (signal.aborted || !additionalData) return false;
                 downloadRowsExport({
                     data: withDefaults(data),
-                    additionalData: await fetchAdditionalFields(data),
+                    additionalData,
                     properties: collection.properties,
                     propertiesOrder: collection.propertiesOrder,
                     name: collection.name,
@@ -194,11 +228,15 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
             });
             return true;
         } catch (e) {
+            if (signal.aborted) return false;
             console.error("Error loading export data", e);
             setDataLoadingError(e as Error);
             return false;
         } finally {
-            setDataLoading(false);
+            if (running.current === signal) {
+                running.current = undefined;
+                setDataLoading(false);
+            }
         }
 
     }, [onAnalyticsEvent, dataClient, path, exportSelection, liveQuery, fetchAdditionalFields, includeUndefinedValues, flattenArrays, exportType, dateExportType]);
@@ -213,9 +251,9 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
 
     return <>
 
-        <Tooltip title={"Export"}
+        <Tooltip title={t("export")}
             asChild={true}>
-            <IconButton aria-label={"Export"}
+            <IconButton aria-label={t("export")}
                 size={"small"}
                 onClick={handleClickOpen}>
                 <DownloadIcon size={iconSize.small}/>
@@ -245,10 +283,10 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
                         }) ?? `Download the ${rowsToExport.toLocaleString()} selected rows as a ${exportType.toUpperCase()}`))
                     : t("download_table_csv")}</div>
 
-                {!exportSelection && collectionEntitiesCount !== undefined && collectionEntitiesCount > DOCS_LIMIT && !tooManyToExport &&
+                {!exportSelection && rowCount !== undefined && rowCount > DOCS_LIMIT && !tooManyToExport &&
                     <Alert color={"warning"}>
                         <div>
-                            {t("large_number_of_documents", { count: collectionEntitiesCount.toString() })}
+                            {t("large_number_of_documents", { count: rowCount.toString() })}
                         </div>
                     </Alert>}
 
@@ -256,7 +294,7 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
                     <Alert color={"error"}>
                         <div>
                             {t("too_many_documents_to_export", {
-                                count: (collectionEntitiesCount ?? 0).toString(),
+                                count: (rowCount ?? 0).toString(),
                                 limit: MAX_EXPORT_ROWS.toString()
                             })}
                         </div>
@@ -321,7 +359,7 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
                         : `${progress.loaded}`}
                 </Label>}
 
-                <Button onClick={handleClose}
+                <Button onClick={handleCancel}
                     variant={"text"}>
                     {t("cancel")}
                 </Button>

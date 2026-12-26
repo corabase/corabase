@@ -1,7 +1,9 @@
 import { useTranslation } from "@corabase/app";
+import { numericKeyPart } from "@corabase/common";
+import { getIn } from "@corabase/forms";
 import type { FieldProps } from "@corabase/cms-types";
 import type { NumberProperty, StringProperty } from "@corabase/cms-types";
-import React, { useCallback } from "react";
+import React, { useCallback, useId } from "react";
 
 import {
     cls,
@@ -17,7 +19,9 @@ import {
 import { PreviewType } from "@corabase/cms-types";
 import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
+import { useTextThatIsNoNumber } from "../useTextThatIsNoNumber";
 import { PropertyPreview } from "../../preview";
+import { asksForInput, blankTextOf } from "../../util/blank_text";
 import { getIconForProperty } from "../../util/property_utils";
 
 /**
@@ -37,6 +41,7 @@ export function TextFieldBinding<T extends string | number>({
                                                                 property,
                                                                 includeDescription,
                                                                 hideLabel,
+                                                                context,
                                                                 size = "large"
                                                             }: FieldProps<StringProperty | NumberProperty>) {
     const { t } = useTranslation();
@@ -56,17 +61,33 @@ export function TextFieldBinding<T extends string | number>({
     // alone while its text reads as the value (`"1.0" == 1`); handed `"1"`, it
     // compares strings and rewrites `"1.0"` to `"1"` as the zero is typed, so
     // `1.05` could not be entered.
-    const inputValue: string | number = typeof value === "number" ? value : displayValue;
+    // Over text that is no number it is handed the empty text the browser
+    // reads there: the stored number would be written over what is typed.
+    const { notANumber, onNumberInput, onNumberBlur } = useTextThatIsNoNumber(propertyKey, value, () => setValue(null));
+    const inputValue: string | number = notANumber.text ?? (typeof value === "number" ? value : displayValue);
 
+    const errorId = useId();
+
+    const blank = blankTextOf(property);
     const handleClearClick = useCallback((e: React.MouseEvent) => {
         e.stopPropagation();
         e.preventDefault();
-        setValue(null);
-    }, [setValue]);
+        setValue(blank as T | null);
+    }, [setValue, blank]);
 
     const onChange = (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         if (inputType === "number") {
-            const numberValue = event.target.value ? parseFloat(event.target.value) : undefined;
+            // Empty to the browser, and not emptied: see `onNumberInput`.
+            if (event.target.validity.badInput) return;
+            // The stored number's own text, typed again, is that number. One
+            // past 2^53 arrives rounded, and its digits are not equal to it.
+            const stored: unknown = getIn(context.formex.initialValues, propertyKey);
+            if (typeof stored === "number" && String(stored) === event.target.value) {
+                setValue(stored);
+                return;
+            }
+            // An integer past 2^53 stays the digits typed: as a number it is its neighbour.
+            const numberValue = event.target.value ? numericKeyPart(event.target.value) ?? parseFloat(event.target.value) : undefined;
             if (numberValue !== undefined && Number.isNaN(numberValue)) {
                 setValue(null);
             } else if (numberValue !== undefined && numberValue !== null) {
@@ -75,15 +96,18 @@ export function TextFieldBinding<T extends string | number>({
                 setValue(null);
             }
         } else {
-            // Emptied is NULL. Writing `""` over a NULL the user only typed
-            // into and deleted made `isNull` filters stop matching the row,
+            // Emptied is NULL, unless the column's own default is `""`.
+            // Writing `""` over a NULL the user only typed into and deleted made `isNull` filters stop matching the row,
             // and collided on an optional unique column; `required` already
             // reads `""` as missing.
-            setValue(event.target.value === "" ? null : event.target.value as T);
+            setValue((event.target.value === "" ? blank : event.target.value) as T | null);
         }
     };
 
     const isMultiline = Boolean(multiline);
+
+    // The star is not part of the field's name: a screen reader has this instead.
+    const required = asksForInput(property) || property.isId === true;
 
     let inputType: "number" | "email" | "url" | undefined = undefined;
     if (property.type === "number") {
@@ -101,7 +125,7 @@ export function TextFieldBinding<T extends string | number>({
         : (
             <LabelWithIcon
                 icon={getIconForProperty(property, "small")}
-                required={property.validation?.required || property.isId === true}
+                required={required}
                 title={property.name ?? propertyKey}/>
         );
 
@@ -125,6 +149,8 @@ export function TextFieldBinding<T extends string | number>({
     // The single-line TextField is already handled by the kit when a label is
     // present — it wires `aria-labelledby` — so it only needs this as a fallback.
     const accessibleName = property.name ?? propertyKey;
+    const shownError = showError && error ? error : notANumber.error;
+    const describedBy = shownError ? errorId : undefined;
     return (<>
             {isMultiline ? (
                 <div className={cls(
@@ -153,6 +179,9 @@ export function TextFieldBinding<T extends string | number>({
                         autoFocus={autoFocus}
                         disabled={disabled}
                         aria-label={accessibleName}
+                        aria-required={required || undefined}
+                        aria-invalid={describedBy ? true : undefined}
+                        aria-describedby={describedBy}
                         className={cls(
                             "rounded-md resize-none w-full outline-none text-sm bg-transparent min-h-[64px] px-3",
                             valueText,
@@ -178,7 +207,11 @@ export function TextFieldBinding<T extends string | number>({
                     autoFocus={autoFocus}
                     label={label}
                     aria-label={label ? undefined : accessibleName}
+                    aria-required={required || undefined}
+                    aria-describedby={describedBy}
                     type={inputType}
+                    onInput={inputType === "number" ? onNumberInput : undefined}
+                    onBlur={inputType === "number" ? onNumberBlur : undefined}
                     disabled={disabled}
                     endAdornment={
                         property.admin?.clearable && <IconButton aria-label={t("clear")}
@@ -186,12 +219,13 @@ export function TextFieldBinding<T extends string | number>({
                             <XIcon/>
                         </IconButton>
                     }
-                    error={showError ? !!error : undefined}
-                    inputClassName={cls(valueText, error && "text-red-500 dark:text-red-600")}/>
+                    error={shownError ? true : showError ? !!error : undefined}
+                    inputClassName={cls(valueText, (error || shownError) && "text-red-500 dark:text-red-600")}/>
             )}
-            <FieldHelperText includeDescription={includeDescription}
-                             showError={showError}
-                             error={error}
+            <FieldHelperText id={errorId}
+                             includeDescription={includeDescription}
+                             showError={showError || Boolean(shownError)}
+                             error={shownError ?? error}
                              disabled={disabled}
                              property={property}/>
 

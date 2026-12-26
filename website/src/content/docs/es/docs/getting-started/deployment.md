@@ -1,5 +1,5 @@
 ---
-sourceHash: 1f7f860c256ad401
+sourceHash: e439a9a6019b05ce
 title: Despliegue
 sidebar_label: Despliegue
 description: Despliega tu proyecto Corabase en producción usando Docker, plataformas en la nube o configuraciones manuales.
@@ -57,11 +57,17 @@ services:
   db:
     image: pgvector/pgvector:pg18
     environment:
-      POSTGRES_USER: rebase_app
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-changeme}
-      POSTGRES_DB: rebase
+      CORABASE_DB_USER: cora_app
+      CORABASE_DB_PASSWORD: ${DATABASE_PASSWORD:-changeme}
+      CORABASE_DB_NAME: corabase
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      # Creates the cora_app role and its database, the first time only.
+      - ./docker/postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-corabase-roles.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rebase_app -d rebase"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cora_app -d corabase"]
 
   api:
     # The published runtime. Upgrading Corabase is a tag change, not a rebuild.
@@ -73,7 +79,7 @@ services:
       - "${PORT:-3001}:3001"
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://rebase_app:${DATABASE_PASSWORD:-changeme}@db:5432/rebase
+      DATABASE_URL: postgresql://cora_app:${DATABASE_PASSWORD:-changeme}@db:5432/corabase
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       CORABASE_SERVICE_KEY: ${CORABASE_SERVICE_KEY:?set CORABASE_SERVICE_KEY in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS in .env}
@@ -86,10 +92,15 @@ services:
       # Your built project, from `cora build`. Read-only: the build vendors
       # the bundle's dependencies by default, so nothing has to write here.
       - ./dist-bundle:/bundle:ro
+      # Uploaded files.
+      - storage:/storage
 
 volumes:
   postgres_data:
+  storage:
 ```
+
+Para ejecutarlo en un servidor, copia allí `docker-compose.yml`, `.env`, `docker/` y `dist-bundle/`. [Un servidor, desde tu proyecto](/docs/deployment/hetzner/#one-server-from-your-project) lo explica paso a paso, HTTPS incluido, para el servidor de cualquier proveedor.
 
 Consulta [Tu primer administrador](#tu-primer-administrador) a continuación para conocer las tres líneas `CORABASE_ADMIN_*` / `DISABLE_SELF_REGISTRATION`.
 
@@ -121,14 +132,15 @@ se realizan mediante la CLI, desde un clon local o un trabajo de CI apuntando a 
 base de datos de producción:
 
 ```bash
-pnpm run db:push
+pnpm exec cora db push --dry-run --database-url '<the production database>'
 ```
 
-Ejecútalo para cualquier cambio que no sea puramente aditivo: una columna renombrada,
-un tipo más restringido, un campo eliminado.
+Lee el SQL que muestra y ejecútalo de nuevo sin `--dry-run`. Sin `--database-url`, modifica tu base de datos de desarrollo.
+
+Ejecútalo para cualquier cambio que no sea puramente aditivo: un tipo más restringido o un campo eliminado. Una columna con otro nombre se eliminaría y se añadiría de nuevo, sin sus datos: [cómo cambiarle el nombre](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Para un **flujo de trabajo en equipo con versiones**, haz commit de los archivos de migración con
-`pnpm run db:generate` y ejecuta `pnpm run db:migrate` como paso de lanzamiento en su lugar.
+`pnpm run db:generate` y ejecuta `pnpm exec cora db migrate --database-url …` como paso de lanzamiento en su lugar.
 De cualquier forma, se ejecuta desde un clon del proyecto, no dentro del contenedor en ejecución —
 la imagen de runtime se distribuye sin la CLI.
 
@@ -201,8 +213,8 @@ Antes de desplegar en producción, asegúrate de:
 | Elemento | Detalles |
 |----------|----------|
 | **Primer administrador** | Define `CORABASE_ADMIN_EMAIL` y `CORABASE_ADMIN_PASSWORD` **antes del primer arranque**, y `DISABLE_SELF_REGISTRATION=true`. En producción, la primera cuenta que se registra no se promueve — consulta [Tu primer administrador](#tu-primer-administrador). |
-| **NODE_ENV** | `NODE_ENV=production`. Es lo que cierra la ventana de inicialización, rechaza el almacenamiento de archivos local, requiere `CORS_ORIGINS` y desactiva la documentación de OpenAPI. Un despliegue dejado con el valor predeterminado se ejecuta en modo de desarrollo. |
-| **Esquema de base de datos** | El arranque crea tus tablas declaradas y su RLS de forma aditiva. Ejecuta `pnpm run db:push` (o `pnpm run db:migrate`) para cualquier cambio que no sea puramente aditivo. |
+| **NODE_ENV** | `NODE_ENV=production`. Es lo que cierra la ventana de inicialización, rechaza el almacenamiento de archivos local, requiere `CORS_ORIGINS` y nunca sirve Swagger UI. Un despliegue dejado con el valor predeterminado se ejecuta en modo de desarrollo. |
+| **Esquema de base de datos** | El arranque crea tus tablas declaradas y su RLS de forma aditiva. Ejecuta `cora db push` (o `cora db migrate`) contra la base de datos de producción para cualquier cambio que no sea puramente aditivo. |
 | **JWT_SECRET** | Utiliza una cadena aleatoria criptográficamente segura (≥ 32 caracteres). Nunca la reutilices entre entornos. |
 | **DATABASE_URL** | Utiliza una instancia administrada de Postgres (Neon, Supabase, RDS) con TLS habilitado |
 | **CORS_ORIGINS** | Siempre, no solo cuando el frontend esté en otro dominio. El runtime se niega a iniciar en producción sin `CORS_ORIGINS` ni `FRONTEND_URL`, porque una API que adivina sus orígenes permitidos eventualmente permitirá el incorrecto. |
@@ -243,7 +255,7 @@ sistema de archivos, secretos, almacenamiento y red de salida.
 
 ## Servir el frontend
 
-En producción, el backend puede servir el frontend como una SPA estática:
+`cora build` compila el frontend dentro del bundle y el runtime lo sirve: no tienes que hacer nada. Solo un servidor que escribas tú (tras `cora eject`, o [un servidor propio](/docs/backend/custom-server)) tiene que servirlo:
 
 ```typescript
 import { serveSPA } from "@corabase/server";
@@ -291,7 +303,7 @@ Si deseas que la administración se ejecute en una subruta (por ejemplo, `/admin
 "admin": {
     "type": "static",
     "root": "frontend",
-    "build": "npm run build --workspace frontend",
+    "build": "pnpm --filter ./frontend run build",
     "output": "frontend/dist",
     "path": "/admin",
     "cms": "/admin"

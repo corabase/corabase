@@ -117,8 +117,11 @@ export function formatRecord(keys) {
 function readBundles() {
     const bundles = {};
     for (const lang of LANGUAGES) {
-        const file = path.join(DIR, `${lang}.ts`);
-        bundles[lang] = fs.existsSync(file) ? readLocaleSource(fs.readFileSync(file, "utf8")) : new Map();
+        // English is two files: the first load's, and the words of Studio's tools.
+        const files = (lang === SOURCE ? ["en_start.ts", "en_studio.ts"] : [`${lang}.ts`])
+            .map(name => path.join(DIR, name))
+            .filter(file => fs.existsSync(file));
+        bundles[lang] = readLocaleSource(files.map(file => fs.readFileSync(file, "utf8")).join("\n"));
     }
     return bundles;
 }

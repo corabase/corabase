@@ -66,7 +66,7 @@ CRITICAL  ·  3 findings
       Fix
           -- Replace the constant with the scoping you intended, e.g.:
           ALTER POLICY "anyone can write" ON "public"."contact_messages"
-              WITH CHECK (user_id = auth.uid());
+              WITH CHECK ("user_id" = auth.uid());
           -- or, if unconditional access really is intended, drop the policy and say so
           -- with an explicit grant instead:
           -- DROP POLICY "anyone can write" ON "public"."contact_messages";
@@ -87,7 +87,7 @@ CRITICAL  ·  3 findings
           -- Enabling RLS with no policies denies every row to everyone but the owner,
           -- so add the policy you intend in the same migration, for example:
           -- CREATE POLICY "profiles_owner_select" ON "public"."profiles"
-          --     FOR SELECT TO "anon" USING (user_id = auth.uid());
+          --     FOR SELECT TO "anon" USING ("user_id" = auth.uid());
       Docs    https://corabase.dev/docs/rls-check#rls-disabled
 
   [critical] view-bypasses-rls  public.user_stats
@@ -124,7 +124,7 @@ HIGH  ·  1 finding
       Fix
           -- Scope the write to the caller, or take the privilege away entirely:
           ALTER POLICY "anyone can write" ON "public"."contact_messages"
-              WITH CHECK (user_id = auth.uid());
+              WITH CHECK ("user_id" = auth.uid());
           -- and if anonymous writes are never intended:
           REVOKE INSERT ON "public"."contact_messages" FROM "anon";
       Docs    https://corabase.dev/docs/rls-check#anonymous-write-allowed
@@ -153,10 +153,10 @@ Run `npx @corabase/rls-check --list-checks` for the catalog on your installed ve
 | id | typical severity | confidence | what it looks for |
 | --- | --- | --- | --- |
 | `rls-disabled` | critical | certain | A table with RLS off that grants SELECT/INSERT/UPDATE/DELETE to a role an untrusted caller can reach, or a foreign table (which cannot have RLS) with such a grant. |
-| `policy-always-true` | critical | certain | A permissive policy whose `USING` or `WITH CHECK` expression is always true. High when only an UPDATE policy's `WITH CHECK` is constant: `USING` still scopes which rows it touches, and the check lets them become anything. Downgraded to medium, and to heuristic, when `RESTRICTIVE` policies on the same command apply to every role it reaches. Info, titled *latent*, when the roles it names cannot reach the table yet (no privilege for the command, or no `USAGE` on the schema): one `GRANT` away from critical. |
+| `policy-always-true` | critical | certain | A permissive policy whose `USING` or `WITH CHECK` expression is always true. High when only an UPDATE policy's `WITH CHECK` is constant: `USING` still scopes which rows it touches, and the check lets them become anything. Downgraded to medium, and to heuristic, when `RESTRICTIVE` policies on the same command apply to every role it reaches and narrow what it opens (one that is itself always true does not). Info, titled *latent*, when the roles it names cannot reach the table yet (no privilege for the command, or no `USAGE` on the schema): one `GRANT` away from critical. |
 | `view-bypasses-rls` | critical | certain | A view granted to an untrusted role that selects from an RLS-protected table and runs with its owner's privileges. Heuristic on servers before PG15, where `security_invoker` does not exist, and when the view's owner is itself subject to the base table's policies. |
-| `policy-anonymous-tautology` | varies | heuristic | An `auth.uid() IS NOT NULL`-shaped policy: it separates signed-in from signed-out callers and scopes no rows. Critical when a signed-out caller still has a value there — Corabase's and PostgREST's sentinel id, or `auth.role()` / `auth.jwt()` on Supabase, which the anon key fills; low for `auth.uid()` on Supabase, which is NULL for a signed-out caller; medium where the scan cannot tell. |
-| `policy-authenticated-tautology` | high | heuristic | The corrected form of the above — `auth.uid() IS NOT NULL AND auth.uid() <> 'anonymous'` — which excludes signed-out callers and still scopes no rows. Every account reads every row; with open registration that is everybody. Corabase's `policy.registered()` alone (which also excludes guests) is this shape too. So is a role test alone — `auth.role() = 'authenticated'`, or the `role` claim of `auth.jwt()` — reported at `policy-always-true`'s severity (critical), since it is `TO authenticated USING (true)` written as an expression. |
+| `policy-anonymous-tautology` | varies | heuristic | An `auth.uid() IS NOT NULL`-shaped policy: it separates signed-in from signed-out callers and scopes no rows. Critical when a signed-out caller still has a value there — Corabase's and PostgREST's sentinel id, or `auth.role()` / `auth.jwt()` on Supabase, which the anon key fills; low for `auth.uid()` on Supabase, which is NULL for a signed-out caller; medium where the scan cannot tell. The helper the policy calls decides, not the platform: `cora.uid()` is read as Corabase's on a Supabase database too. The expression is also evaluated as a signed-out caller, so any spelling that is true for one on every row is reported: `auth.uid() IS NULL OR …`, a `coalesce`, a role list with `anon` in it. A function of your own is not looked into. |
+| `policy-authenticated-tautology` | high | heuristic | The corrected form of the above — `auth.uid() IS NOT NULL AND auth.uid() <> 'anonymous'` — which excludes signed-out callers and still scopes no rows. Every account reads every row; with open registration that is everybody. Corabase's `policy.registered()` alone (which also excludes guests) is this shape too. So is a role test alone — `auth.role() = 'authenticated'`, or the `role` claim of `auth.jwt()` — reported at `policy-always-true`'s severity (critical), since it is `TO authenticated USING (true)` written as an expression. Not reported when the expression also looks at a row (`auth.role() = 'authenticated' OR is_public`), which says on its face that members see everything. |
 | `anonymous-write-allowed` | high | certain | A permissive INSERT/UPDATE/DELETE policy reachable without authentication whose check expression accepts any row, backed by a matching grant. A policy for a role that `anon` inherits counts. Heuristic on Corabase when only `cora_user` reaches it: whether a signed-out caller runs as that role is the API's `AUTH_REQUIRE` setting, which the database cannot see. |
 | `matview-bypasses-rls` | high | certain | A materialized view granted to an untrusted role whose defining query reads an RLS-protected table. Materialized views have no `security_invoker`. |
 | `unqualified-column-in-subquery` | high | heuristic | A bare column name in an `EXISTS`/`IN` subquery that exists on both the inner relation and the policy's own table, so Postgres binds it to the inner one. Postgres stores it with every column qualified, so on a live database it is found as the inner column compared with itself (`m.org_id = m.org_id`). |
@@ -300,7 +300,7 @@ A stock Corabase scaffold reports three `policy-always-true` criticals on its fi
       },
       "detail": "Row-level security is not enabled on this table, so Postgres applies no per-row filter at all — policies, if any exist, are never consulted. anon holds DELETE, INSERT, SELECT and UPDATE on it.",
       "impact": "If this table is reachable over an API that connects as anon, a caller can read every row and delete, insert and update any row, with no tenant or owner scoping.",
-      "fix": "ALTER TABLE \"public\".\"profiles\" ENABLE ROW LEVEL SECURITY;\n-- Enabling RLS with no policies denies every row to everyone but the owner,\n-- so add the policy you intend in the same migration, for example:\n-- CREATE POLICY \"profiles_owner_select\" ON \"public\".\"profiles\"\n--     FOR SELECT TO \"anon\" USING (user_id = auth.uid());",
+      "fix": "ALTER TABLE \"public\".\"profiles\" ENABLE ROW LEVEL SECURITY;\n-- Enabling RLS with no policies denies every row to everyone but the owner,\n-- so add the policy you intend in the same migration, for example:\n-- CREATE POLICY \"profiles_owner_select\" ON \"public\".\"profiles\"\n--     FOR SELECT TO \"anon\" USING ("user_id" = auth.uid());",
       "docs": "https://corabase.dev/docs/rls-check#rls-disabled"
     }
   ],
@@ -370,7 +370,7 @@ Every finding names the check id (one of the fifteen `--list-checks` prints) and
       "applicable": true,
       "rls": "[\n    { operation: \"all\", ownerField: \"user_id\" }\n]",
       "snippet": "defineTable(\"todos\", {\n    // …columns, relations and the rest stay as they are…\n    rls: [ … ]\n});",
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy … `ownerField` compiles to `<column>::text = cora.uid()` …"
+      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy … `ownerField` compares the column with `cora.uid()` as the column's own type …"
     }
   }
 }

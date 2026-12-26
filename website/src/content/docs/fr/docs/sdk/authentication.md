@@ -1,6 +1,6 @@
 ---
-sourceHash: de14fd7d4802c91b
-title: Authentification
+sourceHash: 16e91aec1ec21ec0
+title: Authentification dans le SDK
 sidebar_label: Authentification
 description: Authentification côté client avec le SDK Corabase — connexion par e-mail/mot de passe, fournisseurs OAuth, gestion de session et écouteurs d'état d'authentification.
 ---
@@ -177,15 +177,17 @@ perdu avec la session.
 sorte que tout ce qu'il a créé en tant qu'anonyme lui reste attribué :
 
 ```typescript
-await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
+const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
 ```
+
+Avec [`requireEmailVerification`](/docs/backend/email-verification/), la réponse est celle de `signUp()` : `confirmationRequired` vaut `true`, `user` vaut `null`, et l'invité reste connecté comme invité jusqu'à ce que le lien de l'e-mail soit suivi. Une adresse qui a déjà un compte reçoit la même réponse.
 
 | Échec | Signification |
 |-------|---------------|
 | `ANONYMOUS_AUTH_DISABLED` (403) | Le backend n'a pas activé l'authentification anonyme, ou l'a désactivée depuis la connexion de cet invité : un invité ne peut devenir un compte que lorsque `allowAnonymous` est activé |
 | `REGISTRATION_DISABLED` (403) | Les inscriptions sont fermées sur le backend, et la conversion en compte constitue une inscription |
 | `NOT_ANONYMOUS` (400) | La session actuelle appartient à un compte ordinaire |
-| `EMAIL_EXISTS` (409) | L'adresse possède déjà un compte — connectez-vous plutôt à celui-ci |
+| `EMAIL_EXISTS` (409) | L'adresse possède déjà un compte — connectez-vous plutôt à celui-ci. Jamais répondu avec `requireEmailVerification` |
 
 Un invité qui ne revient jamais reste sous forme de ligne dans la base. Un administrateur peut
 les supprimer avec `client.admin.listGuests()`, `client.admin.deleteGuest(uid)` et
@@ -201,14 +203,12 @@ identité de fournisseur au compte déjà connecté, permettant à la même pers
 par l'un ou l'autre accès :
 
 ```typescript
-await client.auth.linkProvider("google", { idToken });
+await client.auth.linkProvider("google", { idToken }, { password });
 ```
 
-La session prouve déjà la propriété du compte ; ainsi, contrairement à la connexion, cela n'exige
-pas que le fournisseur ait vérifié l'e-mail, et les deux adresses n'ont pas besoin de
-correspondre. L'opération réussit de façon idempotente (`alreadyLinked: true`) lorsque cette identité est
-déjà liée à ce compte, et échoue avec `IDENTITY_ALREADY_LINKED` (409) lorsqu'elle
-appartient à un autre compte.
+Un compte avec mot de passe le donne ; un compte sans mot de passe doit s'être connecté depuis moins de 10 minutes, et un invité ne donne rien. Sinon, l'appel est refusé avec `REAUTHENTICATION_REQUIRED` (403), et `details.needs` dit quoi demander : `password` ou `recent_sign_in`. Un parcours qui quitte la page pour le fournisseur échange d'abord le mot de passe contre une preuve, valable 10 minutes : `const { linkProof } = await client.auth.startProviderLink("github", { password })`, puis `linkProvider("github", { code, redirectUri }, { linkProof })`.
+
+Contrairement à la connexion, cela n'exige pas que le fournisseur ait vérifié l'e-mail, et les deux adresses n'ont pas besoin de correspondre. L'opération réussit de façon idempotente (`alreadyLinked: true`) lorsque cette identité est déjà liée à ce compte, et échoue avec `IDENTITY_ALREADY_LINKED` (409) lorsqu'elle appartient à un autre compte.
 
 ## Rechercher un utilisateur par e-mail
 
@@ -231,7 +231,7 @@ Enrôlement d'un facteur, deuxième étape de connexion, codes de récupération
 await client.auth.signOut();
 ```
 
-Cela révoque le jeton d'actualisation sur le serveur, efface la session locale et émet un événement `SIGNED_OUT`.
+Cela efface la session locale, émet `SIGNED_OUT` et révoque la session sur le serveur. En mode cookie, si le serveur est injoignable, la déconnexion est retenue dans le stockage du navigateur : la session n'est pas restaurée au chargement suivant, et le serveur est alors prévenu.
 
 ## Gestion de session
 
@@ -385,11 +385,7 @@ silencieusement. Un écouteur ne peut donc pas vous indiquer que la restauration
 rien ne peut être distingué d'un démarrage toujours en cours. Attendez avec `await isInitialized()`
 pour vérifier cet état, et utilisez l'écouteur pour les changements ultérieurs.
 
-`restoreOutcome()` indique la manière dont la restauration s'est terminée, une fois `isInitialized()`
-résolu : `"restored"`, `"none"` (rien à restaurer), `"refused"` (le serveur a
-refusé la session) ou `"unreachable"` (le serveur n'a pas pu être joint, la
-session n'a donc été ni confirmée ni refusée). En mode cookie, `"unreachable"`
-sans session est le seul cas où l'état « déconnecté » n'est pas garanti comme avéré :
+`restoreOutcome()` indique la manière dont la restauration s'est terminée, une fois `isInitialized()` résolu : `"restored"`, `"none"` (rien à restaurer), `"refused"` (le serveur a refusé la session) ou `"unreachable"` (le serveur n'a pas pu être joint, la session n'a donc été ni confirmée ni refusée). Après une déconnexion que le serveur n'a pas encore confirmée, il vaut `"none"`. En mode cookie, `"unreachable"` sans session est le seul cas où l'état « déconnecté » n'est pas garanti comme avéré :
 
 ```typescript
 await client.auth.isInitialized();
@@ -415,9 +411,9 @@ unsubscribe();
 
 | Événement | Quand |
 |-----------|-------|
-| `SIGNED_IN` | Une connexion ou une inscription a abouti |
+| `SIGNED_IN` | Une connexion ou une inscription a abouti ou, en mode cookie, un rafraîchissement a constaté qu'un autre compte s'est connecté depuis un autre onglet. Les requêtes faites en tant que compte précédent sont rejetées, pas renvoyées |
 | `TOKEN_REFRESHED` | Le jeton d'accès a été renouvelé — y compris le renouvellement silencieux qui restaure une session au chargement de la page |
-| `USER_UPDATED` | `updateUser()` a modifié le profil, `linkAnonymous()` a converti un invité en compte, `changeEmail()` a initié un changement d'adresse, ou `confirmEmailChange()` a transféré ce compte vers sa nouvelle adresse |
+| `USER_UPDATED` | `updateUser()` a modifié le profil, `linkAnonymous()` ou un fournisseur lié a converti un invité en compte, `changeEmail()` a initié un changement d'adresse, ou `confirmEmailChange()` a transféré ce compte vers sa nouvelle adresse |
 | `SIGNED_OUT` | Une déconnexion, `revokeAllSessions()`, ou une actualisation qui a définitivement échoué |
 
 ## Gestion du mot de passe
@@ -493,11 +489,13 @@ change tant que la nouvelle adresse n'a pas répondu :
 
 ```typescript
 // Mails a link to the new address, and a notice to the current one
-const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example");
+const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example", { password });
 
 // On the page the link opens (<frontend>/confirm-email-change?token=…):
 const { email, removedProviders } = await client.auth.confirmEmailChange(token);
 ```
+
+Le mot de passe actuel est nécessaire : une connexion récente ne le remplace pas. Un compte sans mot de passe doit s'être connecté depuis moins de 10 minutes.
 
 Le lien reste valide 24 heures ; `getUser()` indique l'adresse en attente sous
 `pendingEmail`. La confirmation ne nécessite aucune session, et un client connecté avec ce
@@ -518,11 +516,7 @@ await client.auth.revokeSession(sessionId);
 await client.auth.revokeAllSessions();
 ```
 
-Chaque jeton d'accès désigne la connexion à laquelle il appartient, de sorte qu'exactement une entrée possède
-`isCurrentSession: true` : l'appareil demandeur. Révoquer une session invalide conjointement le jeton d'actualisation
-et le jeton d'accès de cet appareil dès la requête suivante, par HTTP ainsi que sur un socket temps réel ouvert.
-La déconnexion (`signOut()`) applique le même traitement à l'appareil qui se déconnecte. Un jeton d'accès émis avant
-cette version ne mentionne aucune session ; il reste fonctionnel jusqu'à son expiration, dans l'heure qui suit.
+Chaque jeton d'accès désigne la connexion à laquelle il appartient, de sorte qu'exactement une entrée possède `isCurrentSession: true` : l'appareil demandeur. Révoquer une session invalide conjointement le jeton d'actualisation et le jeton d'accès de cet appareil dès la requête suivante, par HTTP ainsi que sur un socket temps réel ouvert. La déconnexion (`signOut()`) applique le même traitement à l'appareil qui se déconnecte.
 
 ## Configuration de l'authentification
 

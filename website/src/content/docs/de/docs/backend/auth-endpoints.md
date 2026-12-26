@@ -1,5 +1,5 @@
 ---
-sourceHash: 3fbdb14bff701d3d
+sourceHash: b21308e7028552d3
 title: Auth-Endpunkte und Tokens
 sidebar_label: Auth-Endpunkte
 description: Die Authentifizierungs-Routen, die das Corabase-Backend bereitstellt, ihre Antwortformate, Multi-Faktor-Authentifizierung, der Datenbankkontext für Policies, JWKS und Service-Keys.
@@ -17,15 +17,16 @@ Alle Auth-Endpunkte werden unter `/api/auth/` bereitgestellt:
 | `POST` | `/api/auth/login` | Anmeldung mit E-Mail/Passwort |
 | `POST` | `/api/auth/refresh` | Access-Token aktualisieren |
 | `POST` | `/api/auth/<provider>` | OAuth-Anmeldung (z. B. `/api/auth/google`, `/api/auth/linkedin`) |
-| `POST` | `/api/auth/link/<provider>` | Verknüpft einen OAuth-Anbieter mit dem authentifizierten Konto. Bei einem Gast entspricht dies einer Registrierung: Es erfordert `allowRegistration`, übernimmt die Adresse des Anbieters, wenn dieser sie bestätigt, und antwortet mit einer Session für das Konto, zu dem der Gast wurde |
-| `POST` | `/api/auth/logout` | Refresh-Token widerrufen |
+| `POST` | `/api/auth/link/<provider>` | Verknüpft einen OAuth-Anbieter mit dem authentifizierten Konto. Erfordert den `linkProof` von `/start` oder, bei einem Konto ohne Passwort, eine Anmeldung innerhalb der letzten 10 Minuten; ein Gast braucht beides nicht. Bei einem Gast entspricht dies einer Registrierung: Es erfordert `allowRegistration`, übernimmt die Adresse des Anbieters, wenn dieser sie bestätigt, und antwortet mit einer Session für das Konto, zu dem der Gast wurde |
+| `POST` | `/api/auth/link/<provider>/start` | `{ password? }`: prüft vor einer Verknüpfung, wer fragt, und antwortet mit `{ linkProof, expiresAt }`. Der Nachweis gilt 10 Minuten, für dieses Konto, diese Session und diesen Anbieter. `403 REAUTHENTICATION_REQUIRED` nennt in `details.needs`, was fehlt |
+| `POST` | `/api/auth/logout` | Beendet die Sitzung: widerruft das Refresh-Token. Das SDK sendet das Access-Token mit, damit die Sitzung auch dann endet, wenn ein anderer Tab sie inzwischen erneuert hat |
 | `POST` | `/api/auth/forgot-password` | E-Mail zum Zurücksetzen des Passworts senden |
 | `POST` | `/api/auth/reset-password` | Passwort mit Token zurücksetzen |
 | `POST` | `/api/auth/find-user` | Eine E-Mail in ein minimales öffentliches Profil auflösen (Opt-in — `AUTH_ALLOW_USER_LOOKUP`) |
 | `POST` | `/api/auth/change-password` | Das eigene Passwort des Aufrufers ändern (authentifiziert). Beendet jede andere Session und antwortet mit einer neuen Session für den Aufrufer |
 | `GET` | `/api/auth/me` | Das eigene Profil des Aufrufers |
 | `PATCH` | `/api/auth/me` | Das eigene Profil des Aufrufers aktualisieren |
-| `POST` | `/api/auth/change-email` | `{ newEmail }`: Das eigene Konto des Aufrufers auf eine andere Adresse umziehen. Sendet einen Link an die neue Adresse und eine Benachrichtigung an die alte; nichts ändert sich, bis dem Link gefolgt wird. Erfordert `aal2` bei einem Konto mit zweitem Faktor. `409 EMAIL_EXISTS` oder `UNDELIVERABLE_ADDRESS`, `400 EMAIL_UNCHANGED`, `403 ANONYMOUS_USER` für Gäste – siehe [Ändern einer E-Mail-Adresse](#ändern-einer-e-mail-adresse) |
+| `POST` | `/api/auth/change-email` | `{ newEmail, password }`: Das eigene Konto des Aufrufers auf eine andere Adresse umziehen. Sendet einen Link an die neue Adresse und eine Benachrichtigung an die alte; nichts ändert sich, bis dem Link gefolgt wird. Erfordert das aktuelle Passwort oder, bei einem Konto ohne Passwort, eine Anmeldung innerhalb der letzten 10 Minuten (`403 REAUTHENTICATION_REQUIRED`), und `aal2` bei einem Konto mit zweitem Faktor. `409 EMAIL_EXISTS` oder `UNDELIVERABLE_ADDRESS`, `400 EMAIL_UNCHANGED`, `403 ANONYMOUS_USER` für Gäste – siehe [Ändern einer E-Mail-Adresse](#ändern-einer-e-mail-adresse) |
 | `POST` | `/api/auth/confirm-email-change` | `{ token }` aus dem Link. Keine Session erforderlich. Zieht das Konto verifiziert auf die neue Adresse um; `400 INVALID_TOKEN` für einen bereits genutzten, ersetzten oder abgelaufenen Link, `409 EMAIL_EXISTS`, wenn die Adresse in der Zwischenzeit vergeben wurde |
 | `GET` | `/api/auth/config` | Was dieses Backend für einen Anmeldebildschirm bereitstellt – `needsSetup`, `registrationEnabled`, `passwordReset`, `emailVerification`, `magicLink`, `anonymousLogin`, `adminPasswordReset`, `enabledProviders` und `storage`, das angibt, ob das Backend Dateispeicher bereitstellt. Unauthentifiziert und aus denselben Prädikaten berechnet, die die Routen erzwingen, sodass das, was der Bildschirm anzeigt, nicht von dem abweichen kann, was er unterstützt |
 | `POST` | `/api/auth/send-verification` | Sendet dem Aufrufer einen Link zur E-Mail-Verifizierung |
@@ -36,16 +37,16 @@ Alle Auth-Endpunkte werden unter `/api/auth/` bereitgestellt:
 | `POST` | `/api/auth/otp` | Einen sechsstelligen Anmeldecode per E-Mail senden. Gibt dieselbe Antwort zurück, unabhängig davon, ob für die Adresse ein Konto existiert |
 | `POST` | `/api/auth/otp/verify` | `{ email, code }` gegen eine Session eintauschen |
 | `POST` | `/api/auth/anonymous` | Eine anonyme Session erstellen (Opt-in — `ALLOW_ANONYMOUS`) |
-| `POST` | `/api/auth/anonymous/link` | Echte Zugangsdaten an das bereits angemeldete anonyme Konto anhängen. Erfordert sowohl `allowAnonymous` als auch eine offene Registrierung: `403 ANONYMOUS_AUTH_DISABLED`, sobald die anonyme Anmeldung deaktiviert ist (inklusive zuvor angemeldeter Gäste), und `403 REGISTRATION_DISABLED`, solange die Registrierung geschlossen ist |
+| `POST` | `/api/auth/anonymous/link` | Echte Zugangsdaten an das bereits angemeldete anonyme Konto anhängen. Erfordert sowohl `allowAnonymous` als auch eine offene Registrierung: `403 ANONYMOUS_AUTH_DISABLED`, sobald die anonyme Anmeldung deaktiviert ist (inklusive zuvor angemeldeter Gäste), und `403 REGISTRATION_DISABLED`, solange die Registrierung geschlossen ist. Mit `requireEmailVerification` lautet die Antwort `{ confirmationRequired: true }`, ein Link wird gemailt, und der Gast wird zum Konto, sobald dem Link gefolgt wird; eine Adresse, die bereits ein Konto hat, erhält dieselbe Antwort |
 | `GET` | `/api/auth/sessions` | Aktive Sessions des Aufrufers auflisten, eine pro Anmeldung. Die eigene Session des Aufrufers ist als `isCurrentSession` markiert |
 | `DELETE` | `/api/auth/sessions` | Alle Sessions widerrufen, einschließlich dieser – Remote-Logout auf jedem Gerät |
-| `DELETE` | `/api/auth/sessions/:id` | Eine Session widerrufen: ihren Refresh-Token und den Access-Token, den dieses Gerät hält |
+| `DELETE` | `/api/auth/sessions/:id` | Eine Session widerrufen: ihren Refresh-Token und den Access-Token, den dieses Gerät hält. Bricht auch eine E-Mail-Änderung ab, die auf ihren Link wartet |
 | `GET` | `/api/auth/scopes` | Jeder [Scope](/docs/backend/roles-and-scopes/), den dieses Backend kennt, sowie diejenigen, die der Aufrufer besitzt |
 | `GET` | `/api/auth/keys` | Die eigenen [persönlichen API-Schlüssel](/docs/backend/api-keys/#personal-keys) des Aufrufers |
-| `POST` | `/api/auth/keys` | Einen persönlichen Schlüssel erstellen. `403 PERSONAL_KEYS_DISABLED`, es sei denn, die users-Tabelle setzt `auth.personalKeys` |
+| `POST` | `/api/auth/keys` | Einen persönlichen Schlüssel erstellen. Erfordert eine Anmeldung innerhalb der letzten 10 Minuten oder das aktuelle `password`, und `aal2` bei einem Konto mit zweitem Faktor. `403 PERSONAL_KEYS_DISABLED`, es sei denn, die users-Tabelle setzt `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | Einen der eigenen Schlüssel des Aufrufers widerrufen |
 | `GET` | `/.well-known/jwks.json` | Das öffentliche JWKS – im Root gemountet, nicht unter `basePath`, da ein Verifier dort sucht. Wird immer gemountet, wenn das Backend eigene Tokens ausstellt; ein leeres Key-Set, bis [asymmetrisches Signieren](#asymmetrische-tokens-und-jwks) konfiguriert ist |
-| `POST` | `/api/auth/mfa/enroll` | TOTP-Registrierung starten (gibt das Secret und Wiederherstellungscodes zurück) |
+| `POST` | `/api/auth/mfa/enroll` | TOTP-Registrierung starten (gibt das Secret und Wiederherstellungscodes zurück). Der erste Faktor erfordert das aktuelle `password` oder, bei einem Konto ohne Passwort, eine Anmeldung innerhalb der letzten 10 Minuten |
 | `POST` | `/api/auth/mfa/verify` | Eine Registrierung mit einem Code aus der Authenticator-App bestätigen |
 | `GET` | `/api/auth/mfa/factors` | Die registrierten Faktoren des Aufrufers auflisten |
 | `POST` | `/api/auth/mfa/challenge` | Eine Challenge für einen verifizierten Faktor öffnen |
@@ -63,10 +64,10 @@ selbst. Siehe [Rollen und Scopes](/docs/backend/roles-and-scopes/).
 |--------|------|-------------|
 | `GET` | `/api/admin/users` | Benutzer auflisten (paginiert). `?search=` gleicht einen Teil der E-Mail oder des Anzeigenamens ohne Berücksichtigung der Groß-/Kleinschreibung ab. Es gleicht auch jede Rolle ab, die der Benutzer innehat, sowie die uid |
 | `GET` | `/api/admin/users/pick` | Der Lesezugriff der Benutzerauswahl: `uid`, `displayName`, `email` und `photoURL` pro Benutzer, sonst nichts. Akzeptiert `?search=`, `?limit=` (standardmäßig 25) und `?offset=`, oder `?ids=a,b` für Benutzer, die ein gespeicherter Wert benennt. Antwortet bei `users:read` und auch für jeden, der in eine Collection mit einem [`userSelect`](/docs/collections/properties/)-Feld schreiben darf – damit ein Editor dieses ausfüllen kann. Eine als rohes SQL geschriebene Regel (`using` / `withCheck`, die das Policy-Modell nicht lesen kann) kann nicht im Voraus beurteilt werden und gilt hier als Verweigerung: In einer solchen Collection können nur Inhaber von `users:read` auswählen. Jeder andere erhält `403 SCOPE_MISSING` |
-| `POST` | `/api/admin/users` | Einen Benutzer erstellen. `invite: false` ohne `password` erstellt ihn ohne Passwort und sendet nichts |
+| `POST` | `/api/admin/users` | Einen Benutzer erstellen. `invite: false` ohne `password` erstellt ihn ohne Passwort und sendet nichts. `roles` ist ein eigenes Feld: Ein Schlüssel von `metadata`, der eine Spalte nennt, die Auth führt, oder eine, die der Aufrufer nicht schreiben darf, ergibt einen 400, der ihn nennt |
 | `POST` | `/api/admin/users/import` | Konten aus einem anderen System importieren und deren IDs beibehalten. Siehe [Konten importieren](#konten-importieren) |
 | `GET` | `/api/admin/users/:uid` | Einen Benutzer lesen |
-| `PUT` | `/api/admin/users/:uid` | Einen Benutzer aktualisieren. `{ disabled: true }` deaktiviert das Konto, ohne es zu löschen: Jede Anmeldung und Aktualisierung wird verweigert (`ACCOUNT_DISABLED`), die Sessions enden und jedes gehaltene Token wird abgelehnt; `false` aktiviert es wieder |
+| `PUT` | `/api/admin/users/:uid` | Einen Benutzer aktualisieren. `{ disabled: true }` deaktiviert das Konto, ohne es zu löschen: Jede Anmeldung und Aktualisierung wird verweigert (`ACCOUNT_DISABLED`), die Sessions enden und jedes gehaltene Token wird abgelehnt; `false` aktiviert es wieder. Eine neue `email` ist nicht verifiziert, außer die Anfrage sendet auch `emailVerified: true`: Einladungen, Reset-Links und Codes an die alte Adresse funktionieren nicht mehr, und Anbieter-Anmeldungen, für die diese Adresse bürgte, werden gelöst. Sessions bleiben |
 | `DELETE` | `/api/admin/users/:uid` | Einen Benutzer löschen. Dessen Sessions enden und jedes gehaltene Access-Token wird ab dieser Anfrage verweigert |
 | `POST` | `/api/admin/users/:uid/reset-password` | Das Passwort eines Benutzers ohne dessen aktuelles Passwort zurücksetzen. `cora auth reset-password` ruft dies auf und schreibt nur dann direkt in die Datenbank, wenn das Backend nicht erreichbar ist; in beiden Fällen enden die Sessions des Kontos |
 | `DELETE` | `/api/admin/users/:uid/mfa` | Zweite Faktoren und Wiederherstellungscodes eines Benutzers entfernen und dessen Sessions beenden – für jemanden, der beides verloren hat |
@@ -76,6 +77,7 @@ selbst. Siehe [Rollen und Scopes](/docs/backend/roles-and-scopes/).
 Alle Daten-API-Endpunkte erfordern einen gültigen `Authorization: Bearer <token>`-Header, wenn `requireAuth: true` gesetzt ist (Standard).
 
 ### Konten importieren
+
 `POST /api/admin/users/import` erstellt Konten, die bereits in einem anderen
 System existieren, unter den IDs, die sie dort haben, sodass jede Zeile, die eine davon
 referenziert, weiterhin dasselbe Konto benennt. Es erfordert `users:write`, genau wie `POST /api/admin/users`.
@@ -109,8 +111,9 @@ Mit Passwort-Hashes:
   dieses Konto. Eine users-Tabelle, deren `id`-Spalte eine `uuid` ist, akzeptiert nur UUIDs.
 - **`email`** ist erforderlich. `displayName`, `photoUrl`, `createdAt` (ISO 8601) und
   `roles` sind optional; `emailVerified` ist `false`, sofern nicht angegeben. Ein nicht verifiziertes
-  Konto wird durch den ersten Magic Link oder Passwort-Reset bestätigt, dem gefolgt wird, und eine
-  Anmeldung über einen Provider ist bis dahin nicht möglich.
+  Konto wird durch den ersten Magic Link oder Passwort-Reset bestätigt, dem gefolgt wird, oder durch
+  eine Anmeldung über einen Provider, der die Adresse verifiziert hat. Dabei wird ein importiertes
+  Passwort entfernt; importieren Sie daher `emailVerified: true`, wo das andere System es wusste.
 - **Keine E-Mail und kein Passwort, es sei denn, Sie übergeben den Hash.** Es wird nichts per E-Mail versendet.
   Ein `password`-Feld führt bei diesem Konto zu einem Fehler. Ein Konto ohne `passwordHash`
   meldet sich per Magic Link, E-Mail-Code, Provider oder Passwort-Reset an.
@@ -122,7 +125,11 @@ Mit Passwort-Hashes:
   Passwort an, und bei der ersten Anmeldung wird der Hash durch das Corabase-eigene
   scrypt ersetzt, ohne andere Sessions zu beenden. Ein Hash ohne `passwordHashAlgorithm`
   oder einer, der nicht diesem Format entspricht, schlägt für dieses Konto fehl (`INVALID_INPUT`,
-  `INVALID_PASSWORD_HASH`); der Hash wird niemals zurückgegeben. Ein Projekt mit
+  `INVALID_PASSWORD_HASH`); der Hash wird niemals zurückgegeben. Ein falsches
+  Passwort wird bei einem Hash mit Kostenfaktor bis 12 nach derselben Zeit abgelehnt wie bei jedem
+  anderen Konto; ein höherer Kostenfaktor kann länger dauern und so auffallen. Wer über mehrere
+  Netzwerke verfügt, kann unter Umständen trotzdem erkennen, dass eine Adresse importiert wurde und
+  sich seitdem nicht angemeldet hat. Ein Projekt mit
   eigenen `hashPassword`- oder `verifyPassword`-Hooks behält den Hash wie importiert bei, und
   dessen `verifyPassword` entscheidet, was akzeptiert wird.
 - **Es wird nichts aktualisiert.** Ein Konto, dessen ID bereits vergeben ist, wird mit
@@ -200,9 +207,10 @@ Jeder Endpunkt, der eine Session ausstellt, antwortet mit demselben Envelope –
 Senden Sie das Access-Token als `Authorization: Bearer <accessToken>` zurück.
 `accessTokenExpiresAt` sind Millisekunden seit Beginn der Unix-Epoche.
 
-`POST /api/auth/refresh` antwortet mit demselben Envelope, außer dass `user`
-vollständig weggelassen wird, wenn das Konto nicht erneut gelesen werden kann; behandeln Sie es
-dort daher als optional.
+`POST /api/auth/refresh` antwortet mit demselben Envelope. Kann das Konto oder sein Widerruf
+nicht gelesen werden, antwortet es mit `503`, und das Refresh-Token bleibt für den nächsten
+Versuch gültig. Im Cookie-Modus kann es mit einem oder zwei `307` auf die eigene Adresse
+antworten, denen ein Browser von selbst folgt.
 
 `providerId` gibt an, wie die Session angemeldet wurde: `password`, `anonymous`,
 `magic-link`, `otp`, `mfa` (eine mit einem zweiten Faktor abgeschlossene Anmeldung) oder die
@@ -224,20 +232,21 @@ aus einem nativen `fetch` liefert `undefined`, was sich als „Anmeldung erfolgr
 :::
 
 ### Ändern einer E-Mail-Adresse
+
 Ein angemeldeter Benutzer
 überträgt das eigene Konto in zwei Schritten auf eine andere Adresse:
 
-1. `POST /api/auth/change-email { newEmail }` erfasst die Änderung und sendet einen
-   Link, `<frontend>/confirm-email-change?token=…`, an die neue Adresse sowie eine
-   Benachrichtigung ohne Link an die bisherige. Der Link ist 24 Stunden gültig, und eine
-   neue Anfrage ersetzt die vorherige. `GET /api/auth/me` meldet die ausstehende
-   Adresse als `pendingEmail`.
+1. `POST /api/auth/change-email { newEmail, password }` erfasst die Änderung und sendet einen Link, `<frontend>/confirm-email-change?token=…`, an die neue Adresse sowie eine Benachrichtigung ohne Link an die bisherige. Der Link ist 24 Stunden gültig, und eine neue Anfrage ersetzt die vorherige. `GET /api/auth/me` und `POST /api/auth/refresh` melden die ausstehende Adresse als `pendingEmail`.
 2. `POST /api/auth/confirm-email-change { token }` zieht das Konto um: Die neue
    Adresse wird verifiziert zur primären Adresse. Jede OAuth-Identität, deren Anbieter
    für die alte Adresse gebürgt hat, wird getrennt (`removedProviders` listet diese auf),
    da jeder, der die alte Adresse kontrolliert, sich sonst weiterhin darüber anmelden könnte;
    zudem verliert jeder an die alte Adresse gesendete Reset-Link seine Gültigkeit.
    Sessions bleiben erhalten.
+
+Schritt 1 erfordert das aktuelle Passwort. Ein falsches ergibt `401 INVALID_CREDENTIALS` und zählt zum Limit einer Passwortänderung: 10 Versuche in 15 Minuten pro Konto. Ein Konto ohne Passwort braucht eine Anmeldung innerhalb der letzten 10 Minuten. Andernfalls lautet die Antwort `403 REAUTHENTICATION_REQUIRED`, mit `details.needs` gleich `password` oder `recent_sign_in`.
+
+Eine wartende Änderung wird abgebrochen, wenn eine Session des Kontos widerrufen wird, wenn sein Passwort geändert oder zurückgesetzt wird, durch „überall abmelden“ und wenn ein Administrator das Konto deaktiviert oder dessen Passwort oder zweiten Faktor zurücksetzt. Sich auf dem eigenen Gerät abzumelden lässt sie weiter warten.
 
 Die neue Adresse wird während der Wartezeit des Links nicht reserviert: Eine Reservierung würde es jedem
 Konto ermöglichen, Fremde daran zu hindern, sich mit ihrer eigenen Adresse zu registrieren. Wenn ein anderes
@@ -253,6 +262,10 @@ unter `/confirm-email-change` bereit, die die Route mit dem Token des Links aufr
 Wenn [`cookieAuth`](/docs/backend/authentication/#refresh-tokens-in-an-httponly-cookie) aktiviert ist (Standard), wird das Refresh-Token
 als `httpOnly`-Cookie übertragen und `tokens.refreshToken` ist ein leerer
 String im Body. Das Access-Token bleibt davon unberührt.
+
+Im Cookie-Modus hält das SDK eine Anmeldung bis zu fünf Sekunden zurück, solange eine
+Aktualisierung unterwegs ist. Dauert die Aktualisierung länger, oder ist in einem Browser ohne
+Web Locks die eines anderen Tabs unterwegs, kann ihr Cookie weiterhin das der neuen Anmeldung ersetzen.
 
 ### Multi-Faktor-Authentifizierung (TOTP)
 
@@ -282,10 +295,7 @@ Code oder einem Wiederherstellungscode). Dieser letzte Aufruf erzeugt die Access
 auf Stufe `aal2`; diese Stufe wird in der Session gespeichert und über
 `POST /api/auth/refresh` hinweg beibehalten.
 
-Auch die Registrierung (Enrolment) ist abgesichert. Der erste Faktor eines Kontos kann aus einer
-regulären Session heraus registriert werden, aber sobald einer verifiziert ist, erfordern `enroll`,
-`verify` und `unenroll` allesamt eine `aal2`-Session – andernfalls könnte ein gestohlenes Passwort einen
-eigenen Faktor registrieren, die Rechte damit hochstufen und den echten Faktor löschen.
+Auch die Registrierung (Enrolment) ist abgesichert. Der erste Faktor eines Kontos wird aus einer regulären Session heraus mit dem aktuellen Passwort registriert oder, ohne Passwort, innerhalb von 10 Minuten nach der Anmeldung. Sobald einer verifiziert ist, erfordern `enroll`, `verify` und `unenroll` allesamt eine `aal2`-Session – andernfalls könnte ein gestohlenes Passwort einen eigenen Faktor registrieren, die Rechte damit hochstufen und den echten Faktor löschen.
 
 Die Verifizierung ist in zweierlei Hinsicht begrenzt: Eine Challenge verfällt nach fünf Fehlversuchen,
 jedes Konto ist auf zehn Verifizierungsversuche pro 15 Minuten beschränkt (pro Benutzer gezählt, rotierende IPs
@@ -325,7 +335,7 @@ Anschließend über den Client:
 const profile = await client.auth.findUserByEmail("teammate@example.com");
 // → { uid, displayName, photoURL } | null   (never email/roles/metadata)
 if (profile) {
-    await client.data.team_members.create({ team_id, user_id: profile.uid });
+    await client.data.teamMembers.create({ teamId, userId: profile.uid });
 }
 ```
 
@@ -389,6 +399,7 @@ CREATE POLICY owner_access ON posts
 ```
 
 ## Asymmetrische Tokens und JWKS
+
 Standardmäßig werden Access-Tokens mit `jwtSecret` (HS256) signiert. Das funktioniert zwar, bedeutet aber,
 dass jede Komponente, die ein Token *verifizieren* muss, auch den Schlüssel besitzen muss, der Tokens *ausstellt* – ein
 Gateway oder ein Edge-Worker, der eine Session prüft, könnte somit auch Tokens fälschen – und

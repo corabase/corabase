@@ -134,6 +134,12 @@ describe("findGeneratedColumnConflicts", () => {
         expect(findGeneratedColumnConflicts(parseColumnMutations(plan), POSTS_SEARCH)).toHaveLength(1);
     });
 
+    it("does not flag a generated column the plan drops too", () => {
+        const drops = (table: string) => parseColumnMutations(`ALTER TABLE "public"."${table}" DROP COLUMN "search_vector";\nALTER TABLE "public"."posts" DROP COLUMN "title";`);
+        expect(findGeneratedColumnConflicts(drops("posts"), POSTS_SEARCH)).toEqual([]);
+        expect(findGeneratedColumnConflicts(drops("pages"), POSTS_SEARCH)).toHaveLength(1);
+    });
+
     it("is empty when the database has no generated columns at all", () => {
         const plan = 'ALTER TABLE "public"."posts" ALTER COLUMN "title" TYPE text;';
         expect(findGeneratedColumnConflicts(parseColumnMutations(plan), [])).toEqual([]);

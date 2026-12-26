@@ -38,11 +38,23 @@ jest.mock("@corabase/app", () => ({
     ConfirmationDialog: () => null
 }));
 
+// The picked branch's comparison, which reads the server on its own.
+jest.mock("../src/components/Branches/BranchDiffView", () => ({ BranchDiffView: () => null }));
+
 import { BranchesView } from "../src/components/Branches/BranchesView";
 
 beforeEach(() => {
     listBranches.mockClear();
     createBranch.mockClear();
+});
+
+describe("the list of branches", () => {
+    it("is picked from with a button per branch, the shown one marked", async () => {
+        render(<BranchesView/>);
+        const row = await screen.findByRole("button", { name: /^staging/ });
+        fireEvent.click(row);
+        expect(row.getAttribute("aria-current")).toBe("true");
+    });
 });
 
 describe("creating a branch from another branch", () => {

@@ -55,6 +55,9 @@ export interface WalkEntityPagesParams<M extends Record<string, unknown>> {
  * it pages by `offset` from the rows it has read. `after` and `offset` are
  * never sent together (the server refuses that, `CURSOR_WITH_OFFSET`).
  *
+ * The rows are counted once, with the first page: counting a large table reads
+ * all of it, and a hundred pages did that a hundred times.
+ *
  * @throws When more than `maxRows` rows match. A truncated answer is worse than
  * no answer: it is indistinguishable from a complete one.
  */
@@ -96,6 +99,7 @@ export async function forEachEntityPage<M extends Record<string, unknown>>({
     let loaded = 0;
     let offset = 0;
     let after: string | undefined;
+    let total: number | undefined;
 
     for (; ;) {
         if (signal?.aborted) break;
@@ -103,12 +107,14 @@ export async function forEachEntityPage<M extends Record<string, unknown>>({
         const res = await accessor.find({
             ...params,
             limit: pageSize,
-            ...(after ? { after } : { offset })
+            ...(after ? { after } : { offset }),
+            ...(total !== undefined && { count: "none" })
         } as FindParams<M>);
 
         const page = res?.data ?? [];
         loaded += page.length;
-        onProgress?.(loaded, res?.meta?.total);
+        total ??= res?.meta?.total;
+        onProgress?.(loaded, total);
 
         if (loaded > maxRows)
             throw new Error(onCeiling(maxRows));

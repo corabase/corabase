@@ -7,6 +7,7 @@
  * `retention.ts`; this module is the impure edge (spawns processes, talks
  * to Postgres and storage) and is intentionally kept small.
  */
+import { randomBytes } from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -27,12 +28,14 @@ import {
     buildPsqlScriptArgs,
     cleanRestorePrelude,
     checkToolServerCompatibility,
+    connectionCanName,
     type DumpObjects,
     globalsFileForDump,
     joinStorageKey,
     parsePgToolMajor,
     parseBackupTimestamp,
     parseDumpObjects,
+    quoteIdentifier,
     serverVersionNumToMajor,
     VersionCompatibility
 } from "./pg-tools";
@@ -113,6 +116,7 @@ export async function detectToolMajor(bin: string): Promise<number | null> {
 export async function getServerVersionMajor(connectionString: string): Promise<number | null> {
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     await client.connect();
     try {
         const res = await client.query("SHOW server_version_num");
@@ -207,13 +211,20 @@ export interface BackupResult {
 
 /**
  * Produce a custom-format dump on local disk. When `outDir` is omitted the
- * file is written to the OS temp directory (used by the upload path, which
- * cleans it up afterwards).
+ * files go into a new directory of their own under the OS temp directory
+ * (used by the upload path, which removes that directory afterwards). A failed
+ * dump removes it here.
  *
  * Alongside the `-Fc` dump it writes a `<name>.globals.sql` sidecar via
  * `pg_dumpall --globals-only` so the roles the dump's GRANT/RLS statements
  * depend on can be recreated on restore. Set `includeGlobals: false` to skip
  * it (e.g. when the caller has no privilege to read cluster globals).
+ *
+ * Both are written under a `.partial` name and renamed once they are complete
+ * and `pg_restore`, where there is one, can read the dump. A process killed
+ * before that (a deploy, an OOM kill) leaves no file with a backup's name:
+ * retention ranks by name alone, and would keep it over a real backup. What
+ * such a run left in `outDir` is removed by a later one.
  */
 export async function createDump(opts: {
     connectionString: string;
@@ -246,15 +257,19 @@ export async function createDump(opts: {
     const execa = await loadExeca();
 
     const fileName = opts.fileName ?? buildBackupFilename(opts.dbName);
-    const outDir = opts.outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "corabase-backup-"));
+    if (!opts.outDir) await removeStaleTempDirs(os.tmpdir());
+    const outDir = opts.outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), TEMP_DIR_PREFIX));
     fs.mkdirSync(outDir, { recursive: true });
     const localFile = path.join(outDir, fileName);
-    createOwnerOnly(localFile);
+    if (opts.outDir) await removeStalePartials(outDir);
+    const partialSuffix = `.${process.pid}-${randomBytes(4).toString("hex")}.partial`;
+    const partialFile = localFile + partialSuffix;
+    createOwnerOnly(partialFile);
 
     const tool = libpqInvocation(opts.connectionString, env);
     const args = buildPgDumpArgs({
         connectionString: tool.connectionString,
-        outFile: localFile,
+        outFile: partialFile,
         excludeSchemas: opts.excludeSchemas,
         noOwner: opts.noOwner,
         rowSecurity: opts.rowSecurity
@@ -269,75 +284,180 @@ export async function createDump(opts: {
             .filter(Boolean).join(" ");
     }
 
+    const globalsFile = globalsFileForDump(localFile);
+    const partialGlobalsFile = globalsFile + partialSuffix;
+    const stopTouching = keepPartialsFresh([partialFile, partialGlobalsFile]);
     try {
         try {
             await execa(bin, args, {
                 stdio: opts.inheritStdio ? "inherit" : "pipe",
                 env: dumpEnv
             });
+        } catch (error) {
+            // The RLS failure names a table and no cause. Replace it with the
+            // cause and the two ways out; anything else is re-thrown untouched.
+            const diagnosis = diagnoseRowSecurityDumpFailure(error);
+            if (!diagnosis) throw toolFailure("pg_dump", error, opts.inheritStdio);
+            throw new BackupToolError(
+                diagnosis,
+                "Run `cora db backup --help` for the flag, and read what it says about partial dumps."
+            );
         } finally {
             await resetSharedSession(opts.connectionString);
         }
-    } catch (error) {
-        // pg_dump creates its `--file=` target before it finishes connecting,
-        // so any failure here — a URL libpq rejects, a dropped connection, a
-        // full disk — leaves a 0-byte file behind that nothing else removed.
-        // That corpse is not inert: `cora db backups list` shows it as an
-        // ordinary entry, and `selectBackupsToPrune` ranks by timestamp alone,
-        // so it occupies a protected `keepMinimum` slot and can push a real
-        // backup out of retention. A missing backup is honest; an empty file
-        // that reads as a backup is not.
-        discardPartialDump(localFile);
-        // The RLS failure names a table and no cause. Replace it with the
-        // cause and the two ways out; anything else is re-thrown untouched.
-        const diagnosis = diagnoseRowSecurityDumpFailure(error);
-        if (!diagnosis) throw error;
-        throw new BackupToolError(
-            diagnosis,
-            "Run `cora db backup --help` for the flag, and read what it says about partial dumps."
-        );
-    }
 
-    const sizeBytes = fs.existsSync(localFile) ? fs.statSync(localFile).size : 0;
-
-    const result: BackupResult = { localFile, fileName, sizeBytes };
-
-    if (opts.includeGlobals !== false) {
-        const dumpallBin = resolvePgBinary("pg_dumpall", env);
-        if (!dumpallBin) {
-            throw new BackupToolError(
-                "Could not find the 'pg_dumpall' binary needed to capture cluster roles.",
-                "Install the PostgreSQL client tools or set PG_DUMPALL_PATH. " +
-                "To take a role-incomplete backup anyway, pass includeGlobals: false."
-            );
-        }
-        const globalsFile = globalsFileForDump(localFile);
-        createOwnerOnly(globalsFile);
-        try {
+        if (opts.includeGlobals !== false) {
+            const dumpallBin = resolvePgBinary("pg_dumpall", env);
+            if (!dumpallBin) {
+                throw new BackupToolError(
+                    "Could not find the 'pg_dumpall' binary needed to capture cluster roles.",
+                    "Install the PostgreSQL client tools or set PG_DUMPALL_PATH. " +
+                    "To take a role-incomplete backup anyway, pass includeGlobals: false."
+                );
+            }
+            createOwnerOnly(partialGlobalsFile);
             try {
                 await execa(
                     dumpallBin,
-                    buildPgDumpallGlobalsArgs({ connectionString: tool.connectionString, outFile: globalsFile }),
+                    buildPgDumpallGlobalsArgs({ connectionString: tool.connectionString, outFile: partialGlobalsFile }),
                     { stdio: opts.inheritStdio ? "inherit" : "pipe", env: tool.env }
                 );
+            } catch (error) {
+                throw toolFailure("pg_dumpall", error, opts.inheritStdio);
             } finally {
                 await resetSharedSession(opts.connectionString);
             }
-        } catch (error) {
-            // Same reasoning as the pg_dump catch above, and the dump goes with
-            // it: the pair is uploaded and pruned together, so a dump whose
-            // roles sidecar is missing restores without the roles its GRANT and
-            // RLS statements need — the exact failure the sidecar exists to
-            // prevent. Leaving half a pair on disk would look like a backup.
-            discardPartialDump(globalsFile);
-            discardPartialDump(localFile);
-            throw error;
         }
-        result.globalsFile = globalsFile;
-        result.globalsSizeBytes = fs.existsSync(globalsFile) ? fs.statSync(globalsFile).size : 0;
+
+        // Without `pg_restore` there is nothing to check with. The scheduled
+        // backup and `cora db backup` refuse that themselves.
+        if (resolvePgBinary("pg_restore", env)) {
+            const check = await validateDump(partialFile, env);
+            if (!check.ok) {
+                throw new BackupToolError(
+                    `The backup failed validation and was discarded: ${check.reason}`,
+                    "The dump was corrupt or truncated, so nothing was kept. Investigate before relying on this destination."
+                );
+            }
+        }
+
+        // The sidecar first: the dump's name is what makes the pair a backup.
+        if (opts.includeGlobals !== false) fs.renameSync(partialGlobalsFile, globalsFile);
+        fs.renameSync(partialFile, localFile);
+    } catch (error) {
+        // The pair goes together: a dump without its roles sidecar restores
+        // without the roles its GRANT and RLS statements need.
+        discardPartialDump(partialGlobalsFile);
+        discardPartialDump(partialFile);
+        if (!opts.outDir) fs.rmSync(outDir, { recursive: true, force: true });
+        throw error;
+    } finally {
+        stopTouching();
     }
 
+    const result: BackupResult = { localFile, fileName, sizeBytes: fs.statSync(localFile).size };
+    if (opts.includeGlobals !== false) {
+        result.globalsFile = globalsFile;
+        result.globalsSizeBytes = fs.statSync(globalsFile).size;
+    }
     return result;
+}
+
+/**
+ * What a dump tool's failure says. On a terminal the tool has printed its own
+ * error, and execa's repeats a command line the reader cannot act on, without
+ * saying whether a backup is there.
+ */
+function toolFailure(tool: "pg_dump" | "pg_dumpall", error: unknown, inheritStdio: boolean | undefined): unknown {
+    // No exit code: it never started, or was killed, and has printed nothing.
+    const exited = error instanceof Error && "exitCode" in error && typeof error.exitCode === "number";
+    return inheritStdio && exited ? new BackupToolError(`${tool} stopped on the error above. No backup was written.`) : error;
+}
+
+/** The names {@link createDump} writes under before a dump is complete, and no others. */
+const PARTIAL_FILE = /\.(?:dump|globals\.sql)\.\d+-[0-9a-f]{8}\.partial$/;
+
+/** How often a running dump marks its partial files as in use. */
+const PARTIAL_TOUCH_INTERVAL_MS = 60_000;
+
+/** A partial file nothing has touched for this long belongs to a run that died. */
+const PARTIAL_STALE_AFTER_MS = 60 * 60_000;
+
+/**
+ * Keep the partial files' mtime current until the returned function is called.
+ *
+ * `pg_dump` can go a long time without writing, waiting for a lock for one. The
+ * mtime is the sign of life rather than the process id in the name, because a
+ * backup folder is often a volume shared by containers or machines, and a
+ * process id says nothing outside its own.
+ */
+function keepPartialsFresh(files: string[]): () => void {
+    const timer = setInterval(() => {
+        const now = new Date();
+        // The sidecar does not exist until the dump is done.
+        for (const file of files) fs.promises.utimes(file, now, now).catch(() => undefined);
+    }, PARTIAL_TOUCH_INTERVAL_MS);
+    timer.unref();
+    return () => clearInterval(timer);
+}
+
+/** Remove what killed runs left in `dir`. Best effort: it must not stop a backup. */
+async function removeStalePartials(dir: string): Promise<void> {
+    const names = await fs.promises.readdir(dir).catch((): string[] => []);
+    for (const name of names) {
+        if (!PARTIAL_FILE.test(name)) continue;
+        const file = path.join(dir, name);
+        const stat = await fs.promises.stat(file).catch(() => null);
+        if (stat && Date.now() - stat.mtimeMs > PARTIAL_STALE_AFTER_MS) discardPartialDump(file);
+    }
+}
+
+/** Remove what this process was writing in `dir` when it is stopped: a dump is as large as the database. */
+export function discardOwnPartials(dir: string): void {
+    let names: string[] = [];
+    try {
+        names = fs.readdirSync(dir);
+    } catch {
+        // Not made yet.
+    }
+    for (const name of names) {
+        if (PARTIAL_FILE.test(name) && name.includes(`.${process.pid}-`)) discardPartialDump(path.join(dir, name));
+    }
+}
+
+const TEMP_DIR_PREFIX = "corabase-backup-";
+
+/** A directory `mkdtemp` made for {@link createDump}, and what it can hold. */
+const TEMP_DIR = /^corabase-backup-[A-Za-z0-9]{6}$/;
+const TEMP_DIR_FILE = /\.(?:dump|globals\.sql)(?:\.\d+-[0-9a-f]{8}\.partial)?$/;
+
+/**
+ * Longer than {@link PARTIAL_STALE_AFTER_MS}: a finished dump is not touched
+ * while it uploads. Shorter than a day, so a nightly backup removes what the
+ * one before it left.
+ */
+const TEMP_DIR_STALE_AFTER_MS = 12 * 60 * 60_000;
+
+/**
+ * Remove the directories killed runs left under the temp directory, each with
+ * a dump of every row in it. Best effort, like {@link removeStalePartials}, and
+ * only what is certainly ours: the directory is shared with everything else.
+ */
+async function removeStaleTempDirs(tmp: string): Promise<void> {
+    const entries = await fs.promises.readdir(tmp, { withFileTypes: true }).catch((): fs.Dirent[] => []);
+    for (const entry of entries) {
+        if (!entry.isDirectory() || !TEMP_DIR.test(entry.name)) continue;
+        const dir = path.join(tmp, entry.name);
+        try {
+            const files = await fs.promises.readdir(dir);
+            if (!files.every(file => TEMP_DIR_FILE.test(file))) continue;
+            const stats = await Promise.all([dir, ...files.map(file => path.join(dir, file))].map(file => fs.promises.stat(file)));
+            if (stats.some(stat => Date.now() - stat.mtimeMs <= TEMP_DIR_STALE_AFTER_MS)) continue;
+            await fs.promises.rm(dir, { recursive: true, force: true });
+        } catch {
+            // Another user's, or gone already.
+        }
+    }
 }
 
 /**
@@ -348,8 +468,7 @@ export async function createDump(opts: {
  * process's umask — 0644 on most machines, readable by every user — and keep
  * the mode of a file that is already there. Created 0600 first, the file is
  * never readable by anyone else, not even while the dump runs; chmod-ing it
- * afterwards would leave it open for as long as that takes. A file that
- * already existed is narrowed too.
+ * afterwards would leave it open for as long as that takes.
  */
 function createOwnerOnly(file: string): void {
     fs.closeSync(fs.openSync(file, "w", 0o600));
@@ -407,6 +526,7 @@ export async function applyGlobals(
 ): Promise<{ applied: number; skipped: number }> {
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     await client.connect();
     try {
         return await applyGlobalsWith(
@@ -586,6 +706,7 @@ export async function findCleanExtras(connectionString: string, objects: DumpObj
     const { routines, types } = objects;
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     try {
         await client.connect();
     } catch (err) {
@@ -691,7 +812,8 @@ export async function readDumpObjects(
     let listed: string;
     const execa = await loadExeca();
     try {
-        ({ stdout: listed } = await execa(bin, buildPgRestoreListArgs(inputFile), { stdio: "pipe", env: toolEnv }));
+        // `--create` lists the database's own entry too, which names its owner.
+        ({ stdout: listed } = await execa(bin, ["--create", ...buildPgRestoreListArgs(inputFile)], { stdio: "pipe", env: toolEnv }));
     } catch (err) {
         // execa's message is the command line and pg_restore's stderr, which
         // tells the reader neither what is wrong with the file nor that
@@ -756,6 +878,7 @@ export async function findRestoreConflicts(connectionString: string, objects: Du
     if (schemas.length === 0 && objects.tables.length === 0) return [];
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     try {
         await client.connect();
     } catch (err) {
@@ -787,6 +910,15 @@ export async function findRestoreConflicts(connectionString: string, objects: Du
     }
 }
 
+/** Refuse a database the restore could create and then not connect to. */
+export function assertDatabaseName(dbName: string): void {
+    if (connectionCanName(dbName)) return;
+    throw new BackupToolError(
+        `Invalid database name: "${dbName}"`,
+        "A connection string would read it as another name. Use letters, digits, '-' and '_'."
+    );
+}
+
 /**
  * Create a database (if absent) by connecting to the maintenance
  * `postgres` database. Used by `restore --create-db`.
@@ -799,18 +931,50 @@ export async function ensureDatabaseExists(
     const parsed = new URL(adminConnectionString);
     parsed.pathname = "/postgres";
     const client = new Client({ connectionString: parsed.toString() });
+    client.on("error", () => undefined);
     await client.connect();
     try {
         const existing = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [dbName]);
         if (existing.rowCount && existing.rowCount > 0) {
             return false;
         }
-        // Identifier can't be parameterised; guard against injection.
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(dbName)) {
-            throw new BackupToolError(`Invalid database name: "${dbName}"`);
-        }
-        await client.query(`CREATE DATABASE "${dbName}"`);
+        assertDatabaseName(dbName);
+        await client.query(`CREATE DATABASE ${quoteIdentifier(dbName)}`);
         return true;
+    } finally {
+        await client.end();
+    }
+}
+
+/**
+ * Give a database `restore --create-db` made to the role that owned the one in
+ * the backup. pg_restore sets the owner of everything in the database, and of
+ * the database itself only when it creates it.
+ *
+ * Restored by an administrator into a new server, it stayed the
+ * administrator's, and the app's role could create no schema in it: the server
+ * refused to start with "permission denied for database".
+ *
+ * @returns whether the owner is now that role. Not when this connection may not
+ * say so, or the role is not there.
+ */
+export async function setDatabaseOwner(connectionString: string, dbName: string, owner: string): Promise<boolean> {
+    const { Client } = await import("pg");
+    const client = new Client({ connectionString });
+    client.on("error", () => undefined);
+    await client.connect();
+    try {
+        const current = await client.query<{ owner: string }>(
+            "SELECT pg_catalog.pg_get_userbyid(datdba) AS owner FROM pg_catalog.pg_database WHERE datname = $1",
+            [dbName]
+        );
+        if (current.rows[0]?.owner === owner) return true;
+        await client.query(`ALTER DATABASE ${quoteIdentifier(dbName)} OWNER TO ${quoteIdentifier(owner)}`);
+        return true;
+    } catch (err) {
+        // 42501: not allowed to. 42704: a role the sidecar did not bring.
+        if (err instanceof Error && "code" in err && (err.code === "42501" || err.code === "42704")) return false;
+        throw err;
     } finally {
         await client.end();
     }

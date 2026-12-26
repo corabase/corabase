@@ -294,6 +294,19 @@ describe("Zero-code Studio console views", () => {
         expect(screen.getAllByLabelText("studio_users_delete_role_aria")).toHaveLength(1);
     });
 
+    it("RolesView names the chip that takes a custom scope off a role by what it does", async () => {
+        installFetch((url) => fakeResponse(url.endsWith("/api/admin/roles") ? {
+            roles: [{ id: "support", name: "support", description: "", scopes: ["billing:refund"], isDefault: false, assignable: true, source: "database" }]
+        } : {}));
+
+        render(<RolesView />);
+        fireEvent.click(await screen.findByLabelText("studio_users_edit_role_aria"));
+
+        const label = await screen.findByText("studio_users_remove_scope_aria");
+        // The scope itself is in the label; read out as well, it would be said twice.
+        expect(label.parentElement?.querySelector("[aria-hidden]")?.textContent).toBe("billing:refund");
+    });
+
     it("DirectRlsPoliciesPanel submits explicit operation + using/withCheck to POST /api/admin/db/tables/:table/policies", async () => {
         const calls = installFetch((url, init) => {
             if (url.endsWith("/api/admin/db/tables")) {

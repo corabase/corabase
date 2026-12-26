@@ -12,6 +12,7 @@ import {
     DialogActions,
     DialogContent,
     DialogTitle,
+    FilterChip,
     PencilIcon,
     IconButton,
     iconSize,
@@ -256,8 +257,8 @@ export function WebhooksView() {
             <div className={cls("h-[44px] px-4 border-b bg-surface-sheet flex items-center justify-between gap-4 shrink-0", defaultBorderMixin)}>
                 <div className="flex items-center gap-2 min-w-0">
                     <WebhookIcon size={iconSize.smallest} className={"text-text-secondary dark:text-text-secondary-dark shrink-0"} />
-                    <Typography variant="subtitle2" className="truncate">{t("studio_tool_webhooks")}</Typography>
-                    <Typography variant="caption" color="disabled" className="hidden md:inline truncate">
+                    <Typography variant="subtitle2" className="truncate md:shrink-0">{t("studio_tool_webhooks")}</Typography>
+                    <Typography variant="caption" color="disabled" className="hidden md:inline truncate" title={t("studio_webhooks_subtitle")}>
                         {t("studio_webhooks_subtitle")}
                     </Typography>
                 </div>
@@ -288,7 +289,7 @@ export function WebhooksView() {
                     />
                 ) : webhooks.length === 0 ? (
                     <Card className="p-8 text-center flex flex-col items-center gap-3">
-                        <SendIcon className="w-8 h-8 text-text-disabled" />
+                        <SendIcon className="w-8 h-8 text-text-disabled dark:text-text-disabled-dark" />
                         <Typography variant="body2" color="secondary">
                             {t("studio_webhooks_empty")}
                         </Typography>
@@ -311,7 +312,7 @@ export function WebhooksView() {
                                 {webhooks.map((w) => (
                                     <TableRow key={w.id}>
                                         <TableCell className="font-medium text-sm">{w.name}</TableCell>
-                                        <TableCell className="font-mono text-xs text-text-secondary max-w-xs truncate">{w.url}</TableCell>
+                                        <TableCell className="font-mono text-xs text-text-secondary dark:text-text-secondary-dark max-w-xs truncate">{w.url}</TableCell>
                                         <TableCell>
                                             <div className="flex items-center gap-1 flex-wrap">
                                                 {w.table === "*" ? (
@@ -331,6 +332,7 @@ export function WebhooksView() {
                                         <TableCell>
                                             <BooleanSwitch
                                                 size="small"
+                                                aria-label={`${w.name}: ${t("studio_enabled")}`}
                                                 value={w.enabled}
                                                 onValueChange={(v) => void handleToggleEnabled(w, v)}
                                             />
@@ -352,7 +354,7 @@ export function WebhooksView() {
                                             <IconButton
                                                 size="small"
                                                 aria-label={t("studio_webhooks_delete_aria", { name: w.name })}
-                                                className="text-text-secondary hover:text-red-500"
+                                                className="text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500"
                                                 onClick={() => setConfirmDeleteWebhook(w)}
                                             >
                                                 <Trash2Icon size={iconSize.smallest} />
@@ -383,38 +385,38 @@ export function WebhooksView() {
                     />
                     <div className="flex flex-col gap-1.5">
                         <Typography variant="subtitle2">{t("studio_events")}</Typography>
-                        <div className="flex items-center gap-2">
+                        <div role="group" aria-label={t("studio_events")} className="flex items-center gap-2">
                             {WEBHOOK_EVENTS.map((ev) => (
-                                <Chip
+                                <FilterChip
                                     key={ev}
                                     size="small"
-                                    colorScheme={events.includes(ev) ? "purpleLight" : "grayLight"}
+                                    active={events.includes(ev)}
                                     onClick={() => toggleEvent(ev)}
                                 >
                                     {ev}
-                                </Chip>
+                                </FilterChip>
                             ))}
                         </div>
                     </div>
                     <div className="flex flex-col gap-1.5">
                         <Typography variant="subtitle2">{t("studio_webhooks_target_table")}</Typography>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                            <Chip
+                        <div role="group" aria-label={t("studio_webhooks_target_table")} className="flex items-center gap-1.5 flex-wrap">
+                            <FilterChip
                                 size="small"
-                                colorScheme={selectedTable === "*" ? "blueLight" : "grayLight"}
+                                active={selectedTable === "*"}
                                 onClick={() => setSelectedTable("*")}
                             >
                                 {t("studio_webhooks_all_tables")}
-                            </Chip>
+                            </FilterChip>
                             {descriptors.map((d) => (
-                                <Chip
+                                <FilterChip
                                     key={d.slug}
                                     size="small"
-                                    colorScheme={selectedTable === d.slug ? "blueLight" : "grayLight"}
+                                    active={selectedTable === d.slug}
                                     onClick={() => setSelectedTable(d.slug)}
                                 >
                                     {d.slug}
-                                </Chip>
+                                </FilterChip>
                             ))}
                         </div>
                     </div>
@@ -459,9 +461,10 @@ export function WebhooksView() {
                         void handleDelete(target);
                     }
                 }}
+                acceptLabel={t("delete")}
                 onCancel={() => setConfirmDeleteWebhook(null)}
                 title={confirmDeleteWebhook ? t("studio_webhooks_delete_aria", { name: confirmDeleteWebhook.name }) : t("delete")}
-                body={confirmDeleteWebhook ? t("delete_confirmation", { defaultValue: `Delete webhook "${confirmDeleteWebhook.name}"? This action cannot be undone.` }) : ""}
+                body={confirmDeleteWebhook ? t("studio_webhooks_delete_body", { url: confirmDeleteWebhook.url }) : ""}
             />
         </div>
     );

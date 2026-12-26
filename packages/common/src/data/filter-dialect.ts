@@ -699,8 +699,14 @@ function serializeOperatorAndValue(
         // one-item list holding `\` serializes as `(\\)`. That keeps both
         // directions exact — `[]` and `[""]` stay distinct — rather than
         // trading one lossy reading for another.
-        if (value.length === 0) return `${restOp}.(${EMPTY_LIST_TOKEN})`;
-        const items = value.map(v => escapeWireValue(stringifyValue(v))).join(",");
+        //
+        // A null in an `in` list is left out: no value is equal to it in SQL,
+        // and written, it is the text "null", which a text column may hold.
+        // "In none but null" leaves the test that remains, "is not null".
+        const present = op === "in" || op === "not-in" ? value.filter(item => item !== null) : value;
+        if (op === "not-in" && present.length === 0 && value.length > 0) return "notnull.null";
+        if (present.length === 0) return `${restOp}.(${EMPTY_LIST_TOKEN})`;
+        const items = present.map(v => escapeWireValue(stringifyValue(v))).join(",");
         return `${restOp}.(${items})`;
     }
 

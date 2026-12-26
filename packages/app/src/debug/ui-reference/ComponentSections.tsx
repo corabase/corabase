@@ -439,8 +439,8 @@ export function MoreControlsSection() {
                 <div className="col-span-12 sm:col-span-6 flex flex-col gap-3">
                     <SpecimenLabel>Autocomplete · AutocompleteItem</SpecimenLabel>
                     <Typography variant="caption" color="secondary">
-                        Pointer only: its items have no role and no keyboard path, and it is not portalled, so an
-                        overflow ancestor clips it. Prefer Select or MultiSelect until the kit has a combobox.
+                        Its items are buttons after the field in the tab order, with no arrow keys, and it is not
+                        portalled, so an overflow ancestor clips it. Prefer Select or MultiSelect until the kit has a combobox.
                     </Typography>
                     <div className="relative">
                         <TextField

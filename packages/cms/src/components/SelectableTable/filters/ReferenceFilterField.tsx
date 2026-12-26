@@ -11,6 +11,7 @@ import { useCollectionRegistryController } from "../../../hooks/navigation/conte
 import { useReferencePaths } from "../../../hooks/useReferencePaths";
 import type { AdminCollection } from "@corabase/cms-types";
 import { isNullFilterOperator, nullFilterOperatorFor, valueOperatorFor } from "./null_filter";
+import { filterOperatorLabel } from "./operator_labels";
 
 interface ReferenceFilterFieldProps {
     name: string,
@@ -31,24 +32,11 @@ interface ReferenceFilterFieldProps {
     operators?: readonly VirtualTableWhereFilterOp[];
 }
 
-const operationLabels = {
-    "==": "==",
-    "!=": "!=",
-    ">": ">",
-    "<": "<",
-    ">=": ">=",
-    "<=": "<=",
-    in: "In",
-    "not-in": "Not in",
-    "array-contains": "Contains",
-    "array-contains-any": "Contains Any",
-    "is-null": "Is null",
-    "is-not-null": "Is not null"
-};
-
 const multipleSelectOperations = ["array-contains-any", "in", "not-in"];
 
 export function ReferenceFilterField({
+    name,
+    title,
     value,
     setValue,
     isArray,
@@ -60,7 +48,7 @@ export function ReferenceFilterField({
 }: ReferenceFilterFieldProps) {
     const { t } = useTranslation();
 
-    let possibleOperations: (keyof typeof operationLabels)[] = isArray
+    let possibleOperations: VirtualTableWhereFilterOp[] = isArray
         ? ["array-contains"]
         : ["==", "!=", ">", "<", ">=", "<="];
 
@@ -191,15 +179,16 @@ export function ReferenceFilterField({
         <div className="flex w-full flex-row">
             <div className="w-[100px]">
                 <Select value={operation}
+                    aria-label={`${title ?? name}: ${t("filter_operator")}`}
                     size={"medium"}
                     fullWidth={true}
                     onValueChange={(value) => {
                         updateFilter(value as VirtualTableWhereFilterOp, internalValue);
                     }}
-                    renderValue={(op) => operationLabels[op as keyof typeof operationLabels]}>
+                    renderValue={(op) => filterOperatorLabel(String(op), t)}>
                     {possibleOperations.map((op) => (
                         <SelectItem key={op} value={op}>
-                            {operationLabels[op]}
+                            {filterOperatorLabel(op, t)}
                         </SelectItem>
                     ))}
                 </Select>

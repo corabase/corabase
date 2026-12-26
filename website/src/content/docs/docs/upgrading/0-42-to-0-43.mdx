@@ -8,8 +8,14 @@ description: The breaking changes 0.43 carries for an app on 0.42 — every depr
 # Upgrading 0.42 → 0.43
 
 0.43 settles the public API ahead of 1.0, so most of these are renames. Run
-`cora upgrade` first: it rewrites the ones that are mechanical (sections 170,
-192 and 193) and lists what it could not.
+`cora upgrade` first. It rewrites the ones that are mechanical (sections 154, 158, 170,
+190, 192 and 193) and lists the rest by file and line, with what to write.
+
+Read its last lines. **If it lists anything, the project may not build yet**: finish those
+places, then type-check the backend and the frontend. The `cora upgrade` that 0.43.0
+itself ships does less: it leaves sections 154, 158 and 190 to you and still ends in
+"✓ Moved …". If your output does not say "Renamed what 0.43 removed", go through those
+sections by hand.
 
 ---
 
@@ -55,16 +61,20 @@ names on the wire, in environment variables or in files is not hit:
 through 1.x.
 
 **What changed:** every export, prop, option and member tagged `@deprecated`
-is gone. `cora upgrade` moves the package scope from `@rebasepro/*` to
-`@corabase/*` but does not rename identifiers, so a project that kept the old
-names after that step still has them.
+is gone. A project scaffolded before 0.39 has these names in its own files: `App.tsx`,
+`vite.config.ts` and `backend/functions/hello.ts` at least.
 
 **The symptom you would see:** a compile error naming the missing export or
 property, such as `Module '"@corabase/server"' has no exported member
 'initializeRebaseBackend'`, or `Property 'rebase' does not exist`. In plain
 JavaScript, `undefined is not a function` where the old name is called.
 
-**What to do:** rename each one. Every `Rebase*` name is the same thing under
+**What to do:** run `cora upgrade`. It renames every import that has a new name,
+with its uses, and `rebase` on `backend` and on a function's or cron job's context. It
+looks at where a name was imported from, so a `RebaseSomething` of your own stays. It
+lists what it leaves.
+
+By hand, rename each one. Every `Rebase*` name is the same thing under
 its `Corabase*` spelling; the CHANGELOG lists all 147. The common ones, and the
 APIs that went with a replacement of a different shape:
 
@@ -96,11 +106,24 @@ APIs that went with a replacement of a different shape:
 | `rewriteRebaseRlsFunctions`, `usesRebaseRlsFunctions` (`@corabase/types`) | `rewriteLegacySchemaRlsFunctions`, `usesLegacySchemaRlsFunctions` |
 
 What still reads the old names, and until when, is in [Compatibility](/docs/compatibility/#names-from-before-the-rename);
-the [Changelog](/docs/changelog/) lists every name removed. To find what is left, search the project for the old spelling:
+the [Changelog](/docs/changelog/) lists every name removed. To see what is left, let the compiler
+tell you, in the backend and in the frontend:
 
 ```bash
-grep -rnE "\bRebase[A-Z]?[A-Za-z]*\b|\brebase\b|loadFunctionsFromDirectory|loadCronJobsFromDirectory|EntityFormPanel" --include="*.ts" --include="*.tsx" src backend frontend
+(cd backend && pnpm exec tsc --noEmit)
+(cd frontend && pnpm exec tsc --noEmit)
 ```
+
+It does not read plain JavaScript, or a folder neither `tsconfig.json` includes, such as
+`scripts/`. For those, search the whole project, whatever the case of the name:
+
+```bash
+git grep -nIiE "rebase|EntityFormPanel|loadFunctionsWithDiagnostics|loadCronJobs(FromDirectory|WithDiagnostics)|loadFunctionsFromDirectory" -- "*.ts" "*.tsx" "*.js" "*.jsx" "*.mjs" "*.cjs" "*.mts" "*.vue" "*.svelte"
+```
+
+It also finds text that may stay: comments, `REBASE_*` variables, `rebase.json`. What has to
+change is a name you import from `@corabase/*`, and `rebase` read from something Corabase
+hands you.
 
 ---
 
@@ -146,7 +169,8 @@ API key narrowed them, from either import. `callerScopes`, a second spelling of
 and now lets an administrator's token through; or a 500
 `AUTH_MIDDLEWARE_MISSING` where a process with no signing key answered 401.
 
-**What to do:** replace `callerScopes(c)` with `getScopes(c) ?? []`:
+**What to do:** replace `callerScopes(c)` with `getScopes(c) ?? []`. `cora upgrade` lists
+each place, and leaves it to you:
 
 ```typescript
 import { getScopes } from "@corabase/server/functions";
@@ -195,7 +219,7 @@ nothing that already runs breaks.
 **The symptom you would see:** `Module '"@corabase/server"' has no exported
 member '_setCorabaseMock'` (TS2305) when your tests type-check.
 
-**What to do:** change the import.
+**What to do:** run `cora upgrade`, or change the import.
 
 ```ts
 import { _setCorabaseMock, _resetCorabaseMock } from "@corabase/server/testing";
@@ -284,7 +308,8 @@ parameter of type 'PostgresConnectionOptions'` (TS2345) when your code
 type-checks, or, in plain JavaScript, `connectionString` undefined at the first
 query.
 
-**What to do:** pass the object.
+**What to do:** run `cora upgrade`, which writes the object around the arguments
+you have. By hand:
 
 ```typescript
 import { createPostgresDatabaseConnection } from "@corabase/server-postgres";
@@ -373,7 +398,21 @@ element props, or `useComponentOverride`. In plain JavaScript there is no error:
 renders instead of yours.
 
 **What to do:** run `cora upgrade`. It rewrites these and lists, with the line,
-what it could not. By hand:
+what it could not.
+
+A slot checks the props of your component, which an override did not. If you wrote the
+type of `OriginalComponent` yourself, the build says `Type '…' is not assignable to type
+'ComponentType<…>'` (TS2322) where you use the component. Take the slot's own type:
+
+```tsx no-verify
+import type { SlotComponentProps } from "@corabase/cms";
+
+export function ProjectsEmpty({ OriginalComponent, ...props }: SlotComponentProps<"collection.empty-state">) {
+    return <OriginalComponent {...props}/>;
+}
+```
+
+By hand:
 
 ```tsx no-verify
 // Before

@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React, { Profiler } from "react";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, createEvent, fireEvent, render } from "@testing-library/react";
 import { VirtualTable } from "./VirtualTable";
 import { CellRendererParams, VirtualTableColumn } from "./VirtualTableProps";
 
@@ -125,8 +125,11 @@ describe("VirtualTable render counts", () => {
     it("dragging a column's edge does not re-render the cells until it is let go", async () => {
         const { container, reset, counts } = setup();
         const handle = container.querySelector(".cursor-col-resize") as HTMLElement;
+        // On the column's edge. jsdom has no PointerEvent, and drops the position.
+        const down = createEvent.pointerDown(handle);
+        Object.defineProperty(down, "clientX", { value: handle.parentElement?.parentElement?.getBoundingClientRect().right });
         await act(async () => {
-            fireEvent.pointerDown(handle);
+            fireEvent(handle, down);
         });
         reset();
         for (let step = 1; step <= 20; step++) {

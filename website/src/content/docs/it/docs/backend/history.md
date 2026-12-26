@@ -1,5 +1,5 @@
 ---
-sourceHash: 2347005ef0057d66
+sourceHash: 32a1be549f7d535e
 title: Cronologia entità
 sidebar_label: Cronologia entità
 description: "Traccia ogni modifica apportata alle tue entità con un audit trail completo: chi ha modificato cosa, quando e l'entità completa prima e dopo."
@@ -113,7 +113,7 @@ della voce specifica il formato utilizzato:
 | `2` | Solo i `changed_fields`, ciascuno con il valore presente nell'intera riga |
 
 La vista della cronologia dell'admin e un'operazione di revert le interpretano entrambe allo stesso modo: la
-vista mostra il valore precedente di ogni campo modificato e il revert scrive i `values` della voce scelta,
+vista mostra il valore precedente di ogni campo modificato e il revert torna ai `values` della voce scelta,
 che sono completi in entrambi i formati. Per ricostruire la riga così com'era prima di una modifica con
 `format: 2`, prendi `values` e ripristina ciascun campo presente in `previous_values`.
 
@@ -175,6 +175,17 @@ la cronologia, e `updated_by` viene mantenuto. Un hook che genera un'eccezione s
 fa fallire la richiesta anziché fornirla non mascherata, e la cronologia di una riga eliminata
 in modo permanente (hard delete) risponde con 404 ("No row with id '…' in table '…'").
 
+Ciò che si vede è la cronologia della riga memorizzata ora. Quando una riga viene eliminata in modo
+permanente e ne viene creata un'altra con la stessa chiave, i suoi lettori vedono le voci da allora
+in poi, e un ripristino a una voce precedente risponde 404. Un soft delete e un ripristino non
+iniziano una nuova cronologia; eliminare definitivamente la riga sì. Un'eliminazione che Corabase non
+ha registrato (SQL, una cascata) si nota solo al successivo `create` registrato: una riga eliminata e
+creata di nuovo via SQL mostra ancora le voci precedenti.
+
+La chiave di servizio ottiene ogni voce conservata sotto la chiave. Lo stesso vale per un
+amministratore a cui le regole della tabella lasciano leggere ogni riga, a meno che sulla tabella non
+giri un hook `beforeQuery` o le sue policy nel database non differiscano da quelle dichiarate.
+
 Il driver Postgres implementa questo comportamento; un driver personalizzato serve la cronologia implementando
 `DataDriver.serveStoredRows(path, rows)`, e in sua assenza le route della cronologia
 rispondono con 501. Prima della versione 0.31, le voci venivano restituite così come memorizzate.
@@ -184,19 +195,15 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
 Riscrive i `values` della voce nella riga attraverso il normale percorso di salvataggio, quindi il
-revert stesso viene registrato come `update`. Restituisce la riga salvata sotto `data`
+revert stesso viene registrato come `update`. Scrive solo i campi che differiscono dalla riga attuale. Restituisce la riga salvata sotto `data`
 e `meta.reverted_from`, l'id della voce. Un'operazione di revert non scrive mai una colonna che il
 chiamante non è autorizzato a leggere: queste mantengono il loro valore attuale.
 
-Le voci scritte da versioni precedenti possono contenere chiavi per cui la riga non ha una colonna: un
-campo calcolato da un `afterRead` (prima della versione 0.24, un salvataggio registrava la riga così come
-la mostrava `afterRead`) o una relazione memorizzata come vista del pannello di amministrazione.
-Un revert scrive le colonne della riga ed esclude tali chiavi, ripristinando una relazione di
-appartenenza come relativa chiave esterna, ed elenca ciò che è stato escluso in
-`meta.dropped_fields`. Un valore mascherato da un vecchio `afterRead` (`********`) dispone di
-una colonna, pertanto viene riscritto esattamente come era stato registrato. Lo stesso vale
-per una voce della versione 0.42 o precedente il cui autore riceve una colonna mascherata
-(`.access({ mask })`): contiene la maschera. Controlla il valore prima di ripristinarne una.
+Una voce contiene un `numeric` così come lo serve l'API: un numero esatto fino a circa 15 cifre
+significative. Il revert di un valore più lungo salva il valore arrotondato: per ripristinarlo esattamente,
+scrivi le sue cifre nella riga come stringa.
+
+Le voci scritte da versioni precedenti possono contenere chiavi per cui la riga non ha una colonna: un campo calcolato da un `afterRead` (prima della versione 0.24, un salvataggio registrava la riga così come la mostrava `afterRead`) o una relazione memorizzata come vista del pannello di amministrazione. Un revert scrive le colonne della riga ed esclude tali chiavi, ripristinando una relazione di appartenenza come relativa chiave esterna, ed elenca ciò che è stato escluso in `meta.dropped_fields`. Una colonna di sola lettura mantiene il suo valore attuale e viene nominata lì quando la voce ne contiene un altro. Anche le colonne generate, di rollup e con timbro mantengono il loro. Un valore mascherato da un vecchio `afterRead` (`********`) dispone di una colonna, pertanto viene riscritto esattamente come era stato registrato. Lo stesso vale per una voce della versione 0.42 o precedente il cui autore riceve una colonna mascherata (`.access({ mask })`): contiene la maschera. Controlla il valore prima di ripristinarne una.
 
 ## Configurazione della retention
 

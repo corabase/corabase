@@ -485,7 +485,7 @@ Every name 0.31 moved to another package, or removed, is listed on [Imports that
 | a timestamp | `{ "__type": "date", "value": … }` | an RFC 3339 string |
 | a `belongsTo` | `{ "__type": "relation", "id", "path" }` under the relation's name | the foreign key under its own key (`authorId`) |
 | a related row | every relation loaded by `fetchOne` | only a relation `include` names, as the target's own row |
-| a vector, a `bytea` | `{ "__type": "Vector" }`, a data URL | as REST serves them |
+| a vector, a `bytea` | `{ "__type": "Vector" }`, a data URL | as REST serves them (a `bytea` as base64 text from 1.0 on) |
 
 `FetchOneProps` takes `include` (`ListenOneTarget` is removed: use `FetchOneProps`). `rebase.data`, `context.data` and the SDK already returned this shape and are unchanged.
 
@@ -537,7 +537,7 @@ Every name 0.31 moved to another package, or removed, is listed on [Imports that
 | a vector | a list of numbers | a `Vector`, or `{ "value": [...] }`: `400`, "'embedding' expects a vector as a list of numbers" |
 | a date, a time | ISO text (`Date` in process) | — |
 | a geopoint | `{ latitude, longitude }` | — |
-| a `bytea` | a `data:application/octet-stream;base64,` URL (`Buffer` / `Uint8Array` in process) | — |
+| a `bytea` | a `data:application/octet-stream;base64,` URL (`Buffer` / `Uint8Array` in process); from 1.0 on also base64 text | — |
 | a filter on a relation | the key | an object is no longer unwrapped: it is compared as given |
 
 0.30 accepted a to-one relation written as an object and quietly took its `id`; that shape was never documented and is the admin panel's view model. The admin panel now converts its view model to wire values in the browser before every write and filter.

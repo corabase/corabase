@@ -45,7 +45,7 @@ import {
 import type { PasswordValidationResult } from "./password";
 import { ApiError } from "../api/errors";
 import { rolesInMetadata, rolesOutOfMetadata } from "./account-metadata";
-import type { AuthRepository, UserData, CreateUserData } from "./interfaces";
+import type { AuthHookRepository, AuthRepository, UserData, CreateUserData } from "./interfaces";
 import type { EmailService, EmailConfig } from "../email";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
 
@@ -103,12 +103,13 @@ export interface AuthHooks {
      *   1. Look up user by email
      *   2. Verify password hash
      *
-     * The auth repository is provided for database access. Return the user
+     * The auth repository is provided for database access; rely on what
+     * {@link AuthHookRepository} names of it. Return the user
      * data if credentials are valid, or `null` to reject the login.
      *
      * Default: `getUserByEmail(email)` + `verifyPassword(password, user.passwordHash)`.
      */
-    verifyCredentials?(email: string, password: string, repo: AuthRepository): Promise<UserData | null>;
+    verifyCredentials?(email: string, password: string, repo: AuthHookRepository & AuthRepository): Promise<UserData | null>;
 
     // ─── Lifecycle Hooks ──────────────────────────────────────────────────
 
@@ -139,8 +140,18 @@ export interface AuthHooks {
      * `POST /auth/anonymous/link`, with the email and password hash it is
      * getting; the guest itself was created with `isAnonymous: true`.
      *
+     * With `requireEmailVerification`, registration and a guest's upgrade call
+     * it before they look the address up, so also for an address that turns
+     * out to have an account, where no account follows: called only for a
+     * free one, its refusal would say which addresses are taken. Judge and
+     * shape the data here, and do what belongs to a created account in
+     * {@link afterUserCreate}.
+     *
      * Return modified data to alter what gets stored, or throw an error
-     * to reject the creation entirely.
+     * to reject the creation entirely. `roles` gives the account roles beside
+     * the default one, on the hook's word alone, so never copy them from what
+     * the person typed. A guest whose upgrade waits for its address to be
+     * confirmed is given none.
      *
      * Default: passthrough (returns data unchanged).
      */
@@ -226,6 +237,12 @@ export interface AuthHooks {
      *
      * The hook runs in the request path — keep it fast.
      * Heavy work should be offloaded to `onAuthenticated` (fire-and-forget).
+     *
+     * When it throws, or returns something without `tokens.accessToken`, the
+     * request is refused: a 500, or the answer of an `ApiError` it threw. The
+     * unchanged response is never served, and a sign-in's session is ended. A
+     * failed refresh leaves the session as it was. Catch what may fail and
+     * return the response yourself where signing in matters more.
      */
     transformAuthResponse?(
         response: AuthResponsePayload,
@@ -279,7 +296,8 @@ export interface AuthHooks {
     onAdminCreateUser?(
         values: Record<string, unknown>,
         ctx: {
-            authRepo: AuthRepository;
+            /** Rely on what {@link AuthHookRepository} names; the rest is the auth routes' own. */
+            authRepo: AuthHookRepository & AuthRepository;
             emailService?: EmailService;
             emailConfig?: EmailConfig;
             hashPassword: (password: string) => Promise<string>;
@@ -301,7 +319,8 @@ export interface AuthHooks {
     onAdminResetPassword?(
         uid: string,
         ctx: {
-            authRepo: AuthRepository;
+            /** Rely on what {@link AuthHookRepository} names; the rest is the auth routes' own. */
+            authRepo: AuthHookRepository & AuthRepository;
             emailService?: EmailService;
             emailConfig?: EmailConfig;
         }

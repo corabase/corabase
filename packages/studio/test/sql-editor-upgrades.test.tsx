@@ -40,7 +40,7 @@ jest.mock("@corabase/app", () => ({
     useApiBase: () => "http://api.test/api",
     useApiConfig: () => ({ getAuthToken: async () => "token" }),
     IconForView: () => null,
-    ErrorView: ({ error }: { error: unknown }) => <div role="alert">{String(error)}</div>,
+    ErrorView: ({ error }: { error: React.ReactNode }) => <div role="alert">{error}</div>,
     ConfirmationDialog: () => null
 }));
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: a697946fccc5322b
+sourceHash: bc986d6d1670245c
 slug: fr/docs/upgrading
 title: Mise à niveau
 description: Ce qui casse lors de la migration d'une application existante vers la version actuelle, et comment y remédier pour chaque cas.
@@ -7,13 +7,16 @@ description: Ce qui casse lors de la migration d'une application existante vers 
 
 # Mettre à niveau une application existante
 
-Seize étapes, de la plus récente à la plus ancienne. Commencez par celle qui se situe juste au-dessus de votre version actuelle et descendez — ou, si vous venez de la version 0.12, commencez par le bas et remontez.
+Vingt étapes, de la plus récente à la plus ancienne. Trouvez la ligne de votre version actuelle, faites cette étape, puis celle du dessus, et ainsi de suite jusqu'en haut.
 
 | Votre version | À lire | Ce que cela implique |
 |---|---|---|
+| **0.43** | [Avant la mise à niveau](/docs/upgrading/0-43-to-0-44-before/), puis [0.43 → 0.44](/docs/upgrading/0-43-to-0-44/) | Aucun import ne cesse de fonctionner et aucune route ne change de place. Un serveur avec `CORABASE_PROVISION=false` peut refuser de démarrer tant que `cora db push` n'a pas été exécuté avec la nouvelle CLI, et un serveur dont le captcha ne peut pas fonctionner ne démarre pas. Un proxy qui transmet les cookies par leur nom doit d'abord en laisser passer un nouveau. Les webhooks sur « All tables » se mettent à envoyer. Changer une adresse e-mail, activer l'authentification à deux facteurs, lier un fournisseur et créer une clé d'API demandent le mot de passe actuel. Un lien many-to-many est une mise à jour de la ligne qui le possède. |
+| **0.42** | [0.42 → 0.43](/docs/upgrading/0-42-to-0-43/) | La plus grande étape pour votre code depuis la 0.31. Tous les noms dépréciés disparaissent, y compris tous les `Rebase*` ; les noms Entity et Record du panneau d'administration deviennent des noms Row ; les surcharges et les props d'éléments sont des slots ; les fabriques Postgres prennent un seul objet d'options. `cora upgrade` les réécrit et liste par fichier et par ligne ce qu'il vous laisse. La CLI n'affiche du JSON que sur demande, chaque groupe `?or=`, `?and=` et `?not=` d'une requête s'applique, et `trim`, `lowercase` et `uppercase` s'appliquent aux écritures par l'API. |
+| **0.41** | [0.41 → 0.42](/docs/upgrading/0-41-to-0-42/) | D'autres noms disent `corabase` : les métriques, les outils MCP, le JSON de rls-check, les extensions OpenAPI et l'utilisateur de service, `service@corabase.internal`. Un tableau de bord, une liste d'autorisation ou une comparaison d'e-mail qui porte l'ancien nom ne correspond plus, sans erreur. L'image du runtime est `corabase/server` ; `rebasepro/server` ne peut plus être téléchargée. |
 | **0.40** | [0.40 → 0.41](/docs/upgrading/0-40-to-0-41/) | Le numéro du contrat du runtime recommence à 1 : une image du runtime auto-hébergée et le bundle construit avec la même version se mettent à jour ensemble, et un bundle de la 0.40.0 démarre toujours sur la nouvelle image. Rien à faire sur Corabase Cloud. |
-| **0.39** | [0.39 → 0.40](/docs/upgrading/0-39-to-0-40/) | Le côté base de données s'appelle aussi `cora` : le premier démarrage qui provisionne (ou `cora db push`) renomme sur place le schéma `rebase` en `cora`, les fonctions d'aide sont `cora.uid()` et consorts, et les requêtes s'exécutent en tant que `cora_user`. Les anciens noms fonctionnent toujours grâce à un schéma de compatibilité `rebase`, et la 0.39 refuse de démarrer sur la base déplacée. Une connexion qui ne peut pas créer de rôles a besoin que `cora_user` soit créé d'abord. Le runtime de la 0.40 refuse un bundle antérieur à la 0.40, donc reconstruisez et redéployez ; sur Corabase Cloud, un projet reste sur son runtime actuel d'ici là. |
-| **0.32 – 0.38** | [0.38 → 0.39](/docs/upgrading/0-38-to-0-39/) | Rebase devient Corabase : les paquets sont `@corabase/*` et la commande est `cora`, exécutez donc `pnpm dlx @corabase/cli upgrade` pour migrer les dépendances et réécrire les imports ; les anciens noms continuent de fonctionner. Les politiques d'administration de la table des utilisateurs sont écrites `TO public`, et le prochain démarrage qui provisionne ou `cora db push` les remplace. Les versions 0.32 à 0.38 ne déclarent aucun changement cassant qui leur soit propre. |
+| **0.39** | [0.39 → 0.40](/docs/upgrading/0-39-to-0-40/) | Le côté base de données s'appelle aussi `cora` : le premier démarrage qui provisionne (ou `cora db push`) renomme sur place le schéma `rebase` en `cora`, les fonctions d'aide sont `cora.uid()` et consorts, et les requêtes s'exécutent en tant que `cora_user`. Les anciens noms fonctionnent toujours grâce à un schéma de compatibilité `rebase`, et la 0.39 refuse de démarrer sur la base déplacée. Une connexion qui ne peut pas créer de rôles a besoin que `cora_user` soit créé d'abord, et le `docker-compose.yml` du scaffold crée justement une telle connexion. Le runtime de la 0.40 refuse un bundle antérieur à la 0.40, donc reconstruisez et redéployez ; sur Corabase Cloud, un projet reste sur son runtime actuel d'ici là. |
+| **0.32 – 0.38** | [0.38 → 0.39](/docs/upgrading/0-38-to-0-39/) | Rebase devient Corabase : les paquets sont `@corabase/*` et la commande est `cora`, exécutez donc `pnpm dlx @corabase/cli upgrade` pour migrer les dépendances et réécrire les imports . Les anciens noms dans votre code fonctionnent jusqu'à la 0.42 et disparaissent dans la 0.43. En production, [lisez d'abord l'ordre à suivre](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production) : vos instances en cours sortent du répartiteur de charge dès que la base de données est déplacée. Une clé d'API limitée à certaines tables a besoin de `data:read` sur les tables qu'elle atteint par une relation. Les politiques d'administration de la table des utilisateurs sont écrites `TO public`, et le prochain démarrage qui provisionne ou `cora db push` les remplace. Les versions 0.32 à 0.38 ne déclarent aucun changement cassant qui leur soit propre. |
 | **0.31** | [le changelog de la 0.32.0](/docs/changelog/) | La 0.32 ne déclare aucun changement cassant : mettez à niveau chaque paquet `@corabase`. Deux points perceptibles par un script : une commande CLI destructive (`api-keys revoke`, `db branch delete`, `cloud env unset`, `cloud compute set`, …) demande désormais confirmation et, en l'absence de terminal ou avec `--json`, refuse de s'exécuter avec `confirmation_required` tant que `--yes` n'est pas passé ; et les commandes du serveur MCP local `rebase_cloud_deploy`, `rebase_cloud_env_set`, `rebase_cloud_rollback` et `rebase_cloud_provision` n'agissent qu'avec `confirm: true`. `REALTIME_CDC=auto` lit désormais le journal des transactions (write-ahead log) lorsque la base de données le permet ; définissez `REALTIME_CDC=trigger` pour conserver la capture par déclencheurs. |
 | **0.30** | [0.30 → 0.31](/docs/upgrading/0-30-to-0-31/) | Les tables dans `backend/schema` (`defineTable`) remplacent `config/collections`, et il n'y a plus de paquet config : exécutez `cora migrate collections-to-tables`, qui déplace le projet et vérifie que le SQL généré reste inchangé. Le panneau d'administration affiche les tables servies par le serveur, personnalisées depuis `frontend/src/cms` ; le SDK utilise `data.table(slug)` et `tables: tablesDictionary` ; les bundles passent au format 3, recompilez donc avant de déployer ; MongoDB est retiré. |
 | **0.29** | [0.29 → 0.30](/docs/upgrading/0-29-to-0-30/) | Un backend démarré avec `initializeCorabaseBackend` conserve le jeton de rafraîchissement dans un cookie à moins de définir `cookieAuth: false`, de sorte qu'un appelant le lisant depuis le corps de la requête sans `x-rebase-auth-flow: json` reçoit `""`. |
@@ -97,12 +100,72 @@ Ensuite, quelle que soit l'étape franchie :
 --- 0.38 → 0.39 ---
 [ ] pnpm dlx @corabase/cli upgrade — @rebasepro/* → @corabase/*, imports rewritten
 [ ] cora dev; with CORABASE_PROVISION=false, cora db push once
-[ ] rename rebase.json, REBASE_* and Rebase* names when it suits you
+[ ] rename rebase.json and REBASE_* when it suits you; Rebase* names are gone in 0.43
+[ ] give an API key limited to some tables data:read on the tables it includes
+
+--- 0.39 → 0.40 ---
+[ ] create the cora_* roles as a database administrator, unless your connection
+    role may create roles — the scaffold's docker-compose role may not
+[ ] point the load balancer's check at /livez on the old instances, then push
+[ ] make psql scripts and hand-written functions say cora. instead of rebase.
+[ ] rebuild the bundle — one built before 0.40 is refused
+
+--- 0.40 → 0.41 ---
+[ ] deploy the runtime image and the bundle of the same release together
+
+--- 0.41 → 0.42 ---
+[ ] grep for service@rebase.internal — a comparison with it is always false now
+[ ] rename rebase_* series in dashboards and alerts
+[ ] rename rebase_* tools in agent allowlists
+[ ] point image: rebasepro/server at corabase/server
+
+--- 0.42 → 0.43 ---
+[ ] cora upgrade; finish every file:line it lists at the end
+[ ] type-check the backend and the frontend, then build
+[ ] pass --json to every cora command a script parses
+[ ] grep for two of ?or= ?and= ?not= in one request — all of them filter now
+
+--- 0.43 → 0.44 ---
+[ ] cora upgrade; finish every file:line it lists at the end
+[ ] with CORABASE_PROVISION=false, cora db push with the new CLI before you deploy
+[ ] a proxy that forwards cookies by name: let __Host-corabase_refresh and
+    __Host-corabase_refresh_trial through before you deploy
+[ ] disable the "All tables" webhooks you do not want delivered
+[ ] ask for the current password on your own account screens
 ```
 
 `cora doctor --policies` est la commande à intégrer dans votre CI : elle retourne un code d'erreur non nul pour toute stratégie comportant encore une tautologie permissive ou ayant été remplacée par un push précédent. La lecture de `pg_policies` avant et après vaut largement cette minute consacrée — elle vous montre les expressions elles-mêmes, ce qui est le seul moyen de repérer une stratégie ouverte par défaut (« fail-open ») rédigée sous une forme que le détecteur ne reconnaît pas. Ni les paquets ni le système de types ne vous avertiront : le changement réside dans la base de données, et `db push` est la seule commande qui l'y applique.
 
+<a id="rolling-back-a-release"></a>
+
 ## Revenir à une version antérieure
+
+### Sur votre propre machine
+
+`cora upgrade` renomme `.rebase/`, où se trouve la base de développement, en `.corabase/`.
+Revenir à l'ancien commit ne lui rend pas son nom, car git ignore ce dossier. Une version
+antérieure à la 0.42 cherche `.rebase/`, ne trouve rien et démarre avec une **base de données
+vide**. Vos données sont toujours dans `.corabase/`.
+
+Faites ceci avant de revenir à l'ancien commit, `cora dev` étant arrêté :
+
+1. Uniquement pour revenir à la 0.39 ou avant, ramenez la base de données :
+   `pnpm exec cora db schema-rename --revert`.
+2. Arrêtez la base de développement : `pnpm exec cora db stop`.
+3. Rendez son nom au dossier. Si l'ancienne version a déjà créé un `.rebase/` vide, la première
+   ligne le supprime :
+
+   ```bash
+   rm -rf .rebase
+   mv .corabase .rebase
+   ```
+
+Revenez ensuite à l'ancien commit, installez et démarrez.
+
+### En production
+
+Pour revenir à la 0.39 ou avant, ramenez d'abord la base de données :
+[Revenir en arrière](/docs/upgrading/0-39-to-0-40/#rolling-back).
 
 Avant de revenir à une version plus ancienne que celle qui a introduit les compagnons d'admin-request (voir le [journal des modifications](/docs/changelog/)), rendez-les inactifs. Un runtime plus ancien ne supprime jamais un compagnon ; une règle modifiée après le retour en arrière continuerait donc d'accorder à chaque administrateur l'accès à chaque ligne. Exécutez `REVOKE cora_admin_request FROM cora_user_admin;` une fois par rôle admin request, ou supprimez les stratégies `_ar_`. La section [Admin reads use the owner's indexes](/docs/deployment/existing-database/#admin-reads-use-the-owners-indexes) fournit plus de détails à ce sujet.
 

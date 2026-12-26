@@ -1,8 +1,9 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { ArrayProperty, Property } from "@corabase/cms-types";
-import React from "react";
+import React, { useId } from "react";
 ;
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { PropertyFieldBinding } from "../PropertyFieldBinding";
 import { ExpandablePanel, Typography } from "@corabase/ui";
@@ -23,7 +24,6 @@ export function ArrayCustomShapedFieldBinding({
     value,
     error,
     showError,
-    isSubmitting,
     setValue,
     setFieldValue,
     customProps,
@@ -33,6 +33,8 @@ export function ArrayCustomShapedFieldBinding({
     context,
     disabled
 }: FieldProps<ArrayProperty | ArrayProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const authController = useAuthController();
     const minimalistView = minimalistViewProp || property.admin?.minimalistView;
@@ -82,16 +84,19 @@ export function ArrayCustomShapedFieldBinding({
 
         <>
 
-            {!minimalistView &&
-                <ExpandablePanel initiallyExpanded={expanded}
-                    title={title}
-                    innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2"}>
-                    {body}
-                </ExpandablePanel>}
+            <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
+                {!minimalistView &&
+                    <ExpandablePanel initiallyExpanded={expanded}
+                        title={title}
+                        innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2"}>
+                        {body}
+                    </ExpandablePanel>}
 
-            {minimalistView && body}
+                {minimalistView && body}
+            </FieldGroup>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}

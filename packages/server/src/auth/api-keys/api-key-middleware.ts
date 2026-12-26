@@ -20,7 +20,7 @@
  */
 
 import type { Context, MiddlewareHandler } from "hono";
-import { intersectScopes, scopesForRoles, scopeGrants, scopeGrantsAny, type CallerCredential, type DataDriver } from "@corabase/types";
+import { intersectScopes, isReservedUserId, scopesForRoles, scopeGrants, scopeGrantsAny, type CallerCredential, type DataDriver } from "@corabase/types";
 import type { HonoEnv } from "../../api/types";
 import type { ApiKeyStore } from "./api-key-store";
 import type { ApiKeyMasked } from "./api-key-types";
@@ -74,10 +74,7 @@ export async function resolveApiKey(
 
     // Debounced: every request a busy key makes routes through here, and an
     // UPDATE per request would serialize on its one row.
-    const lastTouch = lastUsedTouchedAt.get(apiKey.id);
-    const now = Date.now();
-    if (!lastTouch || now - lastTouch >= LAST_USED_DEBOUNCE_MS) {
-        lastUsedTouchedAt.set(apiKey.id, now);
+    if (lastUseIsDue(lastUsedTouchedAt, apiKey.id, Date.now())) {
         store.updateLastUsed(apiKey.id).catch(() => {
             // Swallowed intentionally — logged inside the store
         });
@@ -128,6 +125,9 @@ export async function identityOfKey(
         if (!resolveOwner || !apiKey.owner_uid) {
             return { message: "Personal API keys are switched off on this backend" };
         }
+        if (isReservedUserId(apiKey.owner_uid)) {
+            return { message: `The account this API key acts as has the reserved id "${apiKey.owner_uid}", which no account may use` };
+        }
         const owner = await resolveOwner(apiKey.owner_uid);
         if (!owner) return { message: "The account this API key acts as no longer exists" };
         return {
@@ -146,6 +146,26 @@ export async function identityOfKey(
 /** Per-process debounce state for last_used_at touches. */
 const lastUsedTouchedAt = new Map<string, number>();
 const LAST_USED_DEBOUNCE_MS = 60_000;
+
+/**
+ * Whether a use of the key `id` is to be recorded, and note in `touched` that
+ * it was. What is too old to hold anything back is dropped, so it holds the
+ * keys used lately and not every key there ever was.
+ *
+ * @internal Exported for its test.
+ */
+export function lastUseIsDue(touched: Map<string, number>, id: string, now: number): boolean {
+    const last = touched.get(id);
+    if (last !== undefined && now - last < LAST_USED_DEBOUNCE_MS) return false;
+    // Taken out first, so that the oldest are at the front.
+    touched.delete(id);
+    touched.set(id, now);
+    for (const [key, at] of touched) {
+        if (now - at < LAST_USED_DEBOUNCE_MS) break;
+        touched.delete(key);
+    }
+    return true;
+}
 
 /**
  * Options for the API key authentication handler.

@@ -88,8 +88,9 @@ services:
     # boot failure whose cause is an image, not a config. Nothing here installs
     # extensions on your behalf, so the image is where that decision lives.
     #
-    # Swapping this for `postgres:18-alpine` is safe on the same major if you
-    # never declare a vector property.
+    # `postgres:18-alpine` works too if you never declare a vector property, for
+    # a NEW volume only: its C library sorts text differently, so on a volume
+    # this image has written, lookups through a text index would miss rows.
     image: pgvector/pgvector:pg18
     restart: unless-stopped
     environment:
@@ -113,7 +114,7 @@ services:
       # The runtime must not start before the database can answer, or its first
       # boot fails on a connection refused and the container restarts for no
       # reason a reader would understand.
-      test: ["CMD-SHELL", "pg_isready -U rebase -d rebase"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U rebase -d rebase"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -201,6 +202,9 @@ services:
   api:
     image: corabase/server:${CORABASE_VERSION:-${REBASE_VERSION:-latest}}
     restart: unless-stopped
+    # The runtime takes up to 15 s to finish what is in flight when it is
+    # stopped. Compose kills a container after 10 s unless told otherwise.
+    stop_grace_period: 20s
     depends_on:
       db:
         condition: service_healthy
@@ -213,12 +217,10 @@ services:
 
       # ─── The first account ─────────────────────────────────────────────
       #
-      # A fresh Corabase database has no users, and the registration policy
-      # admits the first registration and makes it an admin — otherwise an
-      # empty database is a dead end, because bootstrapping an admin needs a
-      # caller who is already signed in. On a laptop that is convenient. The
-      # moment this stack answers on a hostname it is a race, and the operator
-      # can lose it to whoever finds the sign-up form first.
+      # A fresh Corabase database has no users, and the image runs in
+      # production, where nobody who registers is made an administrator: this
+      # stack may be answering on a hostname before you have typed anything, so
+      # whoever found the sign-up form first would own it.
       #
       # So self-registration is off here and the first account is named
       # instead. The runtime creates it once, while the user table is empty,
@@ -228,8 +230,8 @@ services:
       # change it after the first sign-in.
       CORABASE_ADMIN_EMAIL: ${CORABASE_ADMIN_EMAIL:?set CORABASE_ADMIN_EMAIL to the email of the first admin account (a .env from before the rename to Corabase calls it REBASE_ADMIN_EMAIL - rename that line)}
       CORABASE_ADMIN_PASSWORD: ${CORABASE_ADMIN_PASSWORD:?set CORABASE_ADMIN_PASSWORD to a password of at least 12 characters (a .env from before the rename to Corabase calls it REBASE_ADMIN_PASSWORD - rename that line)}
-      # Open sign-up instead: set this to false and clear the two above — but
-      # the first person to reach the form becomes the administrator.
+      # Set this to false, with ALLOW_REGISTRATION=true, to open sign-up to your
+      # users. It makes nobody an administrator, so keep the two above.
       DISABLE_SELF_REGISTRATION: ${DISABLE_SELF_REGISTRATION:-true}
 
       # `ensure` (the default) creates auth tables AND collection tables with
@@ -248,12 +250,53 @@ services:
 
       # File storage is off unless a bucket is configured. It is not a default
       # because the alternative — the container filesystem — silently loses every
-      # uploaded file on the next restart.
-      # STORAGE_TYPE: s3
-      # S3_BUCKET: my-bucket
-      # S3_REGION: eu-central-1
-      # S3_ACCESS_KEY_ID: ...
-      # S3_SECRET_ACCESS_KEY: ...
+      # uploaded file on the next restart. Set STORAGE_TYPE=s3 and the S3_*
+      # below in .env.
+      # ─── Optional settings, from your .env ─────────────────────────────
+      #
+      # Only what this block names reaches the server, so a variable set in
+      # .env and not listed here does nothing in this stack. A name with no
+      # value is passed on when .env sets it and is unset otherwise. Add your
+      # own (an API key a function reads, a second bucket's S3_BUCKET__MEDIA)
+      # the same way.
+      #
+      # Email also needs FRONTEND_URL, the address emailed links open.
+      FRONTEND_URL:
+      SMTP_HOST:
+      SMTP_PORT:
+      SMTP_SECURE:
+      SMTP_USER:
+      SMTP_PASS:
+      SMTP_FROM:
+      SMTP_NAME:
+      APP_NAME:
+      EMAIL_LOGO_URL:
+      # How many proxies are in front: 1 behind Caddy or nginx. Unset, everyone
+      # behind the proxy shares one rate limit, the one on sign-in included.
+      TRUSTED_PROXY_HOPS:
+      ALLOW_REGISTRATION:
+      AUTH_REQUIRE:
+      GOOGLE_CLIENT_ID:
+      MFA_ENCRYPTION_KEY:
+      JWT_ACCESS_EXPIRES_IN:
+      JWT_REFRESH_EXPIRES_IN:
+      LOG_LEVEL:
+      DB_POOL_MAX:
+      DB_POOL_IDLE_TIMEOUT:
+      DB_POOL_CONNECT_TIMEOUT:
+      DISABLE_DB_ROLE_SWITCHING:
+      STORAGE_TYPE:
+      S3_BUCKET:
+      S3_REGION:
+      S3_ENDPOINT:
+      S3_ACCESS_KEY_ID:
+      S3_SECRET_ACCESS_KEY:
+      S3_FORCE_PATH_STYLE:
+      # An s3:// BACKUP_DESTINATION: this container has no volume of its own.
+      BACKUP_SCHEDULE:
+      BACKUP_DESTINATION:
+      BACKUP_RETENTION_DAYS:
+      BACKUP_KEEP_MINIMUM:
 
       # A second bucket, reachable from collections as storageSource "media":
       # STORAGE_TYPE__MEDIA: s3
@@ -313,6 +356,7 @@ services:
   # functions:
   #   image: corabase/server:${CORABASE_VERSION:-${REBASE_VERSION:-latest}}
   #   restart: unless-stopped
+  #   stop_grace_period: 20s
   #   depends_on:
   #     db:
   #       condition: service_healthy
@@ -347,6 +391,7 @@ services:
   # worker:
   #   image: corabase/server:${CORABASE_VERSION:-${REBASE_VERSION:-latest}}
   #   restart: unless-stopped
+  #   stop_grace_period: 20s
   #   depends_on:
   #     db:
   #       condition: service_healthy

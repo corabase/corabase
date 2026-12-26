@@ -1,10 +1,13 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { AuthAdapter, DataDriver, JUNCTION_PIVOT_KEY, scopeGrants, type RelationDescriptor, type RowPrecondition, type TableDescriptor, type UserCreationFinalizeResult, type UserCreationPrepareResult } from "@corabase/types";
 import { QueryOptions, HonoEnv } from "../types";
-import { ApiError } from "../errors";
+import { driverServingAll } from "../../services/routed-driver";
+import { ApiError, declaredErrorAnswer, isDatabaseUnreachable } from "../errors";
 import { hostEnv } from "../../utils/host";
 import { parseQueryOptions, orderByEntriesToTuples, parseAggregateSelect, parseGroupBy, parseWriteFilter, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type ListLimitOptions } from "./query-parser";
-import { apiHiddenKeys, COMPOSITE_ID_SEPARATOR, cursorToStartAfter, isSoftDeleteRestore, pivotTable, relationOf } from "@corabase/common";
+import { apiHiddenKeys, COMPOSITE_ID_SEPARATOR, cursorToStartAfter, isSoftDeleteRestore, joinDataPath, pivotTable, relationOf, splitCompositeId } from "@corabase/common";
+import { routedSegments } from "../mount-path";
+import { leaveWithClient } from "../../utils/leave-with-client";
 import { isObject } from "@corabase/utils";
 import { assertNoHiddenAggregateNames, assertQueryFieldsReadable, assertReadableFields, requestViewer } from "./field-access-query";
 import { assertRelationReadScopes, assertRelationWriteScopes, narrowedScopes } from "./relation-scopes";
@@ -23,8 +26,8 @@ import {
     createUserThroughAuthTable,
     createsUsers,
     deletingAuthTableUsers,
+    updatingAuthTableUsers,
     isAuthTable,
-    prepareAuthTableUpdates,
     prepareUserCreations,
     type UserCreatingAdapter
 } from "./auth-table-writes";
@@ -33,11 +36,14 @@ import type { FieldViewer } from "@corabase/common";
 import {
     createIdempotencyStore,
     IDEMPOTENCY_HEADER,
+    lostItsClaim,
     requestFingerprint,
+    storedAnswer,
     type IdempotencyStore
 } from "./idempotency";
 import { HARD_DELETE_QUERY_PARAM, parseHardDelete } from "./soft-delete-params";
 import { queryDictFromBody } from "./query-body";
+import { logger } from "../../utils/logger";
 
 /**
  * Parse a JSON request body for a create/update. An empty body yields `{}`
@@ -129,8 +135,8 @@ function rowIdentity(row: Record<string, unknown>, table: TableDescriptor): unkn
 export function assertKeyAddress(table: Pick<TableDescriptor, "slug" | "primaryKey">, id: string): void {
     const keys = table.primaryKey;
     if (keys.length < 2) return;
+    if (splitCompositeId(id, keys.length)) return;
     const parts = id.split(COMPOSITE_ID_SEPARATOR).length;
-    if (parts === keys.length) return;
     throw new ApiError(
         400,
         "COMPOSITE_KEY_ADDRESS",
@@ -157,6 +163,49 @@ function idempotencyKeyReused(key: string): ApiError {
         "A key names one write: use a new key for each distinct request, and re-send " +
         "the identical request to replay its answer."
     );
+}
+
+/** Where the result a keyed write responds with comes from. */
+interface ResultOrigin {
+    /** It is the stored one of an earlier request. */
+    replayed: boolean;
+    /** Which rows were written is all that is wanted, or all that is left. */
+    minimal: boolean;
+    /** It is stored as which rows were written, the whole one having been more than the database could store. */
+    reduced: boolean;
+}
+
+/** Another request holds the key and has not answered. */
+function idempotencyKeyInProgress(key: string): ApiError {
+    return ApiError.conflict(
+        `A request with Idempotency-Key '${key}' is already in progress. ` +
+        "Retry once it has answered; its result will be replayed.",
+        "IDEMPOTENCY_KEY_IN_PROGRESS"
+    );
+}
+
+/**
+ * Did the write fail in a way that leaves open whether it was stored? What the
+ * driver says of it settles that; a connection lost with nothing said does not.
+ */
+function isWriteOutcomeUnknown(error: unknown): boolean {
+    const declared = declaredErrorAnswer(error);
+    return declared ? declared.code === "WRITE_OUTCOME_UNKNOWN" : isDatabaseUnreachable(error);
+}
+
+/**
+ * `504 WRITE_OUTCOME_UNKNOWN` with the key to send the write again under, which
+ * the caller may not know: its SDK may have made it. Any other error as it is,
+ * and so is a 504 caused by another: the outcome that is not known is then that
+ * of a transaction a hook opened for itself, which the key does not cover.
+ */
+function namingKey(error: unknown, idempotencyKey: string): unknown {
+    const declared = declaredErrorAnswer(error);
+    if (declared?.code !== "WRITE_OUTCOME_UNKNOWN") return error;
+    if (error instanceof Error && declaredErrorAnswer(error.cause)?.code === "WRITE_OUTCOME_UNKNOWN") return error;
+    const named = new ApiError(declared.status, declared.code, declared.message, { idempotencyKey });
+    named.cause = error instanceof Error ? error.cause : undefined;
+    return named;
 }
 
 /**
@@ -348,9 +397,9 @@ export class RestApiGenerator {
      * out which half landed, undo it — is code nobody writes and everybody
      * needs.
      *
-     * Underscored so it cannot collide with a collection: a slug is a table
-     * name and Postgres identifiers do not start with one, so `_batch` is a
-     * name no `db push` can produce.
+     * Underscored so it does not collide with a collection. A database made
+     * elsewhere can still have a table of that name, whose own `POST` this
+     * route then takes: said at boot, with the way out.
      *
      * Every operation is checked before the transaction opens — shape, unknown
      * collections, unknown fields, value constraints, field operations,
@@ -362,9 +411,15 @@ export class RestApiGenerator {
     private createBatchRoute(): void {
         const bySlug = new Map(this.served.map(served => [served.table.slug, served]));
         const knownTables = new Set(bySlug.keys());
+        const shadowed = bySlug.get("_batch");
+        if (shadowed) {
+            logger.warn(
+                `A row cannot be added to the table "${shadowed.table.table}" with POST: its API path, /_batch, is the one for writes across tables. ` +
+                "Give the table a `slug` of its own in its definition."
+            );
+        }
 
         this.router.post("/_batch", async (c) => {
-            const driver = this.getScopedDriver(c);
             const body = await parseJsonBody(c) as { operations?: unknown };
 
             const operations = parseBatchBody(body, {
@@ -379,6 +434,7 @@ export class RestApiGenerator {
             }
             assertRefsResolvable(operations);
 
+            const driver = driverServingAll(this.getScopedDriver(c), operations.map(operation => operation.table));
             if (!driver.batchWrite) {
                 throw ApiError.badRequest(
                     "This backend's data driver does not support cross-table batches. " +
@@ -436,12 +492,13 @@ export class RestApiGenerator {
                     operation.onConflict = resolveConflictTarget(
                         operation.onConflict,
                         table,
-                        { where: `Operation ${index}` }
+                        { where: `Operation ${index}`, viewer: batchViewer }
                     );
                 }
             });
 
-            const execute = async () => {
+            const creations: UserCreationPrepareResult[] = [];
+            const execute = async (batchDriver: DataDriver) => {
                 // The auth collection's updates and deletes are user
                 // administration, as on its own routes: checked together,
                 // before the transaction opens.
@@ -455,15 +512,7 @@ export class RestApiGenerator {
                     if (operation.op === "update" && operation.values) userUpdates.push(operation);
                     if (operation.op === "delete") userDeletes.push(String(operation.id));
                 }
-                if (usersTable && userUpdates.length > 0) {
-                    const prepared = await this.prepareUserUpdates(usersTable, userUpdates.map(operation => ({
-                        uid: String(operation.id),
-                        values: operation.values!
-                    })));
-                    userUpdates.forEach((operation, index) => { operation.values = prepared[index]; });
-                }
-                const creations: UserCreationPrepareResult[] = [];
-                const written = await this.deletingUsers(usersTable, userDeletes, async () => {
+                const write = () => this.deletingUsers(usersTable, userDeletes, async () => {
                     // The user creations' own step (a create hook among it)
                     // last, once every check that can refuse the batch has.
                     for (const creation of userCreations) {
@@ -472,7 +521,7 @@ export class RestApiGenerator {
                         operation.values = prepared.values;
                         creations.push(prepared);
                     }
-                    return driver.batchWrite!({
+                    return batchDriver.batchWrite!({
                         operations: operations.map((operation: ParsedBatchOperation) => ({
                             op: operation.op,
                             path: operation.table,
@@ -484,37 +533,58 @@ export class RestApiGenerator {
                         ...(prefersMinimal(c) && userCreations.length === 0 ? { returning: false } : {})
                     });
                 });
+                return this.updatingUsers(usersTable, userUpdates.map(operation => ({
+                    uid: String(operation.id),
+                    values: operation.values!
+                })), (prepared) => {
+                    userUpdates.forEach((operation, index) => { operation.values = prepared[index]; });
+                    return write();
+                });
+            };
+            const deliveries = new Map<number, UserCreationFinalizeResult>();
+            const answer = (written: unknown) => {
+                const rows: unknown[] = Array.isArray(written) ? written : [];
+                return {
+                    data: rows.map((row, index) => (row
+                        ? { ...(this.formatResponse(row) as Record<string, unknown>), ...deliveries.get(index) }
+                        : null)),
+                    meta: { operations: rows.length }
+                };
+            };
+            const createWithUsers = async () => {
+                const written = await execute(driver);
                 // After the commit, so a batch that rolled back invites nobody.
-                const deliveries = new Map<number, UserCreationFinalizeResult>();
                 for (const [position, creation] of userCreations.entries()) {
                     const [delivery] = await completeUserCreations(
                         creation.adapter, [creations[position]], [written[creation.index] ?? {}]
                     );
                     deliveries.set(creation.index, delivery);
                 }
-                return {
-                    data: written.map((row, index) => (row
-                        ? { ...(this.formatResponse(row) as Record<string, unknown>), ...deliveries.get(index) }
-                        : null)),
-                    meta: { operations: written.length }
-                };
+                return answer(written);
             };
-            const respond = (result: unknown) => {
-                // A batch that creates users answers in full and is never
-                // replayed, as `POST /users` is: its temporary passwords are
-                // shown once. See `createUsers`.
-                if (!prefersMinimal(c) || userCreations.length > 0) return c.json(result);
+            const reduce = (result: unknown) => {
                 const rows = ((result as { data?: unknown })?.data ?? []) as (Record<string, unknown> | null)[];
-                c.header("Preference-Applied", "return=minimal");
-                return c.json({
+                return {
                     data: rows.map((row, index) =>
                         row ? rowIdentity(row, bySlug.get(operations[index].table)!.table) : null),
                     meta: (result as { meta?: unknown })?.meta
-                });
+                };
             };
-            return userCreations.length > 0
-                ? respond(await execute())
-                : this.runIdempotent(c, body, execute, respond);
+            // A batch that creates users answers in full and is never
+            // replayed, as `POST /users` is: its temporary passwords are
+            // shown once. See `createUsers`.
+            if (userCreations.length > 0) return c.json(await createWithUsers());
+            return this.runIdempotent(c, body, {
+                driver,
+                write: execute,
+                answer,
+                reduce,
+                respond: (result, { minimal, reduced }) => {
+                    if (!minimal) return c.json(result);
+                    c.header("Preference-Applied", "return=minimal");
+                    return c.json(reduced ? result : reduce(result));
+                }
+            });
         });
     }
 
@@ -628,6 +698,7 @@ export class RestApiGenerator {
         const remember: MiddlewareHandler<HonoEnv> = async (c, next) => {
             const slug = c.req.param("maybeSlug");
             if (slug && known.has(slug)) c.set("collection", slug);
+            if (c.req.method === "GET" || c.req.method === "HEAD") leaveWithClient(c);
             await next();
         };
         this.router.use("/:maybeSlug", remember);
@@ -660,8 +731,8 @@ export class RestApiGenerator {
      */
     private createUnmatchedRoute(): void {
         const known = new Set(this.served.map(served => served.table.slug));
-        const notFound = (message: string): ApiError =>
-            new ApiError(404, "NOT_FOUND", message, undefined, true);
+        const notFound = (message: string, code = "NOT_FOUND"): ApiError =>
+            new ApiError(404, code, message, undefined, true);
 
         this.router.all("/:slug{.*}", (c) => {
             const slug = (c.req.param("slug") ?? "").split("/")[0];
@@ -673,7 +744,10 @@ export class RestApiGenerator {
             }
             throw notFound(
                 `Unknown table '${slug}'. It is not defined in this backend, `
-                + "or its route is not exposed."
+                + "or its route is not exposed.",
+                // Not a missing row's code: the SDK keeps a write queued for a
+                // table that a rollback or a rolling deploy took away.
+                "TABLE_NOT_FOUND"
             );
         });
     }
@@ -780,13 +854,12 @@ export class RestApiGenerator {
      * makes the two agree: whatever spelling arrived, the driver is asked about
      * the collection this route checked the request against.
      */
-    private resolveNestedPath(collectionPath: string): NestedPath {
-        const segments = collectionPath.split("/").filter(Boolean);
+    private resolveNestedPath(segments: readonly string[]): NestedPath {
         const root = this.tableNamed(segments[0]);
         if (!root) {
             throw new ApiError(
                 404,
-                "NOT_FOUND",
+                "TABLE_NOT_FOUND",
                 `Unknown table '${segments[0]}'. It is not defined in this backend, `
                 + "or its route is not exposed.",
                 undefined,
@@ -825,10 +898,10 @@ export class RestApiGenerator {
             chain.push(target);
         }
         if (!relation) {
-            throw ApiError.notFound(`'${collectionPath}' names a table, not a relation of one.`);
+            throw ApiError.notFound(`'${joinDataPath(segments)}' names a table, not a relation of one.`);
         }
 
-        return { path: [root.table.slug, ...segments.slice(1)].join("/"), chain, relation };
+        return { path: joinDataPath([root.table.slug, ...segments.slice(1)]), chain, relation };
     }
 
     /**
@@ -926,24 +999,27 @@ export class RestApiGenerator {
     }
 
     /**
-     * Updates to rows of the auth collection, checked and put in stored form
-     * by the auth adapter — `AuthAdapter.prepareUserUpdates`. Those rows are
-     * the users, so an update is user administration and holds to what
-     * `/admin/users` holds to: the last administrator stays one, an email is
-     * stored the way sign-in looks it up. Any other collection's values, and
-     * an adapter with no such step, pass through unchanged.
+     * Update rows of the auth collection as user administration: the values
+     * checked and put in stored form by the auth adapter before `write` is
+     * handed them (`AuthAdapter.prepareUserUpdates`), and its
+     * `finalizeUserUpdates` after. Those rows are the users, so an update holds
+     * to what `/admin/users` holds to: the last administrator stays one, an
+     * email is stored the way sign-in looks it up, and what was mailed to the
+     * address it replaces stops working. Any other collection's values, and an
+     * adapter with no such step, pass through unchanged.
      */
-    private async prepareUserUpdates(
-        table: TableDescriptor,
-        updates: { uid: string; values: Record<string, unknown> }[]
-    ): Promise<Record<string, unknown>[]> {
-        return prepareAuthTableUpdates(this.authAdapter, table, updates);
+    private async updatingUsers<T>(
+        table: TableDescriptor | undefined,
+        updates: { uid: string; values: Record<string, unknown> }[],
+        write: (values: Record<string, unknown>[]) => Promise<T>
+    ): Promise<T> {
+        return updatingAuthTableUsers(this.authAdapter, table, updates, write);
     }
 
     /**
      * Delete rows of the auth collection as user administration: the adapter's
      * checks and `beforeUserDelete` before (either may refuse), its session
-     * cleanup and `afterUserDelete` after. See {@link prepareUserUpdates}.
+     * cleanup and `afterUserDelete` after. See {@link updatingUsers}.
      */
     private async deletingUsers<T>(
         table: TableDescriptor | undefined,
@@ -1016,60 +1092,81 @@ export class RestApiGenerator {
      * request is a caller mistake, and replaying a create's answer to a delete
      * would report a deletion that never happened.
      *
+     * `write` does it, on the driver it is handed; `answer` turns what the
+     * write resolved to into the result that is stored and responded with. They
+     * are two functions because the result is stored by the write's own
+     * transaction, before it commits (`DataDriver.recordingOutcome`): a write
+     * whose answer is lost, to a dropped connection or a killed process, is
+     * recognised by its key. `write` therefore resolves to what the driver's
+     * write did. `reduce` is what is kept of a result the database cannot
+     * store.
+     *
      * `respond` is applied to the *stored* result rather than the stored result
      * being a response, so a replay honours the `Prefer` header of the request
      * replaying it rather than the one that first answered. `replayed` says
      * the result is the stored one, so a route can restore what it put in a
-     * header rather than the body (the `PATCH`'s `ETag`).
+     * header rather than the body (the `PATCH`'s `ETag`); see {@link ResultOrigin}.
      */
     private async runIdempotent(
         c: Context<HonoEnv>,
         body: unknown,
-        run: () => Promise<unknown>,
-        respond: (body: unknown, replayed: boolean) => Response | Promise<Response>
+        { driver, write, answer, reduce = () => null, respond }: {
+            driver: DataDriver;
+            write: (driver: DataDriver) => Promise<unknown>;
+            answer: (written: unknown) => unknown;
+            reduce?: (result: unknown) => unknown;
+            respond: (result: unknown, how: ResultOrigin) => Response | Promise<Response>;
+        }
     ): Promise<Response> {
+        const minimal = prefersMinimal(c);
+        const unkeyed = async () => respond(answer(await write(driver)), { replayed: false, reduced: false, minimal });
         const idempotencyKey = c.req.header(IDEMPOTENCY_HEADER);
         const uid = (c.get("user") as { uid?: string } | undefined)?.uid;
         const store = this.idempotency();
+        if (!idempotencyKey || !store) return unkeyed();
         // Claimed before the write, not after: the two-step recall-then-write
         // let concurrent replays of one key both through.
-        const claimed = idempotencyKey && store
-            ? await store.claim(
-                idempotencyKey,
-                uid,
-                await requestFingerprint(c.req.method, c.req.path, body, new URL(c.req.url).searchParams)
-            )
-            : undefined;
-        if (claimed?.status === "replay") {
-            return respond(claimed.response, true);
+        const claimed = await store.claim(
+            idempotencyKey,
+            uid,
+            await requestFingerprint(c.req.method, c.req.path, body, new URL(c.req.url).searchParams)
+        );
+        if (claimed.status === "replay") {
+            const { answer: result, reduced } = storedAnswer(claimed.response);
+            return respond(result, { replayed: true, reduced, minimal: minimal || reduced });
         }
-        if (claimed?.status === "mismatch") {
-            throw idempotencyKeyReused(idempotencyKey!);
+        if (claimed.status === "mismatch") {
+            throw idempotencyKeyReused(idempotencyKey);
         }
-        if (claimed?.status === "in-flight") {
-            throw ApiError.conflict(
-                `A request with Idempotency-Key '${idempotencyKey}' is already in progress. ` +
-                "Retry once it has answered; its result will be replayed.",
-                "IDEMPOTENCY_KEY_IN_PROGRESS"
-            );
-        }
+        if (claimed.status === "in-flight") throw idempotencyKeyInProgress(idempotencyKey);
+        const { lease } = claimed;
+        if (lease === undefined) return unkeyed();
 
-        let response: unknown;
+        let answered: { result: unknown } | undefined;
+        const recording = driver.recordingOutcome?.(this.driver, (written) => {
+            answered = { result: answer(written) };
+            return store.outcome(idempotencyKey, uid, lease, answered.result, reduce(answered.result));
+        });
+
+        let written: unknown;
         try {
-            response = await run();
+            written = await write(recording ?? driver);
         } catch (error) {
             // Hand the key back, or one transient failure would refuse every
-            // retry of it until the row aged out.
-            if (claimed?.status === "claimed" && idempotencyKey && store) {
-                await store.release(idempotencyKey, uid);
-            }
-            throw error;
+            // retry of it until the row aged out. Not when nobody can say that
+            // the write failed, unless its own transaction settles that.
+            if (recording || !isWriteOutcomeUnknown(error)) await store.release(idempotencyKey, uid, lease);
+            if (lostItsClaim(error)) throw idempotencyKeyInProgress(idempotencyKey);
+            // Only here is the key known to make a second sending safe.
+            throw recording ? namingKey(error, idempotencyKey) : error;
         }
 
-        if (claimed?.status === "claimed" && idempotencyKey && store) {
-            await store.complete(idempotencyKey, uid, response);
+        if (!answered) {
+            answered = { result: answer(written) };
+            await store.complete(idempotencyKey, uid, answered.result, lease);
         }
-        return respond(response, false);
+        await store.prune();
+        return respond(answered.result, { replayed: false, reduced: false, minimal });
     }
 
     /**
@@ -1175,16 +1272,33 @@ export class RestApiGenerator {
     private respondBulk(
         c: Context<HonoEnv>,
         result: unknown,
-        table: TableDescriptor
+        table: TableDescriptor,
+        { minimal, reduced }: ResultOrigin
     ): Response {
-        if (!prefersMinimal(c)) return c.json(result);
-        const rows = ((result as { data?: unknown })?.data ?? []) as Record<string, unknown>[];
-        const meta = (result as { meta?: unknown })?.meta;
+        if (!minimal) return c.json(result);
         c.header("Preference-Applied", "return=minimal");
-        return c.json({
-            data: rows.map((row) => rowIdentity(row, table)),
-            meta
-        });
+        return c.json(reduced ? result : RestApiGenerator.identitiesOf(result, table));
+    }
+
+    /** A bulk write's result with each row down to its {@link rowIdentity}. */
+    private static identitiesOf(result: unknown, table: TableDescriptor): { data: unknown[]; meta: unknown } {
+        const rows = ((result as { data?: unknown })?.data ?? []) as Record<string, unknown>[];
+        return { data: rows.map((row) => rowIdentity(row, table)), meta: (result as { meta?: unknown })?.meta };
+    }
+
+    /**
+     * The half of {@link runIdempotent} the bulk writes share: the rows
+     * written, and how many.
+     */
+    private bulkAnswer(c: Context<HonoEnv>, table: TableDescriptor) {
+        return {
+            answer: (written: unknown) => {
+                const rows: unknown[] = Array.isArray(written) ? written : [];
+                return { data: rows.map((row) => this.formatResponse(row)), meta: { written: rows.length } };
+            },
+            reduce: (result: unknown) => RestApiGenerator.identitiesOf(result, table),
+            respond: (result: unknown, how: ResultOrigin) => this.respondBulk(c, result, table, how)
+        };
     }
 
     /**
@@ -1217,7 +1331,7 @@ export class RestApiGenerator {
         const onConflict = resolveConflictTarget(
             c.req.query(conflictParam),
             table,
-            { where: `\`${conflictParam}\`` }
+            { where: `\`${conflictParam}\``, viewer: requestViewer(c) }
         );
         if (onConflict) assertNoUserUpsert(this.authAdapter, table);
 
@@ -1257,8 +1371,9 @@ export class RestApiGenerator {
         // response can carry a temporary password, and handing it out
         // again on a replayed key is a credential disclosure the plain
         // data path has no equivalent of.
-        return this.runIdempotent(c, body, async () => {
-            const entity = await driver.save({
+        return this.runIdempotent(c, body, {
+            driver,
+            write: (writer) => writer.save({
                 path,
                 values: body,
                 status: "new",
@@ -1267,11 +1382,10 @@ export class RestApiGenerator {
                 // still raises — which is the answer a create should give.
                 ...(onConflict ? { upsert: true, onConflict } : {}),
                 ...(prefersMinimal(c) ? { returning: false } : {})
-            });
-            return this.formatResponse(entity);
-        }, (result) => prefersMinimal(c)
-            ? minimalResponse(c)
-            : c.json(result, 201));
+            }),
+            answer: (entity) => this.formatResponse(entity),
+            respond: (result, { minimal }) => minimal ? minimalResponse(c) : c.json(result, 201)
+        });
     }
 
     /**
@@ -1315,36 +1429,41 @@ export class RestApiGenerator {
         // Anything else stays an edit of live rows: a trashed one is a 404.
         const restoring = isSoftDeleteRestore(table, body) ? true : undefined;
 
-        return this.runIdempotent(c, body, async () => {
-            const ifMatch = c.req.header(IF_MATCH_HEADER);
-            const precondition = await this.storedRowPrecondition(driver, address, id, restoring, ifMatch);
+        return this.runIdempotent(c, body, {
+            driver,
+            write: async (writer) => {
+                const ifMatch = c.req.header(IF_MATCH_HEADER);
+                const precondition = await this.storedRowPrecondition(writer, address, id, restoring, ifMatch);
 
-            const [values] = await this.prepareUserUpdates(table, [{ uid: id, values: body }]);
-            const entity = await driver.save({
-                path,
-                id,
-                values,
-                status: "existing",
-                ...(precondition ? { precondition } : {})
-            });
-            // The version just written, so the caller's next conditional
-            // write can name it without reading the row back. Hashed from the
-            // row this write answers with, which is the rendering a `GET`
-            // hashes — a read after the commit could already be someone
-            // else's version, and handing that out with this body would let
-            // the next `If-Match` pass over a change the caller never saw.
-            const etag = await rowETag(entity as Record<string, unknown> | undefined, table);
-            if (etag) c.header(ETAG_HEADER, etag);
-            return this.formatResponse(entity);
-        }, async (result, replayed) => {
-            // A replay answers from the stored body, which is the row this
-            // write answered with: its tag is that row's tag, so the retry of
-            // a lost answer names the same version the answer did.
-            if (replayed && result && typeof result === "object") {
-                const etag = await rowETag(result as Record<string, unknown>, table);
+                const entity = await this.updatingUsers(table, [{ uid: id, values: body }], ([values]) =>
+                    this.refusedAsMissing(writer, address, id, restoring, precondition, (judging) => writer.save({
+                        path,
+                        id,
+                        values,
+                        status: "existing",
+                        ...judging
+                    })));
+                // The version just written, so the caller's next conditional
+                // write can name it without reading the row back. Hashed from the
+                // row this write answers with, which is the rendering a `GET`
+                // hashes — a read after the commit could already be someone
+                // else's version, and handing that out with this body would let
+                // the next `If-Match` pass over a change the caller never saw.
+                const etag = await rowETag(entity as Record<string, unknown> | undefined, table);
                 if (etag) c.header(ETAG_HEADER, etag);
+                return entity;
+            },
+            answer: (entity) => this.formatResponse(entity),
+            respond: async (result, { replayed, minimal }) => {
+                // A replay answers from the stored body, which is the row this
+                // write answered with: its tag is that row's tag, so the retry of
+                // a lost answer names the same version the answer did.
+                if (replayed && result && typeof result === "object") {
+                    const etag = await rowETag(result as Record<string, unknown>, table);
+                    if (etag) c.header(ETAG_HEADER, etag);
+                }
+                return minimal ? minimalResponse(c) : c.json(result);
             }
-            return prefersMinimal(c) ? minimalResponse(c) : c.json(result);
         });
     }
 
@@ -1398,10 +1517,51 @@ export class RestApiGenerator {
             return undefined;
         }
 
-        if (isAuthTable(table)) {
+        const judgedHere = isAuthTable(table);
+        if (judgedHere) {
             await judge(await RestApiGenerator.rowForETag(driver, address, id, undefined, withDeleted));
         }
-        return { lock: ifMatch !== undefined, check: judge };
+        return {
+            lock: ifMatch !== undefined,
+            // A row addressed through its parent is judged as one of that
+            // parent's, which is more than being there.
+            onlyPresence: !ifMatch && !judgedHere && !address.path.includes("/"),
+            check: judge
+        };
+    }
+
+    /**
+     * Run a write with its precondition. One that asks only whether the row is
+     * there the driver may leave unasked, and let the write find out: a write
+     * that then fails is asked it here, because a row that is not there is a
+     * 404 before anything else that is wrong with the request.
+     */
+    private async refusedAsMissing<T>(
+        driver: DataDriver,
+        address: RowAddress,
+        id: string,
+        withDeleted: true | undefined,
+        precondition: RowPrecondition | undefined,
+        write: (judging: { precondition?: RowPrecondition }) => Promise<T>
+    ): Promise<T> {
+        if (!precondition?.onlyPresence) return write(precondition ? { precondition } : {});
+        let judged = false;
+        const check: RowPrecondition["check"] = (stored) => {
+            judged = true;
+            return precondition.check(stored);
+        };
+        try {
+            return await write({ precondition: { ...precondition, check } });
+        } catch (error) {
+            // A server's failure says nothing about the row, and what became
+            // of the write may be unknown. A table nobody writes (405) is
+            // refused as one before any row of it is looked for.
+            const refusal = declaredErrorAnswer(error);
+            if (judged || (refusal && (refusal.status >= 500 || refusal.status === 405))) throw error;
+            // A key no row can have is refused by this read, as by a `GET`.
+            await precondition.check(await RestApiGenerator.rowForETag(driver, address, id, undefined, withDeleted));
+            throw error;
+        }
     }
 
     /**
@@ -1432,39 +1592,44 @@ export class RestApiGenerator {
         // queue reads as a permanent failure, and reports to the user as an
         // error, for a delete that in fact succeeded. Under a key the
         // replay is answered from the key and the row is never read again.
-        return this.runIdempotent(c, { id }, async () => {
-            // `?hard=true` — a real DELETE on a soft-delete collection. Same
-            // permission as the delete it replaces; see `soft-delete-params.ts`.
-            const hardDelete = parseHardDelete(c.req.query(HARD_DELETE_QUERY_PARAM));
-            // `withDeleted` when the caller asked to purge: a hard delete of an
-            // ALREADY soft-deleted row is the "empty trash" operation, and the
-            // default read hides exactly the rows it is meant to remove. Without
-            // this the route answered 404 for a row `?deleted=only` was listing a
-            // moment earlier, so a trashed row could never be purged at all.
-            //
-            // A conditional delete is the one that matters most: "remove the
-            // row I read" is a different instruction from "remove whatever is
-            // there now", and only the first is safe once somebody else has
-            // edited it in between. See `storedRowPrecondition`.
-            const precondition = await this.storedRowPrecondition(
-                driver, address, id, hardDelete ? true : undefined, c.req.header(IF_MATCH_HEADER)
-            );
+        return this.runIdempotent(c, { id }, {
+            driver,
+            write: async (writer) => {
+                // `?hard=true` — a real DELETE on a soft-delete collection. Same
+                // permission as the delete it replaces; see `soft-delete-params.ts`.
+                const hardDelete = parseHardDelete(c.req.query(HARD_DELETE_QUERY_PARAM));
+                // `withDeleted` when the caller asked to purge: a hard delete of an
+                // ALREADY soft-deleted row is the "empty trash" operation, and the
+                // default read hides exactly the rows it is meant to remove. Without
+                // this the route answered 404 for a row `?deleted=only` was listing a
+                // moment earlier, so a trashed row could never be purged at all.
+                //
+                // A conditional delete is the one that matters most: "remove the
+                // row I read" is a different instruction from "remove whatever is
+                // there now", and only the first is safe once somebody else has
+                // edited it in between. See `storedRowPrecondition`.
+                const precondition = await this.storedRowPrecondition(
+                    writer, address, id, hardDelete ? true : undefined, c.req.header(IF_MATCH_HEADER)
+                );
 
-            await this.deletingUsers(unlinks ? undefined : table, [id], () => driver.delete({
-                hard: hardDelete,
-                ...(precondition ? { precondition } : {}),
-                row: {
-                    // The address is the one in the URL, not something read
-                    // back off the row: a row is only its columns, so
-                    // `existingEntity.id` is undefined for any table not
-                    // keyed on `id` — and the delete went looking for a row
-                    // called "undefined". The row itself the driver reads.
-                    id,
-                    path
-                },
-            }));
-            return null;
-        }, () => new Response(null, { status: 204 }));
+                const withDeleted = hardDelete ? true : undefined;
+                await this.deletingUsers(unlinks ? undefined : table, [id], () => this.refusedAsMissing(writer, address, id, withDeleted, precondition, (judging) => writer.delete({
+                    hard: hardDelete,
+                    ...judging,
+                    row: {
+                        // The address is the one in the URL, not something read
+                        // back off the row: a row is only its columns, so
+                        // `existingEntity.id` is undefined for any table not
+                        // keyed on `id` — and the delete went looking for a row
+                        // called "undefined". The row itself the driver reads.
+                        id,
+                        path
+                    },
+                })));
+            },
+            answer: () => null,
+            respond: () => new Response(null, { status: 204 })
+        });
     }
 
     /**
@@ -1534,6 +1699,7 @@ export class RestApiGenerator {
 
     /** A `POST …/query` or `POST …/count` body, as the dictionary {@link listRows} and {@link countRows} read. See `query-body.ts`. */
     private async queryDictFromRequest(c: Context<HonoEnv>): Promise<Record<string, string[]>> {
+        leaveWithClient(c);
         const body = await parseJsonBody(c);
         return queryDictFromBody(body, Object.keys(c.req.queries()));
     }
@@ -1718,7 +1884,7 @@ export class RestApiGenerator {
             // Checked whether or not `upsert` is set, so naming a target and
             // forgetting the flag is an error rather than a silently ignored
             // field that turns a re-runnable import into a duplicating one.
-            const onConflict = resolveConflictTarget(body.onConflict, table);
+            const onConflict = resolveConflictTarget(body.onConflict, table, { viewer: requestViewer(c) });
             if (onConflict && body.upsert !== true) {
                 throw ApiError.badRequest(
                     "`onConflict` names where an upsert matches, but `upsert` is not set. " +
@@ -1784,8 +1950,9 @@ export class RestApiGenerator {
             // batch committed, so it retries — and without a key the server
             // cannot tell that retry from a second genuine import. On a single
             // create that duplicates one row; here it duplicates the batch.
-            return this.runIdempotent(c, body, async () => {
-                const written = await driver.saveMany!({
+            return this.runIdempotent(c, body, {
+                driver,
+                write: (writer) => writer.saveMany!({
                     path,
                     rows,
                     upsert: body.upsert === true,
@@ -1793,12 +1960,9 @@ export class RestApiGenerator {
                     ...(conflictWhere ? { conflictWhere } : {}),
                     ...(body.ignoreDuplicates === true ? { ignoreDuplicates: true } : {}),
                     ...(prefersMinimal(c) ? { returning: false } : {})
-                });
-                return {
-                    data: written.map((row) => this.formatResponse(row)),
-                    meta: { written: written.length }
-                };
-            }, (result) => this.respondBulk(c, result, table));
+                }),
+                ...this.bulkAnswer(c, table)
+            });
         });
 
         // PATCH /collection/bulk — update many rows as one transaction.
@@ -1830,13 +1994,11 @@ export class RestApiGenerator {
                 if (!driver.updateWhere) {
                     throw ApiError.badRequest("This table's data source does not support filtered updates.", "BULK_UNSUPPORTED");
                 }
-                return this.runIdempotent(c, body, async () => {
-                    const written = await driver.updateWhere!({ path, filter, logical, values: data });
-                    return {
-                        data: written.map((row) => this.formatResponse(row)),
-                        meta: { written: written.length }
-                    };
-                }, (result) => this.respondBulk(c, result, table));
+                return this.runIdempotent(c, body, {
+                    driver,
+                    write: (writer) => writer.updateWhere!({ path, filter, logical, values: data }),
+                    ...this.bulkAnswer(c, table)
+                });
             }
 
             assertBulkShape(body?.updates, "updates", true);
@@ -1871,23 +2033,20 @@ export class RestApiGenerator {
                 assertFieldOpsValid(entry.data as Record<string, unknown>, table, { rowIndex });
             });
 
-            return this.runIdempotent(c, body, async () => {
-                const values = await this.prepareUserUpdates(table, updates.map((entry) => ({
+            return this.runIdempotent(c, body, {
+                driver,
+                write: (writer) => this.updatingUsers(table, updates.map((entry) => ({
                     uid: String(entry.id),
                     values: entry.data as Record<string, unknown>
-                })));
-                const written = await driver.updateMany!({
+                })), (values) => writer.updateMany!({
                     path,
                     updates: updates.map((entry, index) => ({
                         id: entry.id as string | number,
                         values: values[index]
                     })),
-                });
-                return {
-                    data: written.map((row) => this.formatResponse(row)),
-                    meta: { written: written.length }
-                };
-            }, (result) => this.respondBulk(c, result, table));
+                })),
+                ...this.bulkAnswer(c, table)
+            });
         });
 
         // POST /collection/bulk/delete — delete many rows as one transaction.
@@ -1915,15 +2074,18 @@ export class RestApiGenerator {
                 if (!driver.deleteWhere) {
                     throw ApiError.badRequest("This table's data source does not support filtered deletes.", "BULK_UNSUPPORTED");
                 }
-                return this.runIdempotent(c, body, async () => {
-                    const deleted = await driver.deleteWhere!({
+                return this.runIdempotent(c, body, {
+                    driver,
+                    write: (writer) => writer.deleteWhere!({
                         hard: parseHardDelete(c.req.query(HARD_DELETE_QUERY_PARAM)),
                         path,
                         filter,
                         logical,
-                    });
-                    return { meta: { deleted } };
-                }, (result) => this.respondBulk(c, result, table));
+                    }),
+                    answer: (deleted) => ({ meta: { deleted } }),
+                    reduce: (result) => result,
+                    respond: (result, how) => this.respondBulk(c, result, table, how)
+                });
             }
 
             const ids = assertBulkShape(body?.ids, "ids", false);
@@ -1943,14 +2105,17 @@ export class RestApiGenerator {
                 );
             }
 
-            return this.runIdempotent(c, body, async () => {
-                await this.deletingUsers(table, ids.map(String), () => driver.deleteMany!({
+            return this.runIdempotent(c, body, {
+                driver,
+                write: (writer) => this.deletingUsers(table, ids.map(String), () => writer.deleteMany!({
                     hard: parseHardDelete(c.req.query(HARD_DELETE_QUERY_PARAM)),
                     path,
                     ids: ids as (string | number)[],
-                }));
-                return { meta: { deleted: ids.length } };
-            }, (result) => c.json(result));
+                })),
+                answer: () => ({ meta: { deleted: ids.length } }),
+                reduce: (result) => result,
+                respond: (result) => c.json(result)
+            });
         });
 
         // POST /collection - Create entity
@@ -2031,10 +2196,10 @@ export class RestApiGenerator {
      *   PUT    /authors/111094/posts/43       → update child entity
      *   DELETE /authors/111094/posts/43       → delete child entity
      *
-     * The `:rest{.+}` regex param captures the full remainder of the URL
-     * path (Hono v4 `*` wildcard does not populate `c.req.param("*")`).
-     * We split it into segments and reconstruct the `collectionPath`
-     * (e.g. "authors/111094/posts") and optional `id` (e.g. "43").
+     * `NESTED` matches the full remainder of the URL path, line breaks
+     * included. It is read as segments, each decoded by itself, and never as
+     * one string: a key may hold a `/`. They are told apart into the listing's
+     * (["authors", "111094", "posts"]) and an optional `id` ("43").
      *
      * The DataDriver.save / fetchCollection / etc. already know how to
      * resolve multi-segment relation paths, so we just forward to them.
@@ -2045,12 +2210,13 @@ export class RestApiGenerator {
         // mounted on the same data router.
         const RESERVED_SEGMENTS = new Set(["history"]);
 
+        const NESTED = "/:parent/:parentId/:rest{(?:.|\\n|\\r|\\u2028|\\u2029)+}";
+
         // Helper: parse a path like "authors/111094/posts/43" into
-        // { collectionPath: "authors/111094/posts", id: "43" }
-        // or "authors/111094/posts" into
-        // { collectionPath: "authors/111094/posts", id: undefined }
-        const parseSubPath = (rawPath: string): { collectionPath: string; id?: string } | null => {
-            const segments = rawPath.split("/").filter(Boolean);
+        // { listing: ["authors", "111094", "posts"], id: "43" }
+        // or "authors/111094/posts" into the same without an id.
+        const parseSubPath = (c: Context<HonoEnv>): { listing: string[]; id?: string } | null => {
+            const segments = routedSegments(c, 3);
             // A literal "undefined" segment is a client that interpolated a
             // variable it did not have. The whole-`rest` case is already refused
             // by the route guards above; this used to *drop* the segment, so
@@ -2062,19 +2228,17 @@ export class RestApiGenerator {
             // Need at least 3 segments for a subcollection path (parent/id/child)
             if (segments.length < 3) return null;
 
-            // If any segment is a reserved path (e.g. "history"), this is not a
-            // subcollection route — let it fall through to other handlers.
-            if (segments.some(s => RESERVED_SEGMENTS.has(s))) return null;
+            // If a relation's segment is a reserved path (e.g. "history"), this
+            // is not a subcollection route — let it fall through to other
+            // handlers. A key is any text, that word included.
+            if (segments.some((s, i) => i >= 2 && i % 2 === 0 && RESERVED_SEGMENTS.has(s))) return null;
 
             // Odd segment count → collection path (parent/id/child or parent/id/child/id2/grandchild)
             // Even segment count → entity path   (parent/id/child/id)
             if (segments.length % 2 === 1) {
-                return { collectionPath: segments.join("/") };
-            } else {
-                const id = segments.pop()!;
-                return { collectionPath: segments.join("/"),
-id };
+                return { listing: segments };
             }
+            return { listing: segments.slice(0, -1), id: segments[segments.length - 1] };
         };
 
         // The row a nested path addresses, written through the same methods as
@@ -2087,13 +2251,8 @@ id };
         });
 
         // GET /<subcollection-path> — list or get single entity
-        // Use :rest{.+} instead of * because Hono v4's wildcard doesn't
-        // capture into c.req.param("*") — it always returns undefined.
-        this.router.get("/:parent/:parentId/:rest{.+}", async (c, next) => {
-            const rest = c.req.param("rest");
-            if (!rest || rest === "undefined") return next();
-            const rawPath = `${c.req.param("parent")}/${c.req.param("parentId")}/${rest}`;
-            const parsed = parseSubPath(rawPath);
+        this.router.get(NESTED, async (c, next) => {
+            const parsed = parseSubPath(c);
             if (!parsed) return next();
 
             const driver = this.getScopedDriver(c);
@@ -2101,7 +2260,7 @@ id };
             // Resolved before the query is parsed, not after: the field-access
             // refusal is part of parsing, and the branch below already needed
             // this collection to narrow its response.
-            const nested = this.resolveNestedPath(parsed.collectionPath);
+            const nested = this.resolveNestedPath(parsed.listing);
             const nestedTable = nested.chain[nested.chain.length - 1];
             const nestedAccess = { table: nestedTable.table, c };
 
@@ -2158,11 +2317,8 @@ id };
         });
 
         // POST /<subcollection-path> — create entity
-        this.router.post("/:parent/:parentId/:rest{.+}", async (c, next) => {
-            const rest = c.req.param("rest");
-            if (!rest || rest === "undefined") return next();
-            const rawPath = `${c.req.param("parent")}/${c.req.param("parentId")}/${rest}`;
-            const parsed = parseSubPath(rawPath);
+        this.router.post(NESTED, async (c, next) => {
+            const parsed = parseSubPath(c);
             if (!parsed) return next();
 
             // POST /parent/:parentId/child/query — the nested listing, its
@@ -2170,7 +2326,7 @@ id };
             // root one. A POST to a row's address is otherwise no route, so
             // `query` in the id position names nothing else.
             if (parsed.id === "query") {
-                const nested = this.resolveNestedPath(parsed.collectionPath);
+                const nested = this.resolveNestedPath(parsed.listing);
                 this.enforceSubcollectionApiKeyPermission({ get: c.get, req: { method: "GET" } }, nested);
                 return this.listRows(c, nested.chain[nested.chain.length - 1], await this.queryDictFromRequest(c), nested.path);
             }
@@ -2179,7 +2335,7 @@ id };
             // root one. `count` in the id position already names the count on
             // the GET, so it names nothing else here either.
             if (parsed.id === "count") {
-                const nested = this.resolveNestedPath(parsed.collectionPath);
+                const nested = this.resolveNestedPath(parsed.listing);
                 this.enforceSubcollectionApiKeyPermission({ get: c.get, req: { method: "GET" } }, nested);
                 return this.countRows(c, nested.chain[nested.chain.length - 1], await this.queryDictFromRequest(c), nested.path);
             }
@@ -2187,7 +2343,7 @@ id };
 
             const driver = this.getScopedDriver(c);
 
-            const nested = this.resolveNestedPath(parsed.collectionPath);
+            const nested = this.resolveNestedPath(parsed.listing);
 
             this.enforceSubcollectionApiKeyPermission(c, nested);
             const row = nestedRow(nested);
@@ -2212,15 +2368,12 @@ id };
         // PATCH /<subcollection-path>/:id — update entity. PUT is mounted on the
         // same handler for compatibility; see `updateEntity` above for why both.
         const updateNested = async (c: Context<HonoEnv>, next: () => Promise<void>) => {
-            const rest = c.req.param("rest");
-            if (!rest || rest === "undefined") return next();
-            const rawPath = `${c.req.param("parent")}/${c.req.param("parentId")}/${rest}`;
-            const parsed = parseSubPath(rawPath);
+            const parsed = parseSubPath(c);
             if (!parsed || !parsed.id) return next();
 
             const driver = this.getScopedDriver(c);
 
-            const nested = this.resolveNestedPath(parsed.collectionPath);
+            const nested = this.resolveNestedPath(parsed.listing);
 
             this.enforceSubcollectionApiKeyPermission(c, nested);
 
@@ -2246,24 +2399,21 @@ id };
             return this.updateRow(c, driver, nestedRow(nested), parsed.id, body);
         };
 
-        this.router.patch("/:parent/:parentId/:rest{.+}", updateNested);
+        this.router.patch(NESTED, updateNested);
         // The same alias, for the same reason — see the note on `updateEntity`.
-        this.router.put("/:parent/:parentId/:rest{.+}", (c, next) => {
+        this.router.put(NESTED, (c, next) => {
             c.header("Deprecation", "true");
             return updateNested(c, next);
         });
 
         // DELETE /<subcollection-path>/:id — delete entity
-        this.router.delete("/:parent/:parentId/:rest{.+}", async (c, next) => {
-            const rest = c.req.param("rest");
-            if (!rest || rest === "undefined") return next();
-            const rawPath = `${c.req.param("parent")}/${c.req.param("parentId")}/${rest}`;
-            const parsed = parseSubPath(rawPath);
+        this.router.delete(NESTED, async (c, next) => {
+            const parsed = parseSubPath(c);
             if (!parsed || !parsed.id) return next();
 
             const driver = this.getScopedDriver(c);
 
-            const nested = this.resolveNestedPath(parsed.collectionPath);
+            const nested = this.resolveNestedPath(parsed.listing);
 
             this.enforceSubcollectionApiKeyPermission(c, nested);
 
@@ -2405,10 +2555,12 @@ id };
         const offset = queryOptions.offset ?? 0;
         // From the probe row wherever one was asked for; from the count
         // otherwise. A read with neither — no count and no limit — returned
-        // every row there is.
+        // every row there is. An empty page ends the list whatever the count
+        // says: a vector index holds no row without a vector, and a caller
+        // that pages on by the rows it got would read this page for ever.
         const hasMore = probing
             ? fetched.length > (limit ?? 0)
-            : total !== undefined && offset + entities.length < total;
+            : total !== undefined && entities.length > 0 && offset + entities.length < total;
 
         // The cursor for the *next* page, from the last row served. Issued by
         // the driver, which is the only layer that knows which columns address

@@ -1,6 +1,7 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState, useId } from "react";
 import { resourceKeyOf, storageReference } from "@corabase/types";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { useAuthController, useStorageSource, useTranslation } from "@corabase/app";
 import { useStorageSources } from "@corabase/app";
@@ -23,6 +24,7 @@ import { resolveStorageFilenameString, resolveStoragePathString } from "@corabas
 import { randomString } from "@corabase/utils";
 import { useImageSrcResolver } from "../../hooks/useStorageReferenceResolver";
 import { useProvidedEditorAIController } from "../../contexts/EditorAIControllerContext";
+import { asksForInput, blankTextOf } from "../../util/blank_text";
 
 // Lazy-load ProseMirror editor + markdown parser/serializer (~300KB)
 // Only fetched when a markdown field is actually rendered.
@@ -58,12 +60,16 @@ function normalizeMarkdown(md: string | null | undefined): string {
  * the exact output the editor will produce for a given input,
  * so we can compare against it to avoid false dirty states.
  *
+ * A text the visual editor cannot hold in full is edited as its source, so
+ * its own text is what the editor produces.
+ *
  * Falls back to normalizeMarkdown if the ProseMirror module hasn't loaded yet.
  */
 function canonicalizeMarkdown(md: string | null | undefined): string {
     if (!md) return "";
     if (!_markdownUtils) return normalizeMarkdown(md);
     try {
+        if (!_markdownUtils.visualEditorKeeps(md)) return normalizeMarkdown(md);
         const doc = _markdownUtils.parser.parse(md);
         if (!doc) return normalizeMarkdown(md);
         return normalizeMarkdown(_markdownUtils.serializer.serialize(doc));
@@ -82,15 +88,15 @@ export function MarkdownEditorFieldBinding({
     showError,
     error,
     minimalistView,
-    disabled: disabledProp,
-    isSubmitting,
+    disabled,
     context,
     customProps
 }: FieldProps<StringProperty, MarkdownEditorFieldProps>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
     const { t } = useTranslation();
 
     const authController = useAuthController();
-    const disabled = disabledProp || isSubmitting;
     const highlight = customProps?.highlight;
     const editorProps = customProps?.editorProps;
     const defaultStorageSource = useStorageSource();
@@ -118,6 +124,9 @@ export function MarkdownEditorFieldBinding({
     const entityId = context.id;
     const path = context.path;
 
+    // Moves when the value is replaced by anything but this editor, and not with
+    // every reset of the form: an autosave's own reset leaves the value as it is,
+    // and re-reading it then drops what was typed since the editor last reported.
     const [fieldVersion, setFieldVersion] = useState(0);
     const internalValue = useRef<string | null>(value);
 
@@ -143,6 +152,7 @@ export function MarkdownEditorFieldBinding({
     // given, as opposed to what the user has typed into it since.
     const canonicalSourceRef = useRef<string | null>(value);
 
+    const blank = blankTextOf(property);
     const onContentChange = useCallback((content: string) => {
         const normalizedContent = normalizeMarkdown(content);
 
@@ -162,12 +172,12 @@ export function MarkdownEditorFieldBinding({
         if (normalizedContent === normalizeMarkdown(value)) {
             return;
         }
-        // Emptied: NULL, as the plain text field writes. `""` over a stored
-        // value stopped `isNull` filters matching the row.
-        const next = normalizedContent.trim() === "" ? null : content;
+        // Emptied: usually NULL, as the plain text field writes. `""` over a
+        // stored value stopped `isNull` filters matching the row.
+        const next = normalizedContent.trim() === "" ? blank : content;
         internalValue.current = next;
         setValue(next);
-    }, [setValue, value]);
+    }, [setValue, value, blank]);
 
     useEffect(() => {
         if (internalValue.current !== value) {
@@ -216,7 +226,7 @@ export function MarkdownEditorFieldBinding({
         <RichTextEditor
         content={value ?? undefined}
         onMarkdownContentChange={onContentChange}
-        version={context.formex.version + fieldVersion}
+        version={fieldVersion}
         highlight={highlight}
         disabled={disabled}
         handleImageUpload={async (file: File) => {
@@ -230,7 +240,7 @@ export function MarkdownEditorFieldBinding({
                 // The property's own `storage.public`, and which property this
                 // is, so the server holds the image to its limits.
                 ...(storage?.public ? { public: true } : {}),
-                ...(collectionSlug ? { context: { collection: collectionSlug, property: propertyKey } } : {})
+                ...(collectionSlug ? { context: { table: collectionSlug, column: propertyKey, collection: collectionSlug, property: propertyKey } } : {})
             });
             // The text keeps a reference to the object, never its URL. A
             // private object's URL carries a download token that expires in
@@ -255,7 +265,7 @@ export function MarkdownEditorFieldBinding({
                 <LabelWithIcon
                     propertyKey={propertyKey}
                     icon={getIconForProperty(property, "small")}
-                    required={property.validation?.required}
+                    required={asksForInput(property)}
                     title={property.name ?? propertyKey}
                     className={"h-8 text-text-secondary dark:text-text-secondary-dark ml-3.5"}/>
             </div>}
@@ -265,24 +275,27 @@ export function MarkdownEditorFieldBinding({
                 and started lower than the field beside it.
                 Bottom-right, not top: the editor puts its own mode toggle at
                 `top-2 right-2` and the two would sit on each other. */}
-            <div
-                className={cls("relative rounded-md", fieldBackgroundMixin, disabled ? fieldBackgroundDisabledMixin : fieldBackgroundHoverMixin)}>
-                {property.admin?.clearable && !disabled && (
-                    <IconButton aria-label={t("clear")}
-                        size="small"
-                        className="absolute bottom-1 right-1 z-10"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                            setValue(null);
-                        }}
-                    >
-                        <XIcon/>
-                    </IconButton>
-                )}
-                {editor}
-            </div>
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
+                <div
+                    className={cls("relative rounded-md", fieldBackgroundMixin, disabled ? fieldBackgroundDisabledMixin : fieldBackgroundHoverMixin)}>
+                    {property.admin?.clearable && !disabled && (
+                        <IconButton aria-label={t("clear")}
+                            size="small"
+                            className="absolute bottom-1 right-1 z-10"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                e.preventDefault();
+                                setValue(blank);
+                            }}
+                        >
+                            <XIcon/>
+                        </IconButton>
+                    )}
+                    {editor}
+                </div>
+            </FieldGroup>
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 property={property}/>

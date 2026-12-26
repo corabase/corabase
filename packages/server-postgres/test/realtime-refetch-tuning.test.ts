@@ -157,6 +157,13 @@ describe("recounting a big list", () => {
         expect(metas().at(-1)!.totalAsOf).toBeUndefined();
     });
 
+    it("says of a count that no page follows it", async () => {
+        count.mockResolvedValue(3);
+        await service.handleClientMessage("c", { type: "subscribe_collection", payload: { path: "posts", subscriptionId: "s", countOnly: true } }, { uid: "u", roles: ["editor"] });
+        await flush();
+        expect(metas().at(-1)).toMatchObject({ total: 3, hasMore: false });
+    });
+
     it("corrects a count-only subscriber's total when the interval is up, with no write after", async () => {
         // A count-only frame is nothing but the total, so one that reused it
         // equals the last and is not sent: a burst of writes inside the

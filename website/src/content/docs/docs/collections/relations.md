@@ -35,8 +35,8 @@ target is not a table or view of the schema is refused there.
 
 :::note[Coming from collections?]
 Relations are no longer properties. The foreign-key column of a `belongsTo` is
-derived from the relation, or bound to a column you declare. The upgrade guide
-for this release shows the mapping.
+derived from the relation, or bound to a column you declare. [Upgrading
+0.30 → 0.31](/docs/upgrading/0-30-to-0-31/) shows the mapping.
 :::
 
 ## The five kinds
@@ -155,7 +155,7 @@ caller names none. It is one sort key or several, each
 `[column, "asc" | "desc", nulls?]`, naming the target's columns:
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 The declared order applies to an include, a single-parent relation read and a
@@ -197,6 +197,15 @@ rows cannot say which one a related row belongs to. A row whose `sourceKey` is
 `manyToMany` links rows through a junction table that Corabase creates, with
 row-level security of its own. Removing a link deletes the junction row, never
 the target.
+
+A link belongs to the row whose relation holds it. Adding one, editing its `_pivot` or
+removing it, through `projects/1/members` or as part of a `PATCH` of the project, is an
+update of the project: it needs the right to update it, and it runs the project's save
+hooks, update stamps, webhook and realtime event. A `beforeSave` that throws refuses the
+link. The target's hooks run only when the target itself is created or written, so
+removing a link never runs its delete hooks.
+
+A link to a row you cannot see is stored; an id that does not exist is refused.
 
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
@@ -274,6 +283,11 @@ should hold:
 Pivot columns take every column modifier except `.primaryKey()`: the junction's
 key is its two link columns.
 
+A link is a row of the junction. Taking it out of the list deletes that row with
+everything it holds, and if you declare the junction as a table of its own, that
+table's hooks do not run. For a table with content, such as the lines of an
+order, declare `hasMany` to it and write its rows.
+
 ### `_count`: how many related rows
 
 An include of a to-many relation (`hasMany`, `manyToMany`, a to-many `via`) can
@@ -309,18 +323,24 @@ export const members = defineTable("members", {
 Each step joins `table`, with `from` naming a column of the previous table (this
 one, for the first step) and `to` a column of `table`. A list of columns on both
 sides joins on a composite key: `on: { from: ["company_code", "region_id"], to:
-["code", "region_id"] }`. A list of conditions in `on` joins a row meeting any
-one of them, and is read-only.
+["code", "region_id"] }`. A list of conditions in `on` joins a row meeting any one of them.
 
 `cardinality` is `"many"` unless you write `"one"`. Two chains can be written
 through, the way the kind they stand in for is written:
 
-- a **to-one** chain of **one step**: the target row holds the key, as with
-  `hasOne`;
-- a **to-many** chain of **two steps through one table** between the ends: that
-  table holds the links, as with `manyToMany` (with no `_pivot`).
+- a **to-one** chain of **one step** to a column of the target other than its
+  primary key: the target row holds the key, as with `hasOne`;
+- a **to-many** chain of **two steps through one table that holds only links**, as
+  with `manyToMany` (with no `_pivot`). That table must be declared, hold the
+  key to both ends, and beside them only columns the database fills, such as an
+  id or a timestamp with a default. A constant default does not count: a
+  `quantity` with the default `1` may hold what somebody entered, and the chain is then
+  read-only.
 
-Every other chain is read-only. A create or update naming it is refused with
+Every other chain is read-only: writing links deletes and inserts the middle
+table's rows, which would take content with it. So is one that joins on a
+composite key or on a list of conditions. Write the rows of the middle table
+directly instead. A create or update naming it is refused with
 `400 RELATION_NOT_WRITABLE`, and so is a nested write through any `via`.
 
 A chain may pass through a table the read already holds — a `via` from a table
@@ -344,6 +364,10 @@ When `onDelete` is not set, a nullable `belongsTo` empties the pointer
 cannot exist without its parent; it does not say deleting the parent should
 delete the row. Ask for `"cascade"` when that is what you mean: it is the one
 value that removes rows you did not name.
+
+Postgres carries out these rules itself, and Corabase does not see the rows they touch.
+They run no hooks, record no history and send no webhooks. Delete the rows through the API
+first when that matters.
 
 ## Names
 

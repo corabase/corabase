@@ -793,6 +793,10 @@ describe("isDowngrade", () => {
         expect(isDowngrade("0.22.0", "0.21.0")).toBe(true);
         expect(isDowngrade("^0.19.1", "^0.21.0")).toBe(false);
         expect(isDowngrade("0.21.0", "0.21.0-canary.1")).toBe(true);
+        // As a pin from before the rename is written: with the name it had.
+        expect(isDowngrade("@rebasepro/server@^0.38.1", "0.38.0")).toBe(true);
+        expect(isDowngrade("0.43.0", "@rebasepro/server@0.38.1")).toBe(true);
+        expect(prereleaseChannel(["@rebasepro/server@0.38.2-canary.g1", "@rebasepro/cli@0.38.2-canary.g1"])).toBe("canary");
         expect(isDowngrade("0.21.0-canary.1", "0.21.0")).toBe(false);
         expect(isDowngrade("0.21.1-canary.10", "0.21.1-canary.9")).toBe(true);
         expect(isDowngrade("0.21.0", "0.21.0")).toBe(false);
@@ -904,7 +908,7 @@ describe("the runtime image from before the rename", () => {
     it("points compose files, Dockerfiles, .env files and Helm values at corabase/server", () => {
         write("docker-compose.yml", "services:\n  api:\n    image: rebasepro/server:${CORABASE_VERSION:-latest}\n");
         write("Dockerfile", "FROM rebasepro/server:0.41.0\nCOPY dist-bundle /bundle\n");
-        write(".env.example", "# The runtime image tag the compose file runs: `rebasepro/server:${CORABASE_VERSION}`.\n");
+        write(".env.example", "CORABASE_IMAGE=rebasepro/server:0.41.0\n");
         write("deploy/values.prod.yaml", "image:\n  repository: rebasepro/server\n");
 
         expect(rewriteLegacyRuntimeImage(root, true)).toEqual([".env.example", "Dockerfile", "deploy/values.prod.yaml", "docker-compose.yml"]);
@@ -913,9 +917,43 @@ describe("the runtime image from before the rename", () => {
         expect(rewriteLegacyRuntimeImage(root)).toEqual([".env.example", "Dockerfile", "deploy/values.prod.yaml", "docker-compose.yml"]);
         expect(read("docker-compose.yml")).toContain("image: corabase/server:${CORABASE_VERSION:-latest}");
         expect(read("Dockerfile")).toBe("FROM corabase/server:0.41.0\nCOPY dist-bundle /bundle\n");
-        expect(read(".env.example")).toContain("`corabase/server:${CORABASE_VERSION}`");
+        expect(read(".env.example")).toBe("CORABASE_IMAGE=corabase/server:0.41.0\n");
         expect(read("deploy/values.prod.yaml")).toContain("repository: corabase/server");
         expect(rewriteLegacyRuntimeImage(root)).toEqual([]);
+    });
+
+    it("leaves a comment as it is, and does not report a file whose image was already right", () => {
+        const compose = [
+            "services:",
+            "  api:",
+            "    # The image was rebasepro/server before 0.40; it is corabase/server now.",
+            "    image: corabase/server:0.43.0 # was rebasepro/server:0.38.0",
+            "    command: [\"--tag=a#b\"]",
+            ""
+        ].join("\n");
+        write("docker-compose.yml", compose);
+        write("docker-compose.prod.yml", compose.replace("image: corabase/", "image: rebasepro/"));
+
+        expect(rewriteLegacyRuntimeImage(root, true)).toEqual(["docker-compose.prod.yml"]);
+        expect(rewriteLegacyRuntimeImage(root)).toEqual(["docker-compose.prod.yml"]);
+        expect(read("docker-compose.yml")).toBe(compose);
+        expect(read("docker-compose.prod.yml")).toBe(compose);
+    });
+
+    it("reads Docker Hub's own address, and a # inside quotes, for what they are", () => {
+        write("docker-compose.yml", [
+            "  a: { image: docker.io/rebasepro/server:1 }",
+            "  b: { labels: { note: \"x # 1\" }, image: 'rebasepro/server:1' } # not rebasepro/server",
+            "  c: { note: don't } # it's no longer 'rebasepro/server'",
+            ""
+        ].join("\n"));
+        rewriteLegacyRuntimeImage(root);
+        expect(read("docker-compose.yml").split("\n")).toEqual([
+            "  a: { image: docker.io/corabase/server:1 }",
+            "  b: { labels: { note: \"x # 1\" }, image: 'corabase/server:1' } # not rebasepro/server",
+            "  c: { note: don't } # it's no longer 'rebasepro/server'",
+            ""
+        ]);
     });
 
     it("leaves another registry's path, longer names and other files alone", () => {

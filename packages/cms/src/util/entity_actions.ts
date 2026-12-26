@@ -80,6 +80,12 @@ export function placeEntityActions<A extends Pick<RowAction, "key" | "collapsed"
     return placed;
 }
 
+/** How many icons a row draws for these actions: its inline ones, and one for the menu of the others. */
+export function inlineIconCount(actions: Pick<RowAction, "key" | "collapsed">[]): number {
+    const { inline } = placeEntityActions(actions);
+    return inline.length + (inline.length < actions.length ? 1 : 0);
+}
+
 export interface RowActionState {
     enabled: boolean;
     /** Only when disabled, and only if the action says why. */

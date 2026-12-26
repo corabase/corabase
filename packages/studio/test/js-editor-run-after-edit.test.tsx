@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
+import { useEnTranslation } from "./en-translation";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -33,7 +34,7 @@ jest.mock("@corabase/app", () => ({
     useCorabaseClient: () => appClient,
     useApiConfig: () => apiConfig,
     useSnackbarController: () => ({ open: jest.fn() }),
-    useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+    useTranslation: () => useEnTranslation(),
     useModeController: () => ({ mode: "light", setMode: jest.fn() }),
     useStudioUrlController: () => ({}),
     useStudioCollectionRegistry: () => registry,
@@ -131,6 +132,25 @@ describe("running a script right after an edit", () => {
 
         await waitFor(() => expect(recorded).toHaveLength(2));
         expect(recorded).toEqual(["stale", "fresh"]);
+    });
+});
+
+describe("Cmd+Enter while a script is running", () => {
+    it("does not run it a second time", async () => {
+        const original = console.log;
+        render(<JSEditor/>);
+        await idleRunButton();
+        editThen("client.data.record('once'); await new Promise(done => setTimeout(done, 30)); client.data.record('end')", () => {
+            editorModel.onRun?.(undefined);
+            editorModel.onRun?.(undefined);
+        });
+        await waitFor(() => expect(recorded).toContain("end"));
+        // Once it has rendered as running too: only the button was disabled.
+        await idleRunButton();
+        expect(recorded).toEqual(["once", "end"]);
+        // Two overlapping runs each put back the console they found, the
+        // second one the first's: the page's own was gone for good.
+        expect(console.log).toBe(original);
     });
 });
 

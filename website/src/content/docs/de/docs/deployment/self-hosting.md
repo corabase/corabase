@@ -1,5 +1,5 @@
 ---
-sourceHash: 4991ff32f0bbfd3d
+sourceHash: c9c345fdef1a531f
 title: Self-Hosting
 sidebar_label: Self-Hosting
 description: Führen Sie Corabase überall mit dem offiziellen Runtime-Image und Ihrem Projekt-Bundle aus – Docker Compose, Fly, Railway oder auf einem einfachen VPS.
@@ -41,6 +41,8 @@ docker compose -f infra/docker/docker-compose.selfhost.yml \
 
 Sie müssen die Datenbank nicht separat starten – `api` wartet auf deren Healthcheck.
 
+Corabase wird auf PostgreSQL 18 getestet. Ein regulärer [View](/docs/collections/views/) benötigt 15 oder neuer.
+
 ### Die sechs erforderlichen Werte
 
 `quickstart.sh` generiert diese Werte für Sie. Um die `.env`-Datei selbst zu schreiben:
@@ -67,6 +69,13 @@ Drei Secrets, eine Konfigurationsangabe und das Konto, mit dem Sie sich anmelden
 `JWT_SECRET` und `CORABASE_SERVICE_KEY` müssen jeweils mindestens 32 Zeichen lang sein, das Admin-Passwort mindestens 12. Verwenden Sie eine E-Mail-Adresse mit einem Punkt in der Domain: `POST /auth/login` parst den Request-Body mit `z.string().email()`, sodass die Runtime die Initialisierung von `admin@localhost` verweigert – ein Konto, an dem sich niemand anmelden könnte – und stattdessen den Grund protokolliert. Die Compose-Datei deklariert alle sechs Variablen mit `${VAR:?…}`, sodass eine fehlende Variable den Stack mit einer entsprechenden Fehlermeldung stoppt, anstatt ein halb konfiguriertes System zu starten – und die Selbstregistrierung ist standardmäßig deaktiviert (`DISABLE_SELF_REGISTRATION`, Standardwert `true`), sodass keine Konten unbefugt beansprucht werden können.
 
 Melden Sie sich mit diesen Zugangsdaten an und ändern Sie das Passwort: Sie befinden sich im Klartext in einer Datei auf dem Host.
+
+### E-Mail, ein Proxy und die übrigen Einstellungen
+
+Dieselbe `.env` enthält auch die optionalen Einstellungen, und die Compose-Datei gibt sie an den Server weiter: `SMTP_*` und `FRONTEND_URL` für E-Mails, `STORAGE_TYPE` und `S3_*` für einen Bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` und den Rest ihres `environment:`-Blocks. Eine Variable, die dieser Block nicht nennt, erreicht den Server nie, was auch immer in `.env` steht. Fügen Sie eigene Variablen also dort hinzu.
+
+- **Hinter einem Reverse-Proxy** setzen Sie `TRUSTED_PROXY_HOPS` auf die Anzahl der Proxys, 1 für Caddy oder nginx. Ohne diesen Wert teilen sich alle hinter dem Proxy ein Rate-Limit, auch das der Anmeldung.
+- **E-Mails brauchen `FRONTEND_URL`**, die Adresse, die ihre Links öffnen. In der Datei, die `cora init` geschrieben hat, kommentieren Sie sie im `environment:`-Block ein: Dort wird sie nicht aus `.env` übernommen, denn dort steht die Ihres Entwicklungsservers.
 
 ## Abhängigkeiten
 
@@ -95,13 +104,15 @@ COPY dist-bundle /bundle
 
 Was `ensure` ganz bewusst niemals tut, ist das Ändern von bereits Existierendem. Es ändert weder einen Spaltentyp, noch löscht es eine Tabelle oder Spalte, noch bearbeitet es die Bezeichner eines bestehenden Enums – denn ein Container-Neustart darf niemals in der Lage sein, ein Schema als Nebeneffekt eines Deployments umzustrukturieren.
 
-Daher lohnt es sich weiterhin, `cora db push` für alles auszuführen, was beim Booten unberührt bleibt – jede Änderung, die nicht rein additiv ist: eine umbenannte Spalte, ein eingeschränkterer Typ, ein entferntes Feld.
+Daher lohnt es sich weiterhin, `cora db push` für alles auszuführen, was beim Booten unberührt bleibt – jede Änderung, die nicht rein additiv ist: ein eingeschränkterer Typ oder ein entferntes Feld.
 
 ```bash
 cora db push
 ```
 
 Führen Sie den Befehl aus einem Checkout oder einem CI-Job aus, der auf die Datenbank der Bereitstellung verweist. Der Befehl führt die Änderung zunächst als Trockenlauf (Dry-Run) aus, verweigert destruktive Änderungen ohne explizite Bestätigung und kann vor der Anwendung ein Backup erstellen. Die Datenbank gibt in der Compose-Datei einen Port frei, damit dieser Befehl sie vom Host aus erreichen kann. Entfernen Sie dieses Mapping, sobald das Schema eingerichtet ist, falls die Datenbank von außen nicht erreichbar sein soll.
+
+Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennen Sie eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 `CORABASE_MIGRATE_ON_BOOT` akzeptiert ausschließlich `ensure` und `none` – das Image **verweigert den Start** bei `push` aus dem oben genannten Grund.
 
@@ -118,8 +129,9 @@ Führen Sie den Befehl aus einem Checkout oder einem CI-Job aus, der auf die Dat
 Wenn das Provisioning deaktiviert ist, erstellt und ändert die Runtime nichts: keine Tabelle, Spalte, keinen Index, keine Funktion, keinen Trigger, keine Policy, Rolle oder Berechtigung. Das gilt sowohl beim Start als auch später, einschließlich der Tabellen, die ein Serverprozess ansonsten bei der ersten Verwendung anlegt (Idempotenzschlüssel, Cron-Claims, die gemeinsamen Rate-Limit-Zähler). Stattdessen liest er das aus, was vorhanden ist:
 
 - **Auth-Tabellen oder eine Spalte, die die Authentifizierung liest, fehlen:** Der Start wird verweigert und die fehlenden Elemente werden einzeln aufgelistet.
-- **Die Request-Rolle kann auf eine Framework-Tabelle zugreifen**, wie etwa `cora.refresh_tokens` oder `cora.api_keys`: Der Start wird verweigert und der auszuführende `REVOKE`-Befehl ausgegeben. Ein Start mit aktivem Provisioning entzieht diese Privilegien selbstständig. Bei deaktiviertem Provisioning geschieht dies nicht.
-- **Eine optionale Tabelle fehlt** (API-Keys, Idempotenzschlüssel, Cron-Claims, Rate-Limit-Zähler, Presence, Metriken-Historie): Dieses Feature ist deaktiviert und das Log gibt an, welche Tabelle dafür benötigt wird.
+- **Die Request-Rolle kann auf eine Framework-Tabelle zugreifen**, wie etwa `cora.refresh_tokens` oder `cora.api_keys`: Der Start wird verweigert und der auszuführende `REVOKE`-Befehl ausgegeben. Ein Start mit aktivem Provisioning entzieht diese Privilegien selbstständig. Bei deaktiviertem Provisioning geschieht dies nicht. Eine Datenbank, auf die ein Push von 0.40 bis 0.43 angewendet wurde, ist in diesem Zustand: Führen Sie `cora db push` mit der neuen CLI oder die ausgegebenen `REVOKE`s als Eigentümer der Tabellen aus, bevor Sie dieses Release ausrollen.
+- **Eine Datenbank nimmt keine Schreibvorgänge an**, etwa ein Replikat nach einem Failover: Lesezugriffe werden bedient, ein Schreibvorgang wird mit `503 DATABASE_READ_ONLY` beantwortet, und `/health` enthält den Hinweis `database_read_only`.
+- **Eine optionale Tabelle fehlt** (API-Keys, Idempotenzschlüssel, Cron-Claims, Rate-Limit-Zähler, Presence, Metriken-Historie, Webhooks, Rollen, Storage-Policies, Tabelleneinstellungen): Der Server startet, dieses Feature ist deaktiviert, und das Log nennt die Tabelle.
 - **Eine deklarierte Tabelle wird von der Datenbank nicht geschützt** – Row-Level Security ist deaktiviert, keine der von ihr deklarierten Policies ist vorhanden oder eine von ihr deklarierte restriktive Policy fehlt: Diese Tabelle wird nicht bedient (eine fehlende permissive Policy wird bedient, mit einer Boot-Warnung, die sie benennt). Eine Anfrage für diese Tabelle wird mit `503 TABLE_WITHHELD` beantwortet, und das Boot-Log nennt das SQL, das sie schützt (oder verweist auf `cora db push`). Die anderen Tabellen werden ausgeliefert, und der Start wird fortgesetzt. Eine Many-to-Many-Junction wird auf die gleiche Weise geprüft: Ist sie von der Datenbank nicht geschützt, werden die Tabellen zurückgehalten, deren Relationen sie verwenden, und `TABLE_WITHHELD` nennt die Junction. Eine Tabelle, deren `via`-Relation über eine zurückgehaltene Tabelle verläuft, wird ebenfalls zurückgehalten, und die Meldung nennt die Relation. Dies gilt auch für `CORABASE_MIGRATE_ON_BOOT=none` und bei einer Live-Schema-Aktualisierung. Eine Tabelle, deren Zugriff die Anwendung selbst durchsetzt, gibt `rlsRequired: false` an, um trotzdem bedient zu werden ([Anleitung](/docs/deployment/existing-database/#another-tool-owns-the-schema-and-the-app-enforces-access)).
 
 Zeilen ändern sich weiterhin wie in jeder Datenbank: Anmeldungen, Sitzungen, API-Key-Nutzung, Idempotenzschlüssel, Cron-Claims. Das erste Administratorkonto (`CORABASE_ADMIN_EMAIL`) wird durch den Provisioning-Lauf initialisiert, nicht durch die ausführenden Prozesse. Das [Live Schema Editing](/docs/backend/live-schema-editing) kann eine Änderung weiterhin als Quellcode committen, weigert sich jedoch, sie auf die Datenbank anzuwenden.
@@ -148,6 +160,17 @@ Das Skript ist ein Protokoll, kein Plan: Jedes darin enthaltene Statement wurde 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f out/corabase.sql
 ```
 
+Auch der erste Administrator ist eine Zeile. Eine aus dem Skript erstellte Datenbank hat daher keinen, und die ausführenden Prozesse legen keinen an. Erstellen Sie ihn mit dem Service-Key, sobald sie laufen:
+
+```bash
+curl -X POST https://app.example.com/api/admin/users \
+  -H "Authorization: Bearer $CORABASE_SERVICE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"<at least 12 characters>","roles":["admin"]}'
+```
+
+Für ein bereits vorhandenes Konto genügt `PUT /api/admin/users/:uid` mit `{"roles":["admin"]}`.
+
 Wiederholen Sie dies bei jedem Corabase-Upgrade, bevor die produktiven Prozesse aktualisiert werden. Ein Release kann eine Tabelle oder eine Spalte hinzufügen, und ein Prozess, der keine erstellen darf, meldet sie als fehlend, anstatt sie selbst zu erzeugen.
 
 Ein Server, den Sie selbst bauen, folgt derselben Regel: `initializeCorabaseBackend` liest `CORABASE_PROVISION`, und `createCorabaseBackend` akzeptiert [`provision: false`](/docs/backend/custom-server#what-creating-a-backend-may-change-provision).
@@ -156,12 +179,12 @@ Ein Server, den Sie selbst bauen, folgt derselben Regel: `initializeCorabaseBack
 
 Der Speicher ist standardmäßig **deaktiviert**, es sei denn, ein Bucket ist konfiguriert. Das ist eine bewusste Entscheidung: Der alternative Standard wäre das Dateisystem des Containers, das jede hochgeladene Datei beim nächsten Neustart stillschweigend verliert. Uploads werden mit `501 STORAGE_NOT_CONFIGURED` abgelehnt, bis Sie einen Speicher eingerichtet haben.
 
-Setzen Sie für einen Bucket `STORAGE_TYPE=s3` (oder `gcs`) sowie den Bucket-Namen und die Anmeldeinformationen – die Compose-Datei listet die Variablen auskommentiert auf. `gcs` lädt `@google-cloud/storage`, was im offiziellen Image nicht enthalten ist. Greifen Sie bei diesem Image auf Google Cloud Storage stattdessen über dessen S3-kompatiblen Endpunkt zu (`STORAGE_TYPE=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, HMAC-Schlüssel).
+Setzen Sie für einen Bucket `STORAGE_TYPE=s3` (oder `gcs`) sowie den Bucket-Namen und die Anmeldeinformationen in `.env`: Die Compose-Datei gibt sie weiter. `gcs` lädt `@google-cloud/storage`, was im offiziellen Image nicht enthalten ist. Greifen Sie bei diesem Image auf Google Cloud Storage stattdessen über dessen S3-kompatiblen Endpunkt zu (`STORAGE_TYPE=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, HMAC-Schlüssel).
 
 Für lokalen Speicherplatz auf der Festplatte, was nur dann sinnvoll ist, wenn der Pfad ein echtes Volume ist, das den Container überdauert:
 
 ```yaml
-      STORAGE_TYPE: local
+      STORAGE_TYPE: local   # in place of the file's empty `STORAGE_TYPE:`
       # Jeder deklarierte Bucket erhält ein Verzeichnis neben diesem, bucket("media")
       # /storage/uploads__media, daher gehört das Volume auf das übergeordnete Verzeichnis.
       STORAGE_PATH: /storage/uploads
@@ -231,7 +254,7 @@ Bis 0.41 heißt der Befehl `rebase-server`; spätere Releases installieren ihn w
 ExecStart=/usr/bin/corabase-server /srv/myapp/dist-bundle
 Restart=always
 Environment=NODE_ENV=production
-Environment=DATABASE_URL=postgresql://rebase:...@127.0.0.1:5432/rebase
+Environment=DATABASE_URL=postgresql://cora_app:...@127.0.0.1:5432/corabase
 Environment=ALLOW_LOCALHOST_IN_PRODUCTION=true
 Environment=JWT_SECRET=...
 Environment=CORABASE_SERVICE_KEY=...
@@ -241,7 +264,7 @@ Environment=CORABASE_ADMIN_EMAIL=you@example.com
 Environment=CORABASE_ADMIN_PASSWORD=...
 ```
 
-`NODE_ENV=production` ist keine Dekoration. Bleibt dieser Wert ungesetzt, läuft der Prozess im Entwicklungsmodus: Er spiegelt Localhost-Origins, liefert die OpenAPI-Spezifikation aus und **lässt das Registrierungsfenster für den ersten Administrator offen** – die erste fremde Person, die das Registrierungsformular findet, wird somit zum Administrator. Die beiden `CORABASE_ADMIN_*`-Zeilen ersetzen dieses Fenster; siehe [Ihr erster Admin](/docs/getting-started/deployment/#your-first-admin).
+`NODE_ENV=production` ist keine Dekoration. Bleibt dieser Wert ungesetzt, läuft der Prozess im Entwicklungsmodus: Er spiegelt Localhost-Origins und **lässt das Registrierungsfenster für den ersten Administrator offen** – die erste fremde Person, die das Registrierungsformular findet, wird somit zum Administrator. Die beiden `CORABASE_ADMIN_*`-Zeilen ersetzen dieses Fenster; siehe [Ihr erster Admin](/docs/getting-started/deployment/#your-first-admin).
 
 `ALLOW_LOCALHOST_IN_PRODUCTION=true` ist erforderlich, da sich die Datenbank auf derselben Maschine befindet. In der Produktionsumgebung lehnt die Runtime jede Variable ab, die auf Localhost verweist – in einem Container ist Loopback der Container selbst, weshalb diese Adresse fast immer ein Versehen ist – und diese Zeile teilt ihr mit, dass die Adresse gewollt ist. Entfernen Sie sie, wenn die Datenbank an anderer Stelle läuft.
 
@@ -333,6 +356,6 @@ Alles oben Beschriebene läuft in einem einzigen Container, der das gesamte Proj
 image: corabase/server:0.43.1
 ```
 
-Starten Sie den Container neu. Ihr Bundle bleibt unverändert. Innerhalb einer Major-Version des Runtime-Contracts funktioniert ein zuvor validiertes Bundle weiterhin – siehe [Kompatibilität](/docs/architecture/runtime-and-bundles/#compatibility).
+In einem Projekt aus `cora init` steht das Tag als `CORABASE_VERSION` in der `.env`. Lesen Sie den [Upgrade-Leitfaden](/docs/upgrading/) jeder Version auf dem Weg, ändern Sie das Tag und führen Sie dann `docker compose up -d` aus. Ihr Bundle bleibt unverändert. Innerhalb einer Major-Version des Runtime-Contracts funktioniert ein zuvor validiertes Bundle weiterhin – siehe [Kompatibilität](/docs/architecture/runtime-and-bundles/#compatibility).
 
 Bis 0.41 hieß das Image `rebasepro/server`. Diesen Docker-Hub-Namespace gibt es nicht mehr: Eine Compose-Datei, ein Chart-Wert oder ein `FROM` im Dockerfile, das ihn noch nennt, muss `corabase/server` angeben, unabhängig von der Version.

@@ -1,0 +1,156 @@
+---
+sourceHash: 1e6d1510cbbe0e0d
+slug: de/docs/upgrading/0-41-to-0-42
+title: Upgrade von 0.41 auf 0.42
+sidebar_label: 0.41 → 0.42
+description: Die Breaking Changes, die 0.42 für eine App auf 0.41 mit sich bringt – die JSON-Ausgabe von rls-check, die Namen der Metriken und der MCP-Tools, der Dienstbenutzer und die OpenAPI-Erweiterungen sagen corabase, das Runtime-Image ist corabase/server, und eine von Hand registrierte Webhook-Zustellung braucht auch den alten Task-Namen.
+---
+
+# Upgrade von 0.41 → 0.42
+
+Dies sind die `### Breaking`-Einträge, die 0.42 für eine App auf 0.41 mit sich bringt.
+
+Der Rest der Umbenennung verlangt nichts von Ihnen, aber Sie können ihn mitmachen. Führen Sie
+`cora upgrade` aus und committen Sie, was es umbenennt: `.rebase/` wird zu `.corabase/`,
+`rebase.resources.json` zu `corabase.resources.json`, und `.rebase-dev-*` und
+`.rebaseignore` werden zu `.corabase-*` (stoppen Sie vorher `cora dev`, damit die
+Entwicklungsdatenbank umziehen kann); außerdem richtet es `rebasepro/server` in Ihrer Compose-Datei,
+Ihrem Dockerfile und Ihren Helm-Values auf `corabase/server` aus, den Namen, unter dem das Runtime-Image
+veröffentlicht wird. Eigene Skripte, die `.rebase-dev-url` oder
+`.rebase/state.json` lesen, sollten die neuen Namen lesen. Clients, die Identitäts-Header
+von Hand setzen, sollten `x-corabase-*` senden; ein Frontend auf einem anderen Origin mit eigenem
+`cors()` sollte `Corabase-Upload-Result` und `X-Corabase-Simulated-Context` freigeben.
+Alles Eigene, das auf einem Kanal des Frameworks lauscht oder sendet, wechselt zu
+`cora_cdc`, `cora_schema_changed`, `cora_jobs` und so weiter, und ein
+Übersetzungs-Override unter `studio_policy_help_role_rebase_user` wechselt zu
+`studio_policy_help_role_cora_user`. In 0.42 funktionieren die alten Namen alle weiter.
+
+Ab 0.43 meldet Corabase nur noch auf den neuen Kanälen. Stellen Sie Ihre eigenen Listener also
+um, bevor Sie dorthin wechseln. Auch eine Instanz von 0.41 oder älter, die noch neben 0.43 oder
+neuer läuft, verpasst Änderungen
+([was zu tun ist](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production)).
+
+---
+
+## 147. Die JSON-Ausgabe von rls-check nennt die Plattform Corabase
+
+**Wen das betrifft:** ein Skript oder CI-Schritt, der `rls-check --json` oder
+`--format agent` liest und die Plattform oder die Remediation anhand des Werts vergleicht.
+
+**Was sich geändert hat:** `snapshot.platform` ist `"corabase"` (vorher `"rebase"`),
+`remediation.apply` eines Befunds ist `corabase-config` (vorher `rebase-config`), und
+die Regel, die eine Korrektur braucht, steht unter `remediation.corabase`. `remediation.rebase` wird
+daneben weiterhin ausgegeben, mit demselben Wert.
+
+**Das Symptom, das Sie sehen würden:** Eine Prüfung wie `platform === "rebase"` oder
+`apply === "rebase-config"` trifft nicht mehr zu, sodass ein Schritt, der danach gefiltert hat,
+nichts meldet oder alles.
+
+**Was zu tun ist:** Vergleichen Sie mit `"corabase"` und `corabase-config`, und lesen Sie die
+Regel aus `remediation.corabase`. Ein Skript, das Berichte beider
+Versionen lesen muss, kann beide Werte akzeptieren. [rls-check](/docs/rls-check/#agent-output) dokumentiert beide Formate.
+
+## 148. Metriken tragen das Präfix corabase
+
+**Wen das betrifft:** ein selbst gehostetes Projekt, das `/metrics` mit
+`CORABASE_METRICS=true` abfragt und Dashboards oder Alerts hat, die die Zeitreihen nennen. Auf
+Corabase Cloud ist nichts zu tun: Die Plattform liest beide Präfixe.
+
+**Was sich geändert hat:** Jede Zeitreihe, die die Runtime bereitstellt, heißt `corabase_*`
+(`corabase_requests_total`, `corabase_db_pool_connections`,
+`corabase_realtime_sockets`, …); vorher hießen sie `rebase_*`.
+
+**Das Symptom, das Sie sehen würden:** Nach dem Upgrade bleiben Panels und Alerts, die
+`rebase_*` nennen, leer, und ein Alert der Art „auslösen, wenn das fehlt“ löst aus.
+
+**Was zu tun ist:** Benennen Sie die Zeitreihen in Ihren Dashboards und Alerts um. Bis dahin
+setzen Sie `CORABASE_METRICS_LEGACY_NAMES=true`, und jede Familie wird zusätzlich unter
+ihrem alten Namen bereitgestellt; entfernen Sie es, sobald nichts mehr die alten Namen liest. [Self-Hosting](/docs/deployment/self-hosting/#metrics)
+listet die Zeitreihen auf.
+
+## 149. Die Tools des MCP-Servers tragen das Präfix corabase
+
+**Wen das betrifft:** alle, deren Coding-Agent `@corabase/mcp` ausführt, und
+insbesondere eine Allowlist für Berechtigungen, die dessen Tools nennt
+(`mcp__corabase__rebase_cloud_deploy` und ähnliche).
+
+**Was sich geändert hat:** Die Tools heißen `corabase_cloud_deploy`, `corabase_db_push`,
+`corabase_doctor` und so weiter. Nur die neuen Namen werden aufgelistet; ein Aufruf unter dem alten
+Namen `rebase_*` erreicht weiterhin dasselbe Tool.
+
+**Das Symptom, das Sie sehen würden:** Der Agent fragt erneut nach der Berechtigung für Tools, die Sie
+bereits erlaubt hatten, weil die Allowlist die alten Tools nennt.
+
+**Was zu tun ist:** Ersetzen Sie in den Einträgen der Allowlist `rebase_` durch `corabase_`
+(`.claude/settings.json` und ähnliche). Die [Tool-Referenz](/docs/ai/mcp-tool-reference/)
+listet jeden Namen auf.
+
+## 150. Das Runtime-Image ist corabase/server und das Chart corabase/corabase
+
+**Wen das betrifft:** ein selbst gehostetes Projekt, dessen `docker-compose.yml`,
+Dockerfile, Helm-Values oder Terraform `rebasepro/server` nennt, oder das
+das Chart aus `oci://registry-1.docker.io/rebasepro/rebase` installiert. Auf Corabase Cloud
+ist nichts zu tun.
+
+**Was sich geändert hat:** Den Docker-Hub-Namespace `rebasepro` gibt es nicht mehr. Das
+Image ist `corabase/server`, und das Chart ist
+`oci://registry-1.docker.io/corabase/corabase` mit dem Namen `corabase` (vorher
+`rebase`).
+
+**Das Symptom, das Sie sehen würden:** `pull access denied for rebasepro/server` oder ein
+`helm pull` / `helm upgrade`, das das Chart nicht findet. Ein Host, der
+das Image bereits im Cache hat, läuft weiter, bis er es das nächste Mal herunterlädt.
+
+**Was zu tun ist:** Ersetzen Sie `rebasepro/server` durch `corabase/server`, überall wo es
+vorkommt: `image:` in der Compose-Datei, `FROM` in einem Dockerfile,
+`image.repository` in den Helm-Values. Aktualisieren Sie ein Helm-Release vom neuen Chart
+mit `--set nameOverride=rebase`, damit seine Objekte ihre Namen behalten
+([Kubernetes](/docs/deployment/kubernetes/)). Das Hetzner-Modul ist nach
+`//infra/terraform-hcloud-corabase` umgezogen, und sein erstes Apply ersetzt den Server,
+wobei das Datenbank-Volume und die Adresse erhalten bleiben ([Hetzner](/docs/deployment/hetzner/)).
+
+## 151. Eine von Hand registrierte Webhook-Zustellung braucht auch den alten Task-Namen
+
+**Wen das betrifft:** ein Backend im Library-Modus, das seinen eigenen `WebhookDispatcher` baut
+und dessen Worker mit `jobQueue.register(WEBHOOK_DELIVERY_TASK, …)` registriert, wie es
+[Dauerhafte Webhooks](/docs/backend/jobs/#durable-webhooks) zeigt. In Studio eingerichtete
+Webhooks werden vom eigenen Worker von Corabase zugestellt, der beide Namen annimmt, und
+brauchen nichts.
+
+**Was sich geändert hat:** `WEBHOOK_DELIVERY_TASK` ist `"corabase.webhook.deliver"`; vorher war es
+`"rebase.webhook.deliver"`, jetzt als `LEGACY_WEBHOOK_DELIVERY_TASK` exportiert.
+Vor dem Upgrade eingereihte Zustellungen liegen unter dem alten Namen in `cora.jobs`.
+
+**Das Symptom, das Sie sehen würden:** Webhooks, die kurz vor dem Deployment eingereiht wurden, werden nie
+gesendet. Ihre Jobs bleiben in der Queue, weil kein Worker den Task registriert hat, den sie tragen.
+
+**Was zu tun ist:** Registrieren Sie den alten Namen mit demselben Handler neben dem neuen:
+
+```typescript no-verify
+import { LEGACY_WEBHOOK_DELIVERY_TASK, WEBHOOK_DELIVERY_TASK } from "@corabase/server";
+
+jobQueue?.register(WEBHOOK_DELIVERY_TASK, ctx => dispatcher.deliverQueuedJob(ctx.payload as never, ctx));
+jobQueue?.register(LEGACY_WEBHOOK_DELIVERY_TASK, ctx => dispatcher.deliverQueuedJob(ctx.payload as never, ctx));
+```
+
+## 152. Der Dienstbenutzer ist service@corabase.internal, und die OpenAPI-Erweiterungen sind x-corabase-*
+
+**Wen das betrifft:** eine Funktion, ein Hook oder eine Route, die einen Aufruf mit dem
+Service-Key an seiner E-Mail erkennt, und alles, was die Erweiterungen
+`x-rebase-access` oder `x-rebase-tenant` des OpenAPI-Dokuments liest (ein Client-Generator, ein
+Gateway, ein Test).
+
+**Was sich geändert hat:** Eine mit dem Service-Key authentifizierte Anfrage läuft als
+`service@corabase.internal`; vorher war es `service@rebase.internal`. Das OpenAPI-Dokument
+kennzeichnet eine eingeschränkte Spalte mit `x-corabase-access` und die Mandantenspalte einer
+Mandantentabelle mit `x-corabase-tenant`; vorher waren es `x-rebase-access` und
+`x-rebase-tenant`.
+
+**Das Symptom, das Sie sehen würden:** Eine Prüfung wie
+`getUser(c).email === "service@rebase.internal"` trifft nicht mehr zu, sodass Aufrufe mit dem
+Service-Key wie die eines gewöhnlichen Benutzers behandelt werden. Ein Generator oder Test, der die alten
+Erweiterungen liest, findet keine Zugriffsregeln und keinen Mandantenbezug.
+
+**Was zu tun ist:** Vergleichen Sie mit `service@corabase.internal`, oder akzeptieren Sie beide, solange
+Sie gemischte Versionen betreiben, und lesen Sie `x-corabase-access` / `x-corabase-tenant`.
+[Feldzugriff](/docs/collections/field-access/) zeigt die Erweiterung.

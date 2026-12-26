@@ -1,11 +1,12 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { BinaryProperty } from "@corabase/cms-types";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useId, useState } from "react";
 import { Button, CheckIcon, cls, defaultBorderMixin, IconButton, PencilIcon, TextField, Trash2Icon } from "@corabase/ui";
 
 import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { getIconForProperty } from "../../util/property_utils";
+import { useTranslation } from "@corabase/app";
 
 /** Base64, optionally padded. Empty is allowed — that is a cleared field. */
 export const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -53,8 +54,10 @@ export function BinaryFieldBinding({
     hideLabel,
     size = "large"
 }: FieldProps<BinaryProperty>) {
+    const { t } = useTranslation();
 
     const stored = typeof value === "string" ? value : "";
+    const errorId = useId();
     const [text, setText] = useState(stored);
     const [isEditing, setIsEditing] = useState(false);
 
@@ -72,14 +75,16 @@ export function BinaryFieldBinding({
     const onChange = useCallback((e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         const raw = e.target.value;
         setText(raw);
-        setValue(raw === "" ? null : (raw));
+        // The API takes base64 without spaces, which a pasted one may have.
+        const base64 = raw.replace(/\s/g, "");
+        setValue(base64 === "" ? null : base64);
     }, [setValue]);
 
     const malformed = text.trim() !== "" && !BASE64.test(text.replace(/\s/g, ""));
     const bytes = malformed ? 0 : decodedBytes(text);
     const isPopulated = text.trim() !== "";
 
-    const localError = malformed ? "Not valid base64" : undefined;
+    const localError = malformed ? t("binary_not_valid") : undefined;
 
     return (
         <div className="flex flex-col gap-2 w-full">
@@ -101,10 +106,10 @@ export function BinaryFieldBinding({
                     <div className={cls("flex items-center justify-between gap-2 p-4 rounded-xl border bg-surface-field", defaultBorderMixin)}>
                         <div className="flex items-center gap-2.5 min-w-0">
                             <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${isPopulated ? "bg-emerald-500" : "bg-surface-300 dark:bg-surface-600"}`}/>
-                            <span className="text-sm font-semibold text-text-primary truncate">
+                            <span className="text-sm font-semibold text-text-primary dark:text-text-primary-dark truncate">
                                 {malformed
-                                    ? "Invalid base64"
-                                    : isPopulated ? `${humanSize(bytes)} of binary data` : "Empty"}
+                                    ? t("binary_invalid")
+                                    : isPopulated ? t("binary_size", { size: humanSize(bytes) }) : t("binary_empty")}
                             </span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -115,15 +120,15 @@ export function BinaryFieldBinding({
                                     onClick={() => setIsEditing(true)}
                                     startIcon={<PencilIcon size={14}/>}
                                 >
-                                    {isPopulated ? "Edit base64" : "Add base64"}
+                                    {isPopulated ? t("binary_edit") : t("binary_add")}
                                 </Button>
                             )}
                             {isPopulated && !disabled && (
                                 <IconButton
                                     size="small"
                                     onClick={handleClear}
-                                    className="text-text-secondary hover:text-red-500"
-                                    aria-label="Clear binary value"
+                                    className="text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500"
+                                    aria-label={t("binary_clear")}
                                 >
                                     <Trash2Icon size={14}/>
                                 </IconButton>
@@ -134,15 +139,16 @@ export function BinaryFieldBinding({
                     <div className={cls("flex flex-col gap-2 p-4 rounded-xl border", defaultBorderMixin)}>
                         <TextField
                             size={size}
-                            aria-label={`${property.name ?? propertyKey} base64 value`}
+                            aria-label={t("binary_value_of", { name: property.name ?? propertyKey })}
                             value={text}
                             onChange={onChange}
                             autoFocus={autoFocus ?? true}
                             multiline
                             minRows={4}
                             disabled={disabled}
-                            placeholder="Base64-encoded bytes, e.g. iVBORw0KGgo…"
+                            placeholder={t("binary_placeholder")}
                             error={showError ? Boolean(error) || malformed : malformed}
+                            aria-describedby={malformed || (showError && error) ? errorId : undefined}
                             inputClassName={`font-mono text-xs ${malformed ? "text-red-500" : ""}`}
                         />
                         <div className="flex justify-end">
@@ -152,7 +158,7 @@ export function BinaryFieldBinding({
                                 onClick={() => setIsEditing(false)}
                                 startIcon={<CheckIcon size={14}/>}
                             >
-                                Done
+                                {t("done")}
                             </Button>
                         </div>
                     </div>
@@ -160,6 +166,7 @@ export function BinaryFieldBinding({
             </div>
 
             <FieldHelperText
+                id={errorId}
                 includeDescription={includeDescription}
                 showError={showError || malformed}
                 error={error || localError}

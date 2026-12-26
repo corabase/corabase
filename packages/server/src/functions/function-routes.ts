@@ -3,6 +3,7 @@ import { HonoEnv } from "../api/types";
 import { ApiError } from "../api/errors";
 import { LoadedFunction } from "./function-loader";
 import { requireAuth } from "./guards";
+import { mountableApp } from "./hono-like";
 
 /** The file a loader problem names, without its extension: `broken.ts (threw: …)` → `broken`. */
 function problemName(problem: string): string {
@@ -62,7 +63,7 @@ export function createFunctionRoutes(
     });
 
     for (const fn of functions) {
-        router.route(`/${fn.name}`, fn.app);
+        router.route(`/${fn.name}`, mountableApp(fn.app));
     }
 
     // A name that matches nothing, answered in the envelope.

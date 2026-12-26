@@ -5,6 +5,7 @@ import { ChipColorKey, ChipColorScheme } from "./Chip";
 import type { ChipTone } from "../util/chip_colors";
 import { CheckIcon } from "lucide-react";
 import { Tooltip } from "./Tooltip";
+import { useUiLabels } from "../hooks/UiLabelsContext";
 
 export interface ColorPickerProps {
     /**
@@ -55,6 +56,7 @@ export function ColorPicker({
     disabled = false
 }: ColorPickerProps) {
 
+    const labels = useUiLabels();
     const swatchSize = size === "small" ? "w-5 h-5" : "w-6 h-6";
     const checkSize = size === "small" ? 12 : 14;
 
@@ -80,7 +82,7 @@ export function ColorPicker({
                         {!value && <CheckIcon size={checkSize}/>}
                     </div>
                     <span className="text-surface-accent-700 dark:text-surface-accent-300">
-                        Auto (based on ID)
+                        {labels.autoColor}
                     </span>
                 </button>
             )}

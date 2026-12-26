@@ -11,6 +11,8 @@ import { parseEnvBoolean } from "@corabase/types";
 
 import {
     buildTablesMap,
+    describeOtherSchemas,
+    describeOwnPolicyTables,
     describeRlsOffTables,
     DEFAULT_AUTH_TABLE,
     generateAuthTableModule,
@@ -20,14 +22,15 @@ import {
     safeHostFromUrl
 } from "./introspect-db-logic";
 import { detectCmsDir, projectEnvNames } from "./introspect-db-project";
-import { countRowsUpTo, isUsableFileName, quoteRelation, readSchemaMetadata } from "./introspect-db-queries";
+import { countRowsUpTo, isUsableFileName, otherSchemas, quoteRelation, readSchemaMetadata } from "./introspect-db-queries";
 import { classifyTables, lookupCandidates, LOOKUP_MAX_ROWS } from "./introspect-db-structure";
 import { parseCheckConstraints } from "./introspect-db-constraints";
 import { looksLikeSupabase, renderLeftBehindSql } from "./introspect-foreign";
 import { out, outWarn, outError } from "../cli-output";
-import { promptConfirm } from "../cli-prompt";
+import { promptAnswer } from "../cli-prompt";
 import { diagnoseDbError } from "../cli-errors";
-import { pinSearchPath } from "../connection";
+import { connectTimeoutMs } from "../cli-helpers";
+import { pinSearchPath, VALUE_FORMATS_STATEMENT } from "../connection";
 import { DEFAULT_SCHEMA_DIR } from "../cli-schema-dir";
 
 /** A relative import between two files, POSIX-separated, without the extension. */
@@ -96,7 +99,8 @@ async function main() {
     // `"$user", public` a role named `rebase` put the framework's schema on it:
     // `cora.roles()` came back as `roles()`, which the push, pinned to
     // `public`, could not find.
-    const client = new pg.Client({ connectionString: pinSearchPath(databaseUrl) });
+    const client = new pg.Client({ connectionString: pinSearchPath(databaseUrl), connectionTimeoutMillis: connectTimeoutMs(databaseUrl) });
+    client.on("error", () => undefined);
 
     try {
         await client.connect();
@@ -112,6 +116,10 @@ async function main() {
         }
         process.exit(1);
     }
+
+    // A default is read back in the session's spelling: `'03.02.2026'::date`
+    // from a database set to `German`, another day or none anywhere else.
+    await client.query(VALUE_FORMATS_STATEMENT);
 
     // Only once there is something to write into: created before connecting,
     // a run against a database that was down left an empty directory behind.
@@ -169,7 +177,12 @@ async function main() {
             // `cora init --introspect`) — asking would hang forever.
             out(chalk.gray("Skipping data inference (non-interactive run; pass --data-inference to enable)."));
         } else {
-            runDataInference = await promptConfirm(chalk.yellow("? Do you want to sample rows to suggest validation and how the panel edits each column? (y/N) "));
+            const answer = await promptAnswer(chalk.yellow("? Do you want to sample rows to suggest validation and how the panel edits each column? (y/N) "));
+            if (answer === "interrupted") {
+                out(chalk.gray("Stopped. No table was written."));
+                process.exit(130);
+            }
+            runDataInference = answer === "yes";
         }
 
         // ── The name has to be usable as a filename ────────────────
@@ -218,28 +231,28 @@ async function main() {
             outWarn(chalk.yellow(`⚠ Skipping table ${JSON.stringify(table)}: ${reason}`));
         }
 
-        const generatedFiles: { identifier: string; table: string }[] = [];
+        const generatedFiles: { identifier: string; table: string; file: string }[] = [];
         const skippedFiles: string[] = [];
         const notes: string[] = [];
-        const customizations: string[] = [];
+        const customizations: { identifier: string; file: string }[] = [];
         for (const generated of generation.tables) {
             // ── File overwrite protection ──────────────────────────────
-            const filePath = path.join(outDir, `${generated.table}.ts`);
+            const filePath = path.join(outDir, `${generated.file}.ts`);
             if (fs.existsSync(filePath) && !force) {
-                skippedFiles.push(generated.table);
+                skippedFiles.push(generated.file);
                 continue;
             }
             fs.writeFileSync(filePath, generated.schemaModule, "utf-8");
-            generatedFiles.push({ identifier: generated.identifier, table: generated.table });
+            generatedFiles.push({ identifier: generated.identifier, table: generated.table, file: generated.file });
             for (const note of generated.notes) notes.push(`${generated.table}: ${note}`);
             out(chalk.green(`  ✓ ${filePath}`));
 
             if (cmsDir && generated.customization) {
-                const cmsPath = path.join(cmsDir, `${generated.table}.tsx`);
+                const cmsPath = path.join(cmsDir, `${generated.file}.tsx`);
                 if (fs.existsSync(cmsPath) && !force) continue;
                 fs.mkdirSync(cmsDir, { recursive: true });
                 fs.writeFileSync(cmsPath, generated.customization, "utf-8");
-                customizations.push(generated.table);
+                customizations.push({ identifier: `${generated.identifier}Cms`, file: generated.file });
                 out(chalk.green(`  ✓ ${cmsPath}`));
             }
         }
@@ -271,7 +284,7 @@ async function main() {
                 const usersModule = generateAuthTableModule(authMetadata);
                 if (usersModule) {
                     fs.writeFileSync(usersPath, usersModule.schemaModule, "utf-8");
-                    generatedFiles.push({ identifier: usersModule.identifier, table: usersModule.table });
+                    generatedFiles.push({ identifier: usersModule.identifier, table: usersModule.table, file: usersModule.file });
                     out(chalk.green(`  ✓ ${usersPath}`));
                 } else {
                     outWarn(chalk.yellow("⚠ --users: this database has no cora.users, so there is no users table to write."));
@@ -300,12 +313,23 @@ async function main() {
             outWarn(chalk.gray("  `cora db push --dry-run` lists every policy it would create."));
         }
 
+        for (const said of [
+            describeOwnPolicyTables(generation.ownPolicies.filter((table) => written.has(table))),
+            describeOtherSchemas(pgSchema, await otherSchemas(client, pgSchema))
+        ]) {
+            if (!said) continue;
+            const [headline, ...rest] = said.split("\n");
+            outWarn("");
+            outWarn(chalk.yellow(`⚠ ${headline}`));
+            for (const line of rest) outWarn(chalk.gray(`  ${line}`));
+        }
+
         // backend/schema/index.ts: its exports are the tables the backend
         // serves, so every generated one is exported.
         if (generatedFiles.length > 0) {
             const indexPath = path.join(outDir, "index.ts");
             const entries = generatedFiles
-                .map((file) => ({ identifier: file.identifier, importPath: `./${file.table}` }))
+                .map((file) => ({ identifier: file.identifier, importPath: `./${file.file}` }))
                 .sort((a, b) => a.importPath.localeCompare(b.importPath));
             if (fs.existsSync(indexPath) && !force) {
                 fs.writeFileSync(indexPath, mergeIndexModule(fs.readFileSync(indexPath, "utf-8"), entries), "utf-8");
@@ -375,9 +399,9 @@ async function main() {
         if (customizations.length > 0 && cmsDir) {
             const appPath = path.join(path.dirname(cmsDir), "App.tsx");
             const wired = fs.existsSync(appPath)
-                ? wireCustomizationsIntoApp(fs.readFileSync(appPath, "utf-8"), customizations.map((table) => ({
-                    identifier: `${tableIdentifier(table)}Cms`,
-                    importPath: `./${path.basename(cmsDir)}/${table}`
+                ? wireCustomizationsIntoApp(fs.readFileSync(appPath, "utf-8"), customizations.map(({ identifier, file }) => ({
+                    identifier,
+                    importPath: `./${path.basename(cmsDir)}/${file}`
                 })))
                 : undefined;
             if (wired !== undefined) {

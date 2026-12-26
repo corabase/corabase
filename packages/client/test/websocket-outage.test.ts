@@ -219,6 +219,101 @@ describe("an outage longer than the retry budget", () => {
         expect(client.state).toBe("connected");
     });
 
+    it("a request made while the server is away asks it at once, and is told at once that it is not there", async () => {
+        const server = new FaultServer();
+        const client = connect(server);
+        client.listenCollection({ path: "items" }, () => undefined, () => undefined);
+        await jest.advanceTimersByTimeAsync(20);
+        server.down();
+        server.current!.drop();
+        await jest.advanceTimersByTimeAsync(5 * 60_000);
+        expect(client.state).toBe("disconnected");
+
+        // It used to wait in the queue for the whole request timeout, half a
+        // minute of a spinner over a server that refuses the connection.
+        const refused = client.runSqlScript("select 1").catch((error: unknown) => error);
+        await jest.advanceTimersByTimeAsync(20);
+        const error = await Promise.race([refused, Promise.resolve("still waiting")]);
+        expect(error).toBeInstanceOf(CorabaseApiError);
+        expect((error as CorabaseApiError).code).toBe("CONNECTION_LOST");
+        expect((error as CorabaseApiError).message).toContain("was not applied");
+        expect(client.state).toBe("disconnected");
+
+        // Back: the next request dials rather than waiting out the backoff,
+        // and the outage ends with it.
+        server.up();
+        const dials = server.sockets.length;
+        const asked = client.runSqlScript("select 2").catch(() => undefined);
+        await jest.advanceTimersByTimeAsync(20);
+        expect(server.sockets.length).toBe(dials + 1);
+        expect(client.state).toBe("connected");
+        // Written once, and never the refused one.
+        const sent = server.receivedOfType("EXECUTE_SQL").map(frame => (frame.payload as { sql: string }).sql);
+        expect(sent).toEqual(["select 2"]);
+        client.disconnect(true);
+        await asked;
+    });
+
+    it("a request made while an older dial hangs gets a dial of its own before it is refused", async () => {
+        const server = new FaultServer();
+        const client = connect(server);
+        client.listenCollection({ path: "items" }, () => undefined, () => undefined);
+        await jest.advanceTimersByTimeAsync(20);
+        server.down();
+        server.current!.drop();
+        await jest.advanceTimersByTimeAsync(5 * 60_000);
+
+        // The network goes from refusing to swallowing: a dial nobody answers,
+        // as one made just before a laptop slept. Then the server is back.
+        const hung = jest.spyOn(server, "dial").mockImplementation(() => undefined);
+        const dials = server.sockets.length;
+        while (server.sockets.length === dials) await jest.advanceTimersByTimeAsync(500);
+        await jest.advanceTimersByTimeAsync(20_000);
+        hung.mockRestore();
+        server.up();
+
+        const asked = client.runSqlScript("select 1").catch((error: unknown) => error);
+        await jest.advanceTimersByTimeAsync(11_000);
+        expect(server.receivedOfType("EXECUTE_SQL")).toHaveLength(1);
+        expect(client.state).toBe("connected");
+        client.disconnect(true);
+        await asked;
+    });
+
+    it("a request made in a blip still waits for the socket", async () => {
+        const server = new FaultServer();
+        const client = connect(server);
+        await jest.advanceTimersByTimeAsync(20);
+        server.refuseNext(1);
+        server.current!.drop();
+
+        const asked = client.runSqlScript("select 1").catch((error: unknown) => error);
+        await jest.advanceTimersByTimeAsync(10_000);
+        expect(server.receivedOfType("EXECUTE_SQL")).toHaveLength(1);
+        client.disconnect(true);
+        await asked;
+    });
+
+    it("keeps redialling while somebody watches its state, so what says the server is away can stop saying it", async () => {
+        // Studio's own banner over a page with no live view: nothing was
+        // registered, so the client gave up and the banner stayed up for good.
+        const server = new FaultServer();
+        const client = connect(server);
+        const states: string[] = [];
+        const stop = client.onStateChange(state => states.push(state));
+        await jest.advanceTimersByTimeAsync(20);
+
+        server.down();
+        server.current!.drop();
+        await jest.advanceTimersByTimeAsync(10 * 60_000);
+        expect(client.state).toBe("disconnected");
+        server.up();
+        await jest.advanceTimersByTimeAsync(31_000);
+        expect(client.state).toBe("connected");
+        expect(states.at(-1)).toBe("connected");
+        stop();
+    });
+
     it("a tab coming back to the foreground dials at once instead of waiting out the backoff", async () => {
         const target = new EventTarget();
         const documentStub = Object.assign(target, { visibilityState: "visible" as DocumentVisibilityState });

@@ -1,5 +1,5 @@
 ---
-sourceHash: 63af3b3a779e8364
+sourceHash: f5cd9aeb412faa26
 title: Inicio rápido
 sidebar_label: Inicio rápido
 description: Crea un nuevo proyecto de Corabase y ponlo en marcha localmente en menos de 2 minutos.
@@ -67,7 +67,7 @@ Fija un puerto con `cora dev --port 3001`.
 |---|---|---|
 | `--yes` | `init` | No preguntar nunca. **Obligatorio cuando no hay una terminal para responder**, como en CI. Omite git init y la instalación de dependencias (los valores interactivos predeterminados aceptan ambos, así que pasa `--git` / `--install` si los deseas) |
 | `--headless` | `init` | Un backend sin `backend/schema/` y sin interfaz de usuario, que sirve las tablas de tu propia base de datos — consulta [Backend only](/docs/getting-started/headless/) |
-| `--template <name>` | `init` | Comenzar desde una plantilla distinta a la predeterminada |
+| `--template <name>` | `init` | `blog` (la predeterminada), `ecommerce` o `blank` (sin tablas de ejemplo). Las dos primeras traen filas de ejemplo: `pnpm run seed` las carga |
 | `--install` / `--no-install` | `init` | Ejecutar el gestor de paquetes automáticamente, o no hacerlo |
 | `--docker` | `dev` | Usar PostgreSQL en un contenedor en lugar del administrado. Los demás comandos lo seguirán hasta que `cora dev` se ejecute sin él. Una variable `DATABASE_URL` tiene prioridad: en ese caso no inicia nada y muestra un aviso |
 | `--no-db` | `dev` | No iniciar ninguna base de datos, ni el contenedor ni la administrada. Debes configurar `DATABASE_URL` tú mismo |
@@ -100,7 +100,7 @@ El arranque ya crea de forma acumulativa las tablas faltantes —y sus
 políticas de [RLS](/docs/collections/security-rules/), la seguridad a nivel de fila de PostgreSQL,
 que es como Corabase controla quién puede leer una fila—, por lo
 que `db push` es para lo que intencionalmente se deja sin modificar: cualquier cambio que no sea
-puramente acumulativo (una columna renombrada, un tipo restringido o un campo eliminado).
+puramente acumulativo (un tipo restringido o un campo eliminado).
 
 El proyecto generado también incluye un `docker-compose.yml` con un servicio de PostgreSQL, si
 prefieres usar un contenedor en lugar de un Postgres instalado:
@@ -198,8 +198,7 @@ import { productsCms } from "./cms/products";
 
 Consulta [Personalizar una tabla](/docs/frontend/customize-table/).
 
-`cora db push` es para los cambios que el arranque intencionalmente deja sin modificar: una columna
-renombrada, un tipo restringido, un campo eliminado:
+`cora db push` es para los cambios que el arranque intencionalmente deja sin modificar: un tipo restringido o un campo eliminado:
 
 ```bash
 pnpm run db:push
@@ -207,6 +206,8 @@ pnpm run db:push
 
 Se ejecuta tanto en la
 base de datos administrada como en la tuya propia.
+
+Una columna con otro nombre se eliminaría y se añadiría de nuevo, sin sus datos: [cómo cambiarle el nombre](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 ## Referencia de comandos de base de datos
 

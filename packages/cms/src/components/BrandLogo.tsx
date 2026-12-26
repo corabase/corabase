@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "@corabase/app";
 import { cls } from "@corabase/ui";
 
 /**
@@ -20,13 +21,14 @@ export function BrandLogo({
     logoDark?: string;
     className?: string;
 }) {
+    const { t } = useTranslation();
     if (!logoDark) {
-        return <img src={logo} alt="Logo" className={className}/>;
+        return <img src={logo} alt={t("logo")} className={className}/>;
     }
     return (
         <>
-            <img src={logo} alt="Logo" className={cls(className, "dark:hidden")}/>
-            <img src={logoDark} alt="Logo" className={cls(className, "hidden dark:block")}/>
+            <img src={logo} alt={t("logo")} className={cls(className, "dark:hidden")}/>
+            <img src={logoDark} alt={t("logo")} className={cls(className, "hidden dark:block")}/>
         </>
     );
 }

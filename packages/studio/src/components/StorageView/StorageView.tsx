@@ -55,6 +55,7 @@ import { useStorageSource, useStorageSources, useSnackbarController, ErrorView, 
 import { DEFAULT_STORAGE_SOURCE_KEY, isPublicStorageKey, type DownloadConfig, type StorageReference, type StorageSource } from "@corabase/types";
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { LoadFailureView } from "../load-failure-view";
+import { SidebarToggle, useNarrowView } from "../SidebarPanels";
 import { useVisibleFileMetadata } from "./useVisibleFileMetadata";
 import { StoragePoliciesPanel } from "./StoragePoliciesPanel";
 import { useSearchParams } from "react-router";
@@ -121,6 +122,34 @@ function withLinkFacts(file: StorageFile, link: FileLink | null): StorageFile {
         size: file.size ?? link?.size,
         contentType: file.contentType ?? link?.contentType
     };
+}
+
+/** Up to here a download is read into the page; a larger file is handed to the browser. */
+const MAX_BLOB_DOWNLOAD_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Save the file behind `link` under its own name.
+ *
+ * Opening the link showed an image, a PDF or a text in a new tab instead of
+ * saving it, and a browser that blocks the tab — it is opened after the link
+ * was minted, no longer inside the click — did nothing at all. Opening is kept
+ * for what cannot be read here: a large file, or a bucket that lets no page
+ * read from it.
+ */
+async function saveFile(link: FileLink, name: string, size: number | undefined): Promise<void> {
+    const blob = size !== undefined && size <= MAX_BLOB_DOWNLOAD_BYTES
+        ? await fetch(link.url).then(response => response.ok ? response.blob() : null).catch(() => null)
+        : null;
+    if (!blob) {
+        window.open(link.url, "_blank");
+        return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
 }
 
 /** A URL the browser can open from anywhere: relative ones are this page's origin's. */
@@ -442,7 +471,9 @@ message: e instanceof Error ? e.message : String(e) });
 
     const handleDownload = () => {
         mintLink()
-            .then(fresh => { if (fresh) window.open(fresh.url, "_blank"); })
+            .then(async fresh => {
+                if (fresh) await saveFile(fresh, file.name, file.size ?? fresh.size);
+            })
             .catch(reportLinkError);
     };
 
@@ -598,9 +629,11 @@ message: e instanceof Error ? e.message : String(e) });
                                 <Typography variant="caption" color="secondary" className="block mb-1">
                                     {t("studio_storage_url")}
                                 </Typography>
-                                <div
+                                <button
+                                    type="button"
+                                    title={t("studio_storage_copy_url")}
                                     className={cls(
-                                        "flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-colors",
+                                        "w-full text-left flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-colors",
                                         "bg-surface-field hover:bg-surface-hover"
                                     )}
                                     onClick={handleCopy}
@@ -616,7 +649,7 @@ message: e instanceof Error ? e.message : String(e) });
                                             }
                                         </div>
                                     </Tooltip>
-                                </div>
+                                </button>
                                 {link.isPublic ? (
                                     <Typography variant="caption" color="secondary" className="block mt-1 text-xs">
                                         {t("studio_storage_url_public")}
@@ -755,6 +788,9 @@ const StorageFilesBrowser = () => {
 
     // Upload
     const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
+    const [viewRef, narrow] = useNarrowView();
+    /** In a narrow view: the folder list is shown, in place of the files. */
+    const [sideOpen, setSideOpen] = useState(false);
 
     // Multi-selection
     const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
@@ -1005,6 +1041,13 @@ const StorageFilesBrowser = () => {
         }
     }, [handleNavigate, openPreview]);
 
+    /** Enter on an item does what its double click does; Space is a click, which selects it. */
+    const openOnEnter = useCallback((e: React.KeyboardEvent, item: StorageFile) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        handleItemDoubleClick(item);
+    }, [handleItemDoubleClick]);
+
     /**
      * Files an upload would write over, waiting for the person to say whether
      * it should. `answer` settles the upload that asked.
@@ -1036,10 +1079,18 @@ const StorageFilesBrowser = () => {
         try {
             for (const file of uploadFiles) {
                 const key = currentPath ? `${currentPath}/${file.name}` : file.name;
-                await storageSourceRef.current.putObject({
-                    file,
-                    key
-                });
+                try {
+                    await storageSourceRef.current.putObject({ file, key });
+                } catch (e) {
+                    // One that got no answer carries the server's address and
+                    // the browser's words, which are for the console.
+                    const unreached = typeof e === "object" && e !== null && "code" in e && e.code === "NETWORK_ERROR";
+                    if (unreached) console.warn("Upload error", e);
+                    if (!unreached && uploadFiles.length === 1) throw e;
+                    const reason = unreached ? t("error_server_unreachable") : e instanceof Error ? e.message : String(e);
+                    // Which of them it was: the ones before it are uploaded.
+                    throw new Error(uploadFiles.length === 1 ? reason : `${file.name}: ${reason}`, { cause: e });
+                }
             }
         } finally {
             // Listed whether or not every file made it: the ones uploaded
@@ -1111,8 +1162,10 @@ message: e instanceof Error ? e.message : String(e) });
     }, [newFolderName, currentPath, apiConfig, apiBase, snackbarController, fetchContents, folders, selectedSourceKey, t]);
 
     // Drag-and-drop on main view
+    const [dropsUploading, setDropsUploading] = useState(0);
     const handleDropFiles = useCallback(async (droppedFiles: File[]) => {
         if (droppedFiles.length === 0) return;
+        setDropsUploading(count => count + 1);
         try {
             await handleUpload(droppedFiles);
         } catch (e) {
@@ -1120,6 +1173,8 @@ message: e instanceof Error ? e.message : String(e) });
                 type: "error",
                 message: e instanceof Error ? e.message : String(e)
             });
+        } finally {
+            setDropsUploading(count => count - 1);
         }
     }, [handleUpload, snackbarController]);
 
@@ -1405,6 +1460,7 @@ message: e instanceof Error ? e.message : String(e) });
                             <TableCell className="pl-4 pr-0 py-2 w-8">
                                 <Checkbox
                                     size="small"
+                                    aria-label={t("select_all")}
                                     checked={allItems.length > 0 && selectedPaths.size === allItems.length}
                                     indeterminate={selectedPaths.size > 0 && selectedPaths.size < allItems.length}
                                     onCheckedChange={handleSelectAll}
@@ -1428,15 +1484,15 @@ message: e instanceof Error ? e.message : String(e) });
                                         onDoubleClick={() => handleItemDoubleClick(folder)}
                                     >
                                         <TableCell className="pl-4 pr-0 py-2" onClick={(e) => e.stopPropagation()}>
-                                            <Checkbox size="small" checked={isChecked} onCheckedChange={() => toggleChecked(folder.fullPath)}/>
+                                            <Checkbox size="small" aria-label={t("select_row", { id: folder.name })} checked={isChecked} onCheckedChange={() => toggleChecked(folder.fullPath)}/>
                                         </TableCell>
                                         <TableCell className="px-2 py-2">
-                                            <div className="flex items-center gap-2 min-w-0">
+                                            <button type="button" className="flex items-center gap-2 min-w-0 max-w-full text-left cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40" onKeyDown={(e) => openOnEnter(e, folder)}>
                                                 <FolderIcon size={14} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
                                                 <Typography variant="body2" className="text-[13px] font-medium truncate">
                                                     {folder.name}
                                                 </Typography>
-                                            </div>
+                                            </button>
                                         </TableCell>
                                         <TableCell className="px-4 py-2">
                                             <Typography variant="caption" color="secondary">
@@ -1465,15 +1521,15 @@ message: e instanceof Error ? e.message : String(e) });
                                         onDoubleClick={() => handleItemDoubleClick(file)}
                                     >
                                         <TableCell className="pl-4 pr-0 py-2" onClick={(e) => e.stopPropagation()}>
-                                            <Checkbox size="small" checked={isChecked} onCheckedChange={() => toggleChecked(file.fullPath)}/>
+                                            <Checkbox size="small" aria-label={t("select_row", { id: file.name })} checked={isChecked} onCheckedChange={() => toggleChecked(file.fullPath)}/>
                                         </TableCell>
                                         <TableCell className="px-2 py-2">
-                                            <div className="flex items-center gap-2 min-w-0">
+                                            <button type="button" className="flex items-center gap-2 min-w-0 max-w-full text-left cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40" onKeyDown={(e) => openOnEnter(e, file)}>
                                                 <FileIconComp size={14} className="text-text-disabled dark:text-text-disabled-dark shrink-0"/>
                                                 <Typography variant="body2" className="text-[13px] truncate">
                                                     {file.name}
                                                 </Typography>
-                                            </div>
+                                            </button>
                                         </TableCell>
                                         <TableCell className="px-4 py-2">
                                             <Typography variant="caption" color="secondary">
@@ -1519,32 +1575,27 @@ message: e instanceof Error ? e.message : String(e) });
                             {visibleFolders.map(folder => {
                                 const isChecked = selectedPaths.has(folder.fullPath);
                                 return (
-                                    <div
+                                    <button
+                                        type="button"
                                         key={folder.fullPath}
                                         data-storage-item
-                                        role="button"
-                                        tabIndex={0}
+                                        aria-pressed={isChecked}
                                         title={folder.name}
                                         className={cls(
-                                            "h-10 px-3 rounded-lg flex items-center gap-2 cursor-pointer transition-colors",
+                                            "h-10 px-3 rounded-lg flex items-center gap-2 cursor-pointer transition-colors w-full text-left",
                                             isChecked
                                                 ? "bg-surface-active ring-1 ring-primary"
                                                 : "bg-surface-raised hover:bg-surface-raised-hover"
                                         )}
                                         onClick={(e) => handleItemClick(folder, e)}
                                         onDoubleClick={() => handleItemDoubleClick(folder)}
-                                        onKeyDown={(e) => {
-                                            if (e.key === "Enter") {
-                                                e.preventDefault();
-                                                handleItemDoubleClick(folder);
-                                            }
-                                        }}
+                                        onKeyDown={(e) => openOnEnter(e, folder)}
                                     >
                                         <FolderIcon size={14} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
                                         <Typography variant="body2" className="text-[13px] font-medium truncate">
                                             {folder.name}
                                         </Typography>
-                                    </div>
+                                    </button>
                                 );
                             })}
                         </div>
@@ -1564,28 +1615,23 @@ message: e instanceof Error ? e.message : String(e) });
                                 const isChecked = selectedPaths.has(file.fullPath);
                                 const typeLabel = fileTypeLabel(file);
                                 return (
-                                    <div
+                                    <button
+                                        type="button"
                                         key={file.fullPath}
                                         ref={observeFile}
                                         data-storage-path={file.fullPath}
                                         data-storage-item
-                                        role="button"
-                                        tabIndex={0}
+                                        aria-pressed={isChecked}
                                         title={file.name}
                                         className={cls(
-                                            "rounded-xl overflow-hidden cursor-pointer border transition-colors",
+                                            "rounded-xl overflow-hidden cursor-pointer border transition-colors w-full text-left",
                                             isChecked
                                                 ? "border-primary ring-1 ring-primary bg-surface-active"
                                                 : cls(defaultBorderMixin, "bg-surface-card hover:bg-surface-card-hover")
                                         )}
                                         onClick={(e) => handleItemClick(file, e)}
                                         onDoubleClick={() => handleItemDoubleClick(file)}
-                                        onKeyDown={(e) => {
-                                            if (e.key === "Enter") {
-                                                e.preventDefault();
-                                                openPreview(file);
-                                            }
-                                        }}
+                                        onKeyDown={(e) => openOnEnter(e, file)}
                                     >
                                         <div className="aspect-[4/3] overflow-hidden bg-surface-field flex flex-col items-center justify-center gap-2">
                                             {isImage && file.downloadUrl ? (
@@ -1622,7 +1668,7 @@ message: e instanceof Error ? e.message : String(e) });
                                                 </Typography>
                                             </div>
                                         </div>
-                                    </div>
+                                    </button>
                                 );
                             })}
                         </div>
@@ -1646,12 +1692,19 @@ message: e instanceof Error ? e.message : String(e) });
     );
     const openFromSide = (path: string) => {
         setTab("files");
+        setSideOpen(false);
         if (path !== currentPath) handleNavigate(path);
     };
 
     return (
-        <div className="flex h-full w-full bg-surface-card overflow-hidden text-text-primary dark:text-text-primary-dark">
-            <aside className={cls("w-60 shrink-0 flex flex-col border-r bg-surface-card", defaultBorderMixin)}>
+        <div ref={viewRef} className={cls("flex h-full w-full bg-surface-card overflow-hidden text-text-primary dark:text-text-primary-dark", narrow && "flex-col")}>
+            {narrow && <SidebarToggle label={t("studio_tool_storage")} open={sideOpen} onOpenChange={setSideOpen}/>}
+            <aside className={cls(
+                "flex flex-col bg-surface-card",
+                narrow ? "flex-1 min-h-0" : "w-60 shrink-0 border-r",
+                defaultBorderMixin,
+                narrow && !sideOpen && "hidden"
+            )}>
                 <div className={cls("h-[42px] px-3 border-b bg-surface-sheet flex items-center justify-between gap-2 shrink-0", defaultBorderMixin)}>
                     <div className="flex items-center gap-2 min-w-0">
                         <LucideIconByName name="HardDrive" size={14} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
@@ -1699,6 +1752,7 @@ message: e instanceof Error ? e.message : String(e) });
                             size="small"
                             fullWidth
                             position="item-aligned"
+                            aria-label={t("studio_tool_storage")}
                             value={selectedSourceKey}
                             onValueChange={(value) => {
                                 if (value && value !== selectedSourceKey) handleSourceChange(value);
@@ -1716,7 +1770,7 @@ message: e instanceof Error ? e.message : String(e) });
                         <HomeIcon size={14} className="shrink-0 text-text-disabled dark:text-text-disabled-dark"/>
                         <span className="truncate text-[13px]">{t("studio_storage_root")}</span>
                     </button>
-                    {rootListed === null ? (
+                    {rootListed === null ? !failure && (
                         <div className="flex items-center justify-center py-6"><CircularProgress size="small"/></div>
                     ) : rootListed.map(folder => {
                         const key = folderKey(folder.fullPath);
@@ -1736,7 +1790,7 @@ message: e instanceof Error ? e.message : String(e) });
                 </nav>
             </aside>
 
-            <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <main className={cls("flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden", narrow && sideOpen && "hidden")}>
                 {/* Identity: where this is */}
                 <div className="h-[42px] px-4 flex items-center justify-between gap-4 bg-surface-sheet shrink-0">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1804,9 +1858,9 @@ message: e instanceof Error ? e.message : String(e) });
                     </div>
                 ) : (
                     <div className="flex-1 flex min-h-0">
-                        <div className="flex-1 flex flex-col min-w-0">
+                        <div className={cls("flex-1 flex flex-col min-w-0", narrow && selectedFile && "hidden")}>
                             {/* Toolbar */}
-                            <div className="px-4 py-2 flex items-center justify-between gap-3 shrink-0">
+                            <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0">
                                 <div className="flex items-center gap-2 min-w-0">
                                     <SearchBar
                                         key={`${selectedSourceKey}:${currentPath}`}
@@ -1841,8 +1895,15 @@ message: e instanceof Error ? e.message : String(e) });
                                     <Button size="small" variant="outlined" onClick={openNewFolder} startIcon={<FolderPlusIcon/>}>
                                         {t("studio_storage_new_folder")}
                                     </Button>
-                                    <Button size="small" color="primary" variant="filled" onClick={() => setUploadDialogOpen(true)} startIcon={<UploadCloudIcon/>}>
-                                        {t("studio_storage_upload")}
+                                    <Button
+                                        size="small"
+                                        color="primary"
+                                        variant="filled"
+                                        onClick={() => setUploadDialogOpen(true)}
+                                        disabled={dropsUploading > 0}
+                                        startIcon={dropsUploading > 0 ? <CircularProgress size="smallest"/> : <UploadCloudIcon/>}
+                                    >
+                                        {dropsUploading > 0 ? t("studio_storage_uploading") : t("studio_storage_upload")}
                                     </Button>
                                 </div>
                             </div>
@@ -1855,7 +1916,7 @@ message: e instanceof Error ? e.message : String(e) });
                                      if (!target.closest("[data-storage-item]") && selectedPaths.size > 0) clearSelection();
                                  }}
                             >
-                                <input {...getDropInputProps()} />
+                                <input {...getDropInputProps({ "aria-label": t("upload_file") })} />
                                 {renderContents()}
                                 {isDragActive && (
                                     <div className="absolute inset-0 z-10 flex items-center justify-center bg-surface-scrim">
@@ -1874,7 +1935,7 @@ message: e instanceof Error ? e.message : String(e) });
                         </div>
 
                         {selectedFile && (
-                            <div className="w-80 lg:w-96 shrink-0">
+                            <div className={narrow ? "w-full" : "w-80 lg:w-96 shrink-0"}>
                                 <FilePreviewPanel
                                     file={withLinkFacts(withMetadata(selectedFile), selectedLink)}
                                     link={selectedLink}
@@ -1998,7 +2059,7 @@ message: e instanceof Error ? e.message : String(e) });
                         value={newFolderName}
                         onChange={(e) => setNewFolderName(e.target.value)}
                         onKeyDown={(e) => {
-                            if (e.key === "Enter" && newFolderName.trim()) {
+                            if (e.key === "Enter" && !isKeyHandled(e.nativeEvent) && newFolderName.trim()) {
                                 e.preventDefault();
                                 handleCreateFolder();
                             }

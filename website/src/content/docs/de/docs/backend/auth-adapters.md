@@ -1,5 +1,5 @@
 ---
-sourceHash: 4e71c8aa2c83d4d8
+sourceHash: 607840d97d742be7
 title: Benutzerdefinierte Auth-Adapter
 sidebar_label: Benutzerdefinierte Auth-Adapter
 description: Ersetzen Sie die integrierte Authentifizierung von Corabase durch Clerk, Firebase Auth oder Ihren eigenen Identity-Provider, indem Sie den AuthAdapter-Vertrag implementieren.
@@ -77,6 +77,8 @@ export interface AuthAdapter {
 ### Der Adapter bestimmt den Aufrufer überall
 
 `verifyRequest` ist die einzige Stelle, an der das Backend abfragt, wer eine Anfrage gesendet hat. Die Daten- und Funktions-Routen fragen dies ab, ebenso wie `GET /api/schema/tables`, das OpenAPI-Dokument unter `/api/docs` und jede Admin-Oberfläche unter `/api/admin` (UI-Einstellungen, Live-Schema-Bearbeitung, der Schema-Editor, Cron, Logs, Backups und der Rest). Ein API-Schlüssel (`rk_`) oder ein Plattform-Token (`rpt_`) wird weiterhin von Corabase aufgelöst, bevor der Adapter abgefragt wird. Ein Credential, das der Adapter nicht erkennt, führt zu einem `401`, niemals als „Niemand“ interpretiert; eine Anfrage ohne Credentials gilt als „Niemand“, worauf der Schema-Endpunkt und das Dokument mit `401` antworten (außer bei `schemaTables.public`) und die Admin-Oberflächen immer mit `401` antworten. Die vom Adapter zurückgegebenen Rollen entscheiden darüber, wie der Aufrufer beschrieben wird und ob eine Admin-Oberfläche ihn zulässt (`403`, wenn ihm der entsprechende Scope fehlt). Wenn ein Adapter einen Fehler wirft, gilt dies als Zurückweisung des Aufrufers, niemals als `500`. Siehe [Schema](/docs/backend/endpoints/#schema).
+
+`service` ist reserviert: Eine Anfrage handelt nur dann als `service`, wenn sie den als `serviceKey` übergebenen Schlüssel als `Authorization: Bearer <key>` vorlegt. Corabase erkennt diesen Schlüssel, bevor es Ihren Adapter aufruft, und gibt der Anfrage die Rolle `admin`. Jeder andere Aufrufer, den Ihr Adapter `service` nennt, wird abgewiesen. Ein Adapter darf `anonymous`, `anon` oder `default` antworten, aber kein gespeichertes Konto kann diese IDs haben.
 
 Vor Version 0.31 prüften der Schema-Endpunkt, das Dokument und die Admin-Oberflächen nur das JWT des Frameworks, sodass ein Backend mit eigenem Adapter mit `500` antwortete und dessen Admin-Panel nicht geladen werden konnte.
 

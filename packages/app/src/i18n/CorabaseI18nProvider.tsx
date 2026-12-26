@@ -1,8 +1,8 @@
-import React, { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef } from "react";
+import React, { createContext, PropsWithChildren, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import i18next, { BackendModule, i18n } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { loadChunk, UiLabelsProvider, type UiLabelsProviderProps } from "@corabase/ui";
-import { en } from "../locales/en";
+import { enStart } from "../locales/en_start";
 import { CorabaseTranslations } from "@corabase/cms-types";
 import { readStoredString, writeStoredString } from "../util/local_storage";
 import { useTranslation } from "../hooks/useTranslation";
@@ -14,7 +14,8 @@ const CORABASE_NS = "corabase_core";
  * The translations Corabase ships besides English, each its own chunk.
  *
  * English is bundled: it is the fallback for every key, so it is needed
- * whatever the language. The other six used to be bundled too, and every
+ * whatever the language (the words of Studio's tools aside, see
+ * {@link loadStudioTexts}). The other six used to be bundled too, and every
  * admin downloaded, parsed and merged ~616 kB of languages it never showed
  * before its login screen could paint. Now one is fetched the first time its
  * language is asked for — on mount, for a stored preference or a `locale`
@@ -38,7 +39,35 @@ const LOCALE_LOADERS: Partial<Record<string, () => Promise<CorabaseTranslations>
  * a new page load). Lets a remount, or a second `<Corabase>`, resolve
  * synchronously instead of awaiting the chunk again.
  */
-const loadedTables: Record<string, CorabaseTranslations> = { en };
+const loadedTables: Record<string, TranslationTable> = { en: enStart };
+
+/** What each mounted provider does when Studio's texts arrive. */
+const studioTextsListeners = new Set<() => void>();
+let studioTexts: Promise<void> | undefined;
+let studioTextsLoaded = false;
+
+/**
+ * The English texts of Studio's tools: more than half of the catalogue, which
+ * every sign-in page used to download. `CorabaseStudio` waits for them beside
+ * a tool's own code, so a tool has them on its first render.
+ *
+ * @internal
+ */
+export function loadStudioTexts(): Promise<void> {
+    studioTexts ??= import("../locales/en_studio").then(({ enStudio }) => {
+        loadedTables.en = {
+            ...enStart,
+            ...enStudio
+        };
+        studioTextsLoaded = true;
+        studioTextsListeners.forEach(listener => listener());
+    }).catch((error: unknown) => {
+        // Not kept: whoever asks next (`lazyChunk` does, once) tries again.
+        studioTexts = undefined;
+        throw error;
+    });
+    return studioTexts;
+}
 
 export const CORABASE_LOCALE_STORAGE_KEY = "corabase_locale";
 
@@ -190,6 +219,57 @@ export function CorabaseI18nProvider({
         }
     }, [locale]);
 
+    // The page's own `lang`, while the panel's language stands in its place.
+    // A screen reader picks its voice by it, and the browser its hyphenation
+    // and spelling. The English a panel starts in is not written, unless the
+    // user has chosen it before: the site around the panel may be in another
+    // language.
+    useLayoutEffect(() => {
+        const instance = i18nRef.current;
+        if (!instance || !ready) return undefined;
+        const page = document.documentElement;
+        const before = page.getAttribute("lang");
+        let written: string | undefined;
+        const write = () => {
+            const language = instance.resolvedLanguage ?? instance.language;
+            if (written === undefined && language === "en" && !readStoredString(CORABASE_LOCALE_STORAGE_KEY)) return;
+            page.setAttribute("lang", language);
+            written = language;
+        };
+        write();
+        instance.on("languageChanged", write);
+        return () => {
+            instance.off("languageChanged", write);
+            if (written === undefined || page.getAttribute("lang") !== written) return;
+            if (before === null) page.removeAttribute("lang");
+            else page.setAttribute("lang", before);
+        };
+    }, [ready]);
+
+    // Studio's texts, for a tool opened later. Without an event (`silent`):
+    // nothing on screen shows one yet, and a new `t` would have Studio
+    // register its tools again and take down the one being opened.
+    useLayoutEffect(() => {
+        const instance = i18nRef.current;
+        if (!instance) return undefined;
+        const add = () => {
+            // The app's words come out of its table again. Those of a loader
+            // are in the bundle already, or about to be: written inline it is
+            // a new function by now, with nothing resolved under its name.
+            const fromLoader = typeof translationsRef.current?.en === "function";
+            instance.addResourceBundle("en", CORABASE_NS, {
+                ...loadedTables.en,
+                ...(fromLoader ? undefined : overridesNow(translationsRef.current, "en"))
+            }, true, !fromLoader, { silent: true });
+        };
+        // They may have come between this instance's first render and now.
+        if (studioTextsLoaded) add();
+        studioTextsListeners.add(add);
+        return () => {
+            studioTextsListeners.delete(add);
+        };
+    }, []);
+
     // When consumer translations prop changes, update the resource bundles.
     // Keyed on the content, not the object: an inline `translations={{…}}`
     // is a new object on every render of the app.
@@ -215,7 +295,7 @@ export function CorabaseI18nProvider({
             const apply = (overrides: TranslationTable | undefined) => instance.addResourceBundle(
                 lang,
                 CORABASE_NS,
-                { ...(table ?? en), ...overrides },
+                { ...(table ?? loadedTables.en), ...overrides },
                 true, // deep merge
                 true // overwrite existing keys
             );
@@ -273,13 +353,13 @@ function overridesFor(
     language: string
 ): TranslationTable | undefined | Promise<TranslationTable> {
     const entry = translations?.[language];
-    if (typeof entry !== "function") return entry && withRenamedKeys(entry);
+    if (typeof entry !== "function") return entry && prepared(entry);
     const resolved = resolvedLoaders.get(entry);
     if (resolved) return resolved;
     return loadChunk(entry).then(table => {
-        const renamed = withRenamedKeys(table);
-        resolvedLoaders.set(entry, renamed);
-        return renamed;
+        const ready = prepared(table);
+        resolvedLoaders.set(entry, ready);
+        return ready;
     });
 }
 
@@ -305,6 +385,28 @@ function withRenamedKeys(table: TranslationTable): TranslationTable {
     return renamed ?? table;
 }
 
+/** The app's table as it is merged over Corabase's. */
+const prepared = (table: TranslationTable): TranslationTable => withOwnSingulars(withRenamedKeys(table));
+
+/**
+ * `table` with its counted texts also as their singular, where it gives none.
+ * i18next looks for `<key>_one` first at a count of one, and Corabase's would
+ * be shown there, beside the app's own words at every other count. A text that
+ * is not counted is never looked up that way.
+ */
+function withOwnSingulars(table: TranslationTable): TranslationTable {
+    const texts: Record<string, unknown> = table;
+    const singulars: Record<string, string> = {};
+    for (const [key, text] of Object.entries(texts)) {
+        if (typeof text !== "string" || PLURAL_SUFFIX.test(key)) continue;
+        const singular = `${key}_one`;
+        if (texts[singular] === undefined) singulars[singular] = text;
+    }
+    return { ...table, ...singulars };
+}
+
+const PLURAL_SUFFIX = /_(?:zero|one|two|few|many|other)$/;
+
 /** The overrides for a language if they are in hand — a loader not resolved yet has none. */
 function overridesNow(translations: TranslationOverrides | undefined, language: string): TranslationTable | undefined {
     const overrides = overridesFor(translations, language);
@@ -326,13 +428,13 @@ function overridesNow(translations: TranslationOverrides | undefined, language: 
  */
 function buildInitialResources(translations?: TranslationOverrides): Record<string, Record<string, object>> {
     const resources: Record<string, Record<string, object>> = {
-        en: { [CORABASE_NS]: { ...en, ...overridesNow(translations, "en") } }
+        en: { [CORABASE_NS]: { ...loadedTables.en, ...overridesNow(translations, "en") } }
     };
     for (const [lang, overrides] of Object.entries(translations ?? {})) {
         if (lang === "en" || LOCALE_LOADERS[lang]) continue;
         // A loader is the backend's to call, when the language is shown.
         if (typeof overrides === "function") continue;
-        resources[lang] = { [CORABASE_NS]: { ...en, ...overrides } };
+        resources[lang] = { [CORABASE_NS]: { ...loadedTables.en, ...prepared(overrides) } };
     }
     return resources;
 }
@@ -362,7 +464,7 @@ function createLocaleBackend(getOverrides: () => TranslationOverrides | undefine
             const loader = LOCALE_LOADERS[language];
             // Corabase's table: in hand, to fetch, or none (a language only the
             // app has, which falls back to English key by key).
-            const table: CorabaseTranslations | Record<string, never> | undefined = loadedTables[language] ?? (loader ? undefined : {});
+            const table: TranslationTable | undefined = loadedTables[language] ?? (loader ? undefined : {});
             const overrides = overridesFor(getOverrides(), language);
             // Both in hand: answer synchronously, so the language switches on
             // the same pass.
@@ -404,6 +506,8 @@ function UiLabelsFromTranslations({ children }: PropsWithChildren) {
         error: t("error"),
         search: t("search"),
         clearSearch: t("clear_search"),
+        clear: t("clear"),
+        remove: t("remove"),
         select: t("select"),
         openTimePicker: t("open_time_picker"),
         back: t("back"),
@@ -416,6 +520,45 @@ function UiLabelsFromTranslations({ children }: PropsWithChildren) {
         noData: t("insights_no_data"),
         nothingRecorded: t("insights_nothing_recorded"),
         date: t("date"),
+        dismiss: t("dismiss"),
+        loading: t("loading_ellipsis"),
+        autoColor: t("color_auto"),
+        openCalendar: t("open_calendar"),
+        clearDate: t("clear_date"),
+        invalidDate: t("invalid_date_value"),
+        providedValue: (value) => t("provided_value_is", { value }),
+        newVersionAvailable: t("new_version_available"),
+        newVersionDescription: t("new_version_description"),
+        seeErrorInConsole: t("see_error_in_console"),
+        reload: t("reload"),
+        reloadPage: t("reload_page"),
+        tryAgain: t("try_again"),
+        accessDenied: t("access_denied"),
+        accessDeniedDescription: t("access_denied_description"),
+        somethingWentWrong: t("something_went_wrong"),
+        somethingWentWrongDescription: t("something_went_wrong_description"),
+        technicalDetails: t("error_technical_details"),
+        uploadFile: t("upload_file"),
+        searchPlaceholder: t("search_ellipsis"),
+        noResultsFound: t("no_results_found"),
+        selectAll: t("select_all_options"),
+        selectOption: t("select_an_option"),
+        panel: t("panel"),
+        scrollTabsLeft: t("scroll_tabs_left"),
+        scrollTabsRight: t("scroll_tabs_right"),
+        link: t("editor_link"),
+        filter: t("filter"),
+        filterColumn: (column) => t("filter_column", { column }),
+        sortAction: (sort, position) => {
+            const rank = position !== undefined ? t("sort_action_rank", { position: position + 1 }) : "";
+            if (sort === "asc") return t("sort_action_ascending", { rank });
+            if (sort === "desc") return t("sort_action_descending", { rank });
+            return t("sort_action_none");
+        },
+        addTo: (column) => t("add_to_field", { fieldName: column }),
+        columnLoadFailed: t("column_load_failed"),
+        noItems: t("no_items"),
+        dragInstructions: t("drag_instructions"),
         locale: language,
         relativeTime: {
             justNow: t("relative_just_now"),

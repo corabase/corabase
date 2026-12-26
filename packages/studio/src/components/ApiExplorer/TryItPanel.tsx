@@ -73,6 +73,7 @@ export function TryItPanel({ endpoint, apiUrl, getAuthToken, user, basePath = ""
     const [chosenAuthMode, setAuthMode] = useState<"jwt" | "none">("jwt");
     const authMode = serviceIdentity ? "jwt" : chosenAuthMode;
     const [validationError, setValidationError] = useState<string | null>(null);
+    const [missingParam, setMissingParam] = useState<string | null>(null);
 
     // An administrator is offered the project's users; anyone else, only
     // themselves — the server lets nobody else run a request as someone.
@@ -115,11 +116,18 @@ export function TryItPanel({ endpoint, apiUrl, getAuthToken, user, basePath = ""
 
     const execute = useCallback(async () => {
         setValidationError(null);
+        // Without its id, the address is another endpoint's: a request for one
+        // row was answered with the list.
+        const missing = pathParamDefs.find(param => !pathParams[param.name]?.trim());
+        if (missing) {
+            setMissingParam(missing.name);
+            return;
+        }
         if (hasBody && body.trim()) {
             try {
                 JSON.parse(body);
             } catch (err: unknown) {
-                setValidationError(`Invalid JSON: ${err instanceof Error ? err.message : String(err)}`);
+                setValidationError(t("studio_api_explorer_invalid_json", { message: err instanceof Error ? err.message : String(err) }));
                 return;
             }
         }
@@ -167,14 +175,14 @@ time: elapsed });
         } catch (err: unknown) {
             setResponse({
                 status: 0,
-                statusText: "Network Error",
-                body: err instanceof Error ? err.message : "Request failed",
+                statusText: t("studio_api_explorer_network_error"),
+                body: err instanceof Error ? err.message : t("studio_api_explorer_request_failed"),
                 time: Math.round(performance.now() - start)
             });
         } finally {
             setLoading(false);
         }
-    }, [resolvedUrl, endpoint.method, hasBody, body, authMode, getAuthToken, customHeaders, selectedUser, currentUser?.uid]);
+    }, [pathParamDefs, pathParams, resolvedUrl, endpoint.method, hasBody, body, authMode, getAuthToken, customHeaders, selectedUser, currentUser?.uid, t]);
 
     return (
         <div className="flex flex-col h-full">
@@ -196,19 +204,28 @@ time: elapsed });
 
                 {/* Path Params */}
                 {pathParamDefs.length > 0 && (
-                    <ParamSection
-                        title="Path Parameters"
-                        params={pathParamDefs}
-                        values={pathParams}
-                        onChange={(k, v) => setPathParams((prev) => ({ ...prev,
-[k]: v }))}
-                    />
+                    <div>
+                        <ParamSection
+                            title={t("studio_api_explorer_path_params")}
+                            params={pathParamDefs}
+                            values={pathParams}
+                            onChange={(k, v) => {
+                                setPathParams((prev) => ({ ...prev, [k]: v }));
+                                setMissingParam(null);
+                            }}
+                        />
+                        {missingParam && (
+                            <Typography role="alert" variant="caption" color="error" className="mt-1 block text-xs">
+                                {t("studio_api_explorer_param_missing", { name: missingParam })}
+                            </Typography>
+                        )}
+                    </div>
                 )}
 
                 {/* Query Params */}
                 {queryParamDefs.length > 0 && (
                     <ParamSection
-                        title="Query Parameters"
+                        title={t("studio_api_explorer_query_params")}
                         params={queryParamDefs}
                         values={queryParams}
                         onChange={(k, v) => setQueryParams((prev) => ({ ...prev,
@@ -218,7 +235,7 @@ time: elapsed });
 
                 {/* Custom Headers */}
                 <CustomKeyValueSection
-                    title="Custom Headers"
+                    title={t("studio_api_explorer_custom_headers")}
                     values={customHeaders}
                     onChange={(i, k, v) => {
                         const next = [...customHeaders];
@@ -242,12 +259,12 @@ value: "" }])}
                             variant="caption"
                             className="text-text-secondary dark:text-text-secondary-dark text-xs font-semibold uppercase tracking-wider mb-2 block"
                         >
-                            Request Body
+                            {t("studio_api_explorer_request_body")}
                         </Typography>
                         <TextField
                             multiline
                             minRows={10}
-                            aria-label="Request Body"
+                            aria-label={t("studio_api_explorer_request_body")}
                             value={body}
                             onChange={(e) => { setBody(e.target.value); setValidationError(null); }}
                             spellCheck={false}
@@ -269,7 +286,7 @@ value: "" }])}
                         variant="caption"
                         className="text-text-secondary dark:text-text-secondary-dark text-[10px] uppercase tracking-wider block mb-1"
                     >
-                        Request URL
+                        {t("studio_api_explorer_request_url")}
                     </Typography>
                     <code className="text-xs font-mono text-text-primary dark:text-text-primary-dark break-all">
                         {displayedUrl}
@@ -279,7 +296,7 @@ value: "" }])}
                 {/* Execute Button */}
                 <Button variant="filled" onClick={execute} disabled={loading} className="w-full"
                     startIcon={loading ? <LoaderIcon className="animate-spin"/> : <SendIcon/>}>
-                    {loading ? "Sending…" : "Send Request"}
+                    {loading ? t("studio_api_explorer_sending") : t("studio_api_explorer_send")}
                 </Button>
 
                 {/* Response */}
@@ -398,7 +415,7 @@ function CustomKeyValueSection({
                     className="text-xs p-0 min-h-0"
                     startIcon={<PlusIcon/>}
                 >
-                    Add Header
+                    {t("studio_api_explorer_add_header")}
                 </Button>
             </div>
             <div className="space-y-2">
@@ -406,8 +423,8 @@ function CustomKeyValueSection({
                     <div key={i} className="flex items-center gap-2">
                         <TextField
                             size="small"
-                            aria-label={`Header ${i + 1} name`}
-                            placeholder="Header name"
+                            aria-label={t("studio_api_explorer_header_name_n", { number: i + 1 })}
+                            placeholder={t("studio_api_explorer_header_name")}
                             value={v.key}
                             onChange={(e) => onChange(i, e.target.value, v.value)}
                             className="w-1/3"
@@ -415,8 +432,8 @@ function CustomKeyValueSection({
                         />
                         <TextField
                             size="small"
-                            aria-label={`Header ${i + 1} value`}
-                            placeholder="Value"
+                            aria-label={t("studio_api_explorer_header_value_n", { number: i + 1 })}
+                            placeholder={t("value")}
                             value={v.value}
                             onChange={(e) => onChange(i, v.key, e.target.value)}
                             className="flex-1"
@@ -425,7 +442,7 @@ function CustomKeyValueSection({
                         <IconButton aria-label={t("remove")}
                             size="small"
                             onClick={() => onRemove(i)}
-                            className="text-text-secondary hover:text-red-500 shrink-0"
+                            className="text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500 shrink-0"
                             title={t("remove")}
                         >
                             <XIcon size={iconSize.small} />
@@ -434,7 +451,7 @@ function CustomKeyValueSection({
                 ))}
                 {values.length === 0 && (
                     <Typography variant="caption" className="text-text-secondary/50 italic text-xs">
-                        No custom headers added.
+                        {t("studio_api_explorer_no_headers")}
                     </Typography>
                 )}
             </div>

@@ -48,7 +48,7 @@ export interface FormFieldsContextValue {
     autoFocusKey?: string;
     /** Every control's height: `large` in the record form, `medium` in a compact one. */
     fieldSize: "medium" | "large";
-    /** Every rule that disables a field, except a save in progress. */
+    /** Every rule that disables a field. A save under way is not one: what is typed during it is kept. */
     isFieldDisabled: (key: string, property: CollectionProperty) => boolean;
     /** One field, with every rule of the form. */
     renderField: (field: ResolvedFormField) => React.ReactNode;
@@ -109,8 +109,7 @@ export function renderFormField(field: ResolvedFormField): React.ReactNode {
 /**
  * One field of the form. Memoised on its placement: it re-renders when the
  * form's rules change, or when one of the few things it reads from the values
- * changes — whether a rule hides it, whether the record changed under it,
- * whether a save is running.
+ * changes — whether a rule hides it, whether the record changed under it.
  */
 const FormFieldCell = React.memo(function FieldCell({ field }: { field: ResolvedFormField }) {
 
@@ -162,10 +161,6 @@ const FormFieldCell = React.memo(function FieldCell({ field }: { field: Resolved
     [field.key, underlyingChanges]);
     const underlyingValueHasChanged = useFormexSelector(selectUnderlyingChanged);
 
-    const selectSubmitting = useCallback((formex: FormexController<Values>): boolean =>
-        !autoSave && formex.isSubmitting, [autoSave]);
-    const submitting = useFormexSelector(selectSubmitting);
-
     if (field.additional) {
         const additionalField = collection.additionalFields?.find(f => f.key === field.key);
         if (!additionalField || !entity) return null;
@@ -209,7 +204,7 @@ const FormFieldCell = React.memo(function FieldCell({ field }: { field: Resolved
     }
     if (!shown) return null;
 
-    const disabled = submitting || isFieldDisabled(field.key, property);
+    const disabled = isFieldDisabled(field.key, property);
     // Three places a label can be. The panel-style editors carry their own
     // header. The one-line controls draw it inside their box, FireCMS-style,
     // so they all stand the same height. Everything else — multi-selects,

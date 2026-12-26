@@ -1,5 +1,5 @@
 ---
-sourceHash: 4f1210314d9d75c7
+sourceHash: d32ed1bd610cec8e
 title: Riferimento CLI di Corabase
 sidebar_label: CLI
 description: cora, la CLI di Corabase — comandi per l'inizializzazione del progetto, la generazione degli schemi, le migrazioni del database e la generazione dell'SDK.
@@ -19,7 +19,7 @@ Oppure esegui qualsiasi comando senza installarlo: `pnpm dlx @corabase/cli <comm
 
 ## Output leggibile da macchina
 
-Vale una sola regola per ogni comando: il JSON è attivo quando passi `--json` o imposti `CORABASE_JSON=1`, e spento altrimenti. `--json=false` lo spegne per un comando quando la variabile è impostata. Una pipe o un reindirizzamento non lo cambiano mai, quindi `cora status | cat` e `cora cloud status > status.txt` stampano entrambi testo leggibile dall'uomo; un comando `cora cloud` eseguito così lo segnala con una riga su stderr. Con il JSON attivo, i comandi che accettano `--json` (`cora status`, `cora resources`, `cora apps list`, `cora upgrade`, `cora verify` e ogni comando `cora cloud`) inviano un singolo valore JSON su stdout a **ogni** terminazione, in modo che il chiamante possa analizzare stdout incondizionatamente: il risultato oppure, in caso di errore, un inviluppo `{"error": {"message", "code", "hint", "issues"}}`. I messaggi di avanzamento e gli avvisi vanno su stderr. `code` è uno di un insieme fisso di codici in snake_case, tranne quando un comando inoltra un codice del server o di Corabase Cloud. Senza JSON, gli errori vanno su stderr come testo. I codici di uscita sono `0` quando il comando ha fatto ciò che era richiesto, `1` quando non l'ha fatto (il motivo è su stderr, o nell'inviluppo) e `130` quando l'hai interrotto con Ctrl-C a una domanda. Sei lettere hanno lo stesso significato in ogni comando che le accetta: `-h` `--help`, `-v` `--version`, `-y` `--yes`, `-p` `--project`, `-n` `--limit` e `-w` `--where`. Ogni altro flag di una lettera appartiene al suo comando, e l'aiuto di quel comando lo elenca. Alcuni comandi accettavano `-n` per `--name` (`api-keys create` e `update`, `auth keys`, `cloud init`, `cloud orgs`, `cloud projects create`) e `auth reset-password` accettava `-p` per `--password`. Continuano a funzionare, con un avviso, fino alla 2.0: scrivi il flag lungo.
+Vale una sola regola per ogni comando: il JSON è attivo quando passi `--json` o imposti `CORABASE_JSON=1`, e spento altrimenti. `--json=false` lo spegne per un comando quando la variabile è impostata. Una pipe o un reindirizzamento non lo cambiano mai, quindi `cora status | cat` e `cora cloud status > status.txt` stampano entrambi testo leggibile dall'uomo; un comando `cora cloud` eseguito così lo segnala con una riga su stderr. Con il JSON attivo, i comandi che accettano `--json` (`cora status`, `cora resources`, `cora apps list`, `cora upgrade`, `cora verify` e ogni comando `cora cloud`) inviano un singolo valore JSON su stdout a **ogni** terminazione, in modo che il chiamante possa analizzare stdout incondizionatamente: il risultato oppure, in caso di errore, un inviluppo `{"error": {"message", "code", "hint", "issues"}}`. I messaggi di avanzamento e gli avvisi vanno su stderr. `code` è uno di un insieme fisso di codici in snake_case, tranne quando un comando inoltra un codice del server o di Corabase Cloud. Senza JSON, gli errori vanno su stderr come testo. I codici di uscita sono `0` quando il comando ha fatto ciò che era richiesto, `1` quando non l'ha fatto (il motivo è su stderr, o nell'inviluppo) e `130` quando l'hai interrotto con Ctrl-C, a una domanda o mentre `cora init` installa. Sei lettere hanno lo stesso significato in ogni comando che le accetta: `-h` `--help`, `-v` `--version`, `-y` `--yes`, `-p` `--project`, `-n` `--limit` e `-w` `--where`. Ogni altro flag di una lettera appartiene al suo comando, e l'aiuto di quel comando lo elenca. Alcuni comandi accettavano `-n` per `--name` (`api-keys create` e `update`, `auth keys`, `cloud init`, `cloud orgs`, `cloud projects create`) e `auth reset-password` accettava `-p` per `--password`. Continuano a funzionare, con un avviso, fino alla 2.0: scrivi il flag lungo.
 
 ## Comandi
 
@@ -57,7 +57,7 @@ cora dev
 
 Avvia sia il frontend che il backend con hot reloading, e rigenera lo schema Drizzle e i tipi dell'SDK (`generated/sdk/`) all'avvio e a ogni salvataggio sotto `backend/schema/`. Il backend avviato serve anche l'[endpoint MCP remoto](/docs/ai/remote-mcp/) su `/mcp` senza nulla da configurare, a meno che una riga `CORABASE_MCP_ENABLED` nella shell o in `.env` non stabilisca diversamente; la riga `MCP:` del banner stampa il suo URL, e [`cora mcp connect`](/docs/cli/project/#cora-mcp) vi connette un client AI.
 
-Entrambe le porte sono derivate dal percorso del progetto, in modo che più progetti Corabase possano essere eseguiti fianco a fianco. Usa gli URL stampati da `cora dev`. Fissane una con `cora dev --port 3001`.
+Per ogni progetto gira un solo `cora dev`: un secondo viene rifiutato e indica il primo. Entrambe le porte sono derivate dal percorso del progetto, in modo che più progetti Corabase possano essere eseguiti fianco a fianco. Usa gli URL stampati da `cora dev`. Fissane una con `cora dev --port 3001`.
 
 Un'app statica in `corabase.json` senza fase di compilazione (nessun `build`, e `output` corrisponde alla sua `root`, come un semplice sito HTML) viene servita dal backend da quella directory, al suo `path`, così come `cora start` la serve dal bundle, e `FRONTEND_URL` viene impostato su di essa (sulla porta del backend) in modo che i link inviati via email atterrino lì. Vengono serviti anche i suoi [`redirects` e `cleanUrls`](/docs/architecture/redirects-and-clean-urls/), e un'app che dichiara reindirizzamenti non necessita di un file `index.html`.
 Un'app con una fase di build viene eseguita in Vite sulla propria porta, e `FRONTEND_URL` corrisponde a quella di Vite.
@@ -95,8 +95,7 @@ Ogni app statica inclusa nel bundle ottiene una copia brotli (`.br`) e gzip (`.g
 
 Aggiorna ogni pacchetto `@corabase/*` vincolato nel progetto a un'unica release, quindi installa con il package manager specificato nel file di lock. `cora upgrade` seleziona l'ultima versione; `--to 0.21.0` una versione esatta, senza lookup nel registry; `--to canary` un dist-tag. Ogni vincolo in `dependencies`, `devDependencies` e `optionalDependencies`, in ogni `package.json` del progetto, mantiene il suo `^` o `~`, e nient'altro nel file viene modificato. `peerDependencies` e le specifiche `workspace:`, `link:`, `file:`, git e tag vengono elencate e lasciate invariate. Anche gli override in `pnpm-workspace.yaml` e `package.json` vengono aggiornati, ma un override `link:` o `file:` ha la precedenza su ogni vincolo: viene segnalato e `--drop-local-overrides` lo rimuove. `--dry-run` non scrive nulla, `--no-install` salta l'installazione e `--json` stampa un unico documento.
 
-Un progetto su una versione di pre-release, come una canary, rimane sul suo canale a meno che `latest` non sia più recente. Un dist-tag che sposterebbe un vincolo a una versione precedente viene rifiutato (`downgrade_refused` con `--json`), a meno che non si passi `--allow-downgrade`; un `--to` esatto viene applicato e contrassegnato come downgrade. Un `--dry-run` di un aggiornamento che l'esecuzione reale rifiuterebbe mostra cosa verrebbe aggiornato ed esce con 0; con `--json` il suo documento include il rifiuto come `wouldRefuse` (`{ code, message, hint }`).
-Una volta installato, aggiorna anche le [skill dell'agente](/docs/ai/skills/#updating-the-skills) del progetto dalla nuova CLI (`skills` nel documento `--json`). Gli altri comandi terminano con una riga su stderr quando è disponibile una release più recente; [`CORABASE_NO_UPDATE_CHECK=1`](/docs/getting-started/configuration/) la nasconde.
+Un progetto su una versione di pre-release, come una canary, rimane sul suo canale a meno che `latest` non sia più recente. Un dist-tag che sposterebbe un vincolo a una versione precedente viene rifiutato (`downgrade_refused` con `--json`), a meno che non si passi `--allow-downgrade`; un `--to` esatto viene applicato e contrassegnato come downgrade. Un `--dry-run` di un aggiornamento che l'esecuzione reale rifiuterebbe mostra cosa verrebbe aggiornato ed esce con 0; con `--json` il suo documento include il rifiuto come `wouldRefuse` (`{ code, message, hint }`). Rinomina anche nel tuo codice ciò che la release ha rimosso. Il risultato inizia con `✓` quando non resta nulla e con `⚠` quando resta qualcosa, e le ultime righe elencano allora ogni punto come `file:riga` con ciò che va scritto; il codice di uscita è 0 in entrambi i casi. Nel passaggio alla 1.0 elenca anche le chiamate e gli script che mantengono il loro nome e ora fanno altro. Con `--json` sono `removedNames` e `nameLeftovers`. Una volta installato, aggiorna anche le [skill dell'agente](/docs/ai/skills/#updating-the-skills) del progetto dalla nuova CLI (`skills` nel documento `--json`). Gli altri comandi terminano con una riga su stderr quando è disponibile una release più recente; [`CORABASE_NO_UPDATE_CHECK=1`](/docs/getting-started/configuration/) la nasconde.
 
 ### `cora start`
 
@@ -106,7 +105,7 @@ Esegue il bundle compilato nello stesso modo in cui lo esegue un deployment:
 cora start
 ```
 
-Legge `PORT` e il resto di `.env`, a differenza di `cora dev`, nel `NODE_ENV` che essi definiscono. Un file `.env` generato contiene `development`, quindi il primo account registrato diventa comunque l'amministratore, e `cora start` lo segnala all'inizio; imposta `NODE_ENV=production` per un server di produzione. `cora start --bundle ./dist-bundle` esegue un bundle situato altrove.
+Legge `PORT` e il resto di `.env`, a differenza di `cora dev`, nel `NODE_ENV` che essi definiscono. Dopo `cora eject` esegue il server del progetto, anche se c'è un vecchio `dist-bundle/`. Un file `.env` generato contiene `development`, quindi il primo account registrato diventa comunque l'amministratore, e `cora start` lo segnala all'inizio; imposta `NODE_ENV=production` per un server di produzione. `cora start --bundle ./dist-bundle` esegue un bundle situato altrove.
 
 `cora start` non avvia alcun database e il file `.env` generato non ha un `DATABASE_URL`, quindi un'esecuzione locale sul database utilizzato da `cora dev` si effettua con `DATABASE_URL="$(cora db url)" cora start`.
 In assenza di questa variabile, stampa tale riga prima dell'avvio. Con `NODE_ENV=production` sulla tua macchina, imposta anche `ALLOW_LOCALHOST_IN_PRODUCTION=true`, `FRONTEND_URL` e, per conservare i file su disco, `FORCE_LOCAL_STORAGE=true`.
@@ -133,7 +132,9 @@ Scrive l'entrypoint del backend e un `Dockerfile` nel progetto e ne converte il 
 
 Visualizzane un'anteprima con `cora eject --dry-run`, che elenca le modifiche senza applicare nulla. `--force` sostituisce un `backend/src/index.ts` o `env.ts` esistente, salvando il file corrente come `<name>.bak`.
 
-Il server sottoposto a eject mantiene i caricamenti locali nella directory `uploads/` del progetto, sia eseguito dal sorgente che compilato, esattamente come fa `cora dev`. Viene eseguito in `backend/`, quindi un `STORAGE_PATH` relativo lì viene letto da `backend/`.
+Il server sottoposto a eject legge le impostazioni che il tuo `.env` contiene già, compresi `CORABASE_PUSH` e i provider di accesso, in `backend/src/env.ts`. Alcune non le legge, come `CORABASE_METRICS`, `STORAGE_POLICIES` e `CORABASE_ROLE`: se una è impostata, un avviso all'avvio la nomina.
+
+Mantiene i caricamenti locali nella directory `uploads/` del progetto, sia eseguito dal sorgente che compilato, esattamente come fa `cora dev`. Viene eseguito in `backend/`, quindi un `STORAGE_PATH` relativo lì viene letto da `backend/`.
 
 ### `cora schema generate` / `cora schema stale`
 
@@ -406,6 +407,6 @@ cora telemetry disable
 
 ## Passaggi successivi
 
-- **[Generazione dello schema](/docs/cli/schema/#production-workflow)** — Il flusso di lavoro delle migrazioni, dalla modifica di una tabella alla produzione
+- **[Generazione dello schema](/docs/cli/migrations/#production-workflow)** — Il flusso di lavoro delle migrazioni, dalla modifica di una tabella alla produzione
 - **[Schema as Code](/docs/architecture/schema-as-code)** — Come funziona la generazione dello schema
 - **[Guida rapida](/docs/getting-started/quickstart)** — Inizia subito

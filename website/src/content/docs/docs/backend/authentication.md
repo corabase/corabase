@@ -90,7 +90,7 @@ const backend = await initializeCorabaseBackend({
 | `requireAuth` | `boolean` | `true` | Require a session for the data API |
 | `allowRegistration` | `boolean` | `false` | Open `POST /api/auth/register`. Outside production the first user on an empty table is admitted either way; in production the admin is named with `CORABASE_ADMIN_EMAIL` |
 | `disableSelfRegistration` | `boolean` | `false` | Kill switch: also closes the first-user bootstrap window that `allowRegistration: false` leaves open |
-| `allowAnonymous` | `boolean` | `false` | Enable `POST /api/auth/anonymous`. Deliberately not gated by `allowRegistration` — a public read-mostly app can want sessions without accounts. Turning a guest into an account (`POST /api/auth/anonymous/link`) is registration, and needs `allowRegistration` too — and `allowAnonymous` still on: switched off, it also refuses the guests already signed in, so none can become an account (`403 ANONYMOUS_AUTH_DISABLED`) |
+| `allowAnonymous` | `boolean` | `false` | Enable `POST /api/auth/anonymous`. Deliberately not gated by `allowRegistration` — a public read-mostly app can want sessions without accounts. Turning a guest into an account (`POST /api/auth/anonymous/link`) is registration, and needs `allowRegistration` too — and `allowAnonymous` still on: switched off, it also refuses the guests already signed in, so none can become an account (`403 ANONYMOUS_AUTH_DISABLED`). With `requireEmailVerification`, the guest becomes the account when it follows the mailed link |
 | `allowUserLookup` | `boolean` | `false` | Mount `POST /api/auth/find-user` for invite-by-email flows |
 | `captcha` | `CaptchaConfig` | — | Bot protection on the routes that send mail — see [Bot protection](#bot-protection) |
 | `defaultRole` | `string` | — | Role given to a newly registered user when none is specified. It may not be `admin`, or a declared role that holds an admin-plane scope: the boot refuses both |
@@ -100,7 +100,7 @@ const backend = await initializeCorabaseBackend({
 | `emailOtp` | `boolean` | `false` | Enable six-digit sign-in codes by email — see [One-time codes](#one-time-codes-by-email). Same email requirement |
 | `deviceLogin` | `{ verificationUrl: string }` | — | Let a terminal or another device without a browser sign in through one — see [Device sign-in](/docs/backend/device-sign-in/). Needs a SQL database |
 | `magicLinkCreatesUsers` | `boolean` | `false` | Passwordless sign-up: a magic-link or email-code request for an address with no account creates one (no password, unverified until the link or code is used), while `allowRegistration` is on. Runs `beforeUserCreate` and the default role. Off, those requests create nothing and answer an unknown address as they answer a known one. `AUTH_MAGIC_LINK_CREATES_USERS` |
-| `requireEmailVerification` | `boolean` | `false` | Refuse password sign-in until the address is verified, and register confirm-first — see [Email verification](/docs/backend/email-verification/). Needs `email`; the boot refuses it without |
+| `requireEmailVerification` | `boolean` | `false` | Refuse password sign-in until the address is verified, and register and upgrade guests confirm-first — see [Email verification](/docs/backend/email-verification/). Needs `email`; the boot refuses it without |
 | `cookieAuth` | `CookieAuthConfig \| false` | on | Deliver the refresh token as an `httpOnly` `Secure` `SameSite` cookie instead of in the JSON body; `false` answers it in the body — see below |
 | `providers` | `OAuthProvider[]` | `[]` | The canonical OAuth array; the named provider fields resolve into it |
 | `allowedRedirectUris` | `string[]` | — | Narrow which redirect URIs the OAuth routes accept |
@@ -134,10 +134,16 @@ it warns at boot. `http://localhost` does not need it.
 | Key | Default | |
 |-----|---------|--|
 | `cookieName` | `__rb_refresh` | `cora dev` adds a hash of the project's path, so projects on `localhost` keep separate sessions |
-| `domain` | current domain | |
+| `domain` | this host only | Set it only if you trust every app on a host under that domain: each can replace the cookie, and so sign a visitor in to an account of its own |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` is only for a genuinely cross-site frontend |
 | `secure` | `true` | Secure by default; `AUTH_COOKIE_SECURE=false` for plain http |
+
+Unless `domain` is set or `secure` is `false`, each sign-in sets a second cookie
+with the same token, `__Host-corabase_refresh` (or `__Host-` and your
+`cookieName`). No other host can set a cookie of that name, so the server goes by
+it first. A proxy or CDN that forwards cookies by name has to forward both, and
+`__Host-corabase_refresh_trial`.
 
 :::caution[Table hooks do not fire for auth users]
 User creation and updates through the auth system — registration, admin user
@@ -157,6 +163,10 @@ a sign-in. To stop an account that is already signed in, disable it with
 `PUT /api/admin/users/:uid { disabled: true }`: that refuses every sign-in and
 refresh and ends every session and token it holds.
 
+`beforeUserCreate(data)` gets what the account is about to be created with and returns it,
+changed or not. To give the account roles, return `{ ...data, roles: ["member"] }`. Roles
+an administrator names in `POST /api/admin/users` replace them. A sign-up cannot name any.
+
 `beforeEmailChange(user, newEmail)` runs when a signed-in user asks to
 move their account to another address. An address rule you enforce at sign-up
 in `beforeUserCreate` (only your own domain, say) belongs here too, or a member
@@ -172,7 +182,10 @@ status the error carries: an `ApiError`, or any error with a 4xx `status`.
 Rate limiting bounds one caller. A thousand addresses sending one request each
 never touch a per-IP window — and `/auth/register`, `/auth/forgot-password` and
 `/auth/magic-link` all send mail, so the bill for an unprotected form is paid in
-reputation on your sending domain.
+reputation on your sending domain. One sender can have five mails sent to an address in
+15 minutes, and the address takes twenty from everybody. So without a captcha, someone
+sending from several networks can use up the mails a person needs to sign in or reset
+a password.
 
 ```ts
 auth: {
@@ -197,13 +210,19 @@ the widget's own `cf-turnstile-response` / `h-captcha-response` header. Both are
 accepted; set `tokenField` to use a different body key.
 
 **`login` is not protected by default.** A challenge on every sign-in taxes every
-real user, and credential stuffing is what the rate limiter and account lockout
-are for. Add it to `routes` if you want it.
+real user. The rate limiter bounds each IP address to 200 sign-ins and registrations in
+15 minutes; it does not count per account, and accounts are never locked. Add `login` to
+`routes` against guessing spread over many addresses, or refuse a sign-in yourself by
+throwing from `beforeLogin`.
 
 `POST /auth/anonymous/link`, where a guest gets an email and a password, counts
 as registration: it takes the `register` challenge and runs `beforeUserCreate`,
 as `/auth/register` does. Guest sign-in itself (`POST /auth/anonymous`) takes no
 challenge.
+
+A captcha that cannot work stops the boot: a provider without a secret, or a name in
+`routes` or `CAPTCHA_ROUTES` that is not one of `register`, `login`, `forgotPassword`,
+`magicLink` and `emailOtp`.
 
 #### It fails closed
 
@@ -304,9 +323,8 @@ which is what a code-only lookup would make of a million possibilities.
 The rest of what keeps six digits sufficient:
 
 - **Ten minutes**, and single use.
-- **Five verification attempts per address per window**, keyed on the address
-  rather than the caller's IP: an IP is the attacker's to rotate and the account
-  under attack is not. Counts live wherever the deployment's rate-limit store
+- **Five attempts per 15 minutes** from one sender for one address, and twenty for
+  that address from everybody. An IPv6 /64 is one sender. Counts live wherever the deployment's rate-limit store
   does — per replica by default, shared with `CORABASE_RATE_LIMIT_STORE=sql`.
 - **Uniform digits**, from `randomInt` rather than a modulo of random bytes.
 - `POST /auth/otp` answers identically for an address with no account, so it
@@ -491,7 +509,8 @@ unverified emails.
 
 Registering mails the new account a
 verification link, and following it keeps only what the person following it
-also proves. `requireEmailVerification` makes registration confirm-first. See
+also proves. `requireEmailVerification` makes registration, and a guest's
+upgrade, confirm-first. See
 [Email verification](/docs/backend/email-verification/).
 
 ## Auto-Created Tables

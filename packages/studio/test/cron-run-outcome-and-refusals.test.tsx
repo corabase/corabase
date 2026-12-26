@@ -3,7 +3,7 @@
  */
 import { en } from "../../app/src/locales/en";
 import React from "react";
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CronJobListing, CronJobLogEntry, CronJobStatus } from "@corabase/types";
 import { translateEn } from "./en-translation";
@@ -65,7 +65,9 @@ beforeEach(() => {
 async function runNow() {
     listJobs.mockResolvedValue({ jobs: [nightly] });
     render(<CronJobsView/>);
-    fireEvent.click(await screen.findByText("Nightly sync"));
+    const row = await screen.findByRole("button", { name: /Nightly sync/ });
+    fireEvent.click(row);
+    expect(row.getAttribute("aria-current")).toBe("true");
     fireEvent.click(await screen.findByText("Run now"));
     await waitFor(() => expect(openSnackbar).toHaveBeenCalled());
 }
@@ -179,8 +181,9 @@ describe("a run's result", () => {
         render(<CronJobsView/>);
         fireEvent.click(await screen.findByText("Nightly sync"));
         const row = await screen.findByRole("button", { expanded: false });
-        // A control, so it opens from the keyboard as well as the mouse.
-        fireEvent.keyDown(row, { key: "Enter" });
+        // A button, so it opens from the keyboard as well as the mouse.
+        expect(row.tagName).toBe("BUTTON");
+        fireEvent.click(row);
         expect(row.getAttribute("aria-expanded")).toBe("true");
         return row;
     }
@@ -210,5 +213,33 @@ describe("a run's result", () => {
     it("keeps the JSON for a result that is not an object", async () => {
         await openRun(runLog({ result: [1, 2, 3] }));
         expect(screen.getByText(/1,\s+2,\s+3/)).toBeTruthy();
+    });
+});
+
+describe("on a phone", () => {
+    /** Lays every element out at this width: jsdom lays out nothing. */
+    function setViewWidth(width: number) {
+        jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({
+            width, height: 600, top: 0, left: 0, right: width, bottom: 600, x: 0, y: 0, toJSON: () => ({})
+        }));
+    }
+    /** Whether the element, or what it is in, has the class that takes it off the page. */
+    const isHidden = (element: HTMLElement) => element.closest(".hidden") !== null;
+
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    it("shows the list, then the picked job with a way back to it", async () => {
+        setViewWidth(375);
+        listJobs.mockResolvedValue({ jobs: [nightly] });
+        render(<CronJobsView/>);
+        const row = await screen.findByRole("button", { name: /Nightly sync/ });
+        expect(isHidden(screen.getByText(translateEn("studio_cron_select_job")))).toBe(true);
+
+        fireEvent.click(row);
+        expect(isHidden(row)).toBe(true);
+        expect(isHidden(await screen.findByText("Run now"))).toBe(false);
+
+        fireEvent.click(screen.getByRole("button", { name: translateEn("studio_tool_cron") }));
+        expect(isHidden(row)).toBe(false);
     });
 });

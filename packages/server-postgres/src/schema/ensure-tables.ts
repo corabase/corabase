@@ -21,6 +21,7 @@
  * human reading a diff. So it may only ever do things that cannot lose data.
  * See `diff-plan.ts` for the whole of that argument.
  */
+import { viewFailure } from "./view-failure";
 import {
     declaredDatabaseExtensions,
     CORABASE_SCHEMA,
@@ -28,12 +29,14 @@ import {
     type TableDescriptor
 } from "@corabase/types";
 import { logger, isConcurrentDdlRace, isDuplicateObjectRace } from "@corabase/server";
+import { CATALOGUE_COLUMNS } from "./catalogue-columns";
 import { SEARCH_STAMP_PREFIX } from "./search-column";
 import { vectorExtensionHint } from "./vector-index";
 import { planJunctionTables, quoteSqlLiteral } from "./generate-postgres-ddl-logic";
 import { quoteRelation } from "./introspect-db-queries";
 import { planSchema, viewLegacyReferenceWarnings } from "./plan/plan-schema";
 import { renderViewsDdl } from "./plan/render-ddl";
+import { assertViewsSupported } from "./server-version";
 import { readRollupCatalogue } from "./plan/rollup-trigger";
 import type { SchemaPlan } from "./plan/types";
 import {
@@ -42,6 +45,7 @@ import {
     diffPlanAgainstCatalogue,
     helperFunctionKey,
     HELPER_FUNCTIONS,
+    linkKey,
     triggerArgumentsKey,
     type ConstraintPolicy,
     type DeferredIndexBuild,
@@ -55,7 +59,9 @@ import {
     type WithheldConstraint
 } from "./plan/diff-plan";
 import { extractCauseMessage, extractPgError } from "../utils/pg-error-utils";
-import { atomicBatch, isLockTimeout, isMultiStatementRefusal, joinStatements, sleep } from "./boot-ddl";
+import { atomicBatch, isLockTimeout, isMultiStatementRefusal, isStatementTimeout, joinStatements, sleep } from "./boot-ddl";
+import { lockNotes, slowPushSteps } from "./push-lock-notes";
+import { describeWithheldSearch, pendingSearchColumns, withheldSearchIndexes, withholdSearchFrom, type PendingSearchColumn, type WithheldSearch } from "./search-too-large";
 import {
     buildDeferredIndexes,
     TABLE_BUSY_REASON,
@@ -162,6 +168,8 @@ export interface EnsureOutcome extends EnsurePlan {
      * {@link failures}.
      */
     indexBuilds?: DeferredIndexOutcome;
+    /** The `search` blocks left out because their tables are too large to rewrite in the time a statement has; absent when there are none. */
+    withheldSearch?: WithheldSearch[];
 }
 
 /** The schema a table lives in, validated before it reaches any DDL. */
@@ -259,13 +267,8 @@ export async function readExistingSchema(
         // `numeric`, where the modifier changes what a value *is*; a `varchar`
         // width is a limit on the same family and `typesAgree` ignores it.
         `SELECT table_schema, table_name, column_name, is_nullable, udt_name, column_default,
-                numeric_precision, numeric_scale, is_generated,
-                (SELECT format_type(a.atttypid, a.atttypmod)
-                 FROM pg_catalog.pg_attribute a
-                 JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
-                 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-                 WHERE n.nspname = table_schema AND c.relname = table_name AND a.attname = column_name) AS formatted_type
-         FROM information_schema.columns
+                numeric_precision, numeric_scale, is_generated, formatted_type
+         FROM ${CATALOGUE_COLUMNS} c
          WHERE table_schema IN (${inList})`
     );
     for (const row of columns) {
@@ -315,16 +318,17 @@ export async function readExistingSchema(
     // estimate is not good enough. `EXISTS … LIMIT 1` stops at the first row,
     // which makes the true cost one page read per table.
     //
-    // Restricted to ordinary and partitioned tables: `information_schema.columns`
-    // also lists views and materialized views, and probing those runs whatever
+    // Restricted to ordinary and partitioned tables: the columns above are
+    // also those of views and foreign tables, and probing those runs whatever
     // query defines them.
     //
     // Indexes come back from the same read: an index already in the catalogue
     // under its planned name is not planned again (see `diffPlanAgainstCatalogue`).
     const populatedTables = new Set<string>();
     const indexes = new Set<string>();
-    const { rows: relations } = await client.query<{ schema: string; name: string; kind: string }>(
-        `SELECT n.nspname AS schema, c.relname AS name, c.relkind::text AS kind
+    const { rows: relations } = await client.query<{ schema: string; name: string; kind: string; readable?: boolean }>(
+        `SELECT n.nspname AS schema, c.relname AS name, c.relkind::text AS kind,
+                c.relkind IN ('r', 'p') AND has_any_column_privilege(c.oid, 'SELECT') AS readable
          FROM pg_class c
          JOIN pg_namespace n ON c.relnamespace = n.oid
          WHERE c.relkind IN ('r', 'p', 'i', 'I') AND n.nspname IN (${inList})`
@@ -336,14 +340,12 @@ export async function readExistingSchema(
     // Only the tables the caller will ask about; every other one reads as
     // holding rows — see `ReadSchemaOptions.probeTables`.
     const wanted = options.probeTables ? new Set(options.probeTables(tables)) : undefined;
-    const realTables = wanted
-        ? allRealTables.filter(row => wanted.has(`${row.schema}.${row.name}`))
-        : allRealTables;
-    if (wanted) {
-        for (const row of allRealTables) {
-            const key = `${row.schema}.${row.name}`;
-            if (!wanted.has(key)) populatedTables.add(key);
-        }
+    // So does one this login may not read: the probe would refuse the boot.
+    const probed = (row: (typeof relations)[number]): boolean =>
+        row.readable !== false && (!wanted || wanted.has(`${row.schema}.${row.name}`));
+    const realTables = allRealTables.filter(probed);
+    for (const row of allRealTables) {
+        if (!probed(row)) populatedTables.add(`${row.schema}.${row.name}`);
     }
     // The names come from `pg_class`, not from the configuration, so on an
     // adopted database they include tables nobody declared — `2024_archive`,
@@ -393,20 +395,34 @@ export async function readExistingSchema(
     for (const row of enumRows) enums.add(`${row.schema}.${row.name}`);
 
     // `ADD CONSTRAINT` has no IF NOT EXISTS, so an existing foreign key is
-    // skipped by name rather than guarded in SQL.
+    // skipped by name, or by what it links when it has another, rather than
+    // guarded in SQL.
     const constraints = new Set<string>();
     const { rows: constraintRows } = await client.query<{
         schema: string;
         table: string;
         name: string;
+        column: string | null;
+        targetSchema: string;
+        targetTable: string;
+        targetColumn: string;
     }>(
-        `SELECT n.nspname AS schema, c.relname AS table, con.conname AS name
+        `SELECT n.nspname AS schema, c.relname AS table, con.conname AS name,
+                a.attname AS "column", tn.nspname AS "targetSchema", tc.relname AS "targetTable", ta.attname AS "targetColumn"
          FROM pg_constraint con
          JOIN pg_class c ON con.conrelid = c.oid
          JOIN pg_namespace n ON c.relnamespace = n.oid
+         LEFT JOIN pg_attribute a ON con.contype = 'f' AND cardinality(con.conkey) = 1 AND a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+         LEFT JOIN pg_attribute ta ON a.attnum IS NOT NULL AND ta.attrelid = con.confrelid AND ta.attnum = con.confkey[1]
+         LEFT JOIN pg_class tc ON tc.oid = ta.attrelid
+         LEFT JOIN pg_namespace tn ON tn.oid = tc.relnamespace
          WHERE n.nspname IN (${inList})`
     );
-    for (const row of constraintRows) constraints.add(`${row.schema}.${row.table}.${row.name}`);
+    const links = new Set<string>();
+    for (const row of constraintRows) {
+        constraints.add(`${row.schema}.${row.table}.${row.name}`);
+        if (row.column !== null) links.add(linkKey({ ...row, column: row.column }));
+    }
 
     // Indexes a `CREATE INDEX CONCURRENTLY` left INVALID. They are in
     // `indexes` under their name, so without this a husk reads as built and
@@ -505,7 +521,7 @@ export async function readExistingSchema(
     const rollups = await readRollupCatalogue(client);
 
     return {
-        tables, enums, constraints, columnComments, enumValues, notNullColumns, generatedColumns, populatedTables, columnTypes, columnFormats,
+        tables, enums, constraints, links, columnComments, enumValues, notNullColumns, generatedColumns, populatedTables, columnTypes, columnFormats,
         columnDefaults, triggers, indexes, invalidIndexes, indexShapes, extensions, functions, rollups
     };
 }
@@ -607,6 +623,8 @@ export async function ensureTables(
     const schema = planSchema(tables, {
         databaseExtensions: options.databaseExtensions ?? declaredDatabaseExtensions()
     });
+
+    await assertViewsSupported(client, schema.views);
 
     // Junctions live alongside the collections that declare them, so their
     // schema has to be read too — otherwise an existing junction reads as
@@ -735,16 +753,15 @@ export async function ensureTables(
     // The indexes of tables that already exist. Built here unless the caller
     // defers them — and a UNIQUE one is built here regardless, before this
     // returns, so nothing serves the collection without the promise it makes.
-    const builtHere = options.deferIndexBuilds
-        ? plan.deferredIndexes.filter(index => index.unique === true)
-        : plan.deferredIndexes;
-    const leftToCaller = options.deferIndexBuilds
-        ? plan.deferredIndexes.filter(index => index.unique !== true)
-        : plan.deferredIndexes;
+    const withheldSearch: WithheldSearch[] = [];
+    /** Indexes over a search column that was left out. */
+    const withheldIndexes = new Set<string>();
+    const buildable = () => plan.deferredIndexes.filter(index => !withheldIndexes.has(`${index.schema}.${index.indexName}`));
 
     // After every action, so the columns they index exist — whether this run
     // added them or a previous one did.
     const buildIndexes = async (): Promise<DeferredIndexOutcome | undefined> => {
+        const builtHere = options.deferIndexBuilds ? buildable().filter(index => index.unique === true) : buildable();
         if (builtHere.length === 0) return undefined;
         const outcome = await buildDeferredIndexes(
             options.openIndexBuildSession ?? (async () => ({
@@ -771,10 +788,18 @@ export async function ensureTables(
                 logger.warn(`[schema] ${message}`);
                 log?.(message);
             }
-            await client.query(views);
+            await client.query(views).catch((err: unknown) => { throw viewFailure(err); });
             log?.(`views: ${schema.views.map(view => view.qualified).join(", ")}`);
         }
-        return { ...plan, deferredIndexes: leftToCaller, failures, indexBuilds };
+        const left = new Set(withheldSearch.flatMap(({ table, columns }) => columns.map(column => `${table}.${column}`)));
+        const actions = plan.actions.filter(action => !left.has(action.target));
+        return {
+            ...plan,
+            ...(left.size > 0 ? { actions, statements: actions.map(action => action.sql), withheldSearch } : {}),
+            deferredIndexes: options.deferIndexBuilds ? buildable().filter(index => index.unique !== true) : buildable(),
+            failures,
+            indexBuilds
+        };
     };
 
     if (plan.actions.length === 0) {
@@ -804,6 +829,31 @@ export async function ensureTables(
         action.kind !== "add-enum-value" &&
         !CONCURRENTLY_RE.test(action.sql);
 
+    // Said before, not after: the boot that adds a search block to a table of a
+    // million rows shuts its readers out for seconds, on a server in use.
+    const onLiveTables = plan.actions.filter(action => !createdTables.has(action.target.split(".").slice(0, 2).join(".")));
+    const query = async (text: string) => (await client.query<Record<string, unknown>>(text)).rows;
+    const sayWhoWaits = async (actions: readonly EnsureAction[]): Promise<void> => {
+        for (const note of await lockNotes(query, slowPushSteps(actions.map(action => action.sql), []))) logger.warn(`[schema] ${note}`);
+    };
+    // A search column's comes with the column: whether it is added at all is
+    // asked then, once the functions its expression calls are there.
+    const live = new Set(onLiveTables);
+    const pendingSearch = pendingSearchColumns(tables, schema);
+    const searchColumnOf = (action: EnsureAction) => action.kind === "add-column" && live.has(action) ? pendingSearch.get(action.target) : undefined;
+    await sayWhoWaits(onLiveTables.filter(action => !searchColumnOf(action)));
+
+    const withheldTargets = new Set<string>();
+    const leaveOut = (pending: PendingSearchColumn): void => {
+        const withheld = withholdSearchFrom(pending);
+        withheldSearch.push(withheld);
+        for (const column of withheld.columns) withheldTargets.add(`${withheld.table}.${column}`);
+        for (const index of withheldSearchIndexes(pending.spec, withheld)) withheldIndexes.add(`${pending.spec.schema}.${index}`);
+        const message = describeWithheldSearch(withheld);
+        logger.warn(`[schema] ${message}`);
+        log?.(message);
+    };
+
     const applyBatch = async (group: EnsureAction[]): Promise<boolean> => {
         const statements = group.map(action => action.sql);
         try {
@@ -823,6 +873,13 @@ export async function ensureTables(
     };
 
     const applyOne = async (action: EnsureAction): Promise<void> => {
+        if (withheldTargets.has(action.target)) return;
+        const search = searchColumnOf(action);
+        if (search && await search.tooLarge(query)) {
+            leaveOut(search);
+            return;
+        }
+        if (search) await sayWhoWaits([action]);
         try {
             if (await applyAction(client, action, lockBudget)) {
                 log?.(`${action.kind}: ${action.target}`);
@@ -830,6 +887,11 @@ export async function ensureTables(
                 log?.(`${action.kind}: ${action.target} (already created by a peer)`);
             }
         } catch (err) {
+            // It was expected to fit, and did not.
+            if (search && isStatementTimeout(err)) {
+                leaveOut(search);
+                return;
+            }
             const message = describeDriverError(err);
             // A foreign key is the only action that can fail on the customer's
             // data rather than on the schema. The column it polices is already
@@ -871,7 +933,11 @@ export async function ensureTables(
             const lockHint = isLockTimeout(err)
                 ? "\n  hint: another session held this table's lock for every attempt (a long transaction, a " +
                   "report or a dump). Nothing was changed; boot again once it has finished."
-                : "";
+                : isStatementTimeout(err)
+                    ? "\n  hint: the table is too large for this change to finish within the server's time limit for one statement, " +
+                      "and each start tries it again while others wait for the table. Nothing was changed. Run `cora db push` " +
+                      "against this database at a quiet time: it has no such limit, and the next start finds the change made."
+                    : "";
             throw new Error(
                 `Failed to ${action.kind} ${action.target}: ${message}${vectorExtensionHint(message)}${lockHint}\n  ${action.sql}`
             );

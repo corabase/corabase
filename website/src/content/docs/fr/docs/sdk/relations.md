@@ -1,5 +1,5 @@
 ---
-sourceHash: 739bb51523cd7e60
+sourceHash: 4e9636e21c61d286
 title: Interroger les relations
 sidebar_label: Relations
 description: "Inclure des entités liées dans une requête et lire une table enfant via son parent grâce aux accesseurs de relations du SDK."
@@ -175,7 +175,7 @@ data[0].authorId;       // "uuid-1234" — still there
 data[0].author?.name;   // "Jane Doe"
 ```
 
-Un type `Database` généré type précisément ces trois formes : `Insert` et `Update` acceptent l'une ou l'autre des syntaxes d'écriture, `Row` possède `authorId` inconditionnellement, et `author` est facultatif sur `Row` — `RowWith<"posts", ["author"]>` est la ligne avec ce champ **obligatoire**, pour une lecture qui l'a demandé. Voir [Includes typés](#includes-typés).
+Un type `Database` généré type précisément ces trois formes : `Insert` et `Update` acceptent l'une ou l'autre des syntaxes d'écriture, `Row` possède `authorId` inconditionnellement, et `author` est facultatif sur `Row` — `RowWith<"posts", ["author"]>` est la ligne avec ce champ **obligatoire**, pour une lecture qui l'a demandé. Il vaut `null` quand rien n'est lié, ou quand la ligne est cachée à l'appelant ou supprimée de façon réversible, même si le lien est obligatoire. Voir [Includes typés](#includes-typés).
 
 Le seul cas où les trois formes se confondent est lorsqu'une relation porte exactement le même nom que sa propre clé étrangère. Dans ce cas, la ligne incluse est servie *par-dessus* la colonne, et le type généré le reflète en typant cette clé avec les deux.
 
@@ -192,7 +192,7 @@ const ok: IncludeFor<"posts"> = { comments: { limit: 5, include: { author: true 
 const typo: IncludeFor<"posts"> = { comments: { include: { authr: true } } };
 ```
 
-`IncludeFor<A>` contraint les clés d'un include aux relations qui existent, à chaque niveau — et un client typé vérifie `include` de la même manière, dans `find({ include })` et dans `.include(...)`, de sorte que `posts.include("authr")` soit une erreur de compilation plutôt qu'une erreur 400 `UNKNOWN_RELATION`. Les lignes renvoyées par une lecture typent toujours chaque relation comme facultative ; `RowWith<A, I>` est cette ligne avec chaque relation incluse rendue **obligatoire**, pour annoter ce que vous lisez — ainsi, après avoir demandé l'auteur, un `RowWith<"posts", ["author"]>` ne nécessite aucun `?.` sur `row.author.name`. La lecture elle-même ne renvoie pas ce type : indiquez-le donc à l'endroit où vous utilisez les lignes :
+`IncludeFor<A>` contraint les clés d'un include aux relations qui existent, à chaque niveau — et un client typé vérifie `include` de la même manière, dans `find({ include })` et dans `.include(...)`, de sorte que `posts.include("authr")` soit une erreur de compilation plutôt qu'une erreur 400 `UNKNOWN_RELATION`. Les lignes renvoyées par une lecture typent toujours chaque relation comme facultative ; `RowWith<A, I>` est cette ligne avec chaque relation incluse rendue **obligatoire**, pour annoter ce que vous lisez. Un `RowWith<"posts", ["author"]>` a `author`, mais il peut être `null` : écrivez `row.author?.name`. La lecture elle-même ne renvoie pas ce type : indiquez-le donc à l'endroit où vous utilisez les lignes :
 
 ```typescript no-verify
 const { data } = await client.data.posts.find({ include: ["author"] });

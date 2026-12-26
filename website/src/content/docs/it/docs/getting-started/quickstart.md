@@ -1,5 +1,5 @@
 ---
-sourceHash: 63af3b3a779e8364
+sourceHash: f5cd9aeb412faa26
 title: Guida rapida
 sidebar_label: Guida rapida
 description: Crea un nuovo progetto Corabase e avvialo localmente in meno di 2 minuti.
@@ -67,7 +67,7 @@ Fissa una porta con `cora dev --port 3001`.
 |---|---|---|
 | `--yes` | `init` | Non richiedere mai conferme. **Obbligatorio quando non c'è un terminale a cui rispondere**, come nella CI. Salta il git init e l'installazione delle dipendenze — i valori predefiniti interattivi dicono sì a entrambi, quindi passa `--git` / `--install` se li desideri |
 | `--headless` | `init` | Un backend senza `backend/schema/` e senza UI, che serve le tabelle del tuo database — vedi [Backend only](/docs/getting-started/headless/) |
-| `--template <name>` | `init` | Avvia da un template diverso da quello predefinito |
+| `--template <name>` | `init` | `blog` (predefinito), `ecommerce` o `blank` (nessuna tabella di esempio). I primi due includono righe di esempio: `pnpm run seed` le carica |
 | `--install` / `--no-install` | `init` | Esegue il gestore di pacchetti per te, oppure lo ignora |
 | `--docker` | `dev` | Usa PostgreSQL in un container invece di quello gestito. Gli altri comandi lo seguono finché `cora dev` non viene eseguito senza di esso. Un `DATABASE_URL` ha la priorità: in tal caso non avvia nulla, e lo segnala |
 | `--no-db` | `dev` | Non avvia alcun database — né il container né quello gestito. Imposta autonomamente `DATABASE_URL` |
@@ -100,7 +100,7 @@ L'avvio crea già le tabelle mancanti — e le relative
 politiche [RLS](/docs/collections/security-rules/), la sicurezza a livello di riga di PostgreSQL,
 ovvero il modo in cui Corabase controlla chi può leggere una riga — in modo additivo, quindi
 `db push` serve per ciò che l'avvio lascia deliberatamente intatto: qualsiasi modifica che non sia
-puramente additiva — una colonna rinominata, un tipo ristretto, un campo rimosso.
+puramente additiva — un tipo ristretto o un campo rimosso.
 
 Lo scaffold include anche un file `docker-compose.yml` con un servizio PostgreSQL, se
 preferisci un container anziché un'installazione di Postgres:
@@ -198,8 +198,7 @@ import { productsCms } from "./cms/products";
 
 Consulta [Personalizzare una tabella](/docs/frontend/customize-table/).
 
-`cora db push` serve per le modifiche che l'avvio lascia deliberatamente intatte — una
-colonna rinominata, un tipo ristretto, un campo rimosso:
+`cora db push` serve per le modifiche che l'avvio lascia deliberatamente intatte — un tipo ristretto o un campo rimosso:
 
 ```bash
 pnpm run db:push
@@ -207,6 +206,8 @@ pnpm run db:push
 
 Funziona sul database
 gestito esattamente come sul tuo.
+
+Una colonna rinominata verrebbe eliminata e aggiunta di nuovo, senza i suoi dati: [come rinominarla](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 ## Riferimento comandi database
 

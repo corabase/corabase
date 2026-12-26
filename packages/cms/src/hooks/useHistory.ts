@@ -2,14 +2,16 @@ import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { hasRowId } from "../util/identity";
 import { useApiBase, useApiConfig, useRlsSimulation } from "@corabase/app";
 import { simulationHeaders } from "@corabase/types";
-import type { EntityHistoryEntry } from "@corabase/types";
+import type { RowHistoryEntry } from "@corabase/types";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+import { ROW_ID } from "../util/old_names";
 
 /**
  * What the history REST endpoint returns. The fourth declaration of this shape
  * — the two drivers had one each and disagreed on `updated_at` — now an alias
  * of the one in `@corabase/types`.
  */
-export type HistoryEntryData = EntityHistoryEntry;
+export type HistoryEntryData = RowHistoryEntry;
 
 export interface UseRowHistoryResult {
     entries: HistoryEntryData[];
@@ -21,18 +23,11 @@ export interface UseRowHistoryResult {
     revert: (historyId: string) => Promise<Record<string, unknown>>;
 }
 
-/**
- * Hook to fetch entity history from the backend REST API.
- * Replaces the old subcollection-based approach with a proper API call.
- *
- * While access is simulated ("Simulate access") every request carries the
- * simulation, as the data views' `client.simulate()` does: the history is read
- * as the simulated identity, and the server refuses a revert as the simulated
- * write it would be.
- */
-export function useHistory(params: {
+interface UseHistoryParams {
     slug: string;
-    entityId: string | number | undefined;
+    rowId: string | number | undefined;
+    /** @deprecated Use `rowId` instead. */
+    entityId?: string | number;
     enabled?: boolean;
     pageSize?: number;
     /**
@@ -42,8 +37,20 @@ export function useHistory(params: {
      * so the revision you just created never appears.
      */
     refreshToken?: number;
-}): UseRowHistoryResult {
-    const { slug, entityId, enabled = true, pageSize = 10, refreshToken } = params;
+}
+
+/**
+ * Hook to fetch entity history from the backend REST API.
+ * Replaces the old subcollection-based approach with a proper API call.
+ *
+ * While access is simulated ("Simulate access") every request carries the
+ * simulation, as the data views' `client.simulate()` does: the history is read
+ * as the simulated identity, and the server refuses a revert as the simulated
+ * write it would be.
+ */
+export function useHistory(params: OrOldNames<UseHistoryParams, typeof ROW_ID>): UseRowHistoryResult {
+    const { slug, rowId: entityId, enabled = true, pageSize = 10, refreshToken } =
+        readRenamedProps<UseHistoryParams>("useHistory", params, ROW_ID);
     const apiConfig = useApiConfig();
     const apiBase = useApiBase();
     const { simulation } = useRlsSimulation();
@@ -63,6 +70,8 @@ export function useHistory(params: {
     // So is the simulation: another identity reads another history.
     const entityKey = `${slug}/${entityId}/${refreshToken ?? 0}/${JSON.stringify(simulated)}`;
     const currentEntityRef = useRef<string | undefined>(undefined);
+    // Where the next page starts: past every revision asked for, shown or not.
+    const nextOffsetRef = useRef(0);
     // Cancels the request in flight, whichever page it is for.
     const abortRef = useRef<AbortController | undefined>(undefined);
 
@@ -96,12 +105,21 @@ signal });
                 throw new Error(errorData.error?.message || `Failed to fetch history (${response.status})`);
             }
 
-            const result = await response.json();
+            const result: { data: HistoryEntryData[]; meta: { total: number; hasMore: boolean } } = await response.json();
 
+            nextOffsetRef.current = currentOffset + result.data.length;
             if (currentOffset === 0) {
                 setEntries(result.data);
             } else {
-                setEntries(prev => [...prev, ...result.data]);
+                // Offsets count from the newest revision, so one saved since the
+                // last page moves the rest back, and this page starts with
+                // revisions already listed, or newer than all of them.
+                setEntries(prev => {
+                    const listed = new Set(prev.map(entry => entry.id));
+                    const oldest = prev[prev.length - 1];
+                    return [...prev, ...result.data.filter(entry =>
+                        !listed.has(entry.id) && !(oldest && entry.updated_at > oldest.updated_at))];
+                });
             }
 
             setTotal(result.meta.total);
@@ -126,6 +144,7 @@ signal });
             currentEntityRef.current = entityKey;
             setEntries([]);
             setTotal(0);
+            nextOffsetRef.current = 0;
             setHasMore(true);
         }
 
@@ -143,14 +162,12 @@ signal });
     }, [fetchEntries, enabled, entityId, entityKey, refreshTrigger]);
 
     const loadMore = useCallback(() => {
-        // `entries` already holds every page up to the current offset; adding
-        // the offset to it counted those pages twice and stopped the scroll
-        // short of the oldest revisions. A page that failed is still the next
-        // one: the list goes on from what it holds.
+        // A page that failed is still the next one: the list goes on from the
+        // last page that came.
         if (!isLoading && (error || (hasMore && entries.length < total))) {
             abortRef.current?.abort();
             abortRef.current = new AbortController();
-            fetchEntries(entries.length, abortRef.current.signal);
+            fetchEntries(nextOffsetRef.current, abortRef.current.signal);
         }
     }, [isLoading, hasMore, error, entries.length, total, fetchEntries]);
 

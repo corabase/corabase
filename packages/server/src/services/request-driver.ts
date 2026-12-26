@@ -74,13 +74,16 @@ export function createRequestDriverResolver(options: {
     defaultDriver: DataDriver;
     /** The database key of a collection path (`products`, `authors/1/posts`). */
     keyForCollectionPath: (collectionPath: string) => string | undefined;
+    /** The driver of `_batch`, whose tables are named in its body. The default driver when absent. */
+    batchDriver?: DataDriver;
 }): (c: Context<HonoEnv>) => DataDriver {
-    const { registry, defaultDriver, keyForCollectionPath } = options;
+    const { registry, defaultDriver, keyForCollectionPath, batchDriver = defaultDriver } = options;
     return (c) => {
         // The collection path is what follows the group's mount — wherever the
         // application mounted it, which the group recorded on the request.
         const mountPath = c.get("mountPath") ?? "";
         const collectionPath = c.req.path.startsWith(mountPath) ? c.req.path.slice(mountPath.length) : c.req.path;
+        if (collectionPath === "/_batch") return batchDriver;
         return driverForDatabaseKey(registry, defaultDriver, keyForCollectionPath(collectionPath));
     };
 }

@@ -146,6 +146,7 @@ jobs:
           pnpm run check:api-surface --strict
           pnpm run check:surfaces --strict
           pnpm run check:surfaces:exports --strict
+          pnpm run check:surfaces:recorded --strict
 
       # ── Canary version ──────────────────────────────────────
       # Derived from the last release tag, the same source the stable job reads,
@@ -532,6 +533,7 @@ jobs:
         run: |
           pnpm run write:api-surface
           pnpm run write:surfaces
+          pnpm run write:surfaces:recorded
 
       - name: Bump level matches the diff
         run: node tooling/scripts/check-release-bump.mjs "${{ steps.version.outputs.version }}" --from "v${{ steps.version.outputs.current }}"

@@ -10,7 +10,13 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-jest.mock("execa", () => ({ execa: jest.fn(async () => ({ stdout: "", stderr: "" })) }));
+jest.mock("execa", () => ({
+    execa: jest.fn(async (_bin: string, args: string[]) => {
+        const target = args.find(arg => arg.startsWith("--file="))?.slice("--file=".length);
+        if (target) jest.requireActual<typeof import("fs")>("fs").writeFileSync(target, "dump bytes");
+        return { stdout: "", stderr: "" };
+    })
+}));
 import { execa } from "execa";
 import { createDump, restoreDump } from "../src/backup/backup-service";
 
@@ -46,8 +52,9 @@ describe("the PostgreSQL client tools' credentials", () => {
     it("keep the password off pg_dump's and pg_dumpall's command lines", async () => {
         await createDump({ connectionString: URL, dbName: "rebase", outDir: dir, env });
 
-        expect(calls()).toHaveLength(2);
-        for (const [, args, options] of calls()) {
+        // The third reads the finished file back and connects to nothing.
+        expect(calls()).toHaveLength(3);
+        for (const [, args, options] of calls().slice(0, 2)) {
             expect(args.join(" ")).not.toContain("s3cret");
             expect(args.join(" ")).toContain("postgresql://rebase_app@127.0.0.1:5433/rebase?sslmode=disable");
             // Decoded, and the URL's password wins over the shell's, as it did on the URL.

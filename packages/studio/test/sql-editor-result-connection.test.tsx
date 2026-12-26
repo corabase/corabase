@@ -4,7 +4,7 @@
 import React from "react";
 import { FakeResponse } from "./helpers/fakeResponse";
 import { describe, expect, it, jest, beforeEach, afterEach } from "@jest/globals";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { en } from "../../app/src/locales/en";
 import { lookupEn } from "./en-translation";
 import { col, defineTable } from "@corabase/types";
@@ -288,5 +288,33 @@ describe("a result the server cut short", () => {
             })));
             expect(URL.createObjectURL).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe("the database of a tab", () => {
+    /** Run what the editor holds and say which database it went to. */
+    async function runsOn(query: string): Promise<string | undefined> {
+        fireEvent.change(await screen.findByLabelText("SQL"), { target: { value: query } });
+        fireEvent.click(screen.getByRole("button", { name: label("studio_sql_run") }));
+        await waitFor(() => expect(runSqlScript.mock.calls.some(([sql]) => sql.startsWith(query))).toBe(true));
+        return runSqlScript.mock.calls.find(([sql]) => sql.startsWith(query))?.[1]?.database;
+    }
+
+    it("is the one it runs on after the tab in front of it is closed, and after that one is brought back", async () => {
+        render(<SQLEditor/>);
+        fireEvent.click(await screen.findByRole("menuitem", { name: "rb_feature" }));
+        expect(await runsOn("SELECT 1")).toBe("rb_feature");
+        fireEvent.click(screen.getByLabelText(label("studio_sql_new_tab")));
+        fireEvent.click(screen.getByRole("menuitem", { name: "app_prod" }));
+        fireEvent.change(screen.getByLabelText("SQL"), { target: { value: "SELECT 20 + 2" } });
+
+        fireEvent.click(screen.getAllByLabelText(/^Close this query tab/)[1]);
+        expect(await runsOn("SELECT 3")).toBe("rb_feature");
+
+        const undo = snackbarOpen.mock.calls.map(([options]) => options.action).find(action => action !== undefined);
+        if (typeof undo !== "object" || undo === null || !("onClick" in undo) || typeof undo.onClick !== "function") throw new Error("no Undo");
+        const { onClick } = undo;
+        act(() => { onClick(); });
+        expect(await runsOn("SELECT 4")).toBe("app_prod");
     });
 });

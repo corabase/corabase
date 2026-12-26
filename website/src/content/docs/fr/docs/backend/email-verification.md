@@ -1,5 +1,5 @@
 ---
-sourceHash: a636c0e2f47b6493
+sourceHash: daf00c395bc09a50
 title: Vérification de l'e-mail
 sidebar_label: Vérification de l'e-mail
 description: "Comment un compte prouve son adresse e-mail : le lien envoyé à l'inscription, ce qu'en le suivant on conserve et on retire, et l'inscription à confirmation préalable avec requireEmailVerification."
@@ -27,17 +27,18 @@ retiré un. Le CMS demande le mot de passe avant de vérifier.
 
 ## Inscription à confirmation préalable
 
-`auth.requireEmailVerification: true` (ou `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) change deux
-choses :
+`auth.requireEmailVerification: true` (ou `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) change trois choses :
 
 - `POST /api/auth/register` ne connecte personne. Il répond `200 { confirmationRequired: true }`
   que l'adresse ait déjà un compte ou non, dans le même délai, afin de ne révéler à personne
   quelles adresses sont inscrites. Un compte existant qui n'a jamais confirmé reçoit à nouveau
-  son lien par e-mail ; son mot de passe n'est pas modifié.
+  son lien par e-mail, au plus une fois par minute ; son mot de passe n'est pas modifié. Trop de
+  requêtes pour une même adresse donnent `429`.
 - `POST /api/auth/login` répond `403 EMAIL_NOT_CONFIRMED` pour un compte non vérifié,
   et seulement une fois le mot de passe correct, de sorte que la réponse ne révèle qu'au
   détenteur du mot de passe que l'adresse n'est pas confirmée. Il envoie à nouveau le lien, au
   plus une fois par minute.
+- `POST /api/auth/anonymous/link`, par lequel un invité devient un compte, répond comme `register` et envoie le lien. L'invité garde sa session et ses lignes, et devient le compte quand le lien est suivi. Redemander remplace le lien.
 
 La personne inscrite suit le lien et saisit son mot de passe
 (`POST /api/auth/verify-email { token, password }`), ce qui vérifie l'adresse
@@ -52,13 +53,20 @@ n'a pas vérifié l'adresse), l'utilisateur se connecte avec sa méthode existan
 et appelle le point de terminaison explicite de liaison :
 
 ```http
+POST /api/auth/link/google/start
+Authorization: Bearer <access token>
+
+{ "password": "..." }
+
 POST /api/auth/link/google
 Authorization: Bearer <access token>
 
-{ "idToken": "..." }
+{ "idToken": "...", "linkProof": "..." }
 ```
 
-La liaison en étant authentifié n'exige délibérément **pas** d'e-mail vérifié, et ne nécessite pas non plus que les e-mails correspondent — l'adresse Google d'un utilisateur n'est souvent pas son adresse sur l'application. Cette asymétrie est délibérée : lors de la connexion, l'e-mail du fournisseur est la seule preuve reliant l'identité entrante à un compte, tandis qu'ici, l'appelant a déjà prouvé sa légitimité en détenant une session valide. L'endpoint renvoie `409 IDENTITY_ALREADY_LINKED` si cette identité de fournisseur appartient à un autre utilisateur, et est idempotent si elle est déjà liée à l'appelant.
+Le premier appel répond le `linkProof` que prend le second. Un compte sans mot de passe s'en passe, et doit s'être connecté depuis moins de 10 minutes.
+
+La liaison en étant authentifié n'exige délibérément **pas** d'e-mail vérifié, et ne nécessite pas non plus que les e-mails correspondent — l'adresse Google d'un utilisateur n'est souvent pas son adresse sur l'application. Cette asymétrie est délibérée : lors de la connexion, l'e-mail du fournisseur est la seule preuve reliant l'identité entrante à un compte, tandis qu'ici, l'appelant a déjà prouvé sa légitimité avec une session et le mot de passe. L'endpoint renvoie `409 IDENTITY_ALREADY_LINKED` si cette identité de fournisseur appartient à un autre utilisateur, et est idempotent si elle est déjà liée à l'appelant.
 
 #### Le cas inverse
 

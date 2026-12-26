@@ -1,5 +1,5 @@
 ---
-sourceHash: 343eb5013762ee07
+sourceHash: 013e4df3709d6044
 title: Deploy di Corabase su Google Cloud Platform
 description: Esegui il deploy della tua istanza Corabase in modo sicuro su GCP utilizzando Cloud SQL e Cloud Run, con particolare attenzione alle regioni dei data center dell'UE.
 sidebar_label: Google Cloud
@@ -86,7 +86,7 @@ C'è quindi una cosa che richiede ancora la CLI, eseguita da un checkout locale 
 cora db push
 ```
 
-Qualsiasi modifica che non sia puramente additiva: una colonna rinominata, un tipo ristretto, un campo rimosso.
+Qualsiasi modifica che non sia puramente additiva: un tipo ristretto o un campo rimosso. Una colonna rinominata verrebbe eliminata e aggiunta di nuovo, senza i suoi dati: [come rinominarla](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Dal tuo computer, connettiti tramite [Cloud SQL Auth Proxy](https://cloud.google.com/sql/docs/postgres/sql-proxy) e punta `DATABASE_URL` a `localhost`. L'immagine di runtime viene fornita senza la CLI, quindi questo comando non viene mai eseguito all'interno del container di Cloud Run. Per le migrazioni versionate, esegui invece il commit dei file di migrazione con `cora db generate` ed esegui `cora db migrate` come passaggio di rilascio.
 

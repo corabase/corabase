@@ -39,6 +39,22 @@ const sizeClassNames = {
 }
 
 /**
+ * What makes a chip with an `onClick` a button for the keyboard and for a
+ * screen reader; a chip that only labels something gets none of it. Only for
+ * keys pressed on the chip: a control inside it keeps its own.
+ */
+const buttonProps = {
+    role: "button",
+    tabIndex: 0,
+    onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault(); // Space would scroll the page
+        event.currentTarget.click();
+    }
+};
+
+/**
  * Helper to generate rgba from hex or standard colors.
  */
 function getRgba(hex: string, alpha: number): string {
@@ -68,6 +84,12 @@ export function Chip({
                          className,
                          style
                      }: ChipProps) {
+
+    // A chip is a flex box, which draws no ellipsis over its own text: a label
+    // too long for it ended in the middle of a letter.
+    const label = typeof children === "string" || typeof children === "number"
+        ? <span dir="auto" className="min-w-0 overflow-hidden text-ellipsis">{children}</span>
+        : children;
 
     const usedColorScheme = typeof colorScheme === "string" ? getColorSchemeForKey(colorScheme) : colorScheme;
     // Live, not read once: the ink is chosen in JS per theme, so a theme switch
@@ -111,6 +133,7 @@ export function Chip({
                     className
                 )}
                 onClick={onClick}
+                {...(onClick ? buttonProps : undefined)}
                 style={{ overflow: "hidden", ...style }}
             >
                 <span
@@ -119,7 +142,7 @@ export function Chip({
                     style={dotColor ? { backgroundColor: dotColor } : undefined}
                 />
                 {icon}
-                {children}
+                {label}
             </div>
         );
     }
@@ -179,6 +202,7 @@ export function Chip({
                 sizeClassNames[size],
                 className)}
             onClick={onClick}
+            {...(onClick ? buttonProps : undefined)}
             style={{
                 ...(hasScheme ? {
                     backgroundColor: bgColor,
@@ -190,7 +214,7 @@ export function Chip({
             }}
         >
             {icon}
-            {children}
+            {label}
         </div>
     );
 }

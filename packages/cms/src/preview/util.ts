@@ -114,12 +114,13 @@ export function getDatePropertyTimezone(property: DateProperty): string | undefi
 /**
  * Whether a date property is picked and shown as a day, a day and a time, or
  * a time of day. A `date` column holds no time, so it is a day whatever `mode`
- * says; a `time` column holds no day, so it is a time of day.
+ * says; a `time` column holds no day, so it is a time of day. Without a `mode`
+ * it is a day and a time, so that editing the day keeps the time.
  */
 export function getDatePropertyMode(property: DateProperty): "date" | "date_time" | "time" | undefined {
     if (property.columnType === "date") return "date";
     if (property.columnType === "time") return "time";
-    return property.mode;
+    return property.mode ?? "date_time";
 }
 
 /**

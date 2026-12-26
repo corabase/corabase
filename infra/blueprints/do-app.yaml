@@ -23,7 +23,9 @@ services:
     instance_count: 1
     http_port: 8080
     health_check:
-      http_path: /health
+      # Not /health: that asks the database, and a database blip would restart
+      # a healthy process.
+      http_path: /livez
       initial_delay_seconds: 20
       period_seconds: 30
     envs:

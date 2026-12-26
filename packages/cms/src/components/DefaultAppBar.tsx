@@ -139,8 +139,8 @@ export const DefaultAppBar = function DefaultAppBar({
 
     if (user) {
         const initial = user?.displayName
-            ? user.displayName[0].toUpperCase()
-            : (user?.email ? user.email[0].toUpperCase() : "A");
+            ? Array.from(user.displayName)[0].toUpperCase()
+            : (user?.email ? Array.from(user.email)[0].toUpperCase() : "A");
         avatarComponent = <Avatar src={user.photoURL ?? undefined}>
             {initial}
         </Avatar>;
@@ -157,12 +157,14 @@ export const DefaultAppBar = function DefaultAppBar({
         <div
             style={style}
             role="banner"
-            className={cls("w-full h-12 transition-all ease-in duration-75 absolute top-0 max-w-full overflow-x-auto no-scrollbar",
+            className={cls("w-full h-12 transition-all ease-in duration-75 absolute top-0 left-0 max-w-full overflow-x-auto no-scrollbar",
                 "flex flex-row gap-2 px-4 items-center",
                 "backdrop-blur-sm bg-surface-frame/90",
                 {
-                    "pl-[19rem]": drawerOpen && largeLayout,
-                    "pl-24": hasDrawer && !(drawerOpen && largeLayout),
+                    // Beside the drawer on a large layout; on a small one the
+                    // menu button floats over its start.
+                    "pl-6": hasDrawer && largeLayout,
+                    "pl-24": hasDrawer && !largeLayout,
                     "z-10": largeLayout,
                     "duration-100": drawerOpen && largeLayout
                 },
@@ -180,10 +182,10 @@ export const DefaultAppBar = function DefaultAppBar({
                             // `logoDark`, the `dark` class on <html> picks the image.
                             ? <>
                                 <img src={logo}
-                                    alt="Logo"
+                                    alt={t("logo")}
                                     className={cls("w-[32px] h-[32px] object-contain", logoDark && "dark:hidden")}/>
                                 {logoDark && <img src={logoDark}
-                                    alt="Logo"
+                                    alt={t("logo")}
                                     className="w-[32px] h-[32px] object-contain hidden dark:block"/>}
                             </>
                             : <CorabaseLogo width={"32px"} height={"32px"}/>)}
@@ -202,7 +204,7 @@ export const DefaultAppBar = function DefaultAppBar({
                 its `mr-8` and a flex gap, pushing whatever the app put in
                 `startAdornment` 40px right of where a title starts. */}
             {breadcrumbs.breadcrumbs.length > 0 && <div className="mr-8 hidden lg:block">
-                <nav aria-label="Breadcrumb">
+                <nav aria-label={t("breadcrumb")}>
                 <div className={"flex flex-row gap-2 items-center"}>
                     {breadcrumbs.breadcrumbs.map((breadcrumb, index) => {
                         return <React.Fragment key={breadcrumb.url + "_" + index}>
@@ -250,7 +252,7 @@ export const DefaultAppBar = function DefaultAppBar({
             {includeModeToggle &&
                 <Menu
                     trigger={<IconButton
-                        aria-label="Toggle theme"
+                        aria-label={t("toggle_theme")}
 >
                         {mode === "dark"
                             ? <MoonIcon size={iconSize.small}/>
@@ -263,8 +265,8 @@ export const DefaultAppBar = function DefaultAppBar({
                 </Menu>}
 
 
-            {includeUserMenu &&
-                <Menu trigger={<div aria-label="User menu" role="button">{avatarComponent}</div>}>
+            {includeUserMenu && avatarComponent &&
+                <Menu trigger={<button type="button" aria-label={t("user_menu")} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">{avatarComponent}</button>}>
                     {user && <div className={"px-4 py-2 mb-2"}>
                         {user.displayName && <Typography variant={"body1"} color={"secondary"}>
                             {user.displayName}

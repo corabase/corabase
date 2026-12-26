@@ -7,6 +7,7 @@
  * since edited.
  */
 import fs from "fs";
+import { createRequire } from "module";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -504,6 +505,90 @@ describe("the ejected payload", () => {
         expect(source).toMatch(/bootstrappers:\s*drivers\.map/);
         // And every pool closes, not just the first.
         expect(source).toMatch(/drivers\.map\(driver => driver\.connection\.pool\?\.end\(\)\)/);
+    });
+
+    it("lets a sign-in popup answer the page, and a frontend elsewhere load files, as the managed runtime does", async () => {
+        // The defaults of `secureHeaders()` are `same-origin` for both: the first
+        // cuts `window.opener`, the second blocks an <img> on another origin.
+        manifestWith("managed");
+        await run();
+
+        const source = fs.readFileSync(path.join(scratch, "backend/src/index.ts"), "utf8");
+        const runtime = fs.readFileSync(path.join(cliRoot, "..", "server", "src", "boot", "security-headers.ts"), "utf8");
+        for (const name of ["crossOriginResourcePolicy", "crossOriginOpenerPolicy"]) {
+            const sent = new RegExp(`^ +${name}: "([^"]+)"`, "m");
+            expect(sent.exec(runtime)).not.toBeNull();
+            expect({ name, value: sent.exec(source)?.[1] }).toEqual({ name, value: sent.exec(runtime)![1] });
+        }
+    });
+
+    it("reads every variable the managed runtime reads, or names it at boot", async () => {
+        // CORABASE_PUSH=true turned push off on the day a project ejected, and
+        // CAPTCHA_*, every OAuth pair past Google's id and
+        // DISABLE_SELF_REGISTRATION went the same way, all without a word.
+        manifestWith("managed");
+        await run();
+
+        const bootEnv = fs.readFileSync(path.join(cliRoot, "..", "server", "src", "boot", "env.ts"), "utf8");
+        const baseEnv = fs.readFileSync(path.join(cliRoot, "..", "server", "src", "env.ts"), "utf8");
+        const keys = (source: string) => [...source.matchAll(/^ {4}([A-Z][A-Z0-9_]+): /gm)].map(match => match[1]);
+        const auth = ["JWT_PRIVATE_KEY", "JWT_KEY_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
+            "ALLOW_REGISTRATION", "DISABLE_SELF_REGISTRATION", "ALLOW_ANONYMOUS"];
+        expect(keys(baseEnv)).toEqual(expect.arrayContaining(auth));
+        const variables = [...keys(bootEnv), ...auth];
+        expect(variables).toEqual(expect.arrayContaining(["CORABASE_PUSH", "GITHUB_CLIENT_ID", "CORABASE_METRICS"]));
+
+        /** Reach an ejected server without its entrypoint, or mean nothing to it. */
+        const elsewhere = new Set([
+            // Read from the environment inside @corabase/server.
+            "CORABASE_MIGRATE_ON_BOOT", "CORABASE_PROVISION", "CORABASE_MCP_ENABLED", "CORABASE_PUBLIC_URL", "LOG_LEVEL",
+            // Only printed, by the platform that sets it.
+            "CORABASE_DEPLOYMENT_ID",
+            // Removed; the managed runtime reads it to refuse it.
+            "CORABASE_LIVE_SCHEMA_COLLECTIONS_PATH",
+            // Of no use without the variable the boot does name.
+            "CORABASE_METRICS_TOKEN", "CORABASE_PROVISION_SQL_OUT", "CORABASE_LIVE_SCHEMA_BRANCH", "CORABASE_LIVE_SCHEMA_PATH",
+            "CORABASE_LIVE_SCHEMA_GITHUB_TOKEN", "CORABASE_LIVE_SCHEMA_GITHUB_APP_ID",
+            "CORABASE_LIVE_SCHEMA_GITHUB_APP_INSTALLATION_ID", "CORABASE_LIVE_SCHEMA_GITHUB_APP_PRIVATE_KEY"
+        ]);
+        const source = fs.readFileSync(path.join(scratch, "backend/src/index.ts"), "utf8");
+        const named = /const NOT_READ_HERE = \[([^\]]*)\]/.exec(source)?.[1] ?? "";
+        const lost = variables.filter(name =>
+            !elsewhere.has(name) && !new RegExp(`\\benv\\.${name}\\b`).test(source) && !named.includes(`"${name}"`));
+        expect(lost).toEqual([]);
+    });
+
+    it("turns push on for CORABASE_PUSH=true, and leaves what is unset as the managed runtime has it", async () => {
+        manifestWith("managed");
+        await run();
+
+        // The emitted `env.ts` itself, run on the zod it gets from the server.
+        const { z }: { z: unknown } = createRequire(path.join(cliRoot, "..", "server", "package.json"))("zod");
+        const source = fs.readFileSync(path.join(scratch, "backend/src/env.ts"), "utf8");
+        const { outputText } = ts.transpileModule(source.replace(/^import .*$/gm, "").replace(/import\.meta\.url/g, "\"file:///x/env.ts\""), {
+            compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+        });
+        const read = (variables: Record<string, string>): Record<string, unknown> => {
+            const exported: { env?: Record<string, unknown> } = {};
+            const loadEnv = ({ extend }: { extend: { parse(input: unknown): Record<string, unknown> } }) => extend.parse(variables);
+            new Function("exports", "fs", "path", "dotenv", "fileURLToPath", "loadEnv", "z", outputText)(
+                exported, { existsSync: () => false }, path, {}, fileURLToPath, loadEnv, z);
+            return exported.env!;
+        };
+
+        expect(read({})).toMatchObject({
+            SMTP_PORT: 587, AUTH_REQUIRE: true, AUTH_COOKIE_SECURE: true, AUTH_MAGIC_LINK: false,
+            CORABASE_PUSH: false, CORABASE_HISTORY: true, CORABASE_COMPRESSION: true, CORABASE_BASE_PATH: "/api"
+        });
+        // Blank is unset: `NAME=` is how a .env declares one it does not set.
+        expect(read({ SMTP_PORT: "", AUTH_REQUIRE: "", CORABASE_HISTORY: "", CORABASE_MAX_BODY_SIZE: "", AUTH_REFRESH_TOKEN_REUSE: "" }))
+            .toMatchObject({ SMTP_PORT: 587, AUTH_REQUIRE: true, CORABASE_HISTORY: true });
+        expect(read({ CORABASE_MAX_BODY_SIZE: "" }).CORABASE_MAX_BODY_SIZE).toBeUndefined();
+        expect(read({ CORABASE_PUSH: "true", CORABASE_HISTORY: "false", AUTH_REQUIRE: "false", CORABASE_MAX_BODY_SIZE: "2048" }))
+            .toMatchObject({ CORABASE_PUSH: true, CORABASE_HISTORY: false, AUTH_REQUIRE: false, CORABASE_MAX_BODY_SIZE: 2048 });
+        expect(() => read({ CORABASE_MAX_BODY_SIZE: "10MB" })).toThrow();
+        const entrypoint = fs.readFileSync(path.join(scratch, "backend/src/index.ts"), "utf8");
+        expect(entrypoint).toMatch(/^ +push: env\.CORABASE_PUSH,$/m);
     });
 
     it("boots from backend/schema, and reads backend/storage.ts and backend/hooks.ts when they are there", async () => {

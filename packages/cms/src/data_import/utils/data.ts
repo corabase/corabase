@@ -1,9 +1,10 @@
 import { getPropertyInPath } from "../../util";
 import { AuthController, AdminCollection, CollectionRegistryController, isPropertyBuilder, ArrayProperty, DataType, Properties, Property, RowReference, GeoPoint, Vector, AdminRow } from "@corabase/cms-types";
 import { unflattenObject } from "./transforms";
-import { ColumnTarget, importColumns } from "./import_columns";
+import { ColumnTarget, importColumns, wholeMapColumns } from "./import_columns";
 import { inferTypeFromValue, readNumberExactly } from "@corabase/inference";
 import { mergeDeep } from "@corabase/utils";
+import { numericKeyPart } from "@corabase/common";
 
 /** What the conversion asks of the collection registry: the collection a reference points into. */
 export type ImportCollectionLookup = Pick<CollectionRegistryController, "getCollection">;
@@ -50,7 +51,9 @@ export type ImportProblemListener = (problem: { reason: ImportProblemReason }) =
  * (`05/01/2024`): day first, month first, or — when the column holds both —
  * each date by the only order that can read it.
  */
-export type SlashDateOrder = "dmy" | "mdy" | "each";
+export type SlashDateOrder = "dmy" | "mdy" | "each"
+    /** It writes no such dates, but epoch numbers, in milliseconds. */
+    | "epoch_ms";
 
 /**
  * Convert every row of an imported file, and list each cell that did not
@@ -67,10 +70,12 @@ export function convertImportData(authController: AuthController,
     defaultValues: Record<string, any>): { entities: AdminRow<any>[], problems: ImportConversionProblem[] } {
     const problems: ImportConversionProblem[] = [];
     const dateOrders = slashDateOrdersByColumn(data, properties, mappedColumnTarget(headersMapping));
+    const wholeColumns = wholeMapColumns(data, properties, mappedColumnTarget(headersMapping));
     const entities = data.map((row, index) => convertDataToAdminRow(authController, navigation,
         row as Record<string, unknown>, idColumn, headersMapping, properties, path, defaultValues,
         (problem) => problems.push({ row: index, ...problem }),
-        dateOrders));
+        dateOrders,
+        wholeColumns));
     return { entities, problems };
 }
 
@@ -83,8 +88,10 @@ export function convertDataToAdminRow(authController: AuthController,
     path: string,
     defaultValues: Record<string, any>,
     onProblem?: (problem: Omit<ImportConversionProblem, "row">) => void,
-    dateOrders?: Record<string, SlashDateOrder | undefined>): AdminRow<any> {
-    const flatObject = flattenEntry(data, properties, mappedColumnTarget(headersMapping));
+    dateOrders?: Record<string, SlashDateOrder | undefined>,
+    wholeColumns?: ReadonlySet<string>): AdminRow<any> {
+    const targetOf = mappedColumnTarget(headersMapping);
+    const flatObject = flattenEntry(data, properties, targetOf, wholeColumns ?? wholeMapColumns([data], properties, targetOf));
     if (idColumn)
         delete flatObject[idColumn];
     // One accumulator, written in place: spreading it once per column made
@@ -164,9 +171,10 @@ export function mappedColumnTarget(headersMapping: Record<string, string | null>
  */
 export function flattenEntry(obj: Record<string, unknown>,
     properties?: Properties,
-    targetOf: ColumnTarget = (column) => column): Record<string, unknown> {
+    targetOf: ColumnTarget = (column) => column,
+    whole?: ReadonlySet<string>): Record<string, unknown> {
     const cells: Record<string, unknown> = {};
-    for (const { column, value, split } of importColumns(obj, properties, targetOf)) {
+    for (const { column, value, split } of importColumns(obj, properties, targetOf, whole)) {
         if (!split) cells[column] = value;
     }
     return cells;
@@ -277,21 +285,36 @@ export function processValueMapping(authController: AuthController,
         return JSON.stringify(value);
     }
 
+    if (from === "array" && Array.isArray(value) && usedProperty.type === "relation") {
+        // The rows a relation links have no positions to keep.
+        return value.filter(item => !isBlankItem(item));
+    }
+
     if (from === "array" && Array.isArray(value) && usedProperty.type === "array") {
         const of = usedProperty.of;
+        // A blank between two items keeps the later ones in place. Text can be
+        // empty; no other type has an empty value, so there it is `null` —
+        // read as a date it refused the whole list, and as a reference it
+        // pointed at a row with no id.
+        const convertItem = (item: unknown, itemProperty: Property) => isBlankItem(item) && itemProperty.type !== "string"
+            ? null
+            : processValueMapping(authController, item, navigation, itemProperty, onProblem, dateOrder);
         if (usedProperty.oneOf) {
             const oneOf = usedProperty.oneOf;
-            return value.map(item => convertBlock(item, oneOf,
+            return value.map(item => isBlankItem(item) ? null : convertBlock(item, oneOf,
                 (blockValue, blockProperty) => processValueMapping(authController, blockValue, navigation, blockProperty, onProblem, dateOrder)));
         }
         if (Array.isArray(of)) {
             // A fixed list: each position has a property of its own.
             return value.map((item, index) => index < of.length && !isPropertyBuilder(of[index])
-                ? processValueMapping(authController, item, navigation, of[index], onProblem, dateOrder)
+                ? convertItem(item, of[index])
                 : item);
         }
         if (of && !isPropertyBuilder(of)) {
-            return value.map(item => processValueMapping(authController, item, navigation, of, onProblem, dateOrder));
+            // `Array.from` visits the holes a workbook's empty cells leave in
+            // a list, which `map` skips; in a text list they are empty text,
+            // as the same cells of a CSV are.
+            return Array.from(value, item => convertItem(item === undefined ? "" : item, of));
         }
     }
 
@@ -299,7 +322,7 @@ export function processValueMapping(authController: AuthController,
         // A blank cell is no value — not a real zero, which `Number("")` is.
         const trimmed = value.trim();
         if (trimmed === "") return null;
-        const read = readNumberExactly(trimmed);
+        const read = readNumberExactly(trimmed) ?? longInteger(trimmed, usedProperty);
         if (read !== undefined) return read;
         return refuse(whyNotANumber(trimmed));
     } else if (from === "number" && to === "boolean") {
@@ -318,7 +341,7 @@ export function processValueMapping(authController: AuthController,
     } else if (value instanceof Date && to === "string") {
         return value.toISOString();
     } else if (from === "number" && to === "date" && typeof value === "number") {
-        const read = dateFromEpoch(value, isTimeOfDay(usedProperty));
+        const read = dateFromEpoch(value, dateOrder, isTimeOfDay(usedProperty));
         return read ?? refuse("not_a_date");
     } else if (from === "string" && to === "reference" && typeof value === "string") {
         // Parse optional database name in format: database_name:::path/to/entity
@@ -353,6 +376,11 @@ databaseId });
     }
 
     return value;
+}
+
+/** A list item nobody filled in: an empty cell among the columns a list is spread into. */
+function isBlankItem(item: unknown): boolean {
+    return item === undefined || item === null || (typeof item === "string" && item.trim() === "");
 }
 
 /** An object read from a file, as opposed to a list, a date or a primitive. */
@@ -426,6 +454,18 @@ function readBooleanCell(cell: string): boolean | undefined {
     return undefined;
 }
 
+/**
+ * An integer past 2^53 as its digits, for a column that holds one exactly: as a
+ * number it is its neighbour. The panel shows, exports and writes such a value
+ * as text.
+ */
+function longInteger(text: string, property: Property): string | number | undefined {
+    if (property.type !== "number") return undefined;
+    const { columnType } = property;
+    if (columnType !== "bigint" && columnType !== "bigserial" && columnType !== "numeric") return undefined;
+    return /^-?[1-9]/.test(text) ? numericKeyPart(text) : undefined;
+}
+
 /** Why a text is not a number `readNumberExactly` accepts. */
 function whyNotANumber(text: string): ImportProblemReason {
     // A leading zero is an identifier — a zip code, a product code — and
@@ -437,10 +477,14 @@ function whyNotANumber(text: string): ImportProblemReason {
 }
 
 /**
- * Below this, an epoch number is in seconds: 1e11 seconds is the year 5138,
- * and 1e11 milliseconds is March 1973.
+ * Below this, an epoch number is in seconds: 1e10 seconds is November 2286.
+ *
+ * The number alone cannot say which it is, so one window stays ambiguous: a
+ * date between 7 September 1969 and 26 April 1970 written in milliseconds is
+ * below this too, and is read as seconds unless the rest of its column is in
+ * milliseconds (see `slashDateOrdersByColumn`).
  */
-const EPOCH_SECONDS_BELOW = 1e11;
+const EPOCH_SECONDS_BELOW = 1e10;
 
 /** One day, in milliseconds. */
 const DAY_MS = 86_400_000;
@@ -455,9 +499,9 @@ function isTimeOfDay(property: Property): boolean {
  * writes such a time as the milliseconds since that midnight, a number below
  * one day; read as epoch seconds, 12:30 was a day in 1971 at 20:00.
  */
-function dateFromEpoch(epoch: number, timeOfDay = false): Date | undefined {
+function dateFromEpoch(epoch: number, order: SlashDateOrder | undefined, timeOfDay = false): Date | undefined {
     if (!Number.isFinite(epoch)) return undefined;
-    const inMilliseconds = (timeOfDay && epoch >= 0 && epoch < DAY_MS) || Math.abs(epoch) >= EPOCH_SECONDS_BELOW;
+    const inMilliseconds = order === "epoch_ms" || (timeOfDay && epoch >= 0 && epoch < DAY_MS) || Math.abs(epoch) >= EPOCH_SECONDS_BELOW;
     const date = new Date(inMilliseconds ? epoch : epoch * 1000);
     return isNaN(date.getTime()) ? undefined : date;
 }
@@ -490,7 +534,7 @@ function validUtcDate(year: number, month: number, day: number): Date | undefine
 function readDateCell(cell: string, order: SlashDateOrder | undefined, timeOfDay = false): Date | ImportProblemReason {
     const text = cell.trim();
     if (/^-?\d+$/.test(text)) {
-        return dateFromEpoch(Number(text), timeOfDay) ?? "not_a_date";
+        return dateFromEpoch(Number(text), order, timeOfDay) ?? "not_a_date";
     }
     const slash = SLASH_DATE.exec(text);
     if (slash) {
@@ -531,13 +575,34 @@ function localeWritesDayFirst(): boolean {
  * is day first; a second number past 12, month first; both, and each date
  * is read by the only order that fits it. A column that never says is read
  * in the order of the browser's locale.
+ *
+ * And whether its epoch numbers are milliseconds: a column has one unit, and
+ * two of its dates that no year before 2286 has in seconds say which, unless
+ * more of them read as seconds do. A few that far out are the 9999-12-31 and
+ * 2999-12-31 of a column in seconds, whose other dates are of this century.
  */
 export function slashDateOrdersByColumn(data: object[],
     properties?: Properties,
     targetOf?: ColumnTarget): Record<string, SlashDateOrder | undefined> {
     const seen: Record<string, { dayFirst: boolean, monthFirst: boolean }> = {};
+    /** The epoch numbers of a column: how many are too large for seconds, and the last of them. */
+    const epochs: Record<string, { large: number, small: number, last?: number, differ?: boolean }> = {};
+    const orders: Record<string, SlashDateOrder | undefined> = {};
     for (const row of data) {
         for (const [column, value] of Object.entries(flattenEntry(row as Record<string, unknown>, properties, targetOf))) {
+            const epoch = typeof value === "number" ? value
+                : typeof value === "string" && /^\s*-?\d+\s*$/.test(value) ? Number(value) : undefined;
+            if (epoch !== undefined) {
+                const count = Object.hasOwn(epochs, column) ? epochs[column] : (epochs[column] = { large: 0, small: 0 });
+                if (Math.abs(epoch) < EPOCH_SECONDS_BELOW) {
+                    count.small++;
+                    continue;
+                }
+                count.large++;
+                count.differ ||= count.last !== undefined && count.last !== epoch;
+                count.last = epoch;
+                continue;
+            }
             if (typeof value !== "string") continue;
             const slash = SLASH_DATE.exec(value.trim());
             if (!slash) continue;
@@ -546,7 +611,9 @@ export function slashDateOrdersByColumn(data: object[],
             if (Number(slash[3]) > 12) entry.monthFirst = true;
         }
     }
-    const orders: Record<string, SlashDateOrder | undefined> = {};
+    for (const [column, { large, small, differ }] of Object.entries(epochs)) {
+        if (differ && large >= small) orders[column] = "epoch_ms";
+    }
     for (const [column, { dayFirst, monthFirst }] of Object.entries(seen)) {
         orders[column] = dayFirst && monthFirst ? "each" : dayFirst ? "dmy" : monthFirst ? "mdy" : undefined;
     }

@@ -1,8 +1,10 @@
 /**
  * A signed-in user changes their own email address.
  *
- * `POST /auth/change-email { newEmail }` records the change and mails a link to
- * the new address, and a notice without a link to the old one.
+ * `POST /auth/change-email { newEmail, password }` records the change and mails
+ * a link to the new address, and a notice without a link to the old one. The
+ * password is the account's current one; an account without one asks within
+ * ten minutes of a sign-in instead. See `reauthentication.ts`.
  * `POST /auth/confirm-email-change { token }` — the link's landing screen calls
  * it — moves the account onto the new address.
  *
@@ -26,21 +28,41 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { normalizeEmail } from "@corabase/common";
 import { ApiError } from "../api/errors";
+import { unansweredRefusal } from "../cron/database-away";
 import type { HonoEnv } from "../api/types";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { logger } from "../utils/logger";
 import { getEmailChangeNoticeTemplate, getEmailChangeTemplate, resolveEmailBranding } from "../email/templates";
 import { resolveEmailLinkBase } from "../email/link-base";
 import { generateSecureToken, hashToken } from "./admin-user-ops";
 import { identityVouchesForAddress } from "./address-ownership";
 import type { resolveAuthHooks } from "./auth-hooks";
+import type { AuthRepository } from "./interfaces";
 import type { AccessTokenPayload } from "./jwt";
+import { assertNotEndedMeanwhile } from "./token-revocation";
 import type { AuthLimiters } from "./rate-limiter";
 import { isDeliverableAddress } from "./deliverable-address";
+import { assertReauthenticated } from "./reauthentication";
 import type { AuthModuleConfig } from "./routes";
 
 /** How long an address-change link stays usable. */
 export const EMAIL_CHANGE_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The address the account is moving to, while its link is still live — so a
+ * settings screen opened later still says a change is waiting. `null`
+ * otherwise, and on a repository that cannot change addresses. A database that
+ * did not answer has not said that nothing waits, so that is thrown.
+ */
+export async function livePendingEmail(authRepo: Pick<AuthRepository, "getPendingEmailChange">, uid: string): Promise<string | null> {
+    const change = await authRepo.getPendingEmailChange?.(uid).catch((error: unknown) => {
+        const refusal = unansweredRefusal(error);
+        if (refusal !== undefined) throw refusal;
+        return null;
+    });
+    if (!change || Date.now() - change.sentAt.getTime() > EMAIL_CHANGE_TTL_MS) return null;
+    return change.email;
+}
 
 interface EmailChangeRoutesConfig {
     router: Hono<HonoEnv>;
@@ -51,15 +73,18 @@ interface EmailChangeRoutesConfig {
     requireLiveSession: MiddlewareHandler<HonoEnv>;
     /** The backend's auth limiters. */
     limiters: AuthLimiters;
+    /** The per-account limit on guesses at the current password, shared with `/change-password`. */
+    currentPasswordLimiter: MiddlewareHandler<HonoEnv>;
 }
 
 export function mountEmailChangeRoutes(opts: EmailChangeRoutesConfig): void {
-    const { router, config, ops, parseBody, requireLiveSession, limiters } = opts;
+    const { router, config, ops, parseBody, requireLiveSession, limiters, currentPasswordLimiter } = opts;
     const authRepo = config.authRepo;
     const { emailService, emailConfig } = config;
 
     const changeSchema = z.object({
-        newEmail: z.string().email("Invalid email address").max(255)
+        newEmail: z.string().email("Invalid email address").max(255),
+        password: z.string().min(1).max(1024).optional()
     });
     const confirmSchema = z.object({
         token: z.string().min(1, "Token is required")
@@ -78,39 +103,66 @@ export function mountEmailChangeRoutes(opts: EmailChangeRoutesConfig): void {
         };
     }
 
-    /**
-     * POST /auth/change-email { newEmail }
-     *
-     * Two limiters, as on `/send-verification`: per address of the caller's
-     * machine, and per account, which is what bounds the mail one account can
-     * have sent to addresses of its choosing.
-     */
-    router.post("/change-email", limiters.strict, requireLiveSession, limiters.verificationEmail, async (c) => {
-        const userCtx = c.get("user") as AccessTokenPayload | undefined;
-        if (!userCtx) {
-            throw ApiError.unauthorized("Not authenticated");
-        }
-        const { newEmail } = parseBody(changeSchema, await c.req.json());
-        const store = emailChangeStore();
+    /** The email service, or a 503 saying the link cannot be mailed. */
+    function mailer() {
         if (!emailService?.isConfigured()) {
             throw ApiError.serviceUnavailable("Email service not configured. The confirmation link cannot be sent.", "EMAIL_NOT_CONFIGURED");
         }
+        return emailService;
+    }
 
-        const user = await authRepo.getUserById(userCtx.uid);
+    /** The signed-in account, and what its token says of the session. */
+    async function signedIn(c: Context<HonoEnv>) {
+        const session = c.get("user") as AccessTokenPayload | undefined;
+        if (!session) {
+            throw ApiError.unauthorized("Not authenticated");
+        }
+        const user = await authRepo.getUserById(session.uid);
         if (!user) {
             throw ApiError.notFound("User not found");
         }
+        return { user, session };
+    }
+
+    /**
+     * Who may ask at all: a signed-in person who has just shown it is them.
+     *
+     * Before the limit on mail, which a refused request sends none of, and
+     * before anything is said about the new address: whether it has an account
+     * is not for whoever holds a stolen session.
+     */
+    const requireOwner: MiddlewareHandler<HonoEnv> = async (c, next) => {
+        const { password } = parseBody(changeSchema, await c.req.json());
+        emailChangeStore();
+        mailer();
+        const { user, session } = await signedIn(c);
         if (user.isAnonymous) {
             throw ApiError.forbidden("A guest has no address to change. Make it an account first (POST /auth/anonymous/link).", "ANONYMOUS_USER");
         }
         // Moving the address moves where every reset link and magic link
         // goes, so it is held to what changing a factor is held to.
-        if (userCtx.aal !== "aal2" && await authRepo.hasVerifiedMfaFactors(user.id)) {
+        if (session.aal !== "aal2" && await authRepo.hasVerifiedMfaFactors(user.id)) {
             throw ApiError.forbidden(
                 "This account has a second factor. Sign in with it before changing the email address.",
                 "AAL2_REQUIRED"
             );
         }
+        await assertReauthenticated({ authRepo, ops, user, session, password, rule: { action: "change this account's email address" } });
+        await next();
+    };
+
+    /**
+     * POST /auth/change-email { newEmail, password? }
+     *
+     * Three limiters: per address of the caller's machine; per account on
+     * guesses at its password; and per account on the mail it can have sent to
+     * addresses of its choosing, as on `/send-verification`.
+     */
+    router.post("/change-email", limiters.strict, requireLiveSession, currentPasswordLimiter, requireOwner, limiters.verificationEmail, async (c) => {
+        const { newEmail } = parseBody(changeSchema, await c.req.json());
+        const store = emailChangeStore();
+        const mail = mailer();
+        const { user, session } = await signedIn(c);
 
         const email = normalizeEmail(newEmail);
         if (email === normalizeEmail(user.email)) {
@@ -128,6 +180,7 @@ export function mountEmailChangeRoutes(opts: EmailChangeRoutesConfig): void {
 
         const token = generateSecureToken();
         await store.setPendingEmailChange(user.id, { email, tokenHash: hashToken(token) });
+        await assertNotEndedMeanwhile(authRepo, session, () => store.setPendingEmailChange(user.id, null));
 
         const confirmUrl = `${resolveEmailLinkBase(emailConfig, "verifyEmail")}/confirm-email-change?token=${token}`;
         const { appName, logoUrl } = resolveEmailBranding(emailConfig);
@@ -137,7 +190,7 @@ export function mountEmailChangeRoutes(opts: EmailChangeRoutesConfig): void {
             : getEmailChangeTemplate(confirmUrl, recipient, email, appName, logoUrl);
         // Awaited: the caller asked for this mail, and is told when it could
         // not be sent rather than left waiting for one that will not come.
-        await emailService.send({ to: email, subject: confirmation.subject, html: confirmation.html, text: confirmation.text });
+        await mail.send({ to: email, subject: confirmation.subject, html: confirmation.html, text: confirmation.text });
 
         // The old address hears of it, without a link. Not awaited: a notice
         // that fails does not undo the request.
@@ -145,7 +198,7 @@ export function mountEmailChangeRoutes(opts: EmailChangeRoutesConfig): void {
             const notice = emailConfig?.templates?.emailChangeNotice
                 ? emailConfig.templates.emailChangeNotice(recipient, email)
                 : getEmailChangeNoticeTemplate(recipient, email, appName, logoUrl);
-            emailService.send({ to: user.email, subject: notice.subject, html: notice.html, text: notice.text }).catch((err: unknown) => {
+            mail.send({ to: user.email, subject: notice.subject, html: notice.html, text: notice.text }).catch((err: unknown) => {
                 logger.error("Failed to send the email change notice", { error: err instanceof Error ? err.message : err });
             });
         }
@@ -174,7 +227,9 @@ export function mountEmailChangeRoutes(opts: EmailChangeRoutesConfig): void {
         const invalid = () => ApiError.badRequest("Invalid or expired email change link", "INVALID_TOKEN");
 
         const found = await store.findPendingEmailChange(tokenHash);
-        if (!found || Date.now() - found.change.sentAt.getTime() > EMAIL_CHANGE_TTL_MS) {
+        // A guest's upgrade waits in the same place, and is confirmed by
+        // `/auth/verify-email`, which asks who chose the password.
+        if (!found || found.user.isAnonymous || Date.now() - found.change.sentAt.getTime() > EMAIL_CHANGE_TTL_MS) {
             throw invalid();
         }
         const { user } = found;

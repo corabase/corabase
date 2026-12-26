@@ -19,7 +19,7 @@
 import fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import chalk from "chalk";
-import type { QueryResult } from "pg";
+import type { Client, QueryResult } from "pg";
 import {
     requireClient,
     requireProject,
@@ -81,6 +81,17 @@ export function summarizeResults(result: QueryResult | QueryResult[]): QueryResu
     return list.map((r) => ({ command: r.command ?? null, rowCount: r.rowCount ?? null, rows: r.rows as Record<string, unknown>[] }));
 }
 
+/**
+ * Run `sql` and report it. A day and an interval are read from their text, and
+ * a database may spell them another way than the driver reads: `03.02.2026`
+ * came out as the second of March. The order of day and month in what `sql`
+ * says stays the database's.
+ */
+export async function runSql(db: Pick<Client, "query">, sql: string): Promise<QueryResultSummary[]> {
+    await db.query("SET DateStyle = 'ISO'; SET IntervalStyle = 'postgres'");
+    return summarizeResults(await db.query(sql));
+}
+
 export async function dbQuery(rawArgs: string[]): Promise<void> {
     const { flags, positionals } = parseCloudArgs({
         spec: DB_QUERY_FLAGS,
@@ -104,11 +115,12 @@ export async function dbQuery(rawArgs: string[]): Promise<void> {
     // Imported here: most commands never open a database connection.
     const { Client } = await import("pg");
     const db = new Client({ connectionString: localDsn({ port, username: info.username, database: info.database, password }) });
+    db.on("error", () => undefined);
 
     let summaries: QueryResultSummary[];
     try {
         await db.connect();
-        summaries = summarizeResults(await db.query(sql));
+        summaries = await runSql(db, sql);
     } catch (e) {
         const err = e as { message?: string; code?: string; position?: string; detail?: string; hint?: string };
         fail(

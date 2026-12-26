@@ -1,5 +1,6 @@
-import { pgSchema, pgTable, uuid, timestamp, boolean, jsonb, text, unique, index, integer, bigint } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { pgSchema, pgTable, uuid, boolean, jsonb, text, unique, index, integer, bigint } from "drizzle-orm/pg-core";
+import { relations, sql } from "drizzle-orm";
+import { instant } from "../auth/instants";
 
 /**
  * Factory function to dynamically create the auth tables bound to the specified schema names.
@@ -14,6 +15,11 @@ import { relations } from "drizzle-orm";
  * length client-side, so the widths only ever misled the next reader — but a
  * schema module that describes columns that do not exist is worse than no
  * schema module. They are `text` here now because they are TEXT there.
+ *
+ * A time is `instant`: `timestamp with time zone`, as the DDL has it. Declared
+ * as a bare `timestamp`, drizzle ignores the offset Postgres writes, and every
+ * expiry is wrong by the session's zone. `auth-schema-column-zones.test.ts`
+ * holds the two together.
  */
 export function createAuthSchema(usersSchemaName = "cora") {
     const usersSchema = usersSchemaName === "public" ? null : pgSchema(usersSchemaName);
@@ -32,7 +38,7 @@ export function createAuthSchema(usersSchemaName = "cora") {
         photoUrl: text("photo_url"),
         emailVerified: boolean("email_verified").default(false).notNull(),
         emailVerificationToken: text("email_verification_token"),
-        emailVerificationSentAt: timestamp("email_verification_sent_at"),
+        emailVerificationSentAt: instant("email_verification_sent_at"),
         isAnonymous: boolean("is_anonymous").default(false).notNull(),
         roles: text("roles").array().default([]).notNull(),
         metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
@@ -46,9 +52,9 @@ export function createAuthSchema(usersSchemaName = "cora") {
          * This timestamp cannot be outrun that way — it is checked against
          * `refresh_tokens.session_started_at`, which rotation carries forward.
          */
-        tokensValidAfter: timestamp("tokens_valid_after"),
+        tokensValidAfter: instant("tokens_valid_after"),
         /** When an administrator switched the account off; NULL while it is on. */
-        disabledAt: timestamp("disabled_at", { withTimezone: true }),
+        disabledAt: instant("disabled_at"),
         /**
          * A self-service address change waiting for its link: the address
          * the account is moving to, the hash of the token mailed there, and
@@ -57,9 +63,9 @@ export function createAuthSchema(usersSchemaName = "cora") {
          */
         pendingEmail: text("pending_email"),
         emailChangeToken: text("email_change_token"),
-        emailChangeSentAt: timestamp("email_change_sent_at", { withTimezone: true }),
-        createdAt: timestamp("created_at").defaultNow().notNull(),
-        updatedAt: timestamp("updated_at").defaultNow().notNull()
+        emailChangeSentAt: instant("email_change_sent_at"),
+        createdAt: instant("created_at").default(sql`now()`).notNull(),
+        updatedAt: instant("updated_at").default(sql`now()`).notNull()
     });
 
 
@@ -88,16 +94,16 @@ export function createAuthSchema(usersSchemaName = "cora") {
         uid: uuid("uid").notNull().references(() => users.id, { onDelete: "cascade" }),
         sessionId: uuid("session_id").defaultRandom().notNull(),
         tokenHash: text("token_hash").notNull().unique(),
-        expiresAt: timestamp("expires_at").notNull(),
+        expiresAt: instant("expires_at").notNull(),
         revoked: boolean("revoked").default(false).notNull(),
-        rotatedAt: timestamp("rotated_at"),
+        rotatedAt: instant("rotated_at"),
         /**
          * When the sign-in this token descends from happened — carried across
          * every rotation, unlike `createdAt`. `users.tokensValidAfter` is
          * compared against this, so a revocation cannot be outrun by a token
          * that rotates immediately after it.
          */
-        sessionStartedAt: timestamp("session_started_at").defaultNow().notNull(),
+        sessionStartedAt: instant("session_started_at").default(sql`now()`).notNull(),
         /**
          * The assurance level the sign-in was established at — `aal2` only
          * where a second factor was actually presented. Carried across
@@ -113,7 +119,7 @@ export function createAuthSchema(usersSchemaName = "cora") {
         method: text("method"),
         userAgent: text("user_agent"),
         ipAddress: text("ip_address"),
-        createdAt: timestamp("created_at").defaultNow().notNull()
+        createdAt: instant("created_at").default(sql`now()`).notNull()
     }, (table) => ({
         sessionIdx: index("idx_refresh_tokens_session").on(table.sessionId)
     }));
@@ -125,9 +131,9 @@ export function createAuthSchema(usersSchemaName = "cora") {
         id: uuid("id").defaultRandom().primaryKey(),
         uid: uuid("uid").notNull().references(() => users.id, { onDelete: "cascade" }),
         tokenHash: text("token_hash").notNull().unique(),
-        expiresAt: timestamp("expires_at").notNull(),
-        usedAt: timestamp("used_at"),
-        createdAt: timestamp("created_at").defaultNow().notNull()
+        expiresAt: instant("expires_at").notNull(),
+        usedAt: instant("used_at"),
+        createdAt: instant("created_at").default(sql`now()`).notNull()
     });
 
     /**
@@ -136,7 +142,7 @@ export function createAuthSchema(usersSchemaName = "cora") {
     const appConfig = tableCreator("app_config", {
         key: text("key").primaryKey(),
         value: jsonb("value").notNull(),
-        updatedAt: timestamp("updated_at").defaultNow().notNull()
+        updatedAt: instant("updated_at").default(sql`now()`).notNull()
     });
 
     /**
@@ -148,8 +154,8 @@ export function createAuthSchema(usersSchemaName = "cora") {
         provider: text("provider").notNull(), // e.g. 'google', 'linkedin'
         providerId: text("provider_id").notNull(),
         profileData: jsonb("profile_data"),
-        createdAt: timestamp("created_at").defaultNow().notNull(),
-        updatedAt: timestamp("updated_at").defaultNow().notNull()
+        createdAt: instant("created_at").default(sql`now()`).notNull(),
+        updatedAt: instant("updated_at").default(sql`now()`).notNull()
     }, (table) => ({
         uniqueProviderId: unique("unique_provider_id").on(table.provider, table.providerId)
     }));
@@ -171,8 +177,8 @@ export function createAuthSchema(usersSchemaName = "cora") {
          * this, one observed code buys a fresh session for a minute and a half.
          */
         lastUsedCounter: bigint("last_used_counter", { mode: "number" }),
-        createdAt: timestamp("created_at").defaultNow().notNull(),
-        updatedAt: timestamp("updated_at").defaultNow().notNull()
+        createdAt: instant("created_at").default(sql`now()`).notNull(),
+        updatedAt: instant("updated_at").default(sql`now()`).notNull()
     });
 
     /**
@@ -181,12 +187,12 @@ export function createAuthSchema(usersSchemaName = "cora") {
     const mfaChallenges = tableCreator("mfa_challenges", {
         id: uuid("id").defaultRandom().primaryKey(),
         factorId: uuid("factor_id").notNull().references(() => mfaFactors.id, { onDelete: "cascade" }),
-        createdAt: timestamp("created_at").defaultNow().notNull(),
-        verifiedAt: timestamp("verified_at"),
+        createdAt: instant("created_at").default(sql`now()`).notNull(),
+        verifiedAt: instant("verified_at"),
         ipAddress: text("ip_address"),
         /** Failed guesses recorded against this challenge; bounded by the route. */
         attempts: integer("attempts").default(0).notNull(),
-        expiresAt: timestamp("expires_at").notNull()
+        expiresAt: instant("expires_at").notNull()
     });
 
     /**
@@ -196,8 +202,8 @@ export function createAuthSchema(usersSchemaName = "cora") {
         id: uuid("id").defaultRandom().primaryKey(),
         uid: uuid("uid").notNull().references(() => users.id, { onDelete: "cascade" }),
         codeHash: text("code_hash").notNull(),
-        usedAt: timestamp("used_at"),
-        createdAt: timestamp("created_at").defaultNow().notNull()
+        usedAt: instant("used_at"),
+        createdAt: instant("created_at").default(sql`now()`).notNull()
     });
 
     /**
@@ -207,9 +213,9 @@ export function createAuthSchema(usersSchemaName = "cora") {
         id: uuid("id").defaultRandom().primaryKey(),
         uid: uuid("uid").notNull().references(() => users.id, { onDelete: "cascade" }),
         tokenHash: text("token_hash").notNull().unique(),
-        expiresAt: timestamp("expires_at").notNull(),
-        usedAt: timestamp("used_at"),
-        createdAt: timestamp("created_at").defaultNow().notNull()
+        expiresAt: instant("expires_at").notNull(),
+        usedAt: instant("used_at"),
+        createdAt: instant("created_at").default(sql`now()`).notNull()
     });
 
     return {

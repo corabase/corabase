@@ -3,15 +3,19 @@ import { hasRowId } from "../../../../util/identity";
 import type { FormContext, PropertyFieldBindingProps } from "../../../../types/fields";
 import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
+import { deepEqual as equal } from "fast-equals";
+
 import { Button, DialogActions, IconButton, Portal, Typography, XIcon } from "@corabase/ui";
 
 import { AdminRow, RowValues } from "@corabase/cms-types";
-import { PluginProviderStack, useTranslation } from "@corabase/app";
+import { PluginProviderStack, useSnackbarController, useTranslation } from "@corabase/app";
 import { Formex, FormexController, getIn, useCreateFormex } from "@corabase/forms";
 import { useDraggable } from "./useDraggable";
 import { applyValueTransforms, CustomFieldValidator, getEntitySchema } from "../../../../form/validation";
 import { cellValidationProperties } from "../../../../form/resolve_cell_property";
 import { useWindowSize } from "./useWindowSize";
+import { errorReason } from "../../../../util/error_reason";
+import { trackUnsavedWrite } from "../../../../util/unsaved_writes";
 import { getPropertyInPath } from "../../../../util/property_utils";
 import { PropertyFieldBinding, zodToFormErrors } from "../../../../form";
 import { useAuthController, useCustomizationController, useData, useCorabaseContext } from "@corabase/app";
@@ -19,6 +23,9 @@ import type { OnCellValueChangeParams } from "@corabase/app";
 import { isDisabled, isReadOnly } from "@corabase/app";
 import type { AdminCollection, Properties, Property } from "@corabase/cms-types";
 import { rowOfAdminRow } from "@corabase/app";
+
+/** How far the close button stands out of the popup's top right corner, in pixels. */
+const CLOSE_BUTTON_OUTSIDE = 14;
 
 interface PopupFormFieldProps<M extends Record<string, unknown>> {
     customFieldValidator?: CustomFieldValidator;
@@ -42,6 +49,11 @@ interface PopupFormFieldProps<M extends Record<string, unknown>> {
      * @param params
      */
     onCellValueChange?: (params: OnCellValueChangeParams<any, any>) => Promise<void> | void;
+    /**
+     * Ends when the row's cells on their way are stored. The popup saves the
+     * whole column: read before that, the row lacks them, and Save undid them.
+     */
+    whenStored?: (rowId: string | number) => Promise<void>;
 }
 
 export function PopupFormField<M extends Record<string, unknown>>(props: PopupFormFieldProps<M>) {
@@ -61,15 +73,35 @@ export function PopupFormFieldLoading<M extends Record<string, unknown>>({
     open,
     onClose,
     onCellValueChange,
+    whenStored,
     container
 }: PopupFormFieldProps<M>) {
     const dataClient = useData();
+    const { t } = useTranslation();
+    const snackbarController = useSnackbarController();
     const [entity, setEntity] = useState<AdminRow<M> | undefined>(undefined);
+    // The row could not be read, or is gone: nothing opened, and nothing said why.
+    const giveUpRef = React.useRef<(title: string, message?: string) => void>(() => undefined);
+    giveUpRef.current = (title, message) => {
+        snackbarController.open({ type: "error", title, message });
+        onClose();
+    };
     useEffect(() => {
-        if (hasRowId(entityId) && inputCollection) {
-            dataClient.table(path).findById(entityId).then((result) => setEntity(result as AdminRow<M> | undefined));
-        }
-    }, [entityId, inputCollection, dataClient, path]);
+        if (!hasRowId(entityId) || !inputCollection) return undefined;
+        let current = true;
+        const read = async () => {
+            await whenStored?.(entityId);
+            return dataClient.table(path).findById(entityId);
+        };
+        read().then((result) => {
+            if (!current) return;
+            if (result) setEntity(result as AdminRow<M>);
+            else giveUpRef.current(t("entity_not_found"), t("entity_not_found_body"));
+        }).catch((e: unknown) => {
+            if (current) giveUpRef.current(t("error_loading_data"), e instanceof Error ? e.message : String(e));
+        });
+        return () => { current = false; };
+    }, [entityId, inputCollection, dataClient, path, t, whenStored]);
 
     if (!entity) return null;
     return <PopupFormFieldInternal {...{
@@ -109,6 +141,16 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
     const authController = useAuthController();
     const customizationController = useCustomizationController();
 
+    const snackbarController = useSnackbarController();
+
+    // Closed while its save is on the way, the popup is not there to say that
+    // it was refused, and the one open by then is another cell's.
+    const closed = React.useRef(false);
+    useEffect(() => {
+        closed.current = false;
+        return () => { closed.current = true; };
+    }, []);
+
     const [savingError, setSavingError] = React.useState<any>();
     const [popupLocation, setPopupLocation] = useState<{
         x: number,
@@ -144,8 +186,8 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
             return pos;
         }
         return {
-            x: Math.max(0, Math.min(pos.x, currentWindowSize.width - draggableBoundingRect.width)),
-            y: Math.max(0, Math.min(pos.y, currentWindowSize.height - draggableBoundingRect.height))
+            x: Math.max(0, Math.min(pos.x, currentWindowSize.width - draggableBoundingRect.width - CLOSE_BUTTON_OUTSIDE)),
+            y: Math.max(CLOSE_BUTTON_OUTSIDE, Math.min(pos.y, currentWindowSize.height - draggableBoundingRect.height))
         };
     }, []);
 
@@ -215,7 +257,8 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
                 authController,
                 propertyConfigs: customizationController.propertyConfigs
             }),
-            customFieldValidator);
+            customFieldValidator,
+            t);
     };
 
     const adaptResize = useCallback(() => {
@@ -241,9 +284,14 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
         };
     }, [adaptResize, draggableRef]);
 
+    // What is stored: as it was opened, or as this popup saved it since.
+    const stored = React.useRef<Partial<M> | undefined>(entity?.values);
     const saveValue = async (values: M) => {
         setSavingError(null);
         if (collection && entity && onCellValueChange && propertyKey) {
+            // Saved as it was opened: nothing is written. What the panel holds
+            // can be less than what is stored (a long number, microseconds).
+            if (equal(getIn(values, propertyKey as string), getIn(stored.current ?? {}, propertyKey as string))) return;
             // Written the way the form writes it: with the string transforms
             // the properties declare (`trim`, `lowercase`, `uppercase`) applied.
             const writtenValues = applyValueTransforms(values, collection.properties);
@@ -271,17 +319,37 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
             return zodToFormErrors(result.error) as Record<string, string>;
         },
         validateOnInitialRender: true,
-        onSubmit: (values, actions) => {
-            saveValue(values)
+        onSubmit: (values) => {
+            const answered = trackUnsavedWrite();
+            return saveValue(values)
                 .then(() => {
-                    formex.resetForm({
-                        values: values
-                    })
-                    onClose();
+                    stored.current = values;
+                    if (closed.current) return;
+                    // What was typed while it was being stored is still to be
+                    // saved: the popup stays, with it.
+                    const current = formexRef.current.values;
+                    formex.resetForm({ values });
+                    if (!equal(current, values)) formex.setValues(current);
+                    else onClose();
                 })
-                .finally(() => actions.setSubmitting(false));
+                .catch((e: unknown) => {
+                    const error = e instanceof Error ? e : new Error(String(e));
+                    if (!closed.current) {
+                        setSavingError(error);
+                        return;
+                    }
+                    const saved = propertyKey && getPropertyInPath(collection?.properties ?? {} as Properties, propertyKey as string);
+                    snackbarController.open({
+                        type: "error",
+                        title: t("error_saving_entity"),
+                        message: `${saved?.name ?? propertyKey}: ${errorReason(error)}`
+                    });
+                })
+                .finally(answered);
         }
     });
+    const formexRef = React.useRef(formex);
+    formexRef.current = formex;
 
     const {
         values,
@@ -289,6 +357,9 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
         setFieldValue,
         handleSubmit
     } = formex;
+
+    const { dirty } = formex;
+    useEffect(() => dirty ? trackUnsavedWrite() : undefined, [dirty]);
 
     const disabled = isSubmitting;
 
@@ -311,7 +382,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
     const fieldProps: PropertyFieldBindingProps<M> | undefined = propertyKey && property
         ? {
             propertyKey: propertyKey as string,
-            disabled: isSubmitting || isReadOnly(property) || isDisabled(property),
+            disabled: isReadOnly(property) || isDisabled(property),
             property,
             includeDescription: false,
             underlyingValueHasChanged: false,
@@ -348,7 +419,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
                         type="submit"
                         disabled={disabled}
                     >
-                        Save
+                        {t("save")}
                     </Button>
                 </DialogActions>
 

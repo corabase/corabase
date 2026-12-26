@@ -252,7 +252,7 @@ Validated against hcloud provider 1.68.0 — `hcloud_primary_ip` only accepts
 | `ipv4_address` | Public IPv4. Point `domain`'s A record here BEFORE the first boot, or Caddy's ACME challenge fails. This address is a `hcloud_primary_ip`, so it survives replacing the server. |
 | `ipv6_network` | Public IPv6 network assigned to the server. The host answers on ::1 of it — an AAAA record wants that address, not the network. |
 | `api_url` | Public base URL, once DNS resolves and Caddy has a certificate. |
-| `health_url` | Liveness endpoint. `/health` additionally does a database round-trip; `/livez` deliberately does not. |
+| `health_url` | Health endpoint. It does a database round-trip; `/livez` on the same host deliberately does not, so point a liveness check there. |
 | `ssh_command` | Shell on the host. `docker compose -f /opt/rebase-compose.yml logs -f api` is where a failed boot explains itself. |
 | `db_tunnel_command` | Postgres is bound to loopback and blocked at the firewall, so reaching it means tunnelling. Run this, then point `corabase db push` at postgres://rebase:<postgres_password>@localhost:5433/rebase — needed for junction-table RLS on many-to-many relations and for any change that is not purely additive, neither of which boot performs. |
 | `server_id` | Hetzner server id. |

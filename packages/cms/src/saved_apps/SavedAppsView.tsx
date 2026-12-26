@@ -12,7 +12,7 @@
  */
 import React, { useEffect, useMemo, useState } from "react";
 import type { AppView } from "@corabase/cms-types";
-import { useApiBase, useApiConfig } from "@corabase/app";
+import { useApiBase, useApiConfig, useTranslation } from "@corabase/app";
 import { Alert, ArrowLeftIcon, Card, Chip, CircularProgress, Container, IconButton, Typography, cls } from "@corabase/ui";
 import { createAdminAppsClient, isRecord } from "./admin_apps_client";
 import { SavedAppFrame } from "./saved_app_frame";
@@ -22,15 +22,15 @@ interface AppSummary {
     title: string;
     visibility: "personal" | "roles" | "team";
     roles: string[];
-    collections: string[];
+    tables: string[];
     updatedAt: string;
 }
 
 /** Who an app is for, as the list says it. */
-function audience(app: AppSummary): string {
-    if (app.visibility === "team") return "Team";
+function audience(app: AppSummary, t: (key: string) => string): string {
+    if (app.visibility === "team") return t("saved_app_team");
     if (app.visibility === "roles") return app.roles.join(", ");
-    return "Only you";
+    return t("saved_app_only_you");
 }
 
 function summariesOf(result: unknown): AppSummary[] {
@@ -42,13 +42,14 @@ function summariesOf(result: unknown): AppSummary[] {
             title: app.title,
             visibility: app.visibility === "team" || app.visibility === "roles" ? app.visibility : "personal",
             roles: Array.isArray(app.roles) ? app.roles.filter((role): role is string => typeof role === "string") : [],
-            collections: Array.isArray(app.collections) ? app.collections.filter((name): name is string => typeof name === "string") : [],
+            tables: Array.isArray(app.tables) ? app.tables.filter((name): name is string => typeof name === "string") : [],
             updatedAt: typeof app.updatedAt === "string" ? app.updatedAt : ""
         }]
         : []);
 }
 
 export function SavedAppsView() {
+    const { t } = useTranslation();
     const apiBase = useApiBase();
     const getAuthToken = useApiConfig()?.getAuthToken;
     const client = useMemo(() => apiBase ? createAdminAppsClient(apiBase, getAuthToken) : undefined, [apiBase, getAuthToken]);
@@ -76,30 +77,30 @@ export function SavedAppsView() {
             {open && client ? (
                 <>
                     <div className="flex items-center gap-2">
-                        <IconButton size="small" aria-label="Back to saved apps" onClick={() => setOpen(undefined)}>
+                        <IconButton size="small" aria-label={t("saved_apps_back")} onClick={() => setOpen(undefined)}>
                             <ArrowLeftIcon/>
                         </IconButton>
                         <Typography variant="h6" className="truncate">{open.title}</Typography>
-                        <Chip size="small">{audience(open)}</Chip>
+                        <Chip size="small">{audience(open, t)}</Chip>
                     </div>
                     <SavedAppFrame client={client} appId={open.id}/>
                 </>
             ) : (
                 <>
                     <div className="flex flex-col gap-1">
-                        <Typography variant="h5">Saved apps</Typography>
+                        <Typography variant="h5">{t("saved_apps")}</Typography>
                         <Typography variant="body2" color="secondary">
-                            Apps built with Claude and saved to this project. Each one runs as you, on the data you can reach.
+                            {t("saved_apps_description")}
                         </Typography>
                     </div>
-                    {!client && <Alert color="warning" size="small">This admin panel has no API address to load saved apps from.</Alert>}
+                    {!client && <Alert color="warning" size="small">{t("saved_apps_no_api")}</Alert>}
                     {error && <Alert color="error" size="small">{error}</Alert>}
                     {client && !error && !apps && (
-                        <div className="flex items-center gap-2"><CircularProgress size="small"/><Typography variant="body2" color="secondary">Loading saved apps…</Typography></div>
+                        <div className="flex items-center gap-2"><CircularProgress size="small"/><Typography variant="body2" color="secondary">{t("saved_apps_loading")}</Typography></div>
                     )}
                     {apps && apps.length === 0 && (
                         <Typography variant="body2" color="secondary">
-                            No saved apps yet. Ask Claude to build one with show_app, then to save it with save_app.
+                            {t("saved_apps_empty")}
                         </Typography>
                     )}
                     {apps && apps.length > 0 && (
@@ -107,9 +108,9 @@ export function SavedAppsView() {
                             {apps.map(app => (
                                 <Card key={app.id} onClick={() => setOpen(app)} className={cls("flex flex-col gap-2 p-4 cursor-pointer hover:bg-surface-card-hover")}>
                                     <Typography variant="subtitle2" className="truncate">{app.title}</Typography>
-                                    <Typography variant="caption" color="secondary" className="truncate">{app.collections.join(", ")}</Typography>
+                                    <Typography variant="caption" color="secondary" className="truncate">{app.tables.join(", ")}</Typography>
                                     <div className="flex items-center justify-between gap-2">
-                                        <Chip size="small">{audience(app)}</Chip>
+                                        <Chip size="small">{audience(app, t)}</Chip>
                                         {app.updatedAt && (
                                             <Typography variant="caption" color="secondary">
                                                 {new Date(app.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}

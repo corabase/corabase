@@ -1,5 +1,6 @@
 import type { SQLAdmin } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
+import { hasInCauseChain } from "../boot/ddl-bootstrap";
 import { logger } from "../utils/logger";
 
 /** Postgres LISTEN/NOTIFY channel fired whenever DDL or catalog metadata changes. */
@@ -18,9 +19,6 @@ const SCHEMA_CHANGE_EVENT_TRIGGER = "cora_schema_change_ddl";
 /** Its name before the rename to Corabase: renamed in place when found. */
 const LEGACY_SCHEMA_CHANGE_EVENT_TRIGGER = "rebase_schema_change_ddl";
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-
 /**
  * Provision the `cora.*` BaaS system catalog tables in PostgreSQL.
  *
@@ -29,6 +27,24 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 /** The zero-code catalog's tables, all in `cora`. */
 const BAAS_CATALOG_TABLES = ["table_meta", "storage_policies", "webhooks", "cron_jobs", "roles"] as const;
+
+/**
+ * Whether a statement failed because a table it names is not there. The
+ * SQLSTATE is on the cause: Drizzle wraps the driver's error, and a check of
+ * the error itself let a backend that provisions nothing fail to start on a
+ * database without these tables.
+ */
+export const isMissingTable = (err: unknown): boolean =>
+    hasInCauseChain(err, e => e.code === "42P01" || e.code === "3F000");
+
+/** Which of the catalog's tables the database lacks, for a backend that may not create them. */
+export async function missingBaasCatalogTables(admin: SQLAdmin): Promise<string[]> {
+    const rows = await admin.executeSql(
+        "SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass(format('cora.%I', name)) IS NULL ORDER BY name",
+        { params: [[...BAAS_CATALOG_TABLES]] }
+    );
+    return rows.map(row => `cora.${String(row.name)}`);
+}
 
 export async function ensureBaasCatalogTables(admin: SQLAdmin): Promise<void> {
     await admin.executeSql(`CREATE SCHEMA IF NOT EXISTS "cora"`);
@@ -177,10 +193,9 @@ export async function ensureSchemaChangeEventTrigger(admin: SQLAdmin): Promise<b
         `);
         return true;
     } catch (err) {
-        const code = isRecord(err) ? err.code : undefined;
         // 42501 = insufficient_privilege (expected on non-superuser managed PG)
         // 0A000 = feature_not_supported
-        if (code === "42501" || code === "0A000") {
+        if (hasInCauseChain(err, e => e.code === "42501" || e.code === "0A000")) {
             logger.debug("Skipping DDL event trigger installation (database role lacks superuser privilege); live reload remains active via /api/admin/db/* and /api/admin/schema/reload.");
             return false;
         }
@@ -188,6 +203,20 @@ export async function ensureSchemaChangeEventTrigger(admin: SQLAdmin): Promise<b
             error: err instanceof Error ? err.message : String(err)
         });
         return false;
+    }
+}
+
+/**
+ * Whether a notification says the database's tables changed, and not only what
+ * a catalog table holds: DDL carries the command's `tag`, a saved webhook, role
+ * or job the `reason` {@link notifySchemaChanged} was given.
+ */
+export function announcesDdl(payload: string): boolean {
+    try {
+        const said: unknown = JSON.parse(payload);
+        return typeof said !== "object" || said === null || !("reason" in said) || "tag" in said;
+    } catch {
+        return true;
     }
 }
 

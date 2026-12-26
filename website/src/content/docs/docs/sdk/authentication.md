@@ -1,5 +1,5 @@
 ---
-title: Authentication
+title: Authentication in the SDK
 sidebar_label: Authentication
 description: Client-side authentication with the Corabase SDK — email/password sign-in, OAuth providers, session management, and auth state listeners.
 ---
@@ -177,15 +177,17 @@ lost with the session.
 everything they created while anonymous stays theirs:
 
 ```typescript
-await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
+const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
 ```
+
+With [`requireEmailVerification`](/docs/backend/email-verification/) on it answers as `signUp()` does: `confirmationRequired` is `true`, `user` is `null`, and the guest stays signed in as a guest until the link in the mail is followed. An address that has an account gets the same answer.
 
 | Failure | Means |
 |---------|-------|
 | `ANONYMOUS_AUTH_DISABLED` (403) | The backend has not enabled anonymous auth, or turned it off since this guest signed in: a guest becomes an account only while `allowAnonymous` is on |
 | `REGISTRATION_DISABLED` (403) | Registration is closed on the backend, and becoming an account is registration |
 | `NOT_ANONYMOUS` (400) | The current session belongs to an ordinary account |
-| `EMAIL_EXISTS` (409) | The address already has an account — sign in to that one instead |
+| `EMAIL_EXISTS` (409) | The address already has an account — sign in to that one instead. Never answered with `requireEmailVerification` on |
 
 A guest that never comes back stays as a row. An administrator clears
 them with `client.admin.listGuests()`, `client.admin.deleteGuest(uid)` and
@@ -201,14 +203,12 @@ provider identity to the account already signed in, so the same person can come
 back through either door:
 
 ```typescript
-await client.auth.linkProvider("google", { idToken });
+await client.auth.linkProvider("google", { idToken }, { password });
 ```
 
-The session already proves account ownership, so unlike sign-in this does not
-require the provider to have verified the email, and the two addresses need not
-match. It succeeds idempotently (`alreadyLinked: true`) when that identity is
-already on this account, and refuses with `IDENTITY_ALREADY_LINKED` (409) when
-it belongs to a different one.
+An account with a password gives it; one without must have signed in within the last 10 minutes, and a guest gives nothing. Otherwise the call is refused with `REAUTHENTICATION_REQUIRED` (403), and `details.needs` says what to ask for: `password` or `recent_sign_in`. A flow that leaves the page for the provider trades the password for a proof first, good for 10 minutes: `const { linkProof } = await client.auth.startProviderLink("github", { password })`, then `linkProvider("github", { code, redirectUri }, { linkProof })`.
+
+Unlike sign-in, this does not require the provider to have verified the email, and the two addresses need not match. It succeeds idempotently (`alreadyLinked: true`) when that identity is already on this account, and refuses with `IDENTITY_ALREADY_LINKED` (409) when it belongs to a different one.
 
 ## Looking Up a User by Email
 
@@ -231,7 +231,7 @@ Enrolling a factor, the second step of a sign-in, recovery codes and removing a 
 await client.auth.signOut();
 ```
 
-This revokes the refresh token on the server, clears the local session, and emits a `SIGNED_OUT` event.
+This clears the local session, emits `SIGNED_OUT`, and revokes the session on the server. In cookie mode, if the server cannot be reached, the sign-out is remembered in the browser's storage: the session is not restored on the next load, and the server is told then.
 
 ## Session Management
 
@@ -388,7 +388,8 @@ for that question and use the listener for changes after it.
 `restoreOutcome()` says how the restore ended, once `isInitialized()` has
 resolved: `"restored"`, `"none"` (nothing to restore), `"refused"` (the server
 refused the session), or `"unreachable"` (the server could not be reached, so
-the session was neither confirmed nor refused). In cookie mode, `"unreachable"`
+the session was neither confirmed nor refused). After a sign-out the server has
+not confirmed yet it is `"none"`. In cookie mode, `"unreachable"`
 with no session is the one case where "signed out" is not known to be true:
 
 ```typescript
@@ -415,9 +416,9 @@ unsubscribe();
 
 | Event | When |
 |-------|------|
-| `SIGNED_IN` | A sign-in or sign-up completed |
+| `SIGNED_IN` | A sign-in or sign-up completed, or, in cookie mode, a refresh found that another account has signed in from another tab. Requests made as the previous account are rejected, not sent again |
 | `TOKEN_REFRESHED` | The access token was renewed — including the silent renewal that restores a session on page load |
-| `USER_UPDATED` | `updateUser()` changed the profile, `linkAnonymous()` made a guest an account, `changeEmail()` started an address change, or `confirmEmailChange()` moved this account to its new address |
+| `USER_UPDATED` | `updateUser()` changed the profile, `linkAnonymous()` or a linked provider made a guest an account, `changeEmail()` started an address change, or `confirmEmailChange()` moved this account to its new address |
 | `SIGNED_OUT` | A sign-out, `revokeAllSessions()`, or a refresh that failed for good |
 
 ## Password Management
@@ -493,16 +494,15 @@ changes until the new address answers:
 
 ```typescript
 // Mails a link to the new address, and a notice to the current one
-const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example");
+const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example", { password });
 
 // On the page the link opens (<frontend>/confirm-email-change?token=…):
 const { email, removedProviders } = await client.auth.confirmEmailChange(token);
 ```
 
-The link lives 24 hours; `getUser()` reports the waiting address as
-`pendingEmail`. Confirming needs no session, and a client signed in as that
-account takes the new address and emits `USER_UPDATED`. The refusals are listed
-in [Changing an email address](/docs/backend/auth-endpoints/#changing-an-email-address).
+The current password is needed: a recent sign-in does not replace it. An account without one must have signed in within the last 10 minutes.
+
+The link lives 24 hours; `getUser()` reports the waiting address as `pendingEmail`. Confirming needs no session, and a client signed in as that account takes the new address and emits `USER_UPDATED`. The refusals are listed in [Changing an email address](/docs/backend/auth-endpoints/#changing-an-email-address).
 
 ## Session Management (Multi-Device)
 
@@ -522,8 +522,7 @@ Every access token names the sign-in it belongs to, so exactly one entry has
 `isCurrentSession: true`: the device asking. Revoking a session ends that
 device's refresh token and its access token together, from the next request,
 over HTTP and over an open realtime socket. Signing out (`signOut()`) does the
-same for the device that signs out. An access token issued before this release
-names no session; it keeps working until it expires, within the hour.
+same for the device that signs out.
 
 ## Auth Configuration
 

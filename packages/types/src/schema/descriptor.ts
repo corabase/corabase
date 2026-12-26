@@ -11,7 +11,7 @@ import type {
     ColumnStamp,
     ColumnStorage,
     ColumnValidation,
-    VectorIndexOptions
+    VectorIndexDefinition
 } from "./column_options";
 import type { JsonShape } from "./json";
 import type { RollupDescriptor } from "./rollup";
@@ -128,7 +128,7 @@ export interface ColumnDescriptor {
      */
     semantic?: "geopoint" | "user";
     /** The vector index, or `false` when the column has none. */
-    vectorIndex?: VectorIndexOptions | false;
+    vectorIndex?: VectorIndexDefinition | false;
     /** The shape of a `json`/`jsonb` document. */
     json?: JsonShape;
     /** What each item of an array column is. */

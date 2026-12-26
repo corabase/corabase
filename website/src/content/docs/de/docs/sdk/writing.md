@@ -1,5 +1,5 @@
 ---
-sourceHash: 7b8d135a2052885d
+sourceHash: 13cad5ccb54807d6
 title: Daten schreiben
 sidebar_label: Daten schreiben
 description: create, upsert, update und delete mit dem SDK — Feldoperationen, bedingte Schreibvorgänge, Idempotenzschlüssel, Batch-Schreibvorgänge und tabellenübergreifendes Schreiben in einer einzigen Transaktion.
@@ -50,7 +50,7 @@ zu `create` schlägt er nicht fehl, wenn die Zeile bereits vorhanden ist.
 
 Wenn die Zeile vorhanden ist, fungiert das Upsert als Aktualisierung dieser Zeile. Die übergebenen Felder
 werden geschrieben, und die weggelassenen behalten ihre gespeicherten Werte — sie werden nicht
-auf ihren `defaultValue` zurückgesetzt. `beforeSave` und `afterSave` sehen `status: "existing"`
+auf ihren Standardwert zurückgesetzt. `beforeSave` und `afterSave` sehen `status: "existing"`
 mit den vorherigen Werten, und die History zeichnet ein Update auf. Ein Schlüssel, der eine Zeile
 außerhalb des `beforeQuery`-Scopes des Aufrufers benennt, führt zu einem 404.
 
@@ -63,7 +63,7 @@ auf der Spalte oder die Spalten eines `unique: true`-
 [Index](/docs/backend/indexes/) — andernfalls wird ein 400-Fehler ausgegeben, der die tatsächlich existierenden
 Ziele auflistet, anstatt eines Fehlers, der innerhalb einer Transaktion ausgelöst wird.
 
-Der `on_create`-Zeitstempel und der `user_on_create`-Ersteller einer bereits existierenden
+Der Zeitpunkt aus `.onCreateNow()` und die ID aus `.onCreateUser()` einer bereits existierenden
 Zeile bleiben unberührt: Ein Konflikt bedeutet, dass ihre Erstellung eine Tatsache aus der Vergangenheit ist.
 
 #### Beibehalten der gespeicherten Zeile: `where` und `ignoreDuplicates`
@@ -121,12 +121,12 @@ await client.data.posts.update(postId, {
 });
 ```
 
-| Operator | Eigenschaftstyp | Bedeutung |
+| Operator | Spaltentyp | Bedeutung |
 |----------|-----------------|-----------|
-| `$inc` | `number` | addieren (negativ zum Subtrahieren) |
-| `$push` | `array` | einen einzelnen Wert oder jeden Wert eines Arrays anhängen |
-| `$pull` | `array` | jedes Vorkommen eines Werts entfernen |
-| `$merge` | `map` | ein Objekt per Shallow-Merge einfügen |
+| `$inc` | Zahl | addieren (negativ zum Subtrahieren) |
+| `$push` | Array | einen einzelnen Wert oder jeden Wert eines Arrays anhängen |
+| `$pull` | Array | jedes Vorkommen eines Werts entfernen |
+| `$merge` | JSON-Objekt | ein Objekt per Shallow-Merge einfügen |
 
 Der Grund für ihre Verwendung ist der Lesevorgang, den man sich dadurch erspart, und die Race Condition, die dieser
 Lesevorgang eröffnen würde. `views = current + 1` bedeutet, dass zuerst `current` abgerufen werden muss, und zwei
@@ -136,15 +136,15 @@ Zeilensperre (Row Lock) statt.
 
 Genau ein Operator pro Feld und nur bei einem Update: Bei einer Zeile, die noch nicht
 existiert, gibt es nichts, worauf operiert werden könnte; daher führt eine Operation in einem `create`,
-`createMany` oder `upsert` zu einem 400-Fehler. Ein Operator auf dem falschen Eigenschaftstyp oder ein
+`createMany` oder `upsert` zu einem 400-Fehler. Ein Operator auf dem falschen Spaltentyp oder ein
 falsch geschriebener `$operator` führt zu einem 400-Fehler, der das betroffene Feld nennt — niemals zu einem JSON-Dokument,
 das in die Spalte geschrieben wird.
 
-Eine Operation unterliegt wie ein gewöhnlicher Wert der `validation` der Eigenschaft, und das
+Eine Operation unterliegt wie ein gewöhnlicher Wert den `.validate()`-Regeln der Spalte, und das
 schließt den resultierenden Wert mit ein. `{ stock: { $inc: -1 } }` auf einem `stock`-Feld mit
-`validation: { min: 0 }` gelingt, solange der Bestand mindestens 1 beträgt, und wird bei 0 mit demselben
+`.validate({ min: 0 })` gelingt, solange der Bestand mindestens 1 beträgt, und wird bei 0 mit demselben
 400-Fehler (`VALIDATION_CONSTRAINT`) abgewiesen, den auch `{ stock: -1 }` erhält. Dasselbe gilt für
-`max`, `moreThan`, `lessThan`, `positive` und `negative` sowie für die `min`- und `max`-Elemente eines Arrays
+`max`, `moreThan`, `lessThan`, `positive` und `negative` sowie für `minItems` und `maxItems` eines Arrays
 nach einem `$push` oder `$pull`. Die Prüfung ist Teil des Update-Statements, sodass zwei
 gleichzeitige Dekrementierungen eines Bestands von 1 nicht beide erfolgreich sein können, und ein abgewiesenes
 Update schreibt nichts.
@@ -322,6 +322,8 @@ const [saved] = await client.data.saves.updateWhere(
     { body, rev: { $inc: 1 } }
 );
 ```
+
+Zeilen, die der Aufrufer nicht schreiben darf, werden auf jeder Tabelle übersprungen und nicht gezählt. Ein Hook, der eine der Zeilen ablehnt, lehnt die gesamte Anfrage ab, und nichts wird geschrieben.
 
 Ein Filter ohne Bedingung wird mit `FILTER_REQUIRED` abgewiesen, anstatt ausgeführt zu werden —
 er würde sonst jede Zeile betreffen — und ein Feld, das keine Spalte ist, wird wie bei einem Lesevorgang abgewiesen,

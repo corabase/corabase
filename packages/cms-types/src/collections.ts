@@ -19,7 +19,7 @@
 // value use. Written as a type import it is the compiler's job instead of a
 // bundler's habit. `check:headless` loads this graph and proves it.
 import type React from "react";
-import type { EntityStatus, FilterValues, OrderByTuple, User } from "@corabase/types";
+import type { RowStatus, FilterValues, OrderByTuple, User } from "@corabase/types";
 import type { AdminRow } from "./types/entities";
 import type { Property } from "./types/properties";
 
@@ -94,6 +94,8 @@ export interface CollectionActionsProps<M extends Record<string, unknown> = Reco
      * Array of the parent path segments like `['users']`
      */
     parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds: string[];
 
     /**
@@ -122,6 +124,8 @@ export interface CollectionActionsProps<M extends Record<string, unknown> = Reco
      * Count of the entities in this collection.
      * undefined means the count is still loading.
      */
+    rowCount?: number;
+    /** @deprecated Use `rowCount` instead. */
     collectionEntitiesCount?: number;
 
     /**
@@ -470,7 +474,7 @@ export type DefaultSelectedViewBuilder = (params: DefaultSelectedViewParams) => 
  * @group Models
  */
 export type DefaultSelectedViewParams = {
-    status?: EntityStatus;
+    status?: RowStatus;
     /** The record's id; absent for a new one. */
     id?: string | number;
 };
@@ -585,6 +589,12 @@ export type AdminTableController<M extends Record<string, unknown> = Record<stri
     dataLoading: boolean;
     noMoreToLoad: boolean;
     dataLoadingError?: Error;
+    /**
+     * How many rows the filters and the search match, where the live rows come
+     * with their count: `null` until they do. Absent where they do not, and a
+     * view that shows the number counts the rows itself.
+     */
+    totalCount?: number | null;
     filterValues?: FilterValues<Extract<keyof M, string> | (string & {})>;
     setFilterValues?: (filterValues?: FilterValues<Extract<keyof M, string> | (string & {})>) => void;
     /**

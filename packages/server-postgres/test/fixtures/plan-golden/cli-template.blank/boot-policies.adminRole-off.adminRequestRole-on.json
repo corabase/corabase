@@ -31,7 +31,7 @@
       "CREATE POLICY \"users_default_admin_write_delete\" ON \"cora\".\"users\" AS PERMISSIVE FOR DELETE TO \"public\" USING ((SELECT (cora.uid() IS NULL) OR (string_to_array(cora.roles(), ',') && ARRAY['admin'])));",
       "DROP POLICY IF EXISTS \"users_default_self_read_ar_28580e2e\" ON \"cora\".\"users\";",
       "DROP POLICY IF EXISTS \"users_default_self_read\" ON \"cora\".\"users\";",
-      "CREATE POLICY \"users_default_self_read\" ON \"cora\".\"users\" AS PERMISSIVE FOR SELECT TO \"public\" USING ((id)::text = (SELECT cora.uid()));",
+      "CREATE POLICY \"users_default_self_read\" ON \"cora\".\"users\" AS PERMISSIVE FOR SELECT TO \"public\" USING (id = (SELECT CASE WHEN cora.uid() ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN cora.uid()::uuid END));",
       "DROP POLICY IF EXISTS \"users_require_admin_write_insert_ar_aca793c0\" ON \"cora\".\"users\";",
       "DROP POLICY IF EXISTS \"users_require_admin_write_insert\" ON \"cora\".\"users\";",
       "CREATE POLICY \"users_require_admin_write_insert\" ON \"cora\".\"users\" AS RESTRICTIVE FOR INSERT TO \"public\" WITH CHECK ((SELECT (cora.uid() IS NULL) OR (string_to_array(cora.roles(), ',') && ARRAY['admin'])));",
@@ -130,7 +130,7 @@
         "statements": [
           "DROP POLICY IF EXISTS \"users_default_self_read_ar_28580e2e\" ON \"cora\".\"users\";",
           "DROP POLICY IF EXISTS \"users_default_self_read\" ON \"cora\".\"users\";",
-          "CREATE POLICY \"users_default_self_read\" ON \"cora\".\"users\" AS PERMISSIVE FOR SELECT TO \"public\" USING ((id)::text = (SELECT cora.uid()));"
+          "CREATE POLICY \"users_default_self_read\" ON \"cora\".\"users\" AS PERMISSIVE FOR SELECT TO \"public\" USING (id = (SELECT CASE WHEN cora.uid() ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN cora.uid()::uuid END));"
         ]
       },
       {

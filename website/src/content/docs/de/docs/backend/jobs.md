@@ -1,5 +1,5 @@
 ---
-sourceHash: b3bb3de6f99555dd
+sourceHash: 89326587e28d4283
 title: Hintergrund-Jobs
 sidebar_label: Hintergrund-Jobs
 description: Eine dauerhafte, Postgres-gestützte Job-Queue – Arbeit, die einen Neustart übersteht, mit Backoff wiederholt wird und bei Fehlschlägen erhalten bleibt, anstatt verworfen zu werden.
@@ -44,7 +44,7 @@ await initializeCorabaseBackend({
 
 Standardmäßig deaktiviert: Ein Worker sucht solange nach Arbeit, wie der Prozess läuft – ein Verhalten, das nicht ungefragt als Standard gesetzt werden sollte. Er benötigt einen Treiber, der SQL ausführen kann – bei einem Treiber, der dies nicht kann, ist die Queue nicht verfügbar, und Sie werden bereits beim Booten darüber informiert, statt erst beim ersten Einreihen.
 
-Ein untätiger Worker pollt nicht alle zwei Sekunden. Jedes Einreihen sendet ein `NOTIFY` auf dem Kanal `cora_jobs`, sobald der Commit erfolgt, und ein Worker, der ein `LISTEN` darauf hält, beansprucht den Job sofort – ein Job, der von einem anderen Prozess eingereiht wurde (der `api`-Rolle, einem anderen Replikat), startet innerhalb von Millisekunden, und ein verzögerter Job, sobald er fällig wird. Unabhängig davon prüft er ohnehin alle 30 Sekunden nach. Ein Job, den dieser Prozess selbst einreiht, ein von ihm geplanter Wiederholungsversuch und ein von ihm zurückgeholter Job wecken ihn auch ohne Benachrichtigung auf.
+Ein untätiger Worker pollt nicht alle zwei Sekunden. Jedes Einreihen sendet ein `NOTIFY` auf dem Kanal `cora_jobs`, sobald der Commit erfolgt, und ein Worker, der ein `LISTEN` darauf hält, beansprucht den Job sofort – ein Job, der von einem anderen Prozess eingereiht wurde (der `api`-Rolle, einem anderen Replikat), startet innerhalb von Millisekunden, und ein verzögerter Job, sobald er fällig wird: Wenn ein Worker startet und wenn er in den Leerlauf geht, fragt er die Datenbank, wann der nächste gespeicherte Job fällig ist. Unabhängig davon prüft er ohnehin alle 30 Sekunden nach. Ein Job, den dieser Prozess selbst einreiht, ein von ihm geplanter Wiederholungsversuch und ein von ihm zurückgeholter Job wecken ihn auch ohne Benachrichtigung auf.
 
 Das `LISTEN` benötigt eine eigene Verbindung, die so ermittelt wird, wie Realtime eine findet: `DATABASE_DIRECT_URL`, falls gesetzt, andernfalls `DATABASE_URL`. Hinter einem Pooler im Transaction-Modus wie PgBouncer sollte `DATABASE_DIRECT_URL` gesetzt werden: Ein Pooler hält kein `LISTEN` aufrecht, und Jobs von anderen Prozessen würden dann auf die 30-Sekunden-Prüfung warten. Wo es überhaupt keine solche Verbindung gibt (die In-Process-Entwicklungsdatenbank), zieht sich ein untätiger Worker stattdessen per Backoff zurück: Er prüft nach `pollIntervalMs` (2 Sekunden), danach nach jedem erfolglosen Prüfen doppelt so lange bis zu 30 Sekunden, und beginnt von vorn, sobald er Arbeit findet. Ein untätiger Worker führt so etwa 2.900 Abfragen pro Tag statt 43.200 durch.
 
@@ -90,6 +90,10 @@ Ein Prozess, der mitten im Job beendet wird, kann seinen Anspruch (Claim) nicht 
 
 Ein langsamer Handler auf einem lebenden Worker behält also seinen Job, egal wie lange es dauert, und der Timeout entscheidet lediglich darüber, wie schnell die Jobs eines abgestürzten Workers zurückkehren. Ein Versuch, der seinen Claim verloren hat, kann das Ergebnis des Jobs auch nicht mehr überschreiben: Sein Erfolg oder Fehlschlag wird protokolliert und verworfen, und der Versuch, der den Claim aktuell hält, entscheidet.
 
+Jobs, die von einem abgestürzten Worker zurückgeholt wurden, werden pro Worker einzeln ausgegeben, sodass ein Job, der seinen Worker zum Absturz bringt, nicht die Versuche der anderen aufbraucht.
+
+Fällt die Datenbank aus, während ein Job läuft, versucht der Worker eine Minute lang weiter, das Ergebnis zu speichern, sodass ein erfolgreicher Job nicht als fehlgeschlagen festgehalten wird.
+
 ```typescript no-verify
 jobs: {
     enabled: true,
@@ -98,6 +102,8 @@ jobs: {
     visibilityTimeoutMs: 300_000 // how long an unrenewed claim holds
 }
 ```
+
+Ein Worker mit Handlern für mehr als einen Task überlässt nie alle seine Slots einem einzigen: Bei `concurrency: 5` führt ein Task höchstens vier Jobs gleichzeitig aus, sodass ein langer Rückstau der einen Art Platz für die anderen lässt.
 
 ### Ein Handler, der nie fertig wird
 
@@ -146,7 +152,13 @@ jobQueue?.register(WEBHOOK_DELIVERY_TASK, ctx => dispatcher.deliverQueuedJob(ctx
 
 Nur die **ID** des Webhooks wird im Job gespeichert, niemals der Webhook selbst – dessen Signierungsgeheimnis (Signing Secret) würde sonst so lange im Klartext in `cora.jobs` verbleiben, wie die Retention die Zeile aufbewahrt; zudem sollte ein Webhook, der zwischen dem Einreihen und der Zustellung bearbeitet wurde, mit dem aktuellen Stand gesendet werden. Die Übergabe von `ctx` als zweites Argument sorgt dafür, dass jeder Versuch sein eigenes `X-Webhook-Attempt` sendet; jeder Versuch einer bestimmten Zustellung sendet dasselbe `X-Webhook-Delivery`, sodass ein Empfänger die Wiederholungsversuche deduplizieren kann.
 
-Eine Zustellung, die der Dispatcher verweigert (ein Loopback-, Link-Local-, privates oder Nicht-`http(s)`-Ziel), oder eine, die der Empfänger mit einem Redirect beantwortet, schlägt jedes Mal auf die gleiche Weise fehl. Sie wird nach einem Versuch als Dead-Letter markiert, mit der Begründung in `last_error`. Jeder andere Fehlschlag wird wie jeder andere Job wiederholt.
+Eine Zustellung, die der Dispatcher verweigert (ein Loopback-, Link-Local-, privates oder Nicht-`http(s)`-Ziel), oder eine, die der Empfänger mit einem Redirect beantwortet, schlägt jedes Mal auf die gleiche Weise fehl. Sie wird nach einem Versuch als Dead-Letter markiert, mit der Begründung in `last_error`.
+
+Jeder andere Fehlschlag wird nach einem eigenen Zeitplan erneut versucht, unabhängig davon, wie viele `attempts` Ihre anderen Jobs haben: 15 Versuche über etwa 25 Stunden. Die Wartezeiten sind 5 Sekunden, 30 Sekunden, 2, 10 und 30 Minuten, 1 und 2 Stunden, danach jeweils 3 Stunden. Ein Empfänger, der einen Tag lang ausfällt, erhält also trotzdem, was er verpasst hat. `onDelivery` wird nach jedem gesendeten Versuch aufgerufen, und `givenUp: true` kennzeichnet den letzten. Ein Empfänger, der dreimal hintereinander ins Timeout gelaufen ist, wird jeweils 30 Sekunden lang in Ruhe gelassen, damit seine Zustellungen nicht den ganzen Worker belegen.
+
+Eine Zustellung, deren Webhook kein Prozess kennt, wird etwa eine Viertelstunde lang wiederholt, was ein Deployment abdeckt, das den Webhook hinzufügt, und bleibt danach auf `failed`. Eine, deren Webhook deaktiviert ist, schlägt sofort fehl. Wenn sowohl Ihr Dispatcher als auch die Webhooks von Studio über die Queue laufen, geht jede Zustellung an denjenigen, der ihren Webhook kennt.
+
+Die Zustellung wird in derselben Transaktion gespeichert wie der Schreibvorgang, den sie meldet, sodass keines von beiden ohne das andere existiert. Bei einer Tabelle in [einer anderen Datenbank](/docs/backend/multiple-sources/#what-a-second-database-does-not-share) wird sie stattdessen unmittelbar nach dem Commit gespeichert.
 
 ## Herunterfahren
 

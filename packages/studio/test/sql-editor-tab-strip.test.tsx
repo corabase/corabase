@@ -109,4 +109,23 @@ describe("the SQL console's query tabs", () => {
         // would leave the console with no editor at all.
         expect(screen.queryByLabelText(label("studio_sql_close_tab"))).toBeNull();
     });
+
+    // It was a `span` with a button's role inside the tab, at tabIndex -1: a
+    // tab could be closed with the mouse and nothing else.
+    it("closes the open one from the keyboard, and goes on to the tab that opens", async () => {
+        render(<SQLEditor/>);
+        fireEvent.click(await screen.findByLabelText(label("studio_sql_new_tab")));
+        await waitFor(() => expect(queryTabs().length).toBe(2));
+
+        const open = queryTabs().find(tab => tab.getAttribute("aria-selected") === "true");
+        const close = screen.getByRole("button", { name: `${label("studio_sql_close_tab")} ${open?.textContent}` });
+        expect(close.closest("[role=tab]")).toBeNull();
+        // One more stop in the strip: the open tab's.
+        expect(screen.getAllByLabelText(label("studio_sql_close_tab")).filter(button => button.tabIndex === 0)).toEqual([close]);
+
+        close.focus();
+        fireEvent.click(close);
+        expect(queryTabs()).toHaveLength(1);
+        expect(document.activeElement).toBe(queryTabs()[0]);
+    });
 });

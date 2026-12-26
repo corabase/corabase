@@ -43,6 +43,7 @@ import chalk from "chalk";
 import { findProjectRoot, readEnvFile } from "./project";
 import { cliUserAgent } from "./version";
 import { runningBackend, serverUnreachableHint } from "./dev-server";
+import { signInAgainHint } from "./sign-in-again";
 
 /* ═══════════════════════════════════════════════════════════════
    Flags
@@ -518,6 +519,13 @@ function chosenCredential(flags: ProjectTargetFlags): "token" | "session" | "ano
  * @throws TargetError with a hint and a code; the caller reports it.
  */
 export async function resolveProjectTarget(flags: ProjectTargetFlags, options: ProjectTargetOptions): Promise<ProjectTarget> {
+    // `--url "$STAGING"` with the variable unset. Read as "no flag", a `data
+    // delete` meant for staging went to the project's own server.
+    for (const flag of ["--project", "--url"] as const) {
+        if (flags[flag]?.trim() === "") {
+            throw new TargetError(`${flag} is empty, which is what a variable that is not set leaves. Nothing was run.`, undefined, "usage");
+        }
+    }
     const cloudRef = flags["--project"]?.trim() || (flags["--cloud"] ? "" : undefined);
     if (cloudRef !== undefined && flags["--url"]) {
         throw new TargetError("--url names a server and --project/--cloud a Corabase Cloud project; give one of them.", undefined, "usage");
@@ -763,7 +771,7 @@ export function failureOf(status: number, body: unknown, target: ProjectTarget, 
     const error = apiErrorOf(body);
     const what = error?.message ?? (typeof body === "string" && body.trim() ? body.trim().slice(0, 300) : `HTTP ${status}`);
     const code = error?.code ?? (status === 404 ? "not_found" : status === 401 ? "unauthenticated" : status === 403 ? "forbidden" : "error");
-    let hint: string | undefined;
+    let hint = signInAgainHint(code, "cora auth login");
     if (status === 401) {
         hint = target.credential === "service-key"
             ? `${target.label} did not accept CORABASE_SERVICE_KEY — is it this project's server?`

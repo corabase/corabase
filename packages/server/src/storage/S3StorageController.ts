@@ -2,6 +2,7 @@
  * S3-compatible storage controller (works with AWS S3 and MinIO)
  */
 
+import { createHash } from "node:crypto";
 import type { S3Client as S3ClientType, } from "@aws-sdk/client-s3";
 import {
     DEFAULT_MAX_FILE_SIZE,
@@ -14,8 +15,17 @@ import {
     type PutObjectStreamResult,
     type StoredObjectStream
 } from "./types";
-import { folderKey, listingPrefix } from "./keys";
+import { folderKey, listingPrefix, unknownPageToken } from "./keys";
+import { fromHeaderName, fromHeaderValue, toHeaderName, toHeaderValue } from "./header-metadata";
 import { meteredChunks, ObjectTooLargeError, webStreamFrom } from "./streams";
+import {
+    chunksWithReaderPauses,
+    currentStoreSignal,
+    STORE_LIMITS,
+    STORE_MAX_CONNECTIONS,
+    storeUnavailableOr,
+    tolerateUnreadFailure
+} from "./store-calls";
 import { ApiError } from "../api/errors";
 import { validateUploadedFile } from "./upload-validation";
 import {
@@ -95,6 +105,13 @@ export class S3StorageController implements StorageController {
                 ...(this.config.endpoint
                     ? { requestChecksumCalculation: "WHEN_REQUIRED" as const, responseChecksumValidation: "WHEN_REQUIRED" as const }
                     : {}),
+                // The SDK sets no limit of its own on either: see `store-calls.ts`.
+                requestHandler: {
+                    connectionTimeout: STORE_LIMITS.connectMs,
+                    socketTimeout: STORE_LIMITS.idleMs,
+                    httpAgent: { maxSockets: STORE_MAX_CONNECTIONS },
+                    httpsAgent: { maxSockets: STORE_MAX_CONNECTIONS }
+                },
                 credentials: {
                     accessKeyId: this.config.accessKeyId,
                     secretAccessKey: this.config.secretAccessKey
@@ -168,7 +185,7 @@ export class S3StorageController implements StorageController {
         if (file.size <= MULTIPART_PART_SIZE) {
             // One request from one buffer, as always: a small file is no bigger
             // than a part. `Buffer.from(arrayBuffer)` is a view, not a copy.
-            await client.send(new s3.PutObjectCommand({ ...target, Body: Buffer.from(await file.arrayBuffer()) }))
+            await client.send(new s3.PutObjectCommand({ ...target, Body: Buffer.from(await file.arrayBuffer()) }), forRequest())
                 .catch((error: unknown) => { throw misconfiguredOr(error, usedBucket); });
         } else {
             await this.putMultipart(target, fileParts(file));
@@ -212,7 +229,7 @@ export class S3StorageController implements StorageController {
     ): Promise<void> {
         const s3 = await loadS3();
         const client = await this.getClient();
-        const { UploadId } = await client.send(new s3.CreateMultipartUploadCommand(target))
+        const { UploadId } = await client.send(new s3.CreateMultipartUploadCommand(target), forRequest())
             .catch((error: unknown) => { throw misconfiguredOr(error, target.Bucket); });
         if (!UploadId) throw new Error(`S3 did not start a multipart upload for ${target.Key}.`);
         const { Bucket, Key } = target;
@@ -220,27 +237,53 @@ export class S3StorageController implements StorageController {
             const parts: { ETag?: string; PartNumber: number }[] = [];
             let PartNumber = 1;
             for await (const Body of source) {
-                const { ETag } = await client.send(new s3.UploadPartCommand({ Bucket, Key, UploadId, PartNumber, Body }));
+                const { ETag } = await client.send(new s3.UploadPartCommand({ Bucket, Key, UploadId, PartNumber, Body }), forRequest());
                 parts.push({ ETag, PartNumber });
                 PartNumber++;
             }
-            await client.send(new s3.CompleteMultipartUploadCommand({ Bucket, Key, UploadId, MultipartUpload: { Parts: parts } }));
+            await client.send(new s3.CompleteMultipartUploadCommand({ Bucket, Key, UploadId, MultipartUpload: { Parts: parts } }), forRequest())
+                .catch(async (error: unknown) => {
+                    if (s3ErrorFacts(error).name !== "NoSuchUpload" || !(await this.wasJoined(Bucket, Key, parts))) throw error;
+                });
         } catch (error: unknown) {
-            await client.send(new s3.AbortMultipartUploadCommand({ Bucket, Key, UploadId })).catch(() => undefined);
+            // Whoever asked may be gone, which is no reason to leave the
+            // parts behind; and a store that is down must not hold this up.
+            await client.send(
+                new s3.AbortMultipartUploadCommand({ Bucket, Key, UploadId }),
+                { abortSignal: AbortSignal.timeout(STORE_LIMITS.connectMs) }
+            ).catch(() => undefined);
             throw error instanceof ObjectTooLargeError ? error : misconfiguredOr(error, Bucket);
         }
     }
 
     /**
-     * Flatten nested metadata to string values (S3 requirement)
+     * Whether the object at `key` is these parts. Joining a large upload can
+     * take a store longer than {@link STORE_LIMITS}`.idleMs` without a word: the
+     * SDK then asks again, and hears that there is no such upload because the
+     * first request had finished it.
+     */
+    private async wasJoined(bucket: string, key: string, parts: readonly { ETag?: string }[]): Promise<boolean> {
+        const digests = parts.map(part => /^"?([0-9a-f]{32})"?$/i.exec(part.ETag ?? "")?.[1]);
+        // Encrypted parts have an ETag that says nothing of what is in them.
+        if (digests.some(digest => digest === undefined)) return false;
+        const joined = createHash("md5").update(digests.join(""), "hex").digest("hex");
+        const s3 = await loadS3();
+        const client = await this.getClient();
+        const stored = await client.send(new s3.HeadObjectCommand({ Bucket: bucket, Key: key }), forRequest()).catch(() => undefined);
+        return stored?.ETag?.replace(/"/g, "").toLowerCase() === `${joined}-${parts.length}`;
+    }
+
+    /**
+     * Flatten nested metadata to string values (S3 requirement), each as a
+     * header can carry it — {@link customMetadataOf} reads it back.
      */
     private flattenMetadata(metadata: Record<string, unknown>): Record<string, string> {
         const flattened: Record<string, string> = {};
         for (const [key, value] of Object.entries(metadata)) {
             if (typeof value === "string") {
-                flattened[key] = value;
+                flattened[toHeaderName(key)] = toHeaderValue(value);
             } else if (value !== undefined && value !== null) {
-                flattened[key] = JSON.stringify(value);
+                flattened[toHeaderName(key)] = toHeaderValue(JSON.stringify(value));
             }
         }
         return flattened;
@@ -273,7 +316,7 @@ export class S3StorageController implements StorageController {
                 Key: resolvedPath
             });
 
-            const headResult = await client.send(headCommand);
+            const headResult = await client.send(headCommand, forRequest());
 
             // Generate a signed URL
             const getCommand = new s3.GetObjectCommand({
@@ -290,7 +333,7 @@ export class S3StorageController implements StorageController {
                 name: resolvedPath.split("/").pop() || resolvedPath,
                 size: headResult.ContentLength || 0,
                 contentType: headResult.ContentType || "application/octet-stream",
-                customMetadata: headResult.Metadata || {}
+                customMetadata: customMetadataOf(headResult.Metadata)
             };
 
             return {
@@ -333,7 +376,7 @@ export class S3StorageController implements StorageController {
                 Key: resolvedPath
             });
 
-            const response = await client.send(command);
+            const response = await client.send(command, forRequest());
 
             if (!response.Body) {
                 return null;
@@ -392,14 +435,14 @@ export class S3StorageController implements StorageController {
         const s3 = await loadS3();
         const client = await this.getClient();
         try {
-            const head = await client.send(new s3.HeadObjectCommand({ Bucket: location.bucket, Key: location.key }));
+            const head = await client.send(new s3.HeadObjectCommand({ Bucket: location.bucket, Key: location.key }), forRequest());
             return {
                 bucket: location.bucket,
                 fullPath: location.key,
                 name: location.key.split("/").pop() || location.key,
                 size: head.ContentLength || 0,
                 contentType: head.ContentType || "application/octet-stream",
-                customMetadata: head.Metadata || {}
+                customMetadata: customMetadataOf(head.Metadata)
             };
         } catch (error: unknown) {
             if (isS3NotFound(error)) return null;
@@ -413,7 +456,7 @@ export class S3StorageController implements StorageController {
         const s3 = await loadS3();
         const client = await this.getClient();
         try {
-            const head = await client.send(new s3.HeadObjectCommand({ Bucket: location.bucket, Key: location.key }));
+            const head = await client.send(new s3.HeadObjectCommand({ Bucket: location.bucket, Key: location.key }), forRequest());
             return {
                 size: head.ContentLength ?? 0,
                 contentType: head.ContentType || "application/octet-stream",
@@ -446,7 +489,7 @@ export class S3StorageController implements StorageController {
                 Bucket: location.bucket,
                 Key: location.key,
                 ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {})
-            }));
+            }), forRequest());
         } catch (error: unknown) {
             if (isS3NotFound(error)) return null;
             // The object shrank below the range since it was described. Read
@@ -461,10 +504,11 @@ export class S3StorageController implements StorageController {
         // A ranged answer says the whole object's size after the slash of its
         // `Content-Range`. A store that ignored the `Range` sent no
         // `Content-Range` and the whole object, which is what this then says.
+        tolerateUnreadFailure(body);
         const total = range ? /\/(\d+)\s*$/.exec(response.ContentRange ?? "")?.[1] : undefined;
         const served = range && total !== undefined ? range : undefined;
         return {
-            stream: isByteIterable(body) ? webStreamFrom(body) : body.transformToWebStream(),
+            stream: isByteIterable(body) ? webStreamFrom(chunksWithReaderPauses(body)) : body.transformToWebStream(),
             size: total !== undefined ? Number(total) : response.ContentLength ?? 0,
             contentType: response.ContentType || "application/octet-stream",
             lastModified: response.LastModified?.getTime() ?? Date.now(),
@@ -504,7 +548,7 @@ export class S3StorageController implements StorageController {
         // which of those a deployment happens to run decides whether
         // `DELETE /api/storage/:path` on a stale reference is a 200 or a 500.
         try {
-            await client.send(command);
+            await client.send(command, forRequest());
         } catch (error: unknown) {
             if (isS3NotFound(error)) {
                 return;
@@ -532,8 +576,10 @@ export class S3StorageController implements StorageController {
             Delimiter: "/" // This gives us folder-like behavior
         });
 
-        const response = await client.send(command)
-            .catch((error: unknown) => { throw misconfiguredOr(error, resolvedBucket); });
+        const response = await client.send(command, forRequest()).catch((error: unknown) => {
+            if (options?.pageToken && s3ErrorFacts(error).name === "InvalidArgument") throw unknownPageToken(options.pageToken);
+            throw misconfiguredOr(error, resolvedBucket);
+        });
 
         // The folder's own marker — the zero-byte `folder/` object that
         // `POST /folder` writes — is in `Contents` when the listed prefix is
@@ -576,6 +622,17 @@ export class S3StorageController implements StorageController {
     }
 }
 
+/** The options of one SDK call: it is cancelled with the request it is made for. */
+function forRequest(): { abortSignal?: AbortSignal } {
+    const abortSignal = currentStoreSignal();
+    return abortSignal ? { abortSignal } : {};
+}
+
+/** An object's custom metadata as it was given, from the headers S3 keeps it in. */
+function customMetadataOf(stored: Record<string, string> | undefined): Record<string, string> {
+    return Object.fromEntries(Object.entries(stored ?? {}).map(([name, value]) => [fromHeaderName(name), fromHeaderValue(value)]));
+}
+
 /** The error name and HTTP status an SDK error carries, read without assuming its shape. */
 function s3ErrorFacts(error: unknown): { name?: string; status?: number } {
     if (typeof error !== "object" || error === null) return {};
@@ -606,14 +663,15 @@ const MISCONFIGURATION_ERRORS = new Set(["NoSuchBucket", "AccessDenied", "Invali
 
 /**
  * A provider error that says this deployment's storage is misconfigured, as a
- * `502 STORAGE_MISCONFIGURED` naming the bucket — or the error as it was.
+ * `502 STORAGE_MISCONFIGURED` naming the bucket; one that says the store did
+ * not serve the call, as {@link storeUnavailableOr} has it; or the error as it was.
  *
  * These used to reach the caller as a bare 500 "Internal Server Error", with
  * nothing to say the bucket or its credentials were the problem.
  */
 function misconfiguredOr(error: unknown, bucket: string): unknown {
     const { name } = s3ErrorFacts(error);
-    if (!name || !MISCONFIGURATION_ERRORS.has(name)) return error;
+    if (!name || !MISCONFIGURATION_ERRORS.has(name)) return storeUnavailableOr(error, `S3 bucket "${bucket}"`);
     return new ApiError(
         502,
         "STORAGE_MISCONFIGURED",

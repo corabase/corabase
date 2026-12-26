@@ -12,6 +12,7 @@ import { RowViewBinding } from "./EntityViewBinding";
 import type { AdminCollection, AdminRowSelection } from "@corabase/cms-types";
 import { resolveEntitySelection } from "../selection/resolve_selection";
 import { mapWithConcurrency } from "../util/map_with_concurrency";
+import { errorReason } from "../util/error_reason";
 
 /**
  * Deletes in flight at once.
@@ -115,7 +116,7 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
         snackbarController.open({
             type: "error",
             title: t("error_deleting"),
-            message: e?.message
+            message: errorReason(e)
         });
 
         console.error("Error deleting entity");
@@ -236,7 +237,7 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
             ? t("delete_rows_failed", {
                 failed: failures.length.toLocaleString(),
                 total: entities.length.toLocaleString(),
-                reason: failures[0]?.message ?? ""
+                reason: errorReason(failures[0])
             })
             : undefined;
         if (deleted === entities.length && entities.length > 0) {
@@ -285,7 +286,6 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
     return (
         <Dialog
             maxWidth={singleEntity ? "2xl" : "lg"}
-            aria-labelledby="delete-dialog"
             open={open}
             // Escape and a click outside are a cancel, not just a close: the
             // abort flag is what stops a bulk delete's queue, and a dialog that
@@ -294,22 +294,22 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
                 if (!open) handleCancel();
             }}
         >
-            <DialogTitle id="delete-dialog-title">
+            <DialogTitle>
                 {dialogTitle}
             </DialogTitle>
             <DialogContent fullHeight={true}>
-                {variant === "unlink" && <div className={"px-4 pt-4"}>
+                {variant === "unlink" && <div className={"px-8 pt-4"}>
                     <Typography variant={"body2"} color={"secondary"}>
                         {t("unlink_entity_confirm_body", { collectionName: collection.name })}
                     </Typography>
                 </div>}
-                {singleEntity && <div className={"p-4"}>
+                {singleEntity && <div className={"px-8 py-4"}>
                     <RowViewBinding
-                        entity={singleEntity}
+                        adminRow={singleEntity}
                         collection={collection}
                         path={path}/>
                 </div>}
-                {!singleEntity && variant === "delete" && <div className={"px-4 pt-4"}>
+                {!singleEntity && variant === "delete" && <div className={"px-8 pt-4"}>
                     <Typography variant={"body2"} color={"secondary"}>
                         {t("confirm_delete_selection_body")}
                     </Typography>
@@ -320,12 +320,13 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
                 {loading && <CircularProgress size={"smallest"}/>}
                 {progress && <Typography variant={"caption"} color={"secondary"}>{progress}</Typography>}
 
+                {/* The focus opens on Cancel: Enter, pressed by habit, must not delete. */}
                 <Button onClick={handleCancel}
+                    autoFocus
                     variant="text">
                     {t("cancel")}
                 </Button>
                 <Button
-                    autoFocus
                     disabled={loading}
                     onClick={handleOk}
                     variant="filled">

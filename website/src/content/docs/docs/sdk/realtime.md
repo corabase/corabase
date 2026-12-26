@@ -245,13 +245,13 @@ useEffect(() => {
 
 The WebSocket client handles authentication automatically:
 
-- On **sign-in** or **token refresh**, an already-open socket takes the new credential. A refresh, or a sign-in as the account it already holds, sends the token in an `authenticate` message; a sign-in as a different account — a visitor signing in included — rebuilds the socket, which authenticates as that account and re-sends every live subscription and channel. If none is open, nothing happens — signing in is not a request for realtime, and a socket opened later authenticates itself.
-- On **sign-out**, the WebSocket connection is disconnected. The client stays usable; a later subscription reconnects anonymously.
+- On **sign-in** or **token refresh**, an already-open socket takes the new credential. A refresh, or a sign-in as the account it already holds, sends the token in an `authenticate` message; a sign-in as a different account — a visitor signing in included — rebuilds the socket, which authenticates as that account and re-sends every live subscription and channel. If none is open, one is opened only when a subscription or joined channel is still held; those are opened again as the new account.
+- On **sign-out**, the WebSocket connection is disconnected. The client stays usable; a later subscription reconnects anonymously. Subscriptions still held are opened again at the next sign-in.
 - If the connection drops, the client **reconnects automatically** and re-establishes all active subscriptions. It never stops trying while a subscription or a joined channel exists; the delay between attempts grows to at most 30 seconds.
-- If the server ends the socket's session — the user signed out everywhere, this session was revoked, the account was deleted, or the token expired before a refresh reached the socket — it closes the socket with code `4001`. The client reconnects like after any drop, authenticating with the session it holds then (refreshed if it can be), or anonymously when there is none. A role taken away does not close the socket: it applies from the next frame. See [Authentication & RLS](/docs/backend/realtime/#authentication--rls).
+- If the server ends the socket's session — the user signed out everywhere, this session was revoked, the account was deleted, or the token expired before a refresh reached the socket — it closes the socket with code `4001`. The client reconnects like after any drop, authenticating with the session it holds then (refreshed if it can be), or anonymously when there is none. A role taken away does not close the socket: it applies from the next data frame. See [Authentication & RLS](/docs/backend/realtime/#authentication--rls).
 - If the connection stays down for more than about 15 seconds, each subscription's `onError` (and each joined channel's `onError`) is called **once** with a `CorabaseApiError` whose `code` is `CONNECTION_LOST`. The subscription is not ended: keep showing what you have, mark it as possibly stale, and wait. When the socket is back, the subscription's next `onUpdate` carries everything written in the meantime.
 - `client.ws.state` is the connection's state — `idle`, `connecting`, `connected`, `reconnecting`, `disconnected` or `closed` — and `client.ws.onStateChange(listener)` is told every change. `disconnected` is the state in which `CONNECTION_LOST` has been reported.
-- Requests sent over the socket are **at-most-once**. One that was sent when the connection dropped fails with `CONNECTION_LOST` and is never sent again, since the server may already have run it. One that is still waiting for a socket after 30 seconds fails with `REQUEST_TIMEOUT` without being sent.
+- Requests sent over the socket are **at-most-once**. One that was sent when the connection dropped fails with `CONNECTION_LOST` and is never sent again, since the server may already have run it. One that is still waiting for a socket after 30 seconds fails with `REQUEST_TIMEOUT` without being sent. Made while the state is `disconnected`, a request asks for a new connection at once and, when that attempt fails, fails with `CONNECTION_LOST`, without being sent either.
 
 Everything in the list after sign-out arrived in 0.24.
 
@@ -319,12 +319,13 @@ This matters for apps with meaningful signed-out traffic — marketing pages, pu
 
 A table subscription needs a signed-in user (an anonymous sign-in is enough). A
 visitor without a session is refused with `Authentication required`, on a table
-whose rows `find()` returns to them too. Channels do not need one.
+whose rows `find()` returns to them too: `onError` is told once, and the
+subscription opens at the next sign-in. Channels do not need one.
 
 Two related behaviours:
 
 - `realtime: false` remains a hard opt-out: no socket ever, and `client.realtime.channel()` throws. So do `listen()` and `listenById()` — they are always there to call, and on a client with no socket they throw a `CorabaseClientError` naming the option that would enable them. `observe()` does not: it degrades to a single fetch.
-- `client.close()` is final. It releases the socket and its reconnect timer, and nothing queued afterwards will redial. In Node, an open socket keeps the event loop alive, so a script that never calls it will not exit on its own.
+- `client.close()` is final. It releases the socket and its reconnect timer, and nothing queued afterwards will redial. In Node, an open socket keeps the event loop alive, and so does a subscription or a joined channel during an outage, so a script that never calls it will not exit on its own.
 
 ### Keeping a group on one instance
 
@@ -483,7 +484,7 @@ It also handles two protocol details that are easy to get wrong when working aga
 - **The roster is not pushed on join.** A joining client's first `presence_diff` contains only itself; the existing roster must be requested explicitly. `join()` does that for you.
 - **Presence expires after 30 seconds.** `track()` is not a durable registration — without a periodic re-send you silently disappear from everyone else's roster while still connected and still on the page. The SDK heartbeats at 20s, and stops on `untrack()` / `leave()`.
 
-A reconnect also drops server-side channel membership and presence; the SDK re-joins, re-requests the roster and re-tracks automatically.
+A reconnect also drops server-side channel membership and presence; the SDK re-joins, re-requests the roster and re-tracks automatically. `track()` ends with the session, though: call it again after a sign-out or a sign-in as somebody else.
 
 ## When to Use Realtime
 

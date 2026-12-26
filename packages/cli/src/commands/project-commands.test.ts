@@ -12,9 +12,10 @@ import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { buildApiPlan, resolveApiPath, resolveApiRequest, typedFieldValue } from "./api";
+import { buildApiPlan, fieldSpellingNotes, resolveApiPath, resolveApiRequest, typedFieldValue } from "./api";
 import { orderByParam, parseCsv, readImportRows, whereParams, dataCommand } from "./data";
 import { remoteObjectOf } from "./storage-objects";
+import { FUNCTIONS_INVOKE_FLAGS } from "./functions";
 import { olderThan } from "./users";
 import { tableView } from "./schema-show";
 import { tokenExpiry } from "./auth-session";
@@ -63,6 +64,28 @@ describe("cora api", () => {
         expect(typedFieldValue("12.5")).toBe(12.5);
         expect(typedFieldValue("[1,2]")).toEqual([1, 2]);
         expect(typedFieldValue("plain")).toBe("plain");
+    });
+
+    it("names the field flags as gh api does: --field is -F, typed, and --raw-field is -f, a string", () => {
+        const body = (...words: string[]): unknown => JSON.parse(resolveApiRequest(argv("api", "POST", "data/posts", ...words)).plan.body ?? "null");
+        expect(body("--field", "views=3", "-F", "published=true")).toEqual({ views: 3, published: true });
+        expect(body("--raw-field", "views=3", "-f", "published=true")).toEqual({ views: "3", published: "true" });
+        expect(() => resolveApiRequest(argv("api", "POST", "data/posts", "--raw-field", "views"))).toThrow(/^-f\/--raw-field takes key=value/);
+        expect(FUNCTIONS_INVOKE_FLAGS["-F"]).toBe("--field");
+        expect(FUNCTIONS_INVOKE_FLAGS["-f"]).toBe("--raw-field");
+    });
+
+    it("says what a long field flag sent, where the other one would have sent another type", () => {
+        const notes = (...words: string[]) => fieldSpellingNotes(argv("api", ...words), "POST");
+        expect(notes("--field", "views=3")).toEqual([expect.stringMatching(/--field sends "views" as a number.*--raw-field/)]);
+        expect(notes("--field=ok=true")).toEqual([expect.stringMatching(/"ok" as true/)]);
+        expect(notes("--raw-field", "views=3")).toEqual([expect.stringMatching(/--raw-field sends "views" as a string\. For a number, use -F or --field/)]);
+        expect(notes("--raw-field", "body=@post.md")).toEqual([expect.stringMatching(/For the text of a file/)]);
+        // The same request either way, or a letter that never changed: nothing to say.
+        expect(notes("--field", "title=Hi", "--raw-field", "slug=hi", "-F", "views=3", "-f", "code=3")).toEqual([]);
+        expect(fieldSpellingNotes(argv("api", "data/posts", "--field", "limit=5", "--raw-field", "offset=5"), "GET")).toEqual([]);
+        // Past `--` nothing is a flag.
+        expect(notes("--", "--field", "views=3")).toEqual([]);
     });
 });
 
@@ -206,6 +229,12 @@ describe("where a project command's request goes", () => {
     it("refuses two credentials, and a server and a cloud project, on one line", async () => {
         await expect(resolveProjectTarget({ "--token": "x", "--anon": true }, { command: "api" })).rejects.toBeInstanceOf(TargetError);
         await expect(resolveProjectTarget({ "--url": "http://a", "--project": "acme" }, { command: "api" })).rejects.toMatchObject({ code: "usage" });
+    });
+
+    it.each([["--url", ""], ["--project", ""], ["--project", " "]])("refuses an empty %s instead of using the project's own server (%j)", async (flag, value) => {
+        // `cora data delete orders --all --yes --url "$STAGING"`, the variable unset.
+        await expect(resolveProjectTarget({ [flag]: value, "--token": "x" }, { command: "data delete" }))
+            .rejects.toMatchObject({ code: "usage", message: expect.stringMatching(new RegExp(`${flag} is empty.*Nothing was run`)) });
     });
 
     it("needs a credential when the line names none and .env has no service key", async () => {

@@ -13,7 +13,7 @@ export interface SelectionMenuProps<M extends Record<string, unknown>> {
     /** The view's live query — what "all matching" stands for. */
     query: SelectionQuery<M>;
     /** The view's filtered count. `undefined` while loading, or where the accessor has none. */
-    collectionEntitiesCount?: number;
+    rowCount?: number;
     collectionName: string;
 }
 
@@ -35,7 +35,7 @@ export function SelectionMenu<M extends Record<string, unknown>>({
     loadedRows,
     collection,
     query,
-    collectionEntitiesCount,
+    rowCount,
     collectionName
 }: SelectionMenuProps<M>) {
 
@@ -64,8 +64,8 @@ export function SelectionMenu<M extends Record<string, unknown>>({
 
     // The count can outrun the loaded rows without there being more to select —
     // it is fetched separately and settles at its own pace.
-    const moreThanLoaded = collectionEntitiesCount !== undefined
-        && collectionEntitiesCount > loadedRows.length;
+    const moreThanLoaded = rowCount !== undefined
+        && rowCount > loadedRows.length;
 
     const label = hasSelection
         ? (t("selection_deselect_all") ?? "Deselect all")
@@ -115,11 +115,11 @@ export function SelectionMenu<M extends Record<string, unknown>>({
                     row, because then it is the item above under another name. */}
                 {moreThanLoaded && <MenuItem
                     dense
-                    onClick={() => selectAllMatching(query, collectionEntitiesCount)}>
+                    onClick={() => selectAllMatching(query, rowCount)}>
                     {t("selection_menu_all_matching", {
-                        total: collectionEntitiesCount!.toLocaleString(),
+                        total: rowCount!.toLocaleString(),
                         collection: collectionName
-                    }) ?? `All ${collectionEntitiesCount!.toLocaleString()} ${collectionName}`}
+                    }) ?? `All ${rowCount!.toLocaleString()} ${collectionName}`}
                 </MenuItem>}
 
                 <MenuItem dense disabled={!hasSelection} onClick={clearSelection}>

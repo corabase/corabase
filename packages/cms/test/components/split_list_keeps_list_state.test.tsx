@@ -38,7 +38,7 @@ jest.mock("@corabase/app", () => {
 type PanelProps = {
     onCloseRequest?: () => void;
     onTabChange?: (params: { selectedTab?: string }) => void;
-    onSaved?: () => void;
+    onSaved?: (params: { unsavedChanges?: boolean }) => void;
 };
 let panelProps: PanelProps = {};
 jest.mock("../../src/components/EditViewBinding", () => ({
@@ -73,7 +73,7 @@ function renderSplit() {
             collection={{ slug: "products", name: "Products", properties: {} }}
             tableController={tableController}
             path="products"
-            selectedEntityId="5">
+            selectedRowId="5">
             <div/>
         </SplitListView>
     );
@@ -110,7 +110,7 @@ describe("SplitListView — navigations keep the list's state", () => {
 
     it("saving keeps them", () => {
         renderSplit();
-        act(() => panelProps.onSaved?.());
+        act(() => panelProps.onSaved?.({}));
         expect(searchOf(lastNavigation()).get("__sort")).toBe("name");
     });
 });

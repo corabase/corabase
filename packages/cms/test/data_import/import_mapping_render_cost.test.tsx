@@ -36,7 +36,7 @@ jest.mock("../../src/components/field_configs", () => {
 jest.mock("@corabase/app", () => {
     const customization = { plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] };
     const snackbar = { open: () => undefined, close: () => undefined };
-    const translation = { t: (key: string) => key };
+    const translation = jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english;
     const overrides: Record<string, unknown> = {
         useCustomizationController: () => customization,
         useSnackbarController: () => snackbar,
@@ -85,7 +85,7 @@ async function openMapping(columns: number, properties: number) {
         path={"items"}
         relativePath={"items"}
         parentCollectionSlugs={[]}
-        parentEntityIds={[]}
+        parentRowIds={[]}
         selectionController={fakeRowSelectionController()}
         tableController={fakeRowTableController()}
         context={fakeCorabaseContext()}

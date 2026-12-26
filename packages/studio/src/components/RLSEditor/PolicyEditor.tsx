@@ -155,6 +155,7 @@ export const PolicyEditor = ({
                         <Typography variant="caption" className="text-primary dark:text-primary-light uppercase tracking-wider">{t("studio_policy_template")}</Typography>
                         <Select
                             size="small"
+                            aria-label={t("studio_policy_template")}
                             value={selectedPreset}
                             onValueChange={handlePresetChange}
                             position="item-aligned"
@@ -164,8 +165,8 @@ export const PolicyEditor = ({
                             {POLICY_PRESETS.map((preset) => (
                                 <SelectItem key={preset.id} value={preset.id}>
                                     <div className="flex flex-col text-left">
-                                        <span className="text-sm">{preset.label}</span>
-                                        <span className="text-xs text-text-secondary dark:text-text-secondary-dark">{preset.description}</span>
+                                        <span className="text-sm">{t(preset.labelKey)}</span>
+                                        <span className="text-xs text-text-secondary dark:text-text-secondary-dark">{t(preset.descriptionKey)}</span>
                                     </div>
                                 </SelectItem>
                             ))}
@@ -176,7 +177,7 @@ export const PolicyEditor = ({
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
                         {/* Policy Name */}
                         <div className="flex flex-col gap-1.5">
-                            <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">{t("studio_policy_name")}</Typography>
+                            <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">{t("studio_policy_name")}</Typography>
                             <TextField
                                 value={name}
                                 aria-label={t("studio_policy_name")}
@@ -188,10 +189,11 @@ export const PolicyEditor = ({
 
                         {/* Behavior */}
                         <div className="flex flex-col gap-1.5">
-                            <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">
+                            <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
                                 {t("studio_policy_behavior")} <code className="text-xs bg-hairline text-text-secondary dark:text-text-secondary-dark px-1 py-0.5 rounded ml-1">AS</code>
                             </Typography>
                             <Select
+                                aria-label={t("studio_policy_behavior")}
                                 value={behavior}
                                 onValueChange={(val) => setBehavior(val as "PERMISSIVE" | "RESTRICTIVE")}
                                 position="item-aligned"
@@ -214,15 +216,16 @@ export const PolicyEditor = ({
 
                     {/* Command */}
                     <div className="flex flex-col gap-1.5">
-                        <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">
+                        <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
                             {t("studio_policy_command")} <code className="text-xs bg-hairline text-text-secondary dark:text-text-secondary-dark px-1 py-0.5 rounded ml-1">FOR</code>
                         </Typography>
-                        <div className="flex flex-wrap gap-1.5">
+                        <div role="group" aria-label={t("studio_policy_command")} className="flex flex-wrap gap-1.5">
                             {COMMAND_OPTIONS.map(cmd => (
                                 <Button
                                     key={cmd}
                                     size="small"
                                     variant={command === cmd ? "filled" : "text"}
+                                    aria-pressed={command === cmd}
                                     color="neutral"
                                     onClick={() => setCommand(cmd)}
                                     className="min-w-[80px]"
@@ -235,11 +238,12 @@ export const PolicyEditor = ({
 
                     {/* Roles */}
                     <div className="flex flex-col gap-1.5">
-                        <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">
+                        <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
                             {t("studio_policy_target_roles")} <code className="text-xs bg-hairline text-text-secondary dark:text-text-secondary-dark px-1 py-0.5 rounded ml-1">TO</code>
                         </Typography>
                         <MultiSelect
                             size="small"
+                            aria-label={t("studio_policy_target_roles")}
                             value={roles}
                             onValueChange={setRoles}
                             placeholder={t("studio_policy_roles_placeholder")}
@@ -259,8 +263,8 @@ export const PolicyEditor = ({
                     {command !== "INSERT" && (
                         <div className="flex flex-col gap-1.5">
                             <div className="flex flex-col gap-0.5">
-                                <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">{t("studio_policy_using_expr")}</Typography>
-                                <Typography variant="caption" className="text-text-secondary opacity-70">{t("studio_policy_using_expr_desc")}</Typography>
+                                <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">{t("studio_policy_using_expr")}</Typography>
+                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark opacity-70">{t("studio_policy_using_expr_desc")}</Typography>
                             </div>
                             <div className={cls("h-32 border rounded-md overflow-hidden bg-surface-card", defaultBorderMixin)}>
                                 <MonacoEditor
@@ -278,8 +282,8 @@ export const PolicyEditor = ({
                     {showCheck && (
                         <div className="flex flex-col gap-1.5 mt-2">
                             <div className="flex flex-col gap-0.5">
-                                <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">{t("studio_policy_check_expr")}</Typography>
-                                <Typography variant="caption" className="text-text-secondary opacity-70">{t("studio_policy_check_expr_desc")}</Typography>
+                                <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">{t("studio_policy_check_expr")}</Typography>
+                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark opacity-70">{t("studio_policy_check_expr_desc")}</Typography>
                             </div>
                             <div className={cls("h-32 border rounded-md overflow-hidden bg-surface-card", defaultBorderMixin)}>
                                 <MonacoEditor

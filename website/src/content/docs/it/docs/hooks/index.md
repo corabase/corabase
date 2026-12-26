@@ -1,5 +1,5 @@
 ---
-sourceHash: a5ac7f035f4cbc7e
+sourceHash: 046e1da4fcd5ad4c
 title: Riferimento agli hook
 sidebar_label: Hook
 description: Hook di React forniti da Corabase per accedere ad autenticazione, dati, navigazione, pannelli laterali, archiviazione e stato dell'interfaccia utente.
@@ -59,22 +59,22 @@ function UserMenu() {
 
 ## Righe: `useRows`, `useRow`, `useRowCount`, `useAggregate`, `useRowWrites`
 
-Leggi e scrivi le righe di una collection nel formato in cui le invia il server: date come stringhe ISO, un belongsTo sotto la sua colonna di foreign key (`author_id`). È la stessa struttura restituita da `client.data` e `context.data`, quindi il codice scritto con questi hook risulta naturale come quello scritto direttamente con l'SDK.
+Leggi e scrivi le righe di una collection nel formato in cui le invia il server: date come stringhe ISO, un belongsTo sotto la sua colonna di foreign key (`authorId`). È la stessa struttura restituita da `client.data` e `context.data`, quindi il codice scritto con questi hook risulta naturale come quello scritto direttamente con l'SDK.
 
 Le righe di ciascuna collection provengono dalla sorgente dati dichiarata (`dataSource`, vedi [Origini dati multiple](/docs/backend/multiple-sources)), mentre quelle di qualsiasi altra collection provengono dalla sorgente dati predefinita dell'app. In presenza di un `client`, l'impostazione predefinita è `client.data`, e le aggregazioni avvengono tramite HTTP. In assenza di un client, viene utilizzato il driver della sorgente dati predefinita (un driver Firebase, ad esempio). Laddove la sorgente dati supporti le sottoscrizioni, le righe rimangono aggiornate in tempo reale. Dove non è supportato, ogni hook di una collection effettua nuovamente la lettura dopo ogni scrittura su di essa all'interno dello stesso `<Corabase>` (tramite `useRowWrites`, `context.data`, un form di record o una vista della collection) e dopo ogni modifica notificata dal driver della sorgente dati. Lo stesso vale per le viste delle collection del pannello di amministrazione. Le opzioni vengono confrontate per valore, pertanto un oggetto inline non attiva una nuova lettura a ogni render. `error` è una stringa contenente il messaggio, e una scrittura che fallisce genera anche un rifiuto della promise (reject).
 
 ```typescript
 import { useRowWrites, useRows } from "@corabase/app";
-type Order = { id: number; status: string; total: number; created_at: string };
+type Order = { id: number; status: string; total: number; createdAt: string };
 function PendingOrders() {
     const { rows, hasMore, loadMore } = useRows<Order>("orders", {
-        where: { status: ["==", "pending"] }, orderBy: ["created_at", "desc"], limit: 20 });
+        where: { status: ["==", "pending"] }, orderBy: ["createdAt", "desc"], limit: 20 });
     const { update, saving } = useRowWrites();
     return (
         <ul>
             {rows.map(order => (
                 <li key={order.id} onClick={() => !saving && update<Order>("orders", order.id, { status: "shipped" })}>
-                    {order.created_at}: {order.total}
+                    {order.createdAt}: {order.total}
                 </li>
             ))}
             {hasMore && <li onClick={loadMore}>Load more</li>}

@@ -15,6 +15,7 @@
  *   the value otherwise, timestamptz as RFC 3339 and bigint as a number;
  * - an RPC is read-only unless declared `write: true`;
  * - `RAISE EXCEPTION` answers 400 with its message;
+ * - a table's row has the columns the table serves;
  * - a function nobody declared is 404, even though it exists.
  *
  * Requires Docker.
@@ -116,6 +117,8 @@ describe("defineRpc against Postgres (E2E)", () => {
             [ada, bob]
         );
         await connection.pool.query(`
+            ALTER TABLE public.proposals ADD COLUMN margin integer DEFAULT 40;
+
             CREATE FUNCTION public.my_proposals(prefix text DEFAULT '')
             RETURNS SETOF public.proposals LANGUAGE sql STABLE
             AS $$ SELECT * FROM public.proposals WHERE title LIKE prefix || '%' ORDER BY title $$;
@@ -173,6 +176,8 @@ describe("defineRpc against Postgres (E2E)", () => {
         expect(found.status).toBe(200);
         expect(found.body).toEqual(expect.objectContaining({ title: "Oslo", owner_id: bob }));
         expect(await call("get_public_proposal", { token: "nope" })).toEqual({ status: 200, body: null });
+        // The table's row as the table serves it: `margin` is a column no declaration names.
+        expect(Object.keys(found.body as Record<string, unknown>).sort()).toEqual(["id", "owner_id", "title", "token"]);
     });
 
     it("binds the arguments: a value that reads as SQL is only a value", async () => {

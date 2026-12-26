@@ -195,10 +195,13 @@ export function createGoogleProvider(config: GoogleProviderConfig | string): OAu
                     if (!content) {
                         throw new Error("Google ID token payload was empty");
                     }
+                    if (!content.email) {
+                        throw new Error("Google ID token has no email (the email scope is required)");
+                    }
 
                     return {
                         providerId: content.sub,
-                        email: content.email || "",
+                        email: content.email,
                         displayName: content.name || null,
                         photoUrl: content.picture || null,
                         emailVerified: providerVerifiedEmail(content.email_verified)
@@ -266,10 +269,13 @@ export function createGoogleProvider(config: GoogleProviderConfig | string): OAu
                         if (!content) {
                             throw new Error("Google ID token payload was empty after code exchange");
                         }
+                        if (!content.email) {
+                            throw new Error("Google ID token has no email (the email scope is required)");
+                        }
 
                         return {
                             providerId: content.sub,
-                            email: content.email || "",
+                            email: content.email,
                             displayName: content.name || null,
                             photoUrl: content.picture || null,
                             emailVerified: providerVerifiedEmail(content.email_verified)

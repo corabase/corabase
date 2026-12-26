@@ -12,11 +12,13 @@
 import { describe, expect, it } from "@jest/globals";
 import { Hono } from "hono";
 import type { AuthAdapter, AuthenticatedUser } from "@corabase/types";
+import { ApiError, errorHandler } from "../src/api/errors";
+import type { HonoEnv } from "../src/api/types";
 import { createAdminAppsMcpRoutes, LEGACY_SAVED_APP_HEADER, SAVED_APP_HEADER, savedAppScopes } from "../src/mcp/admin-apps-mcp";
 import { COLLECTIONS, stubDriver, tablesOf } from "./helpers/mcp-harness";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 
-function adapter(users: Record<string, { uid: string; roles: string[]; isAnonymous?: boolean }>): AuthAdapter {
+function adapter(users: Record<string, { uid: string; roles: string[]; isAnonymous?: boolean; scopes?: string[] }>): AuthAdapter {
     return {
         id: "test",
         verifyRequest: async (request: Request): Promise<AuthenticatedUser | null> => {
@@ -33,7 +35,7 @@ function adapter(users: Record<string, { uid: string; roles: string[]; isAnonymo
 }
 
 function app(auth?: AuthAdapter, driver = stubDriver().driver) {
-    const router = new Hono();
+    const router = new Hono<HonoEnv>();
     router.route("/api/admin/apps/mcp", createAdminAppsMcpRoutes({
         publicUrl: "http://localhost",
         mcpPath: "/api/admin/apps/mcp",
@@ -48,7 +50,7 @@ function app(auth?: AuthAdapter, driver = stubDriver().driver) {
 
 const SECRETS: LegacyCollectionConfig = { slug: "secrets", name: "Secrets", properties: { value: { type: "string", name: "Value" } } };
 
-async function call(router: Hono, token: string | undefined, method: string, params: Record<string, unknown> = {}, savedApp?: string, header: string = SAVED_APP_HEADER) {
+async function call(router: Hono<HonoEnv>, token: string | undefined, method: string, params: Record<string, unknown> = {}, savedApp?: string, header: string = SAVED_APP_HEADER) {
     const res = await router.request("/api/admin/apps/mcp", {
         method: "POST",
         headers: {
@@ -99,6 +101,18 @@ describe("the admin panel's MCP endpoint", () => {
         expect((await call(app(users), "forged", "tools/list")).status).toBe(401);
         expect((await call(app(users), "anon", "tools/list")).status).toBe(401);
         expect((await call(app(undefined), "good", "tools/list")).status).toBe(401);
+    });
+
+    it("says it could not check the session, rather than asking a signed-in person to sign in", async () => {
+        const unread: AuthAdapter = {
+            ...users,
+            verifyRequest: () => Promise.reject(ApiError.serviceUnavailable("Could not verify your account.", "DATABASE_UNAVAILABLE"))
+        };
+        const router = app(unread);
+        router.onError(errorHandler);
+        expect((await call(router, "good", "tools/list")).status).toBe(503);
+        // Any other failure of the adapter's is no session, as at every door.
+        expect((await call(app({ ...users, verifyRequest: () => Promise.reject(new Error("bad token")) }), "good", "tools/list")).status).toBe(401);
     });
 
     it("offers the signed-in person the data tools and the saved-app tools", async () => {
@@ -154,6 +168,31 @@ describe("the admin panel's MCP endpoint", () => {
         const router = app(adapter({ other: { uid: "u2", roles: ["editor"] } }), driver);
         expect((await call(router, "other", "tools/list", {}, APP_ID)).status).toBe(401);
         expect((await call(app(users, driver), "good", "tools/list", {}, "not-an-app")).status).toBe(401);
+    });
+
+    it("gives a session its adapter narrowed no more than it holds, as /api/data refuses it the rest", async () => {
+        const narrowed = adapter({ reader: { uid: "u1", roles: ["editor"], scopes: ["data:read:candidates", "logs:read"] } });
+        const { driver, calls } = withSavedApp();
+        const router = app(narrowed, driver);
+        const names = (await call(router, "reader", "tools/list")).body?.result?.tools?.map(tool => tool.name) ?? [];
+        expect(names).toContain("query_table");
+        expect(names).not.toContain("create_row");
+        expect(names).not.toContain("delete_row");
+
+        const query = (table: string, savedApp?: string) =>
+            call(router, "reader", "tools/call", { name: "query_table", arguments: { table } }, savedApp);
+        expect((await query("candidates")).body?.result?.isError).toBeUndefined();
+        const before = calls.length;
+        expect((await query("secrets")).body?.result?.isError).toBe(true);
+        expect(calls.length).toBe(before);
+
+        // A saved app opened by that session holds what both do.
+        expect((await query("candidates", APP_ID)).body?.result?.isError).toBeUndefined();
+        const ofApp = (await call(router, "reader", "tools/list", {}, APP_ID)).body?.result?.tools?.map(tool => tool.name) ?? [];
+        expect(ofApp).toContain("query_table");
+        expect(ofApp).not.toContain("create_row");
+        const none = app(adapter({ logs: { uid: "u1", roles: ["editor"], scopes: ["logs:read"] } }), driver);
+        expect((await call(none, "logs", "tools/list")).body?.result?.tools ?? []).toEqual([]);
     });
 
     it("scopes an app to read, write and delete on each declared table, nothing unqualified", () => {

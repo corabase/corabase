@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EnvValidationError, loadEnv, numericEnvVar, optionalNumericEnvVar, type CorabaseEnv } from "../env";
+import { EnvValidationError, loadEnv, numericEnvVar, optionalNumericEnvVar, optionalUrlEnvVar, type CorabaseEnv } from "../env";
 import { BundleError } from "./bundle";
 import { logger } from "../utils/logger";
 
@@ -375,7 +375,7 @@ export const bootEnvExtension = z.object({
      * the `Host` header would make the issuer identity — and the audience its
      * own tokens are checked against — a value the caller supplies.
      */
-    CORABASE_PUBLIC_URL: z.string().url().optional(),
+    CORABASE_PUBLIC_URL: optionalUrlEnvVar(),
     /**
      * Comma-separated function names this process serves. Unset means all.
      *

@@ -6,10 +6,11 @@
  * PostgreSQL 18.4 — including the merged form, which is the reason this works
  * per clause rather than per statement.
  */
-import {
-    parseExcludePatterns,
-    stripCarvedOutStatements
-} from "../src/schema/carved-out-migration";
+import { compileSchema } from "@corabase/common";
+import { col, defineTable, policy } from "@corabase/types";
+
+import { parseExcludePatterns, stripCarvedOutStatements } from "../src/schema/carved-out-migration";
+import { generatePostgresChecksDdl, migratedCheckPatterns } from "../src/schema/plan/check-constraints";
 
 const SEARCH = ["public.talents.search_vector", "public.talents.talents_search_vector_gin"];
 
@@ -99,6 +100,35 @@ describe("the drop Atlas plans for a carved-out column", () => {
         const result = stripCarvedOutStatements(migration, SEARCH);
         expect(result.removed).toHaveLength(1);
         expect(result.empty).toBe(true);
+    });
+});
+
+describe("the drop Atlas plans for a declared rule's CHECK", () => {
+    const tables = (min: number) => compileSchema([
+        defineTable("order_items", {
+            columns: { id: col.integer().primaryKey(), quantity: col.integer().validate({ min }) },
+            checks: [{ name: "quantity_positive", condition: policy.compare(policy.field("quantity"), "gt", policy.literal(0)) }],
+            rls: "admin-only"
+        })
+    ]);
+    const patterns = migratedCheckPatterns(tables(1), generatePostgresChecksDdl(tables(1)));
+
+    it("goes: `checks.sql` adds each one, and a second time it would not be validated", () => {
+        const migration = '-- Modify "order_items" table\nALTER TABLE "public"."order_items" ' +
+            'DROP CONSTRAINT "order_items_quantity_min_check", DROP CONSTRAINT "order_items_quantity_positive_check";\n';
+        expect(stripCarvedOutStatements(migration, patterns)).toMatchObject({ unhandled: [], empty: true });
+    });
+
+    it("stays for a rule that changed since: without it no migration would carry the new one", () => {
+        const name = (pattern: string) => parseExcludePatterns([pattern])[0].object;
+        expect(migratedCheckPatterns(tables(2), generatePostgresChecksDdl(tables(1))).map(name)).toEqual(["order_items_quantity_positive_check"]);
+        expect(migratedCheckPatterns(tables(1), [1, 2].map(min => generatePostgresChecksDdl(tables(min))).join("\n")).map(name)).toEqual(["order_items_quantity_positive_check"]);
+        expect(migratedCheckPatterns(tables(1), "")).toEqual([]);
+    });
+
+    it("stays where no rule declares the constraint", () => {
+        const migration = 'ALTER TABLE "public"."order_items" DROP CONSTRAINT "order_items_ours", DROP CONSTRAINT "order_items_quantity_positive_check";\n';
+        expect(stripCarvedOutStatements(migration, patterns).sql).toBe('ALTER TABLE "public"."order_items" DROP CONSTRAINT "order_items_ours";\n');
     });
 });
 

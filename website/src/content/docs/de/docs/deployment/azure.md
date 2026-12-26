@@ -1,5 +1,5 @@
 ---
-sourceHash: 4fbacdd209439ed9
+sourceHash: 45a7a2a833c1ee72
 title: Corabase auf Microsoft Azure bereitstellen
 description: Stellen Sie Ihre Corabase-Instanz sicher auf Azure mithilfe von Azure Database for PostgreSQL und Azure Container Apps bereit.
 sidebar_label: Azure
@@ -92,7 +92,7 @@ Für eine Sache ist daher weiterhin die CLI erforderlich, ausgeführt aus einem 
 cora db push
 ```
 
-Jede Änderung, die nicht rein additiv ist – eine umbenannte Spalte, ein eingeschränkter Datentyp, ein entferntes Feld.
+Jede Änderung, die nicht rein additiv ist – ein eingeschränkter Datentyp oder ein entferntes Feld. Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennen Sie eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Das Runtime-Image wird ohne die CLI ausgeliefert, weshalb dies niemals innerhalb des Containers ausgeführt wird. Für versionierte Migrationen committen Sie stattdessen Migrationsdateien mit `cora db generate` und führen `cora db migrate` als Release-Schritt aus.
 

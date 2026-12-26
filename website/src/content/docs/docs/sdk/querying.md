@@ -73,6 +73,8 @@ const maybe = await client.data.products.findById(42);
 // Row | undefined
 ```
 
+`undefined` means the row is not there. A table the server does not serve throws `TABLE_NOT_FOUND`.
+
 `findById` takes the relations to load, as `find` does:
 `findById(1, { include: ["tags"] })`.
 
@@ -126,7 +128,7 @@ const { data } = await client.data.products
 | `.fields(...columns)` | Return [only these columns](#returning-fewer-columns) | `.fields("id", "title")` |
 | `.distinct()` | Collapse rows identical over those columns | `.fields("status").distinct()` |
 | `.search(text)` | Text search — see [Search](/docs/backend/search) | `.search("laptop")` |
-| `.vectorSearch(prop, vector, opts?)` | Nearest-neighbour search over a `vector` property | `.vectorSearch("embedding", vec)` |
+| `.vectorSearch(prop, vector, opts?)` | Nearest-neighbour search over a `vector` column | `.vectorSearch("embedding", vec)` |
 | `.include(...relations)` | [Load related rows](/docs/sdk/relations#loading-related-rows) | `.include("author", "tags")` |
 | `.find()` | Execute the query | Returns `FindResult<M>` |
 | `.aggregate(params)` | [Reduce instead of returning rows](#aggregates) | `.aggregate({ select: [{ fn: "count" }] })` |
@@ -212,7 +214,7 @@ await client.data.products.find({
         featured: ["==", true],
         price: [">=", 100],
         category: ["in", ["electronics", "gadgets"]],
-        deleted_at: ["!=", null]
+        deletedAt: ["!=", null]
     }
 });
 
@@ -321,7 +323,7 @@ query string gets wrong:
 
 | Condition | Wire form | Note |
 |-----------|-----------|------|
-| `cond("deleted_at", "==", null)` | `deleted_at.isnull.null` | `eq.null` is a search for the four-character string `null` |
+| `cond("deletedAt", "==", null)` | `deletedAt.isnull.null` | `eq.null` is a search for the four-character string `null` |
 | `cond("id", "in", [])` | `id.in.(\)` | `in.()` is a list holding one empty string, which is a different query |
 | `cond("author.name", "==", "bob")` | `author.name.eq.bob` | a [relation path](/docs/sdk/relations#querying-through-a-relation) keeps its dot |
 
@@ -441,7 +443,7 @@ Two things always hold, whatever you name:
 - **The primary key comes back.** A row that cannot be addressed cannot be
   updated, deleted, or paged past — and `meta.nextCursor` is derived from it, so
   a projection without it would silently disable seeking.
-- **`excludeFromApi` columns stay hidden.** Naming one does not un-hide it.
+- **`.private()` columns stay hidden.** Naming one does not un-hide it.
 
 An unknown column is a 400 `UNKNOWN_FIELD`. Read as "omit it", a mistyped
 `fields: ["titel"]` would return rows with no titles and no hint why.

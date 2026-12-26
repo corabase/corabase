@@ -193,6 +193,39 @@ describe.each<Kind>(["local", "s3", "gcs", "platform"])("storage controller cont
         expect(data.contentType).toBe("text/plain");
     });
 
+    it("reads custom metadata back as it was written, whatever its characters", async () => {
+        const metadata = {
+            japanese: "日本.pdf",
+            quoted: "“quoted” and café",
+            emoji: "🎉",
+            tabbed: "one\ttwo",
+            // A `%` of the caller's own, encoded-looking or not.
+            percent: "100% sure",
+            encoded: "a%20b.pdf",
+            "encoded-accent": "caf%C3%A9",
+            "encoded-twice": "caf%25C3%25A9",
+            rating: "5"
+        };
+        const form = new FormData();
+        form.append("file", textFile("a.txt", "hello"));
+        form.append("key", "meta/unicode.txt");
+        for (const [name, value] of Object.entries(metadata)) form.append(`metadata_${name}`, value);
+        expect((await request("/api/storage/upload", { method: "POST", body: form })).status).toBe(201);
+
+        const described = await (await request("/api/storage/metadata/meta/unicode.txt")).json() as { data: { customMetadata: unknown } };
+        expect(described.data.customMetadata).toEqual(metadata);
+        expect((await h.controller.getSignedUrl("meta/unicode.txt")).metadata?.customMetadata).toEqual(metadata);
+    });
+
+    it("keeps a metadata name a header could not carry", async () => {
+        const metadata = { "título (es)": "x", "100%": "y", alt_text: "z" };
+        await h.controller.putObject({ file: textFile("a.txt", "hello"), key: "meta/names.txt", metadata });
+        expect((await h.controller.getSignedUrl("meta/names.txt")).metadata?.customMetadata).toEqual(kind === "platform"
+            // Its broker takes names of `a-z`, `0-9` and `-` only.
+            ? { "t-tulo-es-": "x", "100-": "y", "alt-text": "z" }
+            : metadata);
+    });
+
     it("serves a range as exactly those bytes, and a HEAD with the size and no body", async () => {
         const body = "0123456789abcdefghijklmnopqrstuvwxyz";
         await h.controller.putObject({ file: textFile("clip.bin", body, "video/mp4"), key: "media/clip.bin" });
@@ -328,6 +361,15 @@ describe.each<Kind>(["local", "s3", "gcs", "platform"])("storage controller cont
 
         expect(items.sort()).toEqual(["pages/a.txt", "pages/b.txt", "pages/c.txt", "pages/d.txt", "pages/e.txt"]);
         expect(prefixes).toEqual(["pages/sub"]);
+    });
+
+    it("answers 400 for a page cursor the source never issued", async () => {
+        await h.controller.putObject({ file: textFile("a.txt", "x"), key: "pages/a.txt" });
+        for (const query of ["after=bogus", "pageToken=bogus", "prefix=pages&after=bogus&limit=1"]) {
+            const res = await request(`/api/storage/list?${query}`);
+            expect(res.status).toBe(400);
+            expect(await res.json()).toMatchObject({ error: { code: "INVALID_LIST_OPTIONS" } });
+        }
     });
 
     // ── The SDK door ───────────────────────────────────────────────────

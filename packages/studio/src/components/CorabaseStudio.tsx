@@ -1,26 +1,29 @@
 import { Navigate } from "react-router";
 import React, { Suspense, useLayoutEffect, useMemo } from "react";
-import { useAuthController, useCorabaseEmbedHost, useCorabaseRegistryDispatch, useSlotComponent, useTranslation, type AppView, type CorabaseStudioConfig } from "@corabase/app";
+import { loadStudioTexts, useAuthController, useCorabaseEmbedHost, useCorabaseRegistryDispatch, useSlotComponent, useTranslation, type AppView, type CorabaseStudioConfig } from "@corabase/app";
 import { scopeGrants } from "@corabase/types";
 import { CircularProgressCenter, lazyChunk } from "@corabase/ui";
 
 // Lazy-loaded studio tools — each fetched only when its route is visited.
 // This keeps Monaco, @xyflow/react, dagre, pgsql-ast-parser etc. out of the initial bundle.
-const SchemaDiagramView = lazyChunk(() => import("./SchemaVisualizer/SchemaDiagramView").then(m => ({ default: m.SchemaDiagramView })));
-const TableEditorView = lazyChunk(() => import("./TableEditor/TableEditorView").then(m => ({ default: m.TableEditorView })));
-const SQLEditor = lazyChunk(() => import("./SQLEditor/SQLEditorRoute").then(m => ({ default: m.SQLEditorRoute })));
-const JSEditor = lazyChunk(() => import("./JSEditor/JSEditor").then(m => ({ default: m.JSEditor })));
-const RLSEditor = lazyChunk(() => import("./RLSEditor/RLSEditor").then(m => ({ default: m.RLSEditor })));
-const StorageView = lazyChunk(() => import("./StorageView/StorageView").then(m => ({ default: m.StorageView })));
-const CronJobsView = lazyChunk(() => import("./CronJobs/CronJobsView").then(m => ({ default: m.CronJobsView })));
-const BranchesView = lazyChunk(() => import("./Branches/BranchesView").then(m => ({ default: m.BranchesView })));
-const BackupsView = lazyChunk(() => import("./Backups/BackupsView").then(m => ({ default: m.BackupsView })));
-const ApiExplorer = lazyChunk(() => import("./ApiExplorer/ApiExplorer").then(m => ({ default: m.ApiExplorer })));
-const WebhooksView = lazyChunk(() => import("./Webhooks/WebhooksView").then(m => ({ default: m.WebhooksView })));
-const LogsExplorer = lazyChunk(() => import("./LogsExplorer/LogsExplorer").then(m => ({ default: m.LogsExplorer })));
-const RolesView = lazyChunk(() => import("./Roles/RolesView").then(m => ({ default: m.RolesView })));
-const ApiKeysView = lazyChunk(() => import("./ApiKeys/ApiKeysView").then(m => ({ default: m.ApiKeysView })));
-const DatabaseView = lazyChunk(() => import("./Database/DatabaseView").then(m => ({ default: m.DatabaseView })));
+// The words the tools show are not in the first load either: they come at the
+// same time as the first tool, not after it.
+const withTexts = <M,>(load: () => Promise<M>) => (): Promise<M> => Promise.all([load(), loadStudioTexts()]).then(([tool]) => tool);
+const SchemaDiagramView = lazyChunk(withTexts(() => import("./SchemaVisualizer/SchemaDiagramView").then(m => ({ default: m.SchemaDiagramView }))));
+const TableEditorView = lazyChunk(withTexts(() => import("./TableEditor/TableEditorView").then(m => ({ default: m.TableEditorView }))));
+const SQLEditor = lazyChunk(withTexts(() => import("./SQLEditor/SQLEditorRoute").then(m => ({ default: m.SQLEditorRoute }))));
+const JSEditor = lazyChunk(withTexts(() => import("./JSEditor/JSEditor").then(m => ({ default: m.JSEditor }))));
+const RLSEditor = lazyChunk(withTexts(() => import("./RLSEditor/RLSEditor").then(m => ({ default: m.RLSEditor }))));
+const StorageView = lazyChunk(withTexts(() => import("./StorageView/StorageView").then(m => ({ default: m.StorageView }))));
+const CronJobsView = lazyChunk(withTexts(() => import("./CronJobs/CronJobsView").then(m => ({ default: m.CronJobsView }))));
+const BranchesView = lazyChunk(withTexts(() => import("./Branches/BranchesView").then(m => ({ default: m.BranchesView }))));
+const BackupsView = lazyChunk(withTexts(() => import("./Backups/BackupsView").then(m => ({ default: m.BackupsView }))));
+const ApiExplorer = lazyChunk(withTexts(() => import("./ApiExplorer/ApiExplorer").then(m => ({ default: m.ApiExplorer }))));
+const WebhooksView = lazyChunk(withTexts(() => import("./Webhooks/WebhooksView").then(m => ({ default: m.WebhooksView }))));
+const LogsExplorer = lazyChunk(withTexts(() => import("./LogsExplorer/LogsExplorer").then(m => ({ default: m.LogsExplorer }))));
+const RolesView = lazyChunk(withTexts(() => import("./Roles/RolesView").then(m => ({ default: m.RolesView }))));
+const ApiKeysView = lazyChunk(withTexts(() => import("./ApiKeys/ApiKeysView").then(m => ({ default: m.ApiKeysView }))));
+const DatabaseView = lazyChunk(withTexts(() => import("./Database/DatabaseView").then(m => ({ default: m.DatabaseView }))));
 
 import { StudioHomePage } from "./StudioHomePage";
 
@@ -78,7 +81,7 @@ let usersToolWarned = false;
 function warnUsersToolRenamed(): void {
     if (usersToolWarned) return;
     usersToolWarned = true;
-    console.warn("[Corabase] The Studio tool \"users\" is now \"roles\": users are a collection, edited in the content. " +
+    console.warn("[Corabase] The Studio tool \"users\" is now \"roles\": users are a table, edited in the CMS. " +
         "Pass \"roles\" in `tools`; \"users\" still works and will be removed in a future release.");
 }
 

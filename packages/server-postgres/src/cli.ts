@@ -32,17 +32,35 @@ import {
     applyViewsDdl,
     readViewsDdl,
     getTriggerExcludes,
+    getMigratedCheckPatterns,
     readTriggersDdl,
     getTableExcludes,
     getUnusedTypeExcludes,
+    readRemovedVectors,
+    readTakenNames,
+    readTypesInUse,
+    sparingDeclaredColumns,
+    readOutOfScopeStatements,
     getForeignIndexExcludes,
     getUndeclaredConstraintExcludes,
     queryUndeclarableConstraints,
     ExcludeIntrospectionError,
     queryGeneratedColumnDependencies,
-    queryPolicyColumnDependencies,
     applySqlFiles,
-    retypeAroundPolicies,
+    applyPlannedChanges,
+    readColumnDependents,
+    readChangedSearchColumns,
+    readMissingSearch,
+    readPushLockNotes,
+    readPlanRemovals,
+    readScratchTypes,
+    giveScratchTypes,
+    querySchemaObjects,
+    readTablesAtlasLeaves,
+    refuseUnsupportedViews,
+    takeScratchTypesBack,
+    releaseProvisioningLock,
+    takeProvisioningLock,
     queryColumnTypes,
     dropGeneratedColumns,
     withAppClient,
@@ -58,13 +76,16 @@ import {
     isAuthFailure,
     isEconnrefused,
     isSslNotEnabled,
-    reportCommandFailure
+    reportCommandFailure,
+    formatMigrationsNotRun
 } from "./cli-errors";
 import { forAtlas, redactConnectionPasswords } from "./utils/connection-string";
+import type { ManagedTable, UnprotectedTable } from "./security/rls-enforcement";
+import type { GrantsMode } from "./security/rls-settings";
 import { ADMIN_POLICY_ROLE_SQL, dropLegacyAuthSchema, RLS_BOOTSTRAP_SQL, REQUEST_ROLE_FUNCTION_SQL } from "./schema/rls-bootstrap-sql";
 import { declaredRlsPolicyShape, CORABASE_ADMIN_ROLE } from "@corabase/types";
 
-import { describeDestructiveFindings, detectDestructiveStatements, decidePushSafety, destructiveOptInFlag, extractPlanStatements, renamedColumnHint, warnIfYesApprovedDestructive, type DestructiveStatement, type ExistingColumnType } from "./schema/destructive-sql";
+import { amendPlan, describeDestructiveFindings, detectDestructiveStatements, decidePushSafety, extractPlanStatements, renamedColumnHint, YES_DOES_NOT_APPROVE_DESTRUCTIVE, type DestructiveStatement, type ExistingColumnType } from "./schema/destructive-sql";
 import type { LegacyRename } from "./schema/push-legacy-renames";
 import { declaredIndexesIfNotExists, indexAdoptionStatement, type IndexAdoption } from "./schema/index-adoption";
 import {
@@ -75,21 +96,22 @@ import {
     migrationDropPreamble,
     describeConflict
 } from "./schema/generated-column-conflicts";
-import { describeBlocked, findPolicyBlockedStatements } from "./schema/policy-column-conflicts";
 import { draftSqlFiles, sqlFilesDir, type SqlFilesPlan } from "./schema/sql-files";
 import { stripCarvedOutStatements } from "./schema/carved-out-migration";
 import type { ExistingConstraint } from "./schema/undeclarable-constraints";
+import { addsLabel, splitOffLabels } from "./schema/enum-labels";
 import { finishNewMigration, makeAuthTableCreateIdempotent } from "./schema/migration-post-process";
 import { acceptsExcludeFlag, buildAtlasArgs, migrateApplyArgs, readsRevisions, takesDevUrl } from "./schema/atlas-argv";
+import { atlasEnvironment, createAtlasAdvertFilter } from "./schema/atlas-env";
 import { ensureAtlasRevisionsTable } from "./schema/atlas-revisions";
 import { createApplyReportFilter } from "./schema/atlas-apply-report";
 import { nextStepAfterDbGenerate } from "./schema/generate-next-step";
 import { CommandStopped, DevDatabaseUnavailable, ScratchDatabase } from "./cli-scratch-database";
 import { requestAtlasDevDatabase } from "./atlas-dev-database-request";
-import { baselineVersionProblem, describeBaselinePlan, latestRecordedMigration, planBaseline } from "./schema/migrate-baseline";
-import { existingTables, provisionedWithoutHistoryProblem, pushOnMigratedDatabaseNote, tablesCreatedBy } from "./schema/migrate-path-guard";
-import { promptConfirm } from "./cli-prompt";
-import { applyPoliciesFile, applyPushPlan, dryRunPolicyPlan, stampableTables, type PolicyStamping } from "./cli-push";
+import { baselineVersionProblem, describeBaselinePlan, latestRecordedMigration, migrationsBeforeHistory, planBaseline } from "./schema/migrate-baseline";
+import { bootStoppedBefore, existingTables, provisionedWithoutHistoryProblem, pushOnMigratedDatabaseNote, tablesCreatedBy } from "./schema/migrate-path-guard";
+import { promptConfirm, promptTypedYes } from "./cli-prompt";
+import { applyDeclaredPolicies, applyPushPlan, dryRunPolicyPlan, policiesBetweenGrants, stampableTables, type PolicyStamping } from "./cli-push";
 import { branchNameIn, branchSourceIn, resolveBranchSwitches, unexpectedBranchArgs } from "./branch-argv";
 import { assertKnownFlags, parseDriverLine, resolveDriverSwitches, schemaDirIn, type RELAYED_FLAGS } from "./cli-flags";
 import {
@@ -111,6 +133,8 @@ import { DRIVER_DB_SUBCOMMANDS, isDriverDbSubcommand } from "./db-subcommands";
 import type { TableLockResult } from "./schema/ensure-policies";
 import type { PolicyRef } from "./security/policy-drift";
 import type { DeferredIndexBuild } from "./schema/plan/diff-plan";
+import type { ChangedSearchColumn } from "./schema/search-column";
+import type { ScratchType } from "./schema/scratch-types";
 
 import { ACTIVE_BRANCH_DATABASE_ENV, planIsEmpty, planPrune, parseOlderThan } from "./branch-prune";
 
@@ -353,8 +377,20 @@ function listMigrationFiles(): string[] {
 function latestMigrationVersion(): string | null {
     const newest = listMigrationFiles().at(-1);
     if (!newest) return null;
-    const match = /^(\d+)/.exec(newest);
-    return match ? match[1] : newest.replace(/\.sql$/, "");
+    return migrationVersion(newest);
+}
+
+/** The version a migration file's name starts with. */
+function migrationVersion(name: string): string {
+    return /^(\d+)/.exec(name)?.[1] ?? name.replace(/\.sql$/, "");
+}
+
+/** The migration file of one version: its path from here, and its text. */
+function readMigration(version: string): { file: string; sql: string } | null {
+    const name = listMigrationFiles().find(file => file === `${version}.sql` || file.startsWith(`${version}_`));
+    if (!name) return null;
+    const file = path.join(migrationsDir(), name);
+    return { file, sql: fs.readFileSync(path.resolve(process.cwd(), file), "utf-8") };
 }
 
 /**
@@ -371,9 +407,10 @@ async function refuseProvisionedWithoutHistory(databaseUrl: string): Promise<voi
         const latestRecorded = await latestRecordedMigration(databaseUrl);
         if (latestRecorded !== null) return;
         const dir = path.resolve(process.cwd(), migrationsDir());
-        const created = files.flatMap(file => tablesCreatedBy(fs.readFileSync(path.join(dir, file), "utf8")));
+        const migrations = files.map(file => ({ version: migrationVersion(file), sql: fs.readFileSync(path.join(dir, file), "utf8") }));
+        const created = migrations.flatMap(({ sql }) => tablesCreatedBy(sql));
         const existing = await withAppClient(databaseUrl, client => existingTables(client, created));
-        problem = provisionedWithoutHistoryProblem({ latestRecorded, existing, newestVersion: latestMigrationVersion(), commandSuffix: targetSuffix() });
+        problem = provisionedWithoutHistoryProblem({ latestRecorded, existing, newestVersion: latestMigrationVersion(), bootStopped: bootStoppedBefore(migrations), commandSuffix: targetSuffix() });
     } catch {
         return;
     }
@@ -427,7 +464,9 @@ async function stripCarvedOutFromNewestMigration(schemaDir: string): Promise<boo
     const patterns = [
         ...await getSearchExcludes(schemaDir),
         ...await getVectorExcludes(schemaDir),
-        ...await getTriggerExcludes(schemaDir)
+        ...await getTriggerExcludes(schemaDir),
+        ...await getMigratedCheckPatterns(schemaDir, listMigrationFiles().map(name =>
+            fs.readFileSync(path.resolve(process.cwd(), migrationsDir(), name), "utf-8")).join("\n"))
     ];
     if (patterns.length === 0) return true;
 
@@ -464,12 +503,12 @@ async function stripCarvedOutFromNewestMigration(schemaDir: string): Promise<boo
     if (result.empty) {
         fs.rmSync(file);
         out(chalk.gray(
-            `  ✓ Dropped ${newest} — it planned nothing but the removal of columns\n` +
+            `  ✓ Dropped ${newest} — it planned nothing but the removal of columns and checks\n` +
             "    Atlas cannot see and Corabase applies itself."
         ));
     } else {
         fs.writeFileSync(file, result.sql, "utf-8");
-        out(chalk.gray(`  ✓ Kept Corabase's own columns out of ${newest} (${result.removed.length} statement(s))`));
+        out(chalk.gray(`  ✓ Kept Corabase's own columns and checks out of ${newest} (${result.removed.length} statement(s))`));
     }
 
     await runAtlas("migrate", ["hash", "--dir", migrationsDirArg()], schemaDir);
@@ -497,10 +536,10 @@ async function makeDeclaredIndexesAdoptable(schemaDir: string): Promise<void> {
  * push, `db generate` and `db migrate --refuse-destructive`, so the three
  * describe the same statement the same way.
  */
-function destructiveLines(destructive: readonly DestructiveStatement[]): string[] {
+function destructiveLines(destructive: readonly DestructiveStatement[], where: "database" | "migration" = "database"): string[] {
     const lines = destructive.map(d =>
         chalk.red(`       ${d.kind}${d.detail ? ` (${d.detail})` : ""}: `) + chalk.gray(d.statement.replace(/\s+/g, " ")));
-    return [...lines, ...renamedColumnHint(destructive).map(line => chalk.yellow(line))];
+    return [...lines, ...renamedColumnHint(destructive, where).map(line => chalk.yellow(line))];
 }
 
 /**
@@ -532,6 +571,175 @@ async function constraintsOrNone(databaseUrl: string | undefined): Promise<Exist
     }
 }
 
+/** Where the servers of this run's project listen: the default database, whichever one is changed. */
+let serversListenOn: string | undefined;
+
+/** Have the running servers read the tables again. They serve on without it, so never fatal. */
+async function tellRunningServers(command: string): Promise<void> {
+    if (!serversListenOn) return;
+    try {
+        const { announceSchemaChange } = await import("./schema/announce-schema-change");
+        await withAppClient(serversListenOn, client => announceSchemaChange((text, values) => client.query(text, values), command));
+    } catch (err) {
+        outWarn(chalk.yellow(`  ⚠️  Servers already running were not told of the change; restart them: ${err instanceof Error ? err.message : String(err)}`));
+    }
+}
+
+/**
+ * Apply the plan the push was gated on, in one transaction with what has to
+ * commit beside it (`schema/push-transaction.ts`), and explain a failure as an
+ * `atlas schema apply` failure is explained.
+ */
+async function applyPlan(databaseUrl: string, schemaDir: string, plan: string, statements: readonly string[]): Promise<void> {
+    const labels = statements.filter(addsLabel).length;
+    out(`Applying ${statements.length} statement(s)${labels > 0 ? `, ${labels} enum label(s) first and the rest` : ""} in one transaction:`);
+    for (const statement of statements) out(chalk.gray(`    -> ${statement.split("\n").join("\n       ")};`));
+    const added: string[] = [];
+    try {
+        const applied = await applyPlannedChanges(databaseUrl, schemaDir, plan, statement => added.push(statement));
+        out(chalk.gray(`  -- ok, ${applied} statement(s)`));
+        await tellRunningServers("cora db push");
+        committedByPush.push(`the ${statements.length} planned statement(s) listed above`);
+    } catch (err) {
+        const { PlannedStatementFailed } = await import("./schema/push-transaction");
+        const message = err instanceof Error ? err.message : String(err);
+        const code = err instanceof PlannedStatementFailed ? sqlStateOf(err.cause) : sqlStateOf(err);
+        // Spelled as Atlas spells it, for the same explanations to recognise it.
+        const report = err instanceof PlannedStatementFailed
+            ? `executing statement: ${err.statement};: pq: ${message}${code ? ` (${code})` : ""}`
+            : `${message}${code ? ` (${code})` : ""}`;
+        outError(`Error: ${report}`);
+        outError(chalk.red(`\n✗ The planned changes could not be applied; all of them were rolled back${added.length > 0 ? `, but for the enum label(s) added first` : ""}.\n`));
+        const hint = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr: report, databaseUrl, managedDatabase: managedDatabase() })
+            ?? diagnoseDbError(err, databaseUrl);
+        if (hint) outError(hint);
+        throw Object.assign(new Error("The planned changes could not be applied"), { alreadyReported: true });
+    }
+}
+
+/**
+ * What this push has committed so far, step by step. Its plan is one
+ * transaction, the push is not: a rename or an index before it, or the plan
+ * itself when a later step fails, stays.
+ */
+const committedByPush: string[] = [];
+
+/**
+ * Says what stays of a push that does not finish. On exit, because its steps
+ * end the process themselves in as many places as they fail.
+ */
+function reportCommittedOnFailure(): void {
+    process.once("exit", (code) => {
+        // Taken, so that the push of a second database says it once.
+        const committed = committedByPush.splice(0);
+        if (code === 0 || committed.length === 0) return;
+        outError(chalk.yellow("\n  This push did not finish. What it had already applied stays:"));
+        for (const line of committed) outError(`       ${line}`);
+        outError(chalk.gray("  Once the cause above is settled, `cora db push` goes on from there.\n"));
+    });
+}
+
+/** `schema.sql` as this run generated it: what Atlas is asked to reach. Empty when there is none. */
+function readDesiredSql(): string {
+    const file = path.join(generatedSqlDir(), "schema.sql");
+    return fs.existsSync(file) ? fs.readFileSync(file, "utf-8") : "";
+}
+
+/** What to say of the statements a push must not run: see `schema/plan-scope.ts`. */
+async function outOfScopeLines(statements: readonly string[]): Promise<string[]> {
+    const { unknownStatements } = await import("./schema/plan-scope");
+    const unknown = unknownStatements(statements);
+    return [
+        ...statements.map(statement => `${statement};`),
+        "",
+        ...(unknown.length < statements.length ? [
+            "The project does not declare it, so it is taken for another application's or one made by hand, and no flag approves it.",
+            "If somebody made it a moment ago, run the push again. If it is yours to change, change it with SQL of your own."
+        ] : []),
+        ...(unknown.length > 0 ? [
+            `Corabase does not know ${unknown.length === statements.length ? "the statement" : `"${unknown[0].split("\n")[0]}"`}, so it cannot say what it changes, and no flag approves it.`,
+            "Run it yourself if you want it, then push again."
+        ] : [])
+    ];
+}
+
+/** A plan of which Atlas announced more, or less, than could be read. */
+const unreadablePlanLines = (finding: DestructiveStatement): string[] => [
+    `${finding.detail}. No flag approves a statement that was not read.`,
+    "This is a fault in Corabase: please report it with the plan above.",
+    "`cora db generate` writes the change to a migration file you can read, and `cora db migrate` applies it."
+];
+
+/** Stop, before anything is written, over a declared name something else in the database has. See `schema/plan-scope.ts`. */
+async function refuseTakenNames(databaseUrl: string, schemaDir: string): Promise<void> {
+    const taken = await readTakenNames(databaseUrl, schemaDir, readDesiredSql());
+    if (taken.length === 0) return;
+    outError(chalk.red("  ✗ Aborting: the database uses a name this project declares for something else. Nothing was applied."));
+    for (const line of taken) outError(`    ${line}`);
+    outError("    Rename or drop what is there if it is yours, or give the declared one another name.");
+    throw new CommandStopped("A declared name is taken.");
+}
+
+/**
+ * Atlas's plan with what it cannot know about: the drop of a vector column
+ * (`schema/removed-vectors.ts`), and a type that stays because an undeclared
+ * table is of it too.
+ */
+async function planAmended(databaseUrl: string, schemaDir: string, plan: string): Promise<string> {
+    const { removedVectorDrops } = await import("./schema/removed-vectors");
+    const inUse = await readTypesInUse(databaseUrl, schemaDir, extractPlanStatements(plan));
+    for (const { type, tables } of inUse) {
+        out(chalk.gray(`  The type ${type} stays: ${tables.map(name => name.replace(/^public\./, "")).join(", ")}, which this project does not declare, uses it.`));
+    }
+    const { gone } = await readRemovedVectors(databaseUrl, schemaDir);
+    return amendPlan(plan, { without: inUse.map(({ statement }) => statement), add: removedVectorDrops(gone) });
+}
+
+/** Stop, before anything is written, over a vector column declared as another type. See `schema/removed-vectors.ts`. */
+async function refuseRetypedVectors(databaseUrl: string, schemaDir: string): Promise<void> {
+    const { retyped } = await readRemovedVectors(databaseUrl, schemaDir);
+    if (retyped.length === 0) return;
+    outError(chalk.red("  ✗ Aborting: a vector column is declared as another type, which a push does not convert. Nothing was applied."));
+    for (const { schema, table, column, type } of retyped) outError(`    ${schema}.${table}.${column} is a ${type} in the database.`);
+    outError("    Take it out of the table and push, which drops it with its values, then declare it again and push.");
+    throw new CommandStopped("A vector column is declared as another type.");
+}
+
+/** Search columns whose block was edited, and what to run: nothing rebuilds one unasked, because it rewrites the table. */
+function changedSearchLines(changed: readonly ChangedSearchColumn[]): string[] {
+    return [
+        ...changed.map(({ table, column }) => `the search block of ${table} changed after its column "${column}" was built`),
+        "Postgres cannot change the expression of a generated column. Drop it and push again, and the push builds the",
+        "new one (which rewrites the table; search on it finds nothing in between):",
+        ...changed.map(({ drop }) => `  ${drop}`)
+    ];
+}
+
+/** What a plan removes besides rows, or nothing. */
+function reportRemovals(removals: readonly string[]): void {
+    if (removals.length === 0) return;
+    outWarn(chalk.yellow("  This push removes what the database has and backend/schema does not state:"));
+    for (const line of removals) outWarn(`       ${line}`);
+    outWarn("");
+}
+
+/** Whether a planned statement builds the index `name` (`schema.index`), which a real push has built by then. */
+const createsIndex = (statement: string, name: string): boolean =>
+    statement.startsWith(`CREATE INDEX "${name.slice(name.indexOf(".") + 1)}" ON "${name.slice(0, name.indexOf("."))}".`);
+
+/** Which large tables wait for this push, or nothing. */
+function reportLockNotes(notes: readonly string[]): void {
+    if (notes.length === 0) return;
+    outWarn(chalk.yellow("  ⚠️  This push works through large tables while others wait. Run it at a quiet time:"));
+    for (const line of notes) outWarn(`       ${line}`);
+    outWarn("");
+}
+
+/** The SQLSTATE Postgres gave an error, if it did. */
+function sqlStateOf(err: unknown): string | undefined {
+    return typeof err === "object" && err !== null && "code" in err && typeof err.code === "string" ? err.code : undefined;
+}
+
 /**
  * Say what in the migration `db generate` just wrote destroys data.
  *
@@ -547,7 +755,7 @@ async function reportDestructiveMigration(migrationSql: string, migrationFile: s
     outWarn("");
     outWarn(chalk.yellow(`  ⚠️  ${migrationFile} includes ${destructive.length} change(s) that need confirming: ${describeDestructiveFindings(destructive)}.`));
     outWarn("");
-    for (const line of destructiveLines(destructive)) outWarn(line);
+    for (const line of destructiveLines(destructive, "migration")) outWarn(line);
     outWarn("");
     outWarn(chalk.yellow("  Review it before `cora db migrate`. `cora db migrate --refuse-destructive` will not apply it."));
     outWarn(chalk.yellow("  Back up first: cora db backup"));
@@ -586,7 +794,7 @@ const DB_FLAGS = {
  */
 async function moveToCoraSchemaForCli(databaseUrl: string, options: { dryRun: boolean }): Promise<boolean> {
     const { prepareCoraSchema } = await import("./schema/cora-schema-boot");
-    const { readCoraSchemaState } = await import("./schema/legacy-schema");
+    const { FOREIGN_SCHEMA_NOTICE, readCoraSchemaState } = await import("./schema/legacy-schema");
     const { cliRlsSettings } = await import("./security/rls-settings");
     try {
         return await withAppClient(databaseUrl, async (client) => {
@@ -597,6 +805,7 @@ async function moveToCoraSchemaForCli(databaseUrl: string, options: { dryRun: bo
                     out("");
                     return true;
                 }
+                if (facts.state === "fresh" && facts.foreign) outWarn(chalk.yellow(`  ⚠️  ${FOREIGN_SCHEMA_NOTICE}\n`));
                 const { tablesAreInAbandonedSchema } = await import("./schema/tables-back-to-cora");
                 if (await tablesAreInAbandonedSchema(async (text) => (await client.query(text)).rows as Record<string, unknown>[])) {
                     out(chalk.yellow("  This database's tables are in the corabase schema, where an unreleased build put them: the real push moves them back to cora first."));
@@ -681,6 +890,7 @@ async function dbCommand(subcommand: string, rawArgs: string[]): Promise<void> {
     // `database-target.ts`. `--all-databases` is the same run once per
     // declared database, the default first, stopping at the first that fails.
     const targets = await databaseTargetsOf(argsList, schemaDir);
+    serversListenOn = targets.find(target => target.isDefault)?.url ?? process.env.DATABASE_URL;
     for (const target of targets) {
         if (targets.length > 1 || !target.isDefault) {
             out("");
@@ -691,6 +901,93 @@ async function dbCommand(subcommand: string, rawArgs: string[]): Promise<void> {
         await scratchDatabase.around(() => withDatabaseTarget(target, () =>
             dbSchemaCommand(target, subcommand, rawArgs, argsList, schemaDir)));
     }
+    if (leftOpen.length > 0) stopWithTablesLeftOpen(subcommand);
+}
+
+/** Framework tables a push or a migrate could not close, over every database it acted on. */
+const leftOpen: { database: string; names: string[]; reasons: { reason: string; statements: string[] }[] }[] = [];
+
+/** The project's own tables, and where built-in auth keeps its: what tells Corabase's tables apart outside `cora`. */
+interface DeclaredForGrants {
+    declaredTables: ManagedTable[];
+    authSchema: string;
+}
+
+/** Read {@link DeclaredForGrants} from the project's schema. */
+async function declaredForGrants(schemaDir: string): Promise<DeclaredForGrants> {
+    const { loadTables } = await import("./schema/load-tables");
+    const { resolveAuthSchema } = await import("./auth/schema-version");
+    const descriptors = (await loadTables(schemaDir)).map(({ descriptor }) => descriptor);
+    return {
+        declaredTables: descriptors.filter(({ kind }) => kind !== "view").map(({ schema, table }) => ({ schema, table })),
+        authSchema: resolveAuthSchema(descriptors.find(({ auth }) => auth !== undefined))
+    };
+}
+
+/** Adds to {@link leftOpen} what the request roles can still reach in this database; answers whether that is anything. */
+async function noteTablesLeftOpen(target: DatabaseTarget, databaseUrl: string, schemaDir: string): Promise<boolean> {
+    const { describeOpenFrameworkTables, findOpenFrameworkTables, readRecordedRequestRoles } = await import("./security/rls-enforcement");
+    const { cliRlsSettings } = await import("./security/rls-settings");
+    const known = await declaredForGrants(schemaDir);
+    return withAppClient(databaseUrl, async client => {
+        const run = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+        const settings = cliRlsSettings(await readRecordedRequestRoles(run));
+        let found = false;
+        for (const role of settings.roles) {
+            const open = await findOpenFrameworkTables(run, ["public", "cora"], role, known);
+            if (open.length === 0) continue;
+            found = true;
+            leftOpen.push({ database: target.key, names: open.map(({ name }) => name), reasons: describeOpenFrameworkTables(open, role, settings.grants) });
+        }
+        return found;
+    });
+}
+
+/**
+ * What the push would do about the framework tables callers can reach, for a
+ * dry run: the grants it takes back, and the tables that stay open, over which
+ * it ends with exit 1. Neither is in Atlas's plan, so the dry run said "No
+ * changes" of a push that has both.
+ */
+async function dryRunGrantLines(databaseUrl: string, schemaDir: string): Promise<{ takenBack: string[]; open: string[] }> {
+    const { describeOpenFrameworkTables, findOpenFrameworkTables, readRecordedRequestRoles } = await import("./security/rls-enforcement");
+    const { cliRlsSettings } = await import("./security/rls-settings");
+    const known = await declaredForGrants(schemaDir);
+    return withAppClient(databaseUrl, async client => {
+        const run = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+        const settings = cliRlsSettings(await readRecordedRequestRoles(run));
+        const takenBack = new Set<string>();
+        const open: string[] = [];
+        for (const role of settings.roles) {
+            const stays: Awaited<ReturnType<typeof findOpenFrameworkTables>> = [];
+            for (const table of await findOpenFrameworkTables(run, ["public", "cora"], role, known)) {
+                const goes = (grant: (typeof table.grants)[number]): boolean => grant.swept && settings.grants !== "none";
+                for (const grant of table.grants.filter(goes)) takenBack.add(`${table.name}: what ${grant.holder} was granted`);
+                const grants = table.grants.filter(grant => !goes(grant));
+                if (grants.length > 0) stays.push({ ...table, grants });
+            }
+            if (stays.length === 0) continue;
+            open.push(stays.map(({ name }) => name).join(", "));
+            for (const { reason, statements } of describeOpenFrameworkTables(stays, role, settings.grants)) {
+                open.push(`  ${reason}`, ...statements.map(statement => `    ${statement}`));
+            }
+        }
+        return { takenBack: [...takenBack], open };
+    });
+}
+
+/** The end of a run that applied everything and leaves a secret readable: exit 1, and the SQL is the last thing said. */
+function stopWithTablesLeftOpen(subcommand: string): never {
+    const databases = new Set(leftOpen.map(({ database }) => database));
+    outError(chalk.red(`\n  ✗ cora db ${subcommand} applied everything, but the SQL of any caller can still reach tables that are Corabase's own:`));
+    outError(`       ${[...new Set(leftOpen.flatMap(({ names }) => names))].join(", ")}`);
+    for (const { database, reasons } of leftOpen) {
+        for (const { reason, statements } of reasons) {
+            outError(`    ${databases.size > 1 ? `In the database "${database}": ` : ""}${reason}\n`);
+            for (const statement of statements) outError(`    ${statement}`);
+        }
+    }
+    throw new CommandStopped("Framework tables are open to callers.");
 }
 
 /** A `db push | generate | migrate` line, as {@link DB_FLAGS} reads it. */
@@ -804,7 +1101,8 @@ async function dbSchemaCommand(
             : undefined;
         if (newestSql) {
             const newestMigrationFile = path.join(migrationsPath, newestSql);
-            const finished = await finishNewMigration(newestMigrationFile, async () => {
+            const written = [newestMigrationFile];
+            const finished = await finishNewMigration(written, async () => {
                 // Make CREATE SCHEMA idempotent so it doesn't conflict with
                 // --revisions-schema (Atlas pre-creates the cora schema
                 // for its revision table before running migrations).
@@ -813,8 +1111,41 @@ async function dbSchemaCommand(
                     /CREATE SCHEMA (?!IF NOT EXISTS)("[^"]+");/g,
                     "CREATE SCHEMA IF NOT EXISTS $1;"
                 );
+                if (scratchTypesGiven.length > 0) {
+                    const { withoutScratchEnums } = await import("./schema/scratch-types");
+                    migrationContent = withoutScratchEnums(migrationContent, scratchTypesGiven);
+                    out(chalk.gray(`  The tables use what no migration creates, so a new database needs it first: ${scratchTypesGiven.map(type => `${type.kind} ${type.name}`).join(", ")}`));
+                }
                 // And the users table, which auth may have created already.
                 migrationContent = makeAuthTableCreateIdempotent(migrationContent);
+                // What Atlas planned cannot run while a policy or a view reads a
+                // column it drops or retypes, and which do is only known where
+                // this runs: so the file asks that database, first thing. A
+                // file that could not apply also stopped every later
+                // `db generate`, which replays the directory.
+                const policiesFile = path.join(generatedSqlDir(), "policies.sql");
+                const { changesWhatOthersRead, finishDependentsSql, releaseDependentsSql, restoreDependentsSql } = await import("./schema/column-dependents-sql");
+                const { alignSequencesSql } = await import("./schema/sequence-alignment");
+                const align = alignSequencesSql(migrationContent);
+                const aroundDependents = changesWhatOthersRead(migrationContent);
+                if (align) {
+                    migrationContent = `${migrationContent}\n-- Corabase: a key that just got a sequence counts on from the rows there are.\n${align}\n`;
+                }
+                if (aroundDependents) {
+                    const { parseExpectedPolicies } = await import("./security/policy-drift");
+                    const declared = fs.existsSync(policiesFile) ? parseExpectedPolicies(fs.readFileSync(policiesFile, "utf-8")) : [];
+                    migrationContent = [
+                        "-- Corabase: Postgres refuses to drop or retype a column while a policy or a view",
+                        "-- reads it. This takes them out of the way, and leaves what a restrictive policy",
+                        "-- guarded refused to everybody. The end of this migration writes them again.",
+                        releaseDependentsSql(migrationContent, declared),
+                        "",
+                        migrationContent,
+                        "-- Corabase: the policies that read only retyped columns, back as they were.",
+                        restoreDependentsSql(),
+                        ""
+                    ].join("\n");
+                }
                 // Atlas never writes the search or vector objects into a
                 // migration — it is not shown them — so a migration
                 // replayed against a fresh database would build every table
@@ -895,11 +1226,24 @@ async function dbSchemaCommand(
                 // migration is self-contained: Atlas replays migrations
                 // against a clean dev database where `cora.uid()` would
                 // not otherwise exist.
-                const policiesFile = path.join(generatedSqlDir(), "policies.sql");
                 if (fs.existsSync(policiesFile)) {
                     const policiesContent = fs.readFileSync(policiesFile, "utf-8");
                     fs.appendFileSync(newestMigrationFile, "\n\n" + rlsBootstrapSql() + "\n" + policiesContent);
+                    if (aroundDependents) {
+                        fs.appendFileSync(newestMigrationFile, `\n-- Corabase: drops what the start of this migration refused to everybody and no rule declares any more.\n${finishDependentsSql()}\n`);
+                    }
                     out(chalk.gray(`  ✓ Appended RLS policies to migration file: ${path.basename(newestMigrationFile)}`));
+
+                    // Decided over the whole file: a policy can name the label too.
+                    const split = splitOffLabels(newestMigrationFile, fs.readFileSync(newestMigrationFile, "utf-8"));
+                    if (split) {
+                        written.push(split.labels.file, split.rest.file);
+                        fs.writeFileSync(split.labels.file, split.labels.sql, "utf-8");
+                        fs.writeFileSync(split.rest.file, split.rest.sql, "utf-8");
+                        fs.unlinkSync(newestMigrationFile);
+                        out(chalk.gray(`  ✓ The enum labels it adds go first, in ${path.basename(split.labels.file)}: PostgreSQL refuses a label in the`));
+                        out(chalk.gray(`    transaction that adds it. What uses them is ${path.basename(split.rest.file)}`));
+                    }
 
                     // Re-hash the migration directory
                     out(chalk.gray("  Re-hashing migration files..."));
@@ -936,10 +1280,13 @@ async function dbSchemaCommand(
             // wherever this project is deployed.
             out(chalk.gray(
                 "  ℹ No migration written — nothing in this change is visible to Atlas.\n" +
-                "    Search, vector, trigger and RLS DDL are applied by `cora db push`, and at\n" +
-                "    boot by the schema ensure. For a migration-only deployment, add\n" +
-                `    ${GENERATED_SQL_DIR}/search.sql, vector.sql, triggers.sql and\n` +
-                "    policies.sql to a migration by hand."
+                "    A change to a table's `rls` needs none: run `cora db migrate`, which brings the\n" +
+                "    policies to your tables once the migrations are applied (`cora db push` and a\n" +
+                "    provisioning boot do too).\n" +
+                "    Search, vector and trigger DDL are applied by `cora db push`, and at boot by\n" +
+                "    the schema ensure. For a migration-only deployment, add\n" +
+                `    ${GENERATED_SQL_DIR}/search.sql, vector.sql and triggers.sql to a migration by hand,\n` +
+                "    and policies.sql too if something else than `cora db migrate` applies them."
             ));
         }
 
@@ -980,7 +1327,17 @@ async function dbSchemaCommand(
                 : "  Step 2/3: Pushing schema to database with Atlas..."));
             out("");
             const databaseUrl = target.url;
+            committedByPush.length = 0;
+            if (!dryRun) reportCommittedOnFailure();
+            // A wrong password is the answer, not a reason the lock was not taken.
+            if (databaseUrl) await checkDatabaseConnectivity(databaseUrl);
             if (databaseUrl) await noteMigratedDatabase(databaseUrl);
+            if (databaseUrl) await refuseUnsupportedViews(databaseUrl, schemaDir);
+            if (databaseUrl) await refuseTakenNames(databaseUrl, schemaDir);
+            if (databaseUrl) await refuseRetypedVectors(databaseUrl, schemaDir);
+            // From the first write to the last, no other push, migrate or boot
+            // provisions this database. A dry run writes nothing.
+            if (databaseUrl && !dryRun && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");
             // 0.40: a database still on the `rebase` schema moves to `cora`
             // before Atlas reads it — or, under --dry-run, is said to.
             const pendingSchemaMove = databaseUrl ? await moveToCoraSchemaForCli(databaseUrl, { dryRun }) : false;
@@ -991,11 +1348,6 @@ async function dbSchemaCommand(
                 await ensureAuthSchemaAndFunctions(databaseUrl);
             }
 
-            // Before Atlas plans: the foreign-key indexes an existing table is
-            // missing, built CONCURRENTLY — so the plan finds them, and the
-            // push's one transaction never builds one while holding the
-            // table's writes. See `schema/push-index-prebuild.ts`. A dry-run
-            // only names them.
             // First of all: relation columns a pre-0.13 Corabase named the old
             // way (`categorie_id`) are renamed — the lossless, metadata-only
             // statement boot runs — so Atlas does not plan them as a drop and
@@ -1007,24 +1359,39 @@ async function dbSchemaCommand(
             // twin. See `schema/index-adoption.ts`.
             if (databaseUrl) await adoptIdenticalIndexes(databaseUrl, schemaDir, dryRun);
 
-            const prebuilt = databaseUrl ? await prebuildForeignKeyIndexes(databaseUrl, schemaDir, dryRun) : [];
+            // The indexes an existing table is missing. The push builds them
+            // CONCURRENTLY, so that its one transaction never builds one while
+            // holding the table's writes (see `schema/push-index-prebuild.ts`),
+            // but only once nothing below has refused it: until then they are
+            // named, as a dry run names them.
+            const missingIndexes = databaseUrl ? await readMissingIndexes(databaseUrl, schemaDir) : [];
+            const prebuilt = missingIndexes.map(index => `${index.schema}.${index.indexName}`);
+            const unfinished = databaseUrl ? await dropUnfinishedIndexes(databaseUrl, schemaDir, dryRun) : [];
 
+            // A key's name, a domain, a COLLATE, a COMMENT: what the database
+            // says its own way, and `schema.sql` cannot. First, as it rewrites
+            // the lines the two below append to. See `schema/push-kept-spellings.ts`.
+            if (databaseUrl) await keepLiveSpellings(databaseUrl, schemaDir);
             // A column declared `databaseDefault: true` keeps the DEFAULT the
             // database holds: read here and written into the desired state,
             // since Atlas cannot be told to leave one DEFAULT alone. See
             // `schema/push-kept-defaults.ts`.
             if (databaseUrl) await keepDatabaseOwnedDefaults(databaseUrl, schemaDir);
+            // And a table keeps the storage parameters somebody tuned it with:
+            // see `schema/push-kept-storage.ts`.
+            if (databaseUrl) await keepStorageParameters(databaseUrl, schemaDir);
 
             // Preview the plan before touching data. `atlas schema apply` with
             // --auto-approve will silently DROP COLUMN on a field removal and
             // drop+add on a rename, so we first dry-run to obtain the planned
             // SQL and gate anything destructive.
-            const plan = await runAtlas(
+            const atlasPlan = await runAtlas(
                 "schema",
                 ["apply", "--to", DESIRED_STATE_URL, "--dry-run"],
                 schemaDir,
                 { captureStdout: true }
             );
+            const plan = databaseUrl ? await planAmended(databaseUrl, schemaDir, atlasPlan) : atlasPlan;
             // The columns' current types, because an `ALTER COLUMN … TYPE`
             // loses data or does not depending on what the column is now.
             // Without them every type change is gated. And the CHECK and
@@ -1039,11 +1406,17 @@ async function dbSchemaCommand(
             // prints every one twice and wraps them in timings; when the gate
             // could not read it, the report itself is the only honest thing
             // to show.
-            const unreadable = destructive.some(d => d.kind === "UNREADABLE PLAN");
+            const unreadable = destructive.find(d => d.kind === "UNREADABLE PLAN");
             const planStatements = extractPlanStatements(plan);
             const planListing = unreadable
                 ? plan.trim()
                 : planStatements.map(statement => `${statement};`).join("\n");
+
+            // Whatever the plan says of a table, index, type or schema the
+            // project does not declare is not the push's to run, and no flag
+            // approves it. The excludes keep Atlas off those; this is what
+            // stands when one was missed. See `schema/plan-scope.ts`.
+            const outOfScope = databaseUrl ? await readOutOfScopeStatements(databaseUrl, schemaDir, planStatements, readDesiredSql()) : [];
 
             // A generated column makes every column it reads immutable to
             // Atlas: PostgreSQL refuses `ALTER COLUMN … TYPE` and `DROP COLUMN`
@@ -1071,19 +1444,48 @@ async function dbSchemaCommand(
                 schemaDir ? await getSearchExcludes(schemaDir) : []
             );
 
-            // A policy makes every column it reads immutable to Atlas the same
-            // way, and Atlas has no model of a policy to see it coming. Those
-            // statements run before Atlas, each in one transaction with the
-            // policies in its way dropped and recreated around it — see
-            // `schema/policy-column-conflicts.ts`.
-            const policyBlocked = databaseUrl
-                ? findPolicyBlockedStatements(plan, await queryPolicyColumnDependencies(databaseUrl))
+            // A policy or a view makes every column it reads immutable the same
+            // way, and Atlas has no model of either to see it coming. The push
+            // takes them out of the way and puts them back, in the transaction
+            // that applies the plan: see `schema/push-transaction.ts`. One
+            // Corabase did not write stops it here, before anything is asked.
+            const { describeDependents } = await import("./schema/push-transaction");
+            const dependents = describeDependents(databaseUrl ? await readColumnDependents(databaseUrl, schemaDir, plan) : []);
+
+            // `search.sql` refuses a block that changed after its column was
+            // built, and it runs last but for the policies: the tables were
+            // changed by then, and a rule tightened in the same push was not.
+            // Not a column this push drops and builds again on the way.
+            const changedSearch = databaseUrl
+                ? (await readChangedSearchColumns(databaseUrl, schemaDir)).filter(changed => !rebuildable.some(rebuilt =>
+                    `${rebuilt.schema}.${rebuilt.table}` === changed.table && rebuilt.column === changed.column))
+                : [];
+
+            // A DEFAULT, a NOT NULL, a collation or a comment set by hand goes
+            // too, and the SQL alone does not say so of a collation.
+            const removals = databaseUrl && !unreadable ? await readPlanRemovals(databaseUrl, plan) : [];
+
+            // What `search.sql` adds, which Atlas is kept from seeing; and
+            // which large tables all of it keeps others waiting for.
+            const { columns: searchColumns, indexes: searchIndexes } = databaseUrl
+                ? await readMissingSearch(databaseUrl, schemaDir)
+                : { columns: [], indexes: [] };
+            const lockNotes = databaseUrl
+                ? await readPushLockNotes(databaseUrl, [
+                    ...planStatements.filter(statement => !prebuilt.some(name => createsIndex(statement, name))),
+                    ...searchIndexes.map(({ sql }) => sql)
+                ], searchColumns)
                 : [];
 
             // A removed enum option plans nothing (no ALTER TYPE … DROP VALUE
             // exists), so the push would succeed and the database go on
             // accepting the value. Not a refusal — boot does the same — but said.
             if (databaseUrl) await reportKeptEnumLabels(databaseUrl, schemaDir);
+
+            for (const table of databaseUrl ? await readTablesAtlasLeaves(databaseUrl, schemaDir) : []) {
+                outWarn(chalk.yellow(`  ⚠️  ${table.name} is ${table.is}: this push leaves its columns, indexes and constraints as they are, and applies its policies.`));
+                outWarn(chalk.gray("     Change them with SQL of your own, in backend/sql or by hand."));
+            }
 
             // What the push does to row-level security, which Atlas's plan
             // cannot show: it has no model for a policy. Read once, here, for
@@ -1115,20 +1517,44 @@ async function dbSchemaCommand(
             if (dryRun) {
                 out(chalk.gray("  Step 3/3: --dry-run — nothing was applied."));
                 out("");
-                const schemaChanges = planStatements.length > 0 || unreadable;
+                const schemaChanges = planStatements.length > 0 || unreadable !== undefined;
                 if (schemaChanges) {
                     out(chalk.bold("  Planned changes:"));
                     out(chalk.gray(planListing.split("\n").map((l) => `       ${l}`).join("\n")));
                     out("");
                 }
+                if (searchColumns.length > 0) {
+                    out(chalk.bold("  Search columns and their indexes the push would add (`.corabase/sql/search.sql`):"));
+                    for (const { table, column } of searchColumns) out(chalk.gray(`       ${table}.${column}`));
+                    out("");
+                }
+                if (searchIndexes.length > 0) {
+                    out(chalk.bold("  Search indexes the push would build (`.corabase/sql/search.sql`):"));
+                    for (const { table, index } of searchIndexes) out(chalk.gray(`       ${table}: ${index}`));
+                    out("");
+                }
+                reportRemovals(removals);
+                reportLockNotes(lockNotes);
                 const [rlsHeading, ...rlsChanges] = policyLines.changes;
                 if (rlsHeading) {
                     out(chalk.bold(rlsHeading));
                     for (const line of rlsChanges) out(chalk.gray(line));
                     out("");
                 }
-                if (!schemaChanges && !rlsHeading) {
-                    out(chalk.green(policyPlan
+                // Not on a database the dry run has not moved: its tables are in `rebase` still.
+                const grants = databaseUrl && !pendingSchemaMove ? await dryRunGrantLines(databaseUrl, schemaDir) : { takenBack: [], open: [] };
+                if (grants.takenBack.length > 0) {
+                    out(chalk.bold("  Grants on Corabase's own tables the push would take back:"));
+                    for (const line of grants.takenBack) out(chalk.gray(`       ${line}`));
+                    out("");
+                }
+                if (grants.open.length > 0) {
+                    outWarn(chalk.yellow("  ⚠️  The real push applies its changes and then ends with exit 1: the SQL of any caller can reach tables that are Corabase's own."));
+                    for (const line of grants.open) outWarn(`       ${line}`);
+                    outWarn("");
+                }
+                if (!schemaChanges && !rlsHeading && changedSearch.length === 0 && searchColumns.length === 0 && searchIndexes.length === 0 && unfinished.length === 0) {
+                    out(chalk.green(policyPlan && grants.takenBack.length === 0 && grants.open.length === 0
                         ? "  ✓ No changes: the database already matches these tables."
                         : "  ✓ No schema changes: the tables already match backend/schema."));
                     out("");
@@ -1148,11 +1574,17 @@ async function dbSchemaCommand(
                     for (const line of authTableNotes) out(chalk.gray(line));
                     out("");
                 }
-                if (prebuilt.length > 0) {
-                    out(chalk.gray(`  ${prebuilt.length} foreign-key index(es) on existing tables would be built first,`));
+                if (unfinished.length > 0) {
+                    out(chalk.bold("  Indexes a failed build left unusable, which the push would build again:"));
+                    for (const name of unfinished) out(chalk.gray(`       ${name}`));
+                    out("");
+                }
+                const builtFirst = prebuilt.filter(name => !unfinished.includes(name));
+                if (builtFirst.length > 0) {
+                    out(chalk.gray(`  ${builtFirst.length} index(es) on existing tables would be built first,`));
                     out(chalk.gray("  CONCURRENTLY, so the apply would not build them under a write lock (the plan"));
                     out(chalk.gray("  above lists them because they do not exist yet):"));
-                    for (const name of prebuilt) {
+                    for (const name of builtFirst) {
                         out(chalk.gray(`       ${name}`));
                     }
                     out("");
@@ -1166,22 +1598,39 @@ async function dbSchemaCommand(
                     }
                     out("");
                 }
-                if (policyBlocked.length > 0) {
-                    out(chalk.gray(`  ${policyBlocked.length} retype(s) would run first, each in one transaction with the`));
-                    out(chalk.gray("  policies that read the column dropped and recreated around it — Postgres"));
-                    out(chalk.gray("  cannot retype a column a policy reads:"));
-                    for (const blocked of policyBlocked) out(chalk.gray(`       ${describeBlocked(blocked)}`));
+                if (dependents.lines.length > 0) {
+                    for (const line of dependents.lines) out(chalk.gray(line));
                     out("");
+                }
+                if (unreadable) {
+                    outWarn(chalk.yellow("  ⚠️  The real push will stop before it applies anything:"));
+                    for (const line of unreadablePlanLines(unreadable)) outWarn(`       ${line}`);
+                    outWarn("");
+                }
+                if (outOfScope.length > 0) {
+                    outWarn(chalk.yellow("  ⚠️  The real push will stop before it applies anything:"));
+                    for (const line of await outOfScopeLines(outOfScope)) outWarn(`       ${line}`);
+                    outWarn("");
+                }
+                if (dependents.refused.length > 0) {
+                    outWarn(chalk.yellow("  ⚠️  The real push will stop before it applies anything:"));
+                    for (const line of dependents.refused) outWarn(`       ${line}`);
+                    outWarn("");
+                }
+                if (changedSearch.length > 0) {
+                    outWarn(chalk.yellow("  ⚠️  The real push will stop before it applies this plan:"));
+                    for (const line of changedSearchLines(changedSearch)) outWarn(`       ${line}`);
+                    outWarn("");
                 }
                 if (unowned.length > 0) {
                     outWarn(formatForeignGeneratedColumnBanner(unowned));
                 }
-                if (destructive.length > 0) {
-                    outWarn(chalk.yellow(`  ⚠️  ${destructive.length} of those need confirming: ${describeDestructiveFindings(destructive)}.`));
-                    for (const line of destructiveLines(destructive)) outWarn(line);
+                const confirmable = destructive.filter(finding => finding !== unreadable && !outOfScope.includes(finding.statement));
+                if (confirmable.length > 0) {
+                    outWarn(chalk.yellow(`  ⚠️  ${confirmable.length} of those need confirming: ${describeDestructiveFindings(confirmable)}.`));
+                    for (const line of destructiveLines(confirmable)) outWarn(line);
                     outWarn("");
                     outWarn(chalk.yellow("  Applying them needs `cora db push --allow-destructive`. Back up first: cora db backup"));
-                    outWarn(chalk.gray("  (`--yes` still approves them in this release, with a deprecation warning; from the next it will not.)"));
                     outWarn("");
                 }
                 if (databaseUrl) {
@@ -1196,6 +1645,18 @@ async function dbSchemaCommand(
                 return;
             }
 
+            if (unreadable) {
+                outError(chalk.gray(planListing.split("\n").map(line => `       ${line}`).join("\n")));
+                outError(chalk.red("  ✗ Aborting: Corabase could not read the whole plan. None of the planned changes was applied."));
+                for (const line of unreadablePlanLines(unreadable)) outError(`    ${line}`);
+                throw new CommandStopped("The plan could not be read in full.");
+            }
+            if (outOfScope.length > 0) {
+                outError(chalk.red("  ✗ Aborting: the plan changes something this project does not declare. None of the planned changes was applied."));
+                for (const line of await outOfScopeLines(outOfScope)) outError(`    ${line}`);
+                throw new CommandStopped("The plan changes something this project does not declare.");
+            }
+
             // Before the destructive gate, and separately from it: this is not a
             // change the operator can approve their way through. Corabase has no
             // copy of the expression, so there is nothing to put back.
@@ -1203,12 +1664,24 @@ async function dbSchemaCommand(
                 outError(formatForeignGeneratedColumnBanner(unowned));
                 throw new CommandStopped("A generated column Corabase does not own blocks the push.");
             }
+            if (dependents.refused.length > 0) {
+                outError(chalk.red("  ✗ Aborting: a column this push changes is read by something Corabase did not write. None of the planned changes was applied."));
+                for (const line of dependents.refused) outError(`    ${line}`);
+                throw new CommandStopped("A policy or view Corabase did not write blocks the push.");
+            }
+            if (changedSearch.length > 0) {
+                outError(chalk.red("  ✗ Aborting: a search column has to be rebuilt first. None of the planned changes was applied."));
+                for (const line of changedSearchLines(changedSearch)) outError(`    ${line}`);
+                throw new CommandStopped("An edited search block needs its column dropped first.");
+            }
 
-            const optIn = destructiveOptInFlag(argsList);
+            reportRemovals(removals);
+            reportLockNotes(lockNotes);
             const decision = decidePushSafety({
                 destructiveCount: destructive.length + pruned.length,
-                allowDestructive: optIn !== undefined,
-                interactive: process.stdin.isTTY === true
+                allowDestructive: argsList["--allow-destructive"] === true,
+                interactive: process.stdin.isTTY === true,
+                unreadable: unreadable !== undefined
             });
 
             if (destructive.length + pruned.length > 0) {
@@ -1232,20 +1705,22 @@ async function dbSchemaCommand(
                 if (decision === "refuse") {
                     outError(chalk.red("  ✗ Aborting: destructive changes require confirmation."));
                     outError(chalk.gray("    Re-run interactively, or pass --allow-destructive to proceed. Back up first: cora db backup"));
+                    if (argsList["--yes"] === true) outError(chalk.gray(`    ${YES_DOES_NOT_APPROVE_DESTRUCTIVE}`));
                     throw new CommandStopped("Destructive changes need confirmation.");
                 }
                 if (decision === "confirm") {
-                    const confirmed = await promptConfirm(
+                    // A replica that starts meanwhile does not wait for the answer.
+                    await releaseProvisioningLock();
+                    const confirmed = await promptTypedYes(
                         chalk.yellow("  Type 'yes' to apply these destructive changes (this cannot be undone): ")
                     );
+                    if (confirmed && databaseUrl && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");
                     if (!confirmed) {
-                        out(chalk.gray("  Aborted. No changes were made."));
+                        out(chalk.gray("  Aborted. None of the planned changes was applied."));
                         throw new CommandStopped("The destructive push was declined.");
                     }
                 } else {
-                    // decision === "apply" via --allow-destructive or --yes
-                    outWarn(chalk.yellow(`  Proceeding because ${optIn ?? "--allow-destructive"} was passed.`));
-                    warnIfYesApprovedDestructive(optIn, destructive.length + pruned.length);
+                    outWarn(chalk.yellow("  Proceeding because --allow-destructive was passed."));
                 }
             }
 
@@ -1261,7 +1736,9 @@ async function dbSchemaCommand(
             // Without a database URL there is nothing to drop or rebuild: runAtlas
             // refuses to run without one anyway.
             const rebuildCount = databaseUrl ? rebuildable.length : 0;
-            await applyPushPlan({ dryRun: plan, rebuildable: rebuildCount }, {
+            const built = databaseUrl ? await buildIndexesAhead(databaseUrl, missingIndexes) : [];
+            const planLeft = amendPlan(plan, { without: planStatements.filter(statement => built.some(name => createsIndex(statement, name))) });
+            await applyPushPlan({ dryRun: planLeft, rebuildable: rebuildCount }, {
                 dropRebuildable: async () => {
                     if (!databaseUrl) return;
                     for (const conflict of rebuildable) {
@@ -1280,13 +1757,12 @@ async function dbSchemaCommand(
                 // never moved.
                 atlasApply: async () => {
                     const apply = async (): Promise<void> => {
-                        if (databaseUrl && policyBlocked.length > 0) {
-                            for (const blocked of policyBlocked) {
-                                out(chalk.gray(`  Retyping ${describeBlocked(blocked)} — with those policies dropped and recreated around it.`));
-                            }
-                            await retypeAroundPolicies(databaseUrl, policyBlocked);
+                        if (!databaseUrl) {
+                            await runAtlas("schema", ["apply", "--to", DESIRED_STATE_URL, "--auto-approve"], schemaDir, { throwOnFailure: true, omitPlanEcho: true });
+                            return;
                         }
-                        await runAtlas("schema", ["apply", "--to", DESIRED_STATE_URL, "--auto-approve"], schemaDir, { throwOnFailure: true, omitPlanEcho: true });
+                        for (const line of dependents.lines) out(chalk.gray(line));
+                        await applyPlan(databaseUrl, schemaDir, planLeft, extractPlanStatements(planLeft));
                     };
                     await (databaseUrl ? withCompatViewsLiftedAt(databaseUrl, apply) : apply());
                 },
@@ -1306,35 +1782,54 @@ async function dbSchemaCommand(
                     // committed any new table with RLS off and the user role
                     // already holding DML on it; every later step may refuse.
                     await lockManagedTables(databaseUrl, schemaDir);
-                    // The auth tables live in the default database, and only
-                    // there: another database holds the tables routed to it.
-                    if (target.isDefault) await ensureAuthTables(databaseUrl, schemaDir);
-                    // After the tables exist and before the policies: the vector and
-                    // search columns are `ALTER TABLE ... ADD COLUMN`, and a policy
-                    // may reference the table they are added to.
-                    // A changed `dimensions` retypes the column, which the
-                    // compatibility view over a table moved to `cora` pins.
-                    // (Atlas never sees a vector column: excluded.)
-                    if (readVectorDdl()) await withCompatViewsLiftedAt(databaseUrl, () => applyVectorDdl(databaseUrl));
-                    await applySearchDdl(databaseUrl);
-                    await applyTriggersDdl(databaseUrl);
-                    // Declared validation, NOT VALID: the tables and columns exist now.
-                    const { applyCheckConstraints } = await import("./cli-checks");
-                    await applyCheckConstraints(databaseUrl, schemaDir, { validate: argsList["--validate-checks"] === true });
-                    // After every table a view could read.
-                    await applyViewsDdl(databaseUrl);
-                    // The project's own SQL (functions, triggers, checks), after
-                    // the tables and views it acts on and before the policies,
-                    // which may call a function one of the files defines.
-                    reportSqlFiles(await applySqlFiles(databaseUrl, sqlFilesDir(schemaDir)), false, draftSqlFiles(sqlFilesDir(schemaDir)));
+                    // A step that fails here does not leave out the policies: the
+                    // tables have changed, and a rule this push tightens would
+                    // stay as loose as it was until somebody fixed the step.
+                    let failed: { err: unknown } | undefined;
+                    try {
+                        // The auth tables live in the default database, and only
+                        // there: another database holds the tables routed to it.
+                        if (target.isDefault) await ensureAuthTables(databaseUrl, schemaDir);
+                        // After the tables exist and before the policies: the vector and
+                        // search columns are `ALTER TABLE ... ADD COLUMN`, and a policy
+                        // may reference the table they are added to.
+                        // A changed `dimensions` retypes the column, which the
+                        // compatibility view over a table moved to `cora` pins.
+                        // (Atlas never sees a vector column: excluded.)
+                        if (readVectorDdl()) await withCompatViewsLiftedAt(databaseUrl, () => applyVectorDdl(databaseUrl));
+                        await applySearchDdl(databaseUrl);
+                        await applyTriggersDdl(databaseUrl);
+                        // Declared validation, NOT VALID: the tables and columns exist now.
+                        const { applyCheckConstraints } = await import("./cli-checks");
+                        await applyCheckConstraints(databaseUrl, schemaDir, { validate: argsList["--validate-checks"] === true });
+                        // After every table a view could read.
+                        await applyViewsDdl(databaseUrl);
+                        // The project's own SQL (functions, triggers, checks), after
+                        // the tables and views it acts on and before the policies,
+                        // which may call a function one of the files defines.
+                        reportSqlFiles(await applySqlFiles(databaseUrl, sqlFilesDir(schemaDir)), false, draftSqlFiles(sqlFilesDir(schemaDir)));
+                    } catch (err) {
+                        failed = { err };
+                        outError(chalk.red(`\n  ✗ ${err instanceof Error ? err.message : String(err)}`));
+                        outError(chalk.gray("    The policies are applied all the same, so that no rule waits for it.\n"));
+                    }
                     // Before the policies: where the server-or-admin policies go
                     // (TO cora_admin or TO public) follows from whether the admin
                     // switch is live, which this sets up as a boot would. After
                     // them, a fresh database got them TO public and its first boot
                     // moved every one.
-                    await ensureRlsUserRole(databaseUrl, schemaDir);
-                    await applyPolicies(databaseUrl, schemaDir, pruned);
-                    await reconcilePolicies(databaseUrl, schemaDir);
+                    await withRlsUserRole(databaseUrl, schemaDir, async () => {
+                        await applyPolicies(databaseUrl, schemaDir, pruned);
+                        return true;
+                    });
+                    // Again: a server that read the tables when they came in
+                    // found them without their policies, and serves none such.
+                    await tellRunningServers("cora db push");
+                    if (failed) {
+                        committedByPush.push("the row-level security policies");
+                        throw failed.err;
+                    }
+                    await reportPolicyDrift(databaseUrl, schemaDir);
                     if (target.isDefault) {
                         await retireLegacyAuthSchema(databaseUrl);
                         // Last: the push has applied the whole schema, tables and
@@ -1346,6 +1841,7 @@ async function dbSchemaCommand(
             });
         } else if (subcommand === "migrate") {
             const databaseUrl = target.url;
+            if (databaseUrl) await checkDatabaseConnectivity(databaseUrl);
             // 0.40: move a database still on the `rebase` schema first; the
             // revisions table and every migration after this one live in `cora`.
             if (databaseUrl) await moveToCoraSchemaForCli(databaseUrl, { dryRun: false });
@@ -1370,6 +1866,7 @@ async function dbSchemaCommand(
                 ? planBaseline(baseline, databaseUrl ? await latestRecordedMigration(databaseUrl) : null)
                 : null;
             const atlasBaseline = baselinePlan?.kind === "atlas-baseline" ? baseline : undefined;
+            if (databaseUrl && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db migrate");
             // Opt-in, and first: a refused run writes nothing at all. Atlas's
             // own dry-run lists exactly the statements the apply would run, in
             // the files still pending — the same reading `db push` gates on.
@@ -1384,7 +1881,7 @@ async function dbSchemaCommand(
                 if (destructive.length > 0) {
                     outError(chalk.red(`  ✗ Refusing to migrate: the pending migrations include ${destructive.length} destructive change(s):`));
                     outError("");
-                    for (const line of destructiveLines(destructive)) outError(line);
+                    for (const line of destructiveLines(destructive, "migration")) outError(line);
                     outError("");
                     outError(chalk.gray("    Nothing was applied. Run `cora db migrate` without --refuse-destructive to apply them."));
                     outError(chalk.gray("    Back up first: cora db backup"));
@@ -1419,18 +1916,41 @@ async function dbSchemaCommand(
             );
             if (databaseUrl) await withCompatViewsLiftedAt(databaseUrl, applyMigrations);
             else await applyMigrations();
+            await tellRunningServers("cora db migrate");
             if (databaseUrl) {
-                await ensureRlsUserRole(databaseUrl, schemaDir);
-                if (target.isDefault) await retireLegacyAuthSchema(databaseUrl);
-                // As push stamps what it applies, so the first boot after a
-                // migrate does not re-apply every policy once.
-                const adminRoleAvailable = await readAdminPoliciesLive(databaseUrl);
-                if (!adminRoleAvailable) await moveAdminPoliciesToPublic(databaseUrl, schemaDir);
-                await dropStaleCompanions(databaseUrl, schemaDir, adminRoleAvailable);
-                const { stampMigratedPolicies } = await import("./schema/migrate-policy-stamps");
-                await stampMigratedPolicies(databaseUrl, schemaDir, adminRoleAvailable);
+                await withRlsUserRole(databaseUrl, schemaDir, async () => {
+                    if (target.isDefault) await retireLegacyAuthSchema(databaseUrl);
+                    // As push stamps what it applies, so the first boot after a
+                    // migrate does not re-apply every policy once.
+                    const adminRoleAvailable = await readAdminPoliciesLive(databaseUrl);
+                    const newest = latestMigrationVersion();
+                    const recorded = newest === null ? null : await latestRecordedMigration(databaseUrl);
+                    if (newest === null || (recorded !== null && recorded >= newest)) {
+                        await settleMigratedPolicies(databaseUrl, schemaDir, adminRoleAvailable);
+                        return true;
+                    }
+                    // The tables describe the database the pending migrations
+                    // end at, so their policies are not this one's yet.
+                    out(chalk.gray("  Migrations are still pending, so the policies stay as the applied ones wrote them; the last one brings them to your tables' `rls`."));
+                    if (!adminRoleAvailable) await moveAdminPoliciesToPublic(databaseUrl, schemaDir);
+                    await dropStaleCompanions(databaseUrl, schemaDir, adminRoleAvailable);
+                    const { stampMigratedPolicies } = await import("./schema/migrate-policy-stamps");
+                    await stampMigratedPolicies(databaseUrl, schemaDir, adminRoleAvailable);
+                    return false;
+                });
+                // Again, now that the policies and the grants are in.
+                await tellRunningServers("cora db migrate");
+                const notRun = listMigrationFiles().length > 0 ? await migrationsBeforeHistory(databaseUrl, listMigrationFiles()) : [];
+                if (notRun.length > 0) {
+                    out("");
+                    outWarn(formatMigrationsNotRun({ files: notRun, migrationsUrl: migrationsDirArg() }));
+                }
             }
         }
+
+        // Everything is applied: a non-zero exit from here on is not a push that did not finish.
+        committedByPush.length = 0;
+        if (target.url && argsList["--dry-run"] !== true && await noteTablesLeftOpen(target, target.url, schemaDir)) return;
 
         out("");
         out(chalk.green(`  ✓ cora db ${subcommand}${target.commandSuffix} completed successfully.`));
@@ -1439,7 +1959,7 @@ async function dbSchemaCommand(
 }
 
 /**
- * Build, CONCURRENTLY and before Atlas plans, the derived foreign-key indexes
+ * Build, CONCURRENTLY and before Atlas plans, the indexes
  * an existing table is missing — see `schema/push-index-prebuild.ts`. With
  * `dryRun`, only find them.
  *
@@ -1448,6 +1968,66 @@ async function dbSchemaCommand(
  *
  * @returns `schema.index` of each one missing when this started.
  */
+/**
+ * Spells the tables in `schema.sql` as the database spells them, where the two
+ * say the same thing. Fails CLOSED: without the catalogue the push would
+ * rewrite the columns and keys of an adopted database.
+ */
+async function keepLiveSpellings(databaseUrl: string, schemaDir: string): Promise<void> {
+    const { loadTables } = await import("./schema/load-tables");
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const { readLiveSpellings, withLiveSpellings } = await import("./schema/push-kept-spellings");
+    const plan = planSchema(await loadTables(schemaDir));
+
+    let live: Awaited<ReturnType<typeof readLiveSpellings>>;
+    try {
+        live = await withAppClient(databaseUrl, client => readLiveSpellings(
+            { query: async (text) => ({ rows: (await client.query(text)).rows }) }
+        ));
+    } catch (err) {
+        outError(chalk.red("\n✗ Aborting push: could not read how the database spells the tables' columns and keys."));
+        outError(chalk.gray(`  ${err instanceof Error ? err.message : String(err)}`));
+        outError(chalk.gray("  Refusing to plan without them: the push would rewrite what the schema and the database agree on."));
+        const hint = diagnoseDbError(err, databaseUrl);
+        if (hint) outError(hint);
+        throw new CommandStopped("Could not read the database's own spellings.");
+    }
+
+    const desiredSqlFile = path.join(generatedSqlDir(), "schema.sql");
+    fs.writeFileSync(desiredSqlFile, withLiveSpellings(fs.readFileSync(desiredSqlFile, "utf-8"), plan, live));
+}
+
+/**
+ * Appends to `schema.sql` the storage parameters set on the project's tables
+ * and their indexes, so Atlas plans no `RESET` for them. Fails CLOSED: without
+ * the catalogue the push would reset each of them.
+ */
+async function keepStorageParameters(databaseUrl: string, schemaDir: string): Promise<void> {
+    const { loadTables } = await import("./schema/load-tables");
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const { readKeptStorage, withKeptStorage } = await import("./schema/push-kept-storage");
+    const tables = planSchema(await loadTables(schemaDir)).tables;
+
+    let kept: Awaited<ReturnType<typeof readKeptStorage>>;
+    try {
+        kept = await withAppClient(databaseUrl, client => readKeptStorage(
+            { query: async (text) => ({ rows: (await client.query(text)).rows }) },
+            tables
+        ));
+    } catch (err) {
+        outError(chalk.red("\n✗ Aborting push: could not read the storage parameters set on the tables."));
+        outError(chalk.gray(`  ${err instanceof Error ? err.message : String(err)}`));
+        outError(chalk.gray("  Refusing to plan without them: the push would reset each of them."));
+        const hint = diagnoseDbError(err, databaseUrl);
+        if (hint) outError(hint);
+        throw new CommandStopped("Could not read the storage parameters to keep.");
+    }
+    if (kept.length === 0) return;
+
+    const desiredSqlFile = path.join(generatedSqlDir(), "schema.sql");
+    fs.writeFileSync(desiredSqlFile, withKeptStorage(fs.readFileSync(desiredSqlFile, "utf-8"), kept));
+}
+
 /**
  * Appends to `schema.sql` the live DEFAULT of every column declared
  * `databaseDefault: true`, so Atlas plans no `DROP DEFAULT` for it.
@@ -1532,7 +2112,10 @@ async function renameLegacyForeignKeys(databaseUrl: string, schemaDir: string, d
     }
     if (!dryRun) {
         await withAppClient(databaseUrl, async client => {
-            for (const rename of renames) await client.query(rename.sql);
+            for (const rename of renames) {
+                await client.query(rename.sql);
+                committedByPush.push(`the relation column ${rename.table}."${rename.legacy}" renamed to "${rename.expected}"`);
+            }
         });
     }
     out(chalk.gray("  To keep an old name instead, name the column on the relation (`localKey`, or `through` on a many-to-many)."));
@@ -1554,6 +2137,9 @@ async function adoptIdenticalIndexes(databaseUrl: string, schemaDir: string, dry
         // Not knowing builds the declared indexes as before, beside any twin.
         return;
     }
+    // A partitioned table's indexes are left alone with the rest of it.
+    const left = adoptions.length > 0 ? await readTablesAtlasLeaves(databaseUrl, schemaDir) : [];
+    adoptions = adoptions.filter(adoption => !left.some(table => table.name === `${adoption.schema}.${adoption.table}`));
     if (adoptions.length === 0) return;
     out(chalk.gray(dryRun
         ? `  ${adoptions.length} existing index(es) match a declared index; a push renames each to the declared name instead of`
@@ -1564,7 +2150,10 @@ async function adoptIdenticalIndexes(databaseUrl: string, schemaDir: string, dry
     }
     if (!dryRun) {
         await withAppClient(databaseUrl, async client => {
-            for (const adoption of adoptions) await client.query(indexAdoptionStatement(adoption));
+            for (const adoption of adoptions) {
+                await client.query(indexAdoptionStatement(adoption));
+                committedByPush.push(`the index ${adoption.schema}."${adoption.from}" renamed to "${adoption.to}"`);
+            }
         });
     }
     out("");
@@ -1586,13 +2175,14 @@ async function reportKeptEnumLabels(databaseUrl: string, schemaDir: string): Pro
     }
 }
 
-async function prebuildForeignKeyIndexes(databaseUrl: string, schemaDir: string, dryRun: boolean): Promise<string[]> {
+/** The indexes the push builds ahead of its plan. See `schema/push-index-prebuild.ts`. */
+async function readMissingIndexes(databaseUrl: string, schemaDir: string): Promise<DeferredIndexBuild[]> {
     let missing: DeferredIndexBuild[];
     try {
         const { loadTables } = await import("./schema/load-tables");
-        const { missingForeignKeyIndexes } = await import("./schema/push-index-prebuild");
+        const { missingIndexesOfLiveTables } = await import("./schema/push-index-prebuild");
         const tables = await loadTables(schemaDir);
-        missing = await withAppClient(databaseUrl, client => missingForeignKeyIndexes(
+        missing = await withAppClient(databaseUrl, client => missingIndexesOfLiveTables(
             { query: async (text) => ({ rows: (await client.query(text)).rows }) },
             tables
         ));
@@ -1600,10 +2190,14 @@ async function prebuildForeignKeyIndexes(databaseUrl: string, schemaDir: string,
         // Not knowing changes nothing that matters: Atlas plans whatever is missing.
         return [];
     }
-    const names = missing.map(index => `${index.schema}.${index.indexName}`);
-    if (missing.length === 0 || dryRun) return names;
+    const left = missing.length > 0 ? await readTablesAtlasLeaves(databaseUrl, schemaDir) : [];
+    return missing.filter(index => !left.some(table => table.name === `${index.schema}.${index.table}`));
+}
 
-    out(chalk.gray(`  Building ${missing.length} foreign-key index(es) on existing tables first — CONCURRENTLY, so writes go on:`));
+/** Builds them, and returns the ones that are there now (`schema.index`), whoever built them: the plan still has the others. */
+async function buildIndexesAhead(databaseUrl: string, missing: DeferredIndexBuild[]): Promise<readonly string[]> {
+    if (missing.length === 0) return [];
+    out(chalk.gray(`  Building ${missing.length} index(es) on existing tables first — CONCURRENTLY, so writes go on:`));
     try {
         const { buildDeferredIndexes } = await import("./schema/deferred-index-build");
         // This process's one connection, which is the dedicated session the
@@ -1618,14 +2212,44 @@ async function prebuildForeignKeyIndexes(databaseUrl: string, schemaDir: string,
             missing,
             { log: message => out(chalk.gray(`    ${message}`)) }
         ));
+        committedByPush.push(...outcome.built.map(index => `the index ${index}`));
         for (const failure of outcome.failed) {
             outWarn(chalk.yellow(`  ⚠️  ${failure.index} was not built ahead (${failure.error}); the push builds it inside its transaction instead.`));
         }
     } catch (err) {
-        outWarn(chalk.yellow(`  ⚠️  The foreign-key indexes were not built ahead (${err instanceof Error ? err.message : String(err)}); the push builds them inside its transaction instead.`));
+        outWarn(chalk.yellow(`  ⚠️  The indexes were not built ahead (${err instanceof Error ? err.message : String(err)}); the push builds them inside its transaction instead.`));
     }
     out("");
-    return names;
+    const { existingIndexes } = await import("./schema/push-index-prebuild");
+    return withAppClient(databaseUrl, client => existingIndexes(
+        { query: async (text) => ({ rows: (await client.query(text)).rows }) },
+        missing
+    ));
+}
+
+/**
+ * Drop what failed index builds left INVALID, so that the plan builds those
+ * indexes: see `unfinishedIndexesOfLiveTables`. With `dryRun`, only name them.
+ */
+async function dropUnfinishedIndexes(databaseUrl: string, schemaDir: string, dryRun: boolean): Promise<string[]> {
+    try {
+        const { loadTables } = await import("./schema/load-tables");
+        const { dropInvalidIndex, unfinishedIndexesOfLiveTables } = await import("./schema/push-index-prebuild");
+        const tables = await loadTables(schemaDir);
+        const left = await readTablesAtlasLeaves(databaseUrl, schemaDir);
+        return await withAppClient(databaseUrl, async client => {
+            const unfinished = (await unfinishedIndexesOfLiveTables(client, tables))
+                .filter(index => !left.some(table => table.name === `${index.schema}.${index.table}`));
+            const names: string[] = [];
+            for (const index of unfinished) {
+                if (dryRun || await dropInvalidIndex(client, index)) names.push(`${index.schema}.${index.indexName}`);
+            }
+            return names;
+        });
+    } catch (err) {
+        outWarn(chalk.yellow(`  ⚠️  Whether a failed build left an unusable index could not be settled (${err instanceof Error ? err.message : String(err)}).`));
+        return [];
+    }
 }
 
 async function ensureAuthSchemaAndFunctions(databaseUrl: string): Promise<void> {
@@ -1774,7 +2398,7 @@ async function ensureAuthTables(databaseUrl: string, schemaDir: string): Promise
  * ones). Only needed — and only possible without extra setup — when the
  * connection would bypass RLS (superuser / BYPASSRLS / table owner).
  */
-async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promise<void> {
+async function ensureRlsUserRole(databaseUrl: string, schemaDir: string, leftOut: readonly UnprotectedTable[]): Promise<RequestRoleGrants | undefined> {
     // Every failure in here used to escape uncaught, and `db migrate`'s caller
     // turns that into a bare `process.exit(1)` — so the migration would apply,
     // print `-- ok`, and then the command would die with NO output whatsoever
@@ -1798,7 +2422,7 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promis
         outError(chalk.red(
             `\n  ✗ Could not load the RLS provisioning module: ${err instanceof Error ? err.message : String(err)}`
         ));
-        return;
+        return undefined;
     }
 
     // The project's tables, so one named like a Corabase table (`public.jobs`,
@@ -1806,21 +2430,19 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promis
     // internal-table sweep, as at boot. Unreadable here only means the sweep
     // falls back to RLS alone to tell them apart: the push has loaded these
     // tables already, so it is not a new failure to report.
-    let declaredTables: import("./security/rls-enforcement").ManagedTable[] | undefined;
+    let known: Partial<DeclaredForGrants> = {};
     try {
-        const { loadTables } = await import("./schema/load-tables");
-        declaredTables = (await loadTables(schemaDir))
-            .filter(({ descriptor }) => descriptor.kind !== "view")
-            .map(({ descriptor }) => ({ schema: descriptor.schema, table: descriptor.table }));
+        known = await declaredForGrants(schemaDir);
     } catch {
-        declaredTables = undefined;
+        // `known` stays empty.
     }
 
     let connectionRole: string | undefined;
     let settings: import("./security/rls-settings").RlsSettings | undefined;
     try {
+        const { retryingConcurrentDdl } = await import("./schema/boot-ddl");
         await withAppClient(databaseUrl, async client => {
-            const runSql = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+            const runSql = retryingConcurrentDdl(async (text: string) => (await client.query(text)).rows as Record<string, unknown>[]);
             const posture = await rls.detectConnectionPosture(runSql);
             connectionRole = posture.role;
             if (posture.privileged) {
@@ -1840,7 +2462,7 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promis
                     : settings.roles.join(",") !== rls.CORABASE_USER_ROLE;
                 if (differs) await rls.recordRequestRoles(runSql, settings.roles);
                 for (const role of settings.roles) {
-                    await rls.ensureAppRole(runSql, schemas, { role, provisionRole: settings.provisionRole, grants: settings.grants, declaredTables });
+                    await rls.ensureAppRole(runSql, schemas, { role, provisionRole: settings.provisionRole, grants: settings.grants, ...known, unprotectedTables: leftOut });
                 }
                 // The admin request roles and the connection's cora_admin, as
                 // the boot settles them (`settleAdminSwitch`), so the policies
@@ -1859,7 +2481,57 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promis
             `provisioned: ${setup ? err.message.slice(0, -err.instructions.length).trimEnd() : err instanceof Error ? err.message : String(err)}`
         ));
         outError(chalk.gray(setup ? err.instructions : rls.appRoleSetupInstructions(connectionRole, schemas, settings?.defaultRole, settings?.grants)));
+        return undefined;
     }
+    return settings && { schemas, roles: settings.roles, mode: settings.grants, known };
+}
+
+/** What {@link ensureRlsUserRole} granted with, for the tables it left out. */
+interface RequestRoleGrants {
+    schemas: string[];
+    roles: readonly string[];
+    mode: GrantsMode;
+    known: Partial<DeclaredForGrants>;
+}
+
+/**
+ * Provision the request roles, run `applyPolicies`, and once it answers that
+ * every declared table has its policies, grant on those tables
+ * (`policiesBetweenGrants`).
+ */
+async function withRlsUserRole(databaseUrl: string, schemaDir: string, applyPolicies: () => Promise<boolean>): Promise<void> {
+    const { loadTables } = await import("./schema/load-tables");
+    let tables: Awaited<ReturnType<typeof loadTables>>;
+    try {
+        tables = await loadTables(schemaDir);
+    } catch {
+        // Which tables wait for their policies is unknown, so nothing is
+        // granted; the policies step reads the same tables and says why it cannot.
+        await applyPolicies();
+        return;
+    }
+    let granted: RequestRoleGrants | undefined;
+    await policiesBetweenGrants(tables, {
+        provision: async (leftOut) => { granted = await ensureRlsUserRole(databaseUrl, schemaDir, leftOut); },
+        applyPolicies,
+        grantRest: async () => {
+            if (!granted) return;
+            const { schemas, roles, mode, known } = granted;
+            const { ensureAppRoleGrants } = await import("./security/rls-enforcement");
+            try {
+                const { retryingConcurrentDdl } = await import("./schema/boot-ddl");
+                await withAppClient(databaseUrl, async client => {
+                    const runSql = retryingConcurrentDdl(async (text: string) => (await client.query(text)).rows as Record<string, unknown>[]);
+                    for (const role of roles) await ensureAppRoleGrants(runSql, schemas, { role, mode, ...known });
+                });
+            } catch (err) {
+                outError(chalk.red(
+                    `\n  ✗ The policies were applied, but ${roles.map(r => `"${r}"`).join(", ")} could not be granted on the tables: ` +
+                    `${err instanceof Error ? err.message : String(err)}. Requests to one without the grant are refused until a server boot makes it.`
+                ));
+            }
+        }
+    });
 }
 
 /**
@@ -1914,12 +2586,17 @@ async function applyPolicies(databaseUrl: string, schemaDir: string, pruned: rea
             policiesContent = (await policiesToPublic(schemaDir, policiesContent)).split(`${ADMIN_POLICY_ROLE_SQL};`).join("");
         }
         const stamping = await policyStamping(databaseUrl, schemaDir, policiesContent, adminRoleAvailable);
-        // `--prune-policies`: in the same transaction, so a table gets its
-        // declared policies and loses the undeclared ones at once, or neither.
-        const { describePrunedPolicy, prunePoliciesSql } = await import("./schema/prune-policies");
-        if (pruned.length > 0) policiesContent = `${policiesContent}\n${prunePoliciesSql(pruned)}\n`;
-        const { stampError } = await withAppClient(databaseUrl, client => applyPoliciesFile(client, policiesContent, stamping));
+        // The policies no rule makes any more, and `--prune-policies`: in the
+        // same transaction, so a table gets its declared policies and loses
+        // the others at once, or neither.
+        const { describePrunedPolicy } = await import("./schema/prune-policies");
+        const { loadTables } = await import("./schema/load-tables");
+        const tables = await loadTables(schemaDir);
+        const { superseded, stampError } = await withAppClient(databaseUrl, client =>
+            applyDeclaredPolicies(client, tables, policiesContent, stamping, { adminRoleAvailable, pruned }));
         out(chalk.green("  ✓ RLS policies applied successfully."));
+        for (const p of superseded) out(chalk.gray(`  ✓ Dropped superseded policy "${p.name}" on ${p.schema}.${p.table}`));
+        if (superseded.length > 0) out(chalk.green(`  ✓ Removed ${superseded.length} superseded RLS ${superseded.length === 1 ? "policy" : "policies"}.`));
         for (const policy of pruned) out(chalk.gray(`  ✓ Dropped policy ${describePrunedPolicy(policy)}, which no table declares (--prune-policies)`));
         if (stampError) {
             // The policies are in; only the boot's shortcut is not. See applyPoliciesFile.
@@ -1955,6 +2632,66 @@ async function readAdminPoliciesLive(databaseUrl: string): Promise<boolean> {
     } catch {
         return false;
     }
+}
+
+/**
+ * After the last migration: each declared table gets exactly the policies its
+ * `rls` makes (`applyMigratedPolicies`), and the policies no table describes
+ * are named. Fatal when a table did not get them: the rules the command was
+ * run to apply are not in force, and a boot that provisions nothing never
+ * applies them.
+ */
+async function settleMigratedPolicies(databaseUrl: string, schemaDir: string, adminRoleAvailable: boolean): Promise<void> {
+    const { loadTables } = await import("./schema/load-tables");
+    const { applyMigratedPolicies } = await import("./schema/migrate-policy-stamps");
+    const { describeNamedDropped, describePolicyFailure, describeRepaired, describeRulesDropped } = await import("./schema/ensure-policies");
+    const { checkPolicyDrift } = await import("./security/policy-drift");
+    const { adminRequestCompanionsSafeForCli } = await import("./security/rls-enforcement");
+    const { pinSearchPath } = await import("./connection");
+    const problems: string[] = [];
+    try {
+        const tables = await loadTables(schemaDir);
+        await withAppClient(databaseUrl, async client => {
+            const run = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+            const outcome = await applyMigratedPolicies(client, tables, {
+                searchPath: pinSearchPath(databaseUrl) === databaseUrl ? undefined : "public",
+                adminRoleAvailable,
+                adminRequestRoleAvailable: adminRoleAvailable && await adminRequestCompanionsSafeForCli(run)
+            });
+            const changed = outcome.tablesSecured - outcome.unchanged - outcome.failures.length - outcome.deferred.length;
+            if (changed > 0) out(chalk.green(`  ✓ RLS policies of ${changed} ${changed === 1 ? "table" : "tables"} brought to its \`rls\`, ${outcome.orphansDropped} superseded dropped.`));
+            for (const dropped of outcome.rulesDropped) outWarn(chalk.yellow(`  ${describeRulesDropped(dropped)}`));
+            for (const dropped of outcome.namedDropped) outWarn(chalk.yellow(`  ${describeNamedDropped(dropped)}`));
+            for (const repaired of outcome.repaired) outWarn(chalk.yellow(`  ${describeRepaired(repaired)}`));
+            for (const skipped of outcome.skipped) outWarn(chalk.yellow(`  ⚠️  ${skipped.table} is declared and not in the database; \`cora db generate\` writes its migration.`));
+            problems.push(
+                ...outcome.failures.map(describePolicyFailure),
+                ...outcome.deferred.map(({ table, error }) => `The policies of ${table} were not applied, and it keeps the ones it had: ${error}`),
+                ...outcome.unsecured.map(({ table, error, grantWithdrawn }) => `${table} could not be secured: ${error}. ` +
+                    (grantWithdrawn ? "Its privileges were taken back from the request role, so it answers no request." : "The request role still reaches it."))
+            );
+            const { orphaned } = await checkPolicyDrift(client, tables, { adminRoleAvailable });
+            reportKeptPolicies(orphaned);
+        });
+    } catch (err) {
+        problems.push(err instanceof Error ? err.message : String(err));
+    }
+    if (problems.length === 0) return;
+    outError(chalk.red("  ✗ The migrations are applied, and the row-level security your tables declare is not in force everywhere:"));
+    for (const problem of problems) outError(chalk.gray(`    ${problem}`));
+    outError(chalk.gray("    Fix the cause and run `cora db migrate` again."));
+    process.exit(1);
+}
+
+/** Name the policies no table describes, which are left in force. */
+function reportKeptPolicies(kept: readonly PolicyRef[]): void {
+    if (kept.length === 0) return;
+    outWarn(chalk.yellow("  ⚠️  Policies in the database that no table describes:"));
+    for (const p of kept) {
+        outWarn(chalk.yellow(`       • ${p.schema}.${p.table} → "${p.name}" (${p.command} TO ${p.roles.join(", ")})`));
+    }
+    outWarn(chalk.yellow("       Each is still in force. To keep one, describe it in its table's `rls` (backend/schema)"));
+    outWarn(chalk.yellow("       (Studio's RLS view imports it); if it is stale, drop it by hand."));
 }
 
 /**
@@ -2085,58 +2822,34 @@ async function readPolicyPushPlan(databaseUrl: string, schemaDir: string, option
 }
 
 /**
- * Remove the policies an earlier push superseded but never dropped.
- *
- * `policies.sql` only DROPs the names it is about to CREATE, and a rule's
- * generated name contains a hash of its own semantics — so editing a rule
- * writes a *new* policy and abandons the old one. Postgres ORs PERMISSIVE
- * policies together, which makes an abandoned grant outrank every tightening
- * that replaced it, and push reported success the whole time.
- *
- * Runs after `applyPolicies` so the current policies are already in place: the
- * drift check then sees exactly the set that should survive, and anything else
- * on a managed table is by definition left over.
+ * Say how the database's row-level security still differs from the tables once
+ * the policies are applied: the policies no table describes, which stay, and
+ * any declared one that is missing or defined otherwise.
  */
-async function reconcilePolicies(databaseUrl: string, schemaDir: string): Promise<void> {
+async function reportPolicyDrift(databaseUrl: string, schemaDir: string): Promise<void> {
     try {
-        const { checkPolicyDrift, dropOrphanedPolicies, formatPolicyDrift, hasDrift } =
-            await import("./security/policy-drift");
+        const { checkPolicyDrift, formatPolicyDrift, hasDrift } = await import("./security/policy-drift");
         const { loadTables } = await import("./schema/load-tables");
 
         const tables = await loadTables(schemaDir);
         const adminRoleAvailable = await readAdminPoliciesLive(databaseUrl);
         await withAppClient(databaseUrl, async client => {
             const drift = await checkPolicyDrift(client, tables, { adminRoleAvailable });
-            const { dropped, kept } = await dropOrphanedPolicies(client, drift, tables);
 
-            for (const p of dropped) {
-                out(chalk.gray(`  ✓ Dropped superseded policy "${p.name}" on ${p.schema}.${p.table}`));
-            }
-            if (dropped.length > 0) {
-                out(chalk.green(`  ✓ Removed ${dropped.length} superseded RLS ${dropped.length === 1 ? "policy" : "policies"}.`));
-            }
-
-            // Custom-named orphans are indistinguishable from policies someone
-            // wrote in SQL deliberately, so they are reported, never dropped.
-            if (kept.length > 0) {
-                outWarn(chalk.yellow("  ⚠️  Policies in the database that no table describes:"));
-                for (const p of kept) {
-                    outWarn(chalk.yellow(`       • ${p.schema}.${p.table} → "${p.name}" (${p.command} TO ${p.roles.join(", ")})`));
-                }
-                outWarn(chalk.yellow("       Each is still in force. To keep one, describe it in its table's `rls` (backend/schema)"));
-                outWarn(chalk.yellow("       (Studio's RLS view imports it); if it is stale, drop it by hand."));
-            }
+            // Nothing says Corabase wrote these, so someone may have, on
+            // purpose: they are reported, never dropped.
+            reportKeptPolicies(drift.orphaned);
 
             // Missing/diverged are not push's to fix, but staying silent about
             // them is how a database ends up not matching its config.
-            const remaining = { ...drift, orphaned: kept };
+            const remaining = { ...drift, orphaned: [] };
             if (hasDrift(remaining) && (remaining.missing.length > 0 || remaining.diverged.length > 0)) {
                 outWarn(chalk.yellow("  ⚠️  RLS policies do not match your tables:"));
-                outWarn(formatPolicyDrift({ ...remaining, orphaned: [] }));
+                outWarn(formatPolicyDrift(remaining));
             }
         });
     } catch (err) {
-        outWarn(chalk.yellow(`  ⚠️  Could not reconcile RLS policies: ${err instanceof Error ? err.message : String(err)}`));
+        outWarn(chalk.yellow(`  ⚠️  Could not compare the RLS policies with your tables: ${err instanceof Error ? err.message : String(err)}`));
     }
 }
 
@@ -2240,9 +2953,12 @@ async function branchCommand(rawArgs: string[]): Promise<void> {
     // `branch create` failed with "the source database has active connections".
     await closeAppClients();
 
-    const pool = new Pool({ connectionString: databaseUrl,
-max: 3 });
+    const { keepPoolThroughLostConnections, valueFormatsOnConnect } = await import("./connection");
+    const pool = new Pool({ connectionString: databaseUrl, max: 3, onConnect: valueFormatsOnConnect(undefined) });
+    const { returnClientsOfTransactions } = await import("./transaction-clients");
+    keepPoolThroughLostConnections(pool);
     const db = drizzle(pool);
+    returnClientsOfTransactions(db);
     const poolManager = new DatabasePoolManager(databaseUrl);
     const branchService = new BranchService(db, poolManager);
     // The SQL and branch halves of an admin, on this command's own pools: a
@@ -2715,6 +3431,9 @@ function roleIn(url: string): string | undefined {
     }
 }
 
+/** What the last Atlas run's scratch database was given: see `schema/scratch-types.ts`. */
+let scratchTypesGiven: readonly ScratchType[] = [];
+
 async function runAtlas(
     domain: "schema" | "migrate",
     args: string[],
@@ -2883,13 +3602,16 @@ async function runAtlas(
     // declaring a `search` block; the diff keeps the same objects out of the
     // migration afterwards instead, with `stripCarvedOutStatements`. See
     // `acceptsExcludeFlag`.
-    const excludes: string[] = [];
+    let excludes: string[] = [];
+    const desiredSql = readDesiredSql();
     if (schemaDir && acceptsExcludeFlag(domain, args)) {
         // Search and vector objects are Corabase's, not Atlas's: the desired state
         // does not carry them, so an apply left to itself would drop them.
         excludes.push(...await getSearchExcludes(schemaDir));
         excludes.push(...await getVectorExcludes(schemaDir));
-        excludes.push(...await getTriggerExcludes(schemaDir));
+        const { removedVectorExcludes } = await import("./schema/removed-vectors");
+        excludes.push(...removedVectorExcludes((await readRemovedVectors(databaseUrl, schemaDir)).gone));
+        excludes.push(...await sparingDeclaredColumns(await getTriggerExcludes(schemaDir), schemaDir));
 
         // Fail CLOSED: the exclude list is the only thing shielding
         // non-collection tables from the auto-approved apply. If we can't
@@ -2897,8 +3619,7 @@ async function runAtlas(
         // a partial list that would let Atlas drop unmanaged tables.
         try {
             excludes.push(...await getTableExcludes(databaseUrl, schemaDir));
-            const schemaFile = path.join(generatedSqlDir(), "schema.sql");
-            excludes.push(...await getUnusedTypeExcludes(databaseUrl, schemaDir, fs.existsSync(schemaFile) ? fs.readFileSync(schemaFile, "utf-8") : ""));
+            excludes.push(...await getUnusedTypeExcludes(databaseUrl, schemaDir, desiredSql));
         } catch (err) {
             if (err instanceof ExcludeIntrospectionError) {
                 outError(chalk.red("\n✗ Aborting push: could not determine which tables to protect."));
@@ -2915,7 +3636,7 @@ async function runAtlas(
         // fail-closed contract as the table list above, for the same reason: a
         // partial answer here silently drops somebody's index.
         try {
-            excludes.push(...await getForeignIndexExcludes(databaseUrl, schemaDir));
+            excludes.push(...await sparingDeclaredColumns(await getForeignIndexExcludes(databaseUrl, schemaDir), schemaDir));
         } catch (err) {
             if (err instanceof ExcludeIntrospectionError) {
                 outError(chalk.red("\n✗ Aborting push: could not determine which indexes to protect."));
@@ -2932,9 +3653,7 @@ async function runAtlas(
         // declare: left out of the plan, Atlas drops every one of them in the
         // first push after `schema introspect`. Same fail-closed contract.
         try {
-            const desiredSqlFile = path.join(generatedSqlDir(), "schema.sql");
-            const desiredSql = fs.existsSync(desiredSqlFile) ? fs.readFileSync(desiredSqlFile, "utf-8") : "";
-            excludes.push(...await getUndeclaredConstraintExcludes(databaseUrl, desiredSql));
+            excludes.push(...await sparingDeclaredColumns(await getUndeclaredConstraintExcludes(databaseUrl, desiredSql), schemaDir));
         } catch (err) {
             if (err instanceof ExcludeIntrospectionError) {
                 outError(chalk.red("\n✗ Aborting push: could not determine which constraints to protect."));
@@ -2945,6 +3664,25 @@ async function runAtlas(
                 throw new CommandStopped("Could not determine which constraints to protect.");
             }
             throw err;
+        }
+    }
+
+    // The types a column may be of that Atlas leaves out of its scratch
+    // database, given to it. See `schema/scratch-types.ts`.
+    let scratchTypes: Awaited<ReturnType<typeof giveScratchTypes>> = { given: [], refused: [] };
+    if (takesDevUrl(domain, args)) {
+        const replayed = domain === "migrate"
+            ? listMigrationFiles().map(name => fs.readFileSync(path.resolve(process.cwd(), migrationsDir(), name), "utf-8")).join("\n")
+            : "";
+        const needed = await readScratchTypes(databaseUrl, `${desiredSql}\n${replayed}`);
+        if (needed.length > 0) {
+            scratchTypes = await giveScratchTypes(devDatabaseUrl, needed, domain === "schema");
+            scratchTypesGiven = scratchTypes.given;
+            const { excludesBesideScratchTypes } = await import("./schema/scratch-types");
+            excludes = await excludesBesideScratchTypes(excludes, scratchTypes.given, async schema => {
+                const objects = await querySchemaObjects(databaseUrl, schema);
+                return [...objects.relations, ...objects.types.map(type => type.name)];
+            });
         }
     }
 
@@ -2976,7 +3714,8 @@ async function runAtlas(
         cwd: process.cwd(),
         stdout: opts.captureStdout || opts.omitPlanEcho ? "pipe" : "inherit",
         stderr: "pipe",
-        env
+        env: atlasEnvironment(env),
+        extendEnv: false
     });
     let stdoutText = "";
     if (opts.captureStdout) {
@@ -2989,21 +3728,33 @@ async function runAtlas(
         subprocess.stdout?.on("end", () => process.stdout.write(report.flush()));
     }
     let stderrText = "";
-    subprocess.stderr?.on("data", (chunk: Buffer) => {
-        const text = chunk.toString();
+    const advert = createAtlasAdvertFilter();
+    const showStderr = (text: string): void => {
         stderrText += text;
         // Atlas has the URLs on its command line, and an error such as a URL
         // it cannot parse quotes one back, password and all.
         process.stderr.write(redactConnectionPasswords(text));
-    });
+    };
+    const stderrDecoder = new TextDecoder();
+    subprocess.stderr?.on("data", (chunk: Buffer) => showStderr(advert.push(stderrDecoder.decode(chunk, { stream: true }))));
     try {
-        await subprocess;
+        try {
+            await subprocess;
+        } finally {
+            showStderr(advert.flush());
+            if (scratchTypes.given.length > 0) await takeScratchTypesBack(devDatabaseUrl);
+        }
     } catch {
         // What Atlas was planning against is the one thing worth reading after
         // its own failure, so the scratch database outlives this command —
         // unless Atlas never got as far as planning, when it holds nothing.
         await scratchDatabase.afterAtlasFailure(stderrText);
         outError(chalk.red(`\n✗ atlas ${domain} ${args.join(" ")} failed.\n`));
+        if (scratchTypes.refused.length > 0) {
+            const { describeRefusedScratchTypes } = await import("./schema/scratch-types");
+            const why = describeRefusedScratchTypes(stderrText, scratchTypes.refused);
+            if (why) outError(chalk.yellow(why));
+        }
         // Surface actionable recovery guidance for recognized failures. The
         // Atlas-shaped ones first: they read the invocation as well as the
         // text, so they can tell `migrate apply` hitting an already-provisioned
@@ -3016,7 +3767,15 @@ async function runAtlas(
             stderr: stderrText,
             databaseUrl,
             latestMigrationVersion: latestMigrationVersion(),
-            managedDatabase: managedDatabase()
+            managedDatabase: managedDatabase(),
+            devDatabase: databaseNameIn(devDatabaseUrl),
+            devDatabaseMadeNow: scratchDatabase.madeHere(devDatabaseUrl),
+            migrations: {
+                url: migrationsDirArg(),
+                read: readMigration,
+                // Which file it was went to stdout, which is the terminal's here.
+                validate: async () => (await execa(atlasBin, ["migrate", "validate", "--dir", migrationsDirArg()], { cwd: process.cwd(), reject: false, all: true, env: atlasEnvironment(env), extendEnv: false })).all ?? ""
+            }
         });
         const hint = atlasHint ?? diagnoseDbError({ message: stderrText }, databaseUrl);
         if (hint) {
@@ -3382,7 +4141,8 @@ async function schemaCommand(
             if (typeof exitCode !== "number") {
                 outError(chalk.red(`✗ Failed to run schema introspector: ${err instanceof Error ? err.message : String(err)}`));
             }
-            process.exit(1);
+            // 130 is Ctrl-C at its question; `cora init` stops on it too.
+            process.exit(exitCode === 130 ? 130 : 1);
         }
     } else {
         outError(chalk.red("Unknown schema command."));

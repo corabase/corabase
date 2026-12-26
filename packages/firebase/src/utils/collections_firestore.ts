@@ -1,7 +1,7 @@
 import { deleteField, DocumentSnapshot } from "firebase/firestore";
 import { COLLECTION_PATH_SEPARATOR, sortProperties, stripCollectionPath, CollectionConfig, EnumValueConfig, EnumValues, FirebaseCollectionConfig, Properties, Property } from "@corabase/cms-types";
 
-export function buildCollectionId(idOrPath: string, parentCollectionSlugs?: string[], parentEntityIds?: string[]): string {
+export function buildCollectionId(idOrPath: string, parentCollectionSlugs?: string[], parentRowIds?: string[]): string {
     if (!parentCollectionSlugs)
         return stripCollectionPath(idOrPath);
     return [...parentCollectionSlugs.map(stripCollectionPath), stripCollectionPath(idOrPath)].join(COLLECTION_PATH_SEPARATOR);

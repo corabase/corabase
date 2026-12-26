@@ -1,5 +1,5 @@
 ---
-sourceHash: b3bb3de6f99555dd
+sourceHash: 89326587e28d4283
 title: Trabajos en segundo plano
 sidebar_label: Trabajos en segundo plano
 description: Una cola de trabajos duradera respaldada por Postgres — trabajo que sobrevive a un reinicio, se reintenta con backoff y conserva los fallos en lugar de descartarlos.
@@ -57,13 +57,7 @@ proceso esté activo, lo cual no es un comportamiento predeterminado que nadie h
 pueda ejecutar SQL; en uno que no pueda, la cola no estará disponible y se te notificará
 al arrancar en lugar de al realizar el primer encolado.
 
-Un worker inactivo no realiza sondeos (polling) cada dos segundos. Cada encolado envía un
-`NOTIFY` en el canal `cora_jobs` cuando se confirma la transacción (commit), y un worker que mantenga un
-`LISTEN` sobre él lo reclama de inmediato: un trabajo encolado por otro proceso (el rol `api`,
-otra réplica) comienza en cuestión de milisegundos, y uno diferido, cuando llegue su
-vencimiento. Además de eso, comprueba cada 30 segundos de todos modos. Un trabajo que este proceso
-encole, un reintento que haya programado y un trabajo que haya recuperado lo despiertan sin
-necesidad de notificación.
+Un worker inactivo no realiza sondeos (polling) cada dos segundos. Cada encolado envía un `NOTIFY` en el canal `cora_jobs` cuando se confirma la transacción (commit), y un worker que mantenga un `LISTEN` sobre él lo reclama de inmediato: un trabajo encolado por otro proceso (el rol `api`, otra réplica) comienza en cuestión de milisegundos, y uno diferido, cuando llegue su vencimiento: al arrancar y al quedar inactivo, un worker pregunta a la base de datos cuándo vence el siguiente trabajo guardado. Además de eso, comprueba cada 30 segundos de todos modos. Un trabajo que este proceso encole, un reintento que haya programado y un trabajo que haya recuperado lo despiertan sin necesidad de notificación.
 
 El `LISTEN` necesita una conexión propia, encontrada del mismo modo en que realtime encuentra una:
 `DATABASE_DIRECT_URL` si está configurada, o `DATABASE_URL` en caso contrario. Detrás de un pooler en modo transacción
@@ -138,6 +132,13 @@ timeout solo determina la rapidez con la que se recuperan los trabajos de un wor
 haya perdido su reclamación tampoco puede sobrescribir el resultado del trabajo: su éxito o fallo
 se registra en los logs y se descarta, y el intento que mantenga la reclamación es el que decide.
 
+Los trabajos recuperados de un worker caído se reparten de uno en uno por worker, de modo
+que un trabajo que tumba a su worker no consume los intentos de los demás.
+
+Si la base de datos deja de estar disponible mientras se ejecuta un trabajo, el worker sigue
+intentando guardar su resultado durante un minuto, así que un trabajo que terminó bien no se
+registra como fallido.
+
 ```typescript no-verify
 jobs: {
     enabled: true,
@@ -146,6 +147,10 @@ jobs: {
     visibilityTimeoutMs: 300_000 // how long an unrenewed claim holds
 }
 ```
+
+Un worker con handlers para más de una tarea nunca le da todas sus ranuras a una sola: con
+`concurrency: 5`, una tarea ejecuta como máximo cuatro trabajos a la vez, así que una larga
+acumulación de un tipo deja sitio a los demás.
 
 ### Un handler que nunca termina
 
@@ -225,7 +230,25 @@ el mismo `X-Webhook-Delivery`, lo que permite al receptor deduplicar los reinten
 Una entrega que el despachador rechace enviar (un destino loopback, link-local, privado o
 no `http(s)`), o una a la que el receptor responda con una redirección, falla de la
 misma manera siempre. Se envía a dead-letter tras un intento, con el motivo
-en `last_error`. Cualquier otro fallo se reintenta como cualquier otro trabajo.
+en `last_error`.
+
+Cualquier otro fallo se reintenta con un calendario propio, sean cuales sean los `attempts` de
+tus otros trabajos: 15 intentos a lo largo de unas 25 horas. Las esperas son de 5 segundos,
+30 segundos, 2, 10 y 30 minutos, 1 y 2 horas, y después 3 horas cada una. Así, un receptor que
+está caído durante un día recibe igualmente lo que se perdió. `onDelivery` se llama después de
+cada intento enviado, y `givenUp: true` marca el último. A un receptor que agotó el tiempo
+límite tres veces seguidas se le deja en paz 30 segundos cada vez, para que sus entregas no
+llenen el worker.
+
+Una entrega cuyo webhook no conoce ningún proceso se reintenta durante cerca de un cuarto de
+hora, lo que cubre un despliegue que añade el webhook, y después se queda en `failed`. Una cuyo
+webhook está desactivado falla de inmediato. Cuando tanto tu dispatcher como los webhooks de
+Studio usan la cola, cada entrega va al que conoce su webhook.
+
+La entrega se guarda en la misma transacción que la escritura de la que informa, así que ninguna
+de las dos existe sin la otra. Para una tabla en
+[otra base de datos](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
+se guarda justo después del commit.
 
 ## Apagado
 

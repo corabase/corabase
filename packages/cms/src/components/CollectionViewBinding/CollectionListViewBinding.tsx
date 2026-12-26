@@ -44,10 +44,10 @@ import { getResolvedPropertyInPath } from "../../util/property_utils";
 export type CollectionListViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
     tableController: AdminTableController<M>;
-    onEntityClick?: (entity: AdminRow<M>) => void;
+    onRowClick?: (row: Record<string, unknown>, id: string) => void;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
-    highlightedEntities?: AdminRow<M>[];
+    highlightedRows?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
 
     /**
@@ -63,7 +63,7 @@ export type CollectionListViewBindingProps<M extends Record<string, unknown> = R
      * ID of the currently selected/active entity. When set, the matching
      * row is visually highlighted with a primary accent.
      */
-    selectedEntityId?: string | number;
+    selectedRowId?: string | number;
 
     /**
      * Callback to get entity actions for a given entity.
@@ -335,18 +335,19 @@ function compactValueSummary(value: unknown, property: Property): string | null 
 export function CollectionListViewBinding<M extends Record<string, unknown> = Record<string, unknown>>({
     collection,
     tableController,
-    onEntityClick,
+    onRowClick,
     selectionController,
     selectionEnabled = true,
-    highlightedEntities,
+    highlightedRows,
     emptyComponent,
 
     size = "m",
-    selectedEntityId,
+    selectedRowId,
     getActionsForEntity,
     path,
     openRowMode
 }: CollectionListViewBindingProps<M>) {
+    const { t } = useTranslation();
     const authController = useAuthController();
     const customizationController = useCustomizationController();
     const analyticsController = useAnalyticsController();
@@ -443,7 +444,7 @@ export function CollectionListViewBinding<M extends Record<string, unknown> = Re
         if (getDisplayResolver(resolvedCollection, "title")) {
             return {
                 key: "display:title",
-                label: resolvedCollection.singularName || resolvedCollection.name || "Name",
+                label: resolvedCollection.singularName || resolvedCollection.name || t("name"),
                 align: "left",
                 width: "flex-1 min-w-0",
                 widthPx: TITLE_COMFORTABLE_WIDTH,
@@ -456,7 +457,7 @@ export function CollectionListViewBinding<M extends Record<string, unknown> = Re
         const property = resolvedCollection.properties[key] as Property | undefined;
         return {
             key,
-            label: property?.name || (columnMode ? key : "Name"),
+            label: property?.name || (columnMode ? key : t("name")),
             property,
             align: "left",
             width: "flex-1 min-w-0",
@@ -464,7 +465,7 @@ export function CollectionListViewBinding<M extends Record<string, unknown> = Re
             sortable: sortableKeys.has(key),
             priority: Number.MAX_SAFE_INTEGER
         };
-    }, [columnMode, resolvedCollection, titlePropertyKey, sortableKeys]);
+    }, [columnMode, resolvedCollection, titlePropertyKey, sortableKeys, t]);
 
     /**
      * The trailing columns the collection itself implies: the developer's
@@ -734,7 +735,7 @@ customEntityActions });
      * Needs a thumbnail to ride on: at `xs` there is none, so the checkbox keeps
      * its cell.
      */
-    const combineSelection = openRowMode === "split" && selectedEntityId !== undefined && showImage;
+    const combineSelection = openRowMode === "split" && selectedRowId !== undefined && showImage;
 
     /**
      * How much room the action buttons take, reserved identically in the header
@@ -791,8 +792,8 @@ customEntityActions });
             path: entity.path,
             entityId: entity.id
         });
-        onEntityClick?.(entity);
-    }, [onEntityClick, analyticsController]);
+        onRowClick?.(rowOfAdminRow(entity, collection), String(entity.id));
+    }, [onRowClick, analyticsController, collection]);
 
     // The same function for the life of the list: the selection controller is
     // a new object with every selection, and a handler that followed it drew
@@ -808,8 +809,8 @@ customEntityActions });
     }, [selectionController]);
 
     const isEntityHighlighted = useCallback((entity: AdminRow<M>) => {
-        return highlightedEntities?.some(e => e.id === entity.id && e.path === entity.path) ?? false;
-    }, [highlightedEntities]);
+        return highlightedRows?.some(e => e.id === entity.id && e.path === entity.path) ?? false;
+    }, [highlightedRows]);
 
 
     const rowClasses = getRowClasses(size);
@@ -821,7 +822,7 @@ customEntityActions });
         () => new Set<string | number>(data.filter(e => selectionController?.isEntitySelected(e)).map(e => e.id)),
         [data, selectionController]
     );
-    const highlightedIds = useMemo(() => new Set(highlightedEntities?.map(e => e.id)), [highlightedEntities]);
+    const highlightedIds = useMemo(() => new Set(highlightedRows?.map(e => e.id)), [highlightedRows]);
 
     const handleRowSelectionChange = useCallback((entity: AdminRow<M>, selected: boolean) => {
         handleSelectionChange(entity, selected);
@@ -923,7 +924,7 @@ position });
                 onScroll={onScroll}
                 initialScroll={initialScroll}
                 size={size}
-                selectedEntityId={selectedEntityId}
+                selectedRowId={selectedRowId}
                 header={header}
                 renderRow={useCallback(({ item: entity, style, className, selected, highlighted, isLast, onClick, onSelectionChange }) => {
                     const listViewActions = listViewActionsFor(entity);
@@ -949,7 +950,7 @@ position });
                                 showImage={showImage}
                                 size={size}
                                 isLast={isLast}
-                                isActive={selectedEntityId !== undefined && entity.id === selectedEntityId}
+                                isActive={selectedRowId !== undefined && entity.id === selectedRowId}
                                 listViewActions={listViewActions}
                                 actionsWidth={actionsWidth}
                                 context={context}
@@ -962,7 +963,7 @@ position });
                             />
                         </div>
                     );
-                }, [resolvedCollection, selectionEnabled, combineSelection, visibleColumns, slotKeys, rowClasses, showImage, size, selectedEntityId, listViewActionsFor, actionsWidth, context, path, selectionController, openRowMode, handleRowSelectionChange, handleEntityClick, searchString])}
+                }, [resolvedCollection, selectionEnabled, combineSelection, visibleColumns, slotKeys, rowClasses, showImage, size, selectedRowId, listViewActionsFor, actionsWidth, context, path, selectionController, openRowMode, handleRowSelectionChange, handleEntityClick, searchString])}
             />
         </div>
     );
@@ -1189,7 +1190,7 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
             <div className="flex-1 min-w-0 overflow-hidden">
                 <div className="truncate">
                     {slots.title?.value !== undefined ? (
-                        <Typography component="div" variant="body2" className="font-medium text-text-primary dark:text-text-primary-dark truncate">
+                        <Typography component="div" dir="auto" variant="body2" className="font-medium text-text-primary dark:text-text-primary-dark truncate text-left">
                             {terms.length > 0 && typeof slots.title?.value === "string"
                                 ? <Highlighted text={slots.title.value} terms={terms}/>
                                 : <SlotValue slot={slots.title} size="small"/>}
@@ -1212,7 +1213,7 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
                     />
                 ) : slots.subtitle && !subtitleIsColumn && (
                     <div className="truncate mt-0.5">
-                        <Typography variant="caption" component="div" className="text-surface-500 dark:text-surface-400 truncate">
+                        <Typography variant="caption" component="div" dir="auto" className="text-surface-500 dark:text-surface-400 truncate text-left">
                             {terms.length > 0 && typeof slots.subtitle.value === "string"
                                 ? <Highlighted text={slots.subtitle.value} terms={terms}/>
                                 : <SlotValue slot={slots.subtitle} size="small"/>}
@@ -1236,7 +1237,7 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
                             ))
                         ))}
                         {slots.relations.some(r => r.totalCount > r.items.length) && (
-                            <span className="text-xs text-surface-400 dark:text-surface-500 shrink-0">
+                            <span className="text-xs text-text-secondary dark:text-text-secondary-dark shrink-0">
                                 +{slots.relations.reduce((acc, r) => acc + Math.max(0, r.totalCount - r.items.length), 0)}
                             </span>
                         )}
@@ -1376,7 +1377,7 @@ function ListCell<M extends Record<string, unknown>>({
 
     if (column.slot === "date") {
         return (
-            <Typography variant="caption" className="whitespace-nowrap text-surface-400 dark:text-surface-500 font-medium">
+            <Typography variant="caption" className="whitespace-nowrap text-text-secondary dark:text-text-secondary-dark font-medium">
                 {slots.date?.formatted ?? "—"}
             </Typography>
         );
@@ -1389,7 +1390,7 @@ function ListCell<M extends Record<string, unknown>>({
 
     if (property.type === "date") {
         return (
-            <Typography variant="caption" className="whitespace-nowrap text-surface-400 dark:text-surface-500 font-medium">
+            <Typography variant="caption" className="whitespace-nowrap text-text-secondary dark:text-text-secondary-dark font-medium">
                 {formatCollectionDate(value, property, { relativeTimeLabels }) ?? "—"}
             </Typography>
         );
@@ -1451,7 +1452,7 @@ function ListCell<M extends Record<string, unknown>>({
 
 /** What a column shows for a record that has nothing in it. */
 function EmptyCell() {
-    return <span className="text-surface-400 dark:text-surface-600">—</span>;
+    return <span className="text-text-secondary dark:text-text-secondary-dark">—</span>;
 }
 
 /**
@@ -1568,7 +1569,7 @@ function ListHeaderLabel({
     const base = "inline-flex items-center gap-1 max-w-full text-[11px] leading-none uppercase tracking-wider font-medium";
     const tone = direction
         ? "text-surface-600 dark:text-surface-300"
-        : "text-surface-400 dark:text-surface-500";
+        : "text-text-secondary dark:text-text-secondary-dark";
 
     if (!onSort) {
         return <span className={cls(base, tone)}>{content}</span>;

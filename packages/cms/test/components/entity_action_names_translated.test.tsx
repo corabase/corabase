@@ -58,7 +58,7 @@ function renderRow(actions: RowAction[]) {
     return render(
         <CorabaseI18nProvider locale="it">
             <CollectionRowActions
-                entity={post}
+                adminRow={post}
                 path="posts"
                 width={140}
                 size="m"
@@ -86,7 +86,7 @@ describe("entity action names, in Italian", () => {
         render(
             <CorabaseI18nProvider locale="it">
                 <CollectionRowActions
-                    entity={post}
+                    adminRow={post}
                     path="posts"
                     width={140}
                     size="m"

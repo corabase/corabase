@@ -1,5 +1,5 @@
 ---
-sourceHash: 9441dcfa11737103
+sourceHash: 91f56349eaeb5a3e
 title: Speicher & Dateien
 sidebar_label: Speicher
 description: Dateien hochladen, herunterladen, auflisten und löschen mit dem Storage-Modul des typisierten Corabase SDKs.
@@ -81,12 +81,12 @@ Das SDK speichert signierte URLs im Cache, um redundante Serveraufrufe zu vermei
 
 ### Private vs. öffentliche URLs
 
-- **Private Dateien** erhalten eine URL mit einem **kurzlebigen, pfadbezogenen Download-Token** (`?token=…`, 5 Minuten, es sei denn, der Server setzt `STORAGE_DOWNLOAD_TOKEN_TTL`, was von 0.23 nicht gelesen wird) – niemals Ihr Zugriffstoken. Da sie abläuft, sollten Sie **eine private URL nicht persistent speichern**; speichern Sie stattdessen den Datei-**Pfad** und rufen Sie `getSignedUrl()` erneut auf, wenn Sie sie rendern.
-- **Öffentliche Dateien** (gespeichert unter dem Präfix `public/` – setzen Sie `storage: { public: true }` auf der Eigenschaft oder übergeben Sie `public: true` an `putObject`) erhalten eine **stabile, tokenlose, permanente und über ein CDN cachebare** URL ohne Roundtrip zum Server. Diese können sicher in einer Datenbank gespeichert und direkt verlinkt werden.
+- **Private Dateien** erhalten eine URL mit einem **kurzlebigen, pfadbezogenen Download-Token** (`?token=…`, 5 Minuten, es sei denn, der Server setzt `STORAGE_DOWNLOAD_TOKEN_TTL`) – niemals Ihr Zugriffstoken. Da sie abläuft, sollten Sie **eine private URL nicht persistent speichern**; speichern Sie stattdessen den Datei-**Pfad** und rufen Sie `getSignedUrl()` erneut auf, wenn Sie sie rendern.
+- **Öffentliche Dateien** (gespeichert unter dem Präfix `public/` – deklarieren Sie die Spalte als `col.storage({ path, public: true })` oder übergeben Sie `public: true` an `putObject`) erhalten eine **stabile, tokenlose, permanente und über ein CDN cachebare** URL ohne Roundtrip zum Server. Diese können sicher in einer Datenbank gespeichert und direkt verlinkt werden.
 
 ### Dateien innerhalb von Text
 
-Text, der eine Datei einbettet – wie Bilder in einem Markdown-Feld –, kann ebenfalls keine private URL enthalten, weshalb er stattdessen eine **Storage-Referenz** enthält: `rebase-storage:posts/cover.png`, mit `?storageId=media`, wenn sich die Datei in einer benannten Quelle befindet. Genau das schreibt der Markdown-Editor des Admin-Panels für ein hochgeladenes Bild. Tauschen Sie die Referenzen gegen URLs aus, wenn Sie den Text rendern:
+Text, der eine Datei einbettet – wie Bilder in einem Markdown-Feld –, kann ebenfalls keine private URL enthalten, weshalb er stattdessen eine **Storage-Referenz** enthält: `corabase-storage:posts/cover.png`, mit `?storageId=media`, wenn sich die Datei in einer benannten Quelle befindet. (Text, der vor 0.43 gespeichert wurde, enthält `rebase-storage:`, das weiterhin gelesen wird.) Genau das schreibt der Markdown-Editor des Admin-Panels für ein hochgeladenes Bild. Tauschen Sie die Referenzen gegen URLs aus, wenn Sie den Text rendern:
 
 ```typescript
 import { resolveStorageReferences } from "@corabase/client";

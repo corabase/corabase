@@ -265,8 +265,6 @@ export const Scaffold = React.memo<PropsWithChildren<ScaffoldProps>>(
                         height: "100dvh",
                         ...style
                     }}>
-                    {appBarChildren}
-
                     <DrawerWrapper
                         displayed={includeDrawer}
                         onMouseEnter={setOnHoverTrue}
@@ -279,63 +277,67 @@ export const Scaffold = React.memo<PropsWithChildren<ScaffoldProps>>(
                         {includeDrawer && drawerChildren}
                     </DrawerWrapper>
 
-                    <main
-                        className="flex flex-col grow overflow-auto">
+                    <div className="flex flex-col grow min-w-0">
+                        {/* A bar is placed over this box, as the built-in one
+                            is, or stands in it and takes its own height. One
+                            that draws nothing leaves the page its usual inset. */}
+                        {hasAppBar && <div className={cls("relative shrink-0 min-h-12",
+                            padding ? "lg:empty:min-h-2" : "lg:empty:min-h-4",
+                            // Under the menu button, which floats here.
+                            includeDrawer && !largeLayout && "pt-12")}>
+                            {appBarChildren}
+                        </div>}
+                        <main
+                            className="flex flex-col grow min-h-0 overflow-auto">
 
-                        {hasAppBar && <DrawerHeader/>}
-                        {menuButtonRow && <MenuButtonRow onOpen={handleDrawerOpen}/>}
+                            {menuButtonRow && <MenuButtonRow onOpen={handleDrawerOpen}/>}
 
-                        {/* Above the sheet, so it is there on every screen: while
-                            the realtime connection is down, every live view is
-                            showing what it last received. */}
-                        <ConnectionLostBanner className={cls("px-2 pt-1", {
-                            "lg:pt-0 lg:pb-2": padding,
-                            "lg:pt-2": !hasAppBar && padding
-                        })}/>
+                            {/* Above the sheet, so it is there on every screen: while
+                                the realtime connection is down, every live view is
+                                showing what it last received. */}
+                            <ConnectionLostBanner className={cls("px-2 pt-1", {
+                                "lg:pt-0 lg:pb-2": padding,
+                                "lg:pt-2": !hasAppBar && padding
+                            })}/>
 
-                        {/* While access is simulated, every data view shows
-                            another identity's rows: say so on every screen. */}
-                        <RlsSimulationBanner className={cls("px-2 pt-1", {
-                            "lg:pt-0 lg:pb-2": padding,
-                            "lg:pt-2": !hasAppBar && padding
-                        })}/>
+                            {/* While access is simulated, every data view shows
+                                another identity's rows: say so on every screen. */}
+                            <RlsSimulationBanner className={cls("px-2 pt-1", {
+                                "lg:pt-0 lg:pb-2": padding,
+                                "lg:pt-2": !hasAppBar && padding
+                            })}/>
 
-                        <div
-                            // The sheet is one lightness step above the frame AND carries a
-                            // plain hairline on its edge. The step alone (#090a0c to #111316,
-                            // #eff0f3 to #f8f9fa) is about 3 L* on both themes, under what a
-                            // dimmed screen renders, and the first pass of this system removed
-                            // the line on the theory that the step would do its work; the
-                            // frame and the sheet then read as one black. The reference's own
-                            // content sheet carries this line. Only in the inset `lg` layout:
-                            // edge-to-edge on small screens, a border draws at the viewport.
-                            className={cls("bg-surface-sheet", "grow overflow-auto m-0", "lg:border lg:border-hairline", {
-                                "mt-1 lg:m-0 lg:mx-2 lg:mb-2 lg:rounded-xl": padding,
-                                // No app bar means no DrawerHeader spacer above, so inset the
-                                // panel by the same amount as its sides and bottom.
-                                // Must come after the padding classes, which reset lg margins.
-                                "lg:mt-2": !hasAppBar && padding,
-                                "lg:mt-4": !hasAppBar && !padding
-                            })}>
+                            <div
+                                // The sheet is one lightness step above the frame AND carries a
+                                // plain hairline on its edge. The step alone (#090a0c to #111316,
+                                // #eff0f3 to #f8f9fa) is about 3 L* on both themes, under what a
+                                // dimmed screen renders, and the first pass of this system removed
+                                // the line on the theory that the step would do its work; the
+                                // frame and the sheet then read as one black. The reference's own
+                                // content sheet carries this line. Only in the inset `lg` layout:
+                                // edge-to-edge on small screens, a border draws at the viewport.
+                                className={cls("bg-surface-sheet", "grow overflow-auto m-0", "lg:border lg:border-hairline", {
+                                    "mt-1 lg:m-0 lg:mx-2 lg:mb-2 lg:rounded-xl": padding,
+                                    // No app bar means no box for one above, so inset the
+                                    // panel by the same amount as its sides and bottom.
+                                    // Must come after the padding classes, which reset lg margins.
+                                    "lg:mt-2": !hasAppBar && padding,
+                                    "lg:mt-4": !hasAppBar && !padding
+                                })}>
 
-                            <ErrorBoundary>
-                                {otherChildren}
-                            </ErrorBoundary>
+                                <ErrorBoundary>
+                                    {otherChildren}
+                                </ErrorBoundary>
 
-                        </div>
-                    </main>
+                            </div>
+                        </main>
+                    </div>
                 </div>
             </AppContext.Provider>
         );
     },
     equal
 )
-
-const DrawerHeader = () => {
-    return (
-        <div className="flex flex-col min-h-12"></div>
-    );
-};
 
 /** The small-layout menu button, in the flow above the sheet. */
 function MenuButtonRow({ onOpen }: { onOpen: () => void }) {
@@ -395,7 +397,7 @@ function DrawerWrapper(props: {
             {props.floatingMenuButton && <IconButton
                 aria-label={t("open_menu")}
                 onClick={() => props.setDrawerOpen(true)}
-                className="absolute sm:top-2 sm:left-4 top-1 left-2"
+                className="absolute z-10 sm:top-2 sm:left-4 top-1 left-2"
             >
                 <MenuIcon/>
             </IconButton>}
@@ -413,7 +415,8 @@ function DrawerWrapper(props: {
 
     return (
         <div
-            className="z-20 relative flex-shrink-0 overflow-visible"
+            // A drawer of the app's that draws nothing leaves no empty rail.
+            className="z-20 relative flex-shrink-0 overflow-visible has-[>*>:empty]:hidden"
             onMouseEnter={props.onMouseEnter}
             onMouseMove={props.onMouseMove}
             onMouseLeave={props.onMouseLeave}

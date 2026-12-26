@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render } from "@testing-library/react";
-import type { EntityHistoryEntry as HistoryEntry } from "@corabase/types";
+import type { RowHistoryEntry as HistoryEntry } from "@corabase/types";
 import type { AdminCollection } from "@corabase/cms-types";
 
 /**
@@ -17,7 +17,8 @@ import type { AdminCollection } from "@corabase/cms-types";
  */
 
 jest.mock("@corabase/app", () => ({
-    useAuthController: () => ({ user: null })
+    useAuthController: () => ({ user: null }),
+    useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english
 }));
 jest.mock("../../src/preview/PropertyPreview", () => ({
     PropertyPreview: ({ value }: { value: unknown }) => <span data-testid="value">{String(value)}</span>

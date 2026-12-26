@@ -1,6 +1,6 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { ArrayProperty, StringProperty } from "@corabase/cms-types";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useState, useId } from "react";
 
 import { StorageConfig } from "@corabase/cms-types";
 import type { PreviewSize } from "../../types/components/PropertyPreviewProps";
@@ -32,12 +32,14 @@ import { CSS } from "@dnd-kit/utilities";
 import { StorageFieldItem, useStorageUploadController } from "@corabase/app";
 import { StorageUploadProgress } from "../components/StorageUploadProgress";
 import { StorageItemPreview } from "../components/StorageItemPreview";
+import { fileRejectionMessages } from "../../util/file_rejections";
 import {
     cls,
     fieldBackgroundDisabledMixin,
     fieldBackgroundHoverMixin,
     fieldBackgroundMixin,
-    Typography
+    Typography,
+    useUiLabels
 } from "@corabase/ui";
 
 // Height comes from the thumbnails now. It used to be a flat `min-h-[254px]`
@@ -67,14 +69,15 @@ export function StorageUploadFieldBinding({
                                               includeDescription,
                                               hideLabel,
                                               context,
-                                              isSubmitting,
                                               disabled: disabledProp
                                           }: FieldProps<StringProperty | ArrayProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const authController = useAuthController();
 
     const storageSource = useStorageSource();
-    const disabled = Boolean(disabledProp || isReadOnly(property) || isDisabled(property) || isSubmitting || context.disabled);
+    const disabled = Boolean(disabledProp || isReadOnly(property) || isDisabled(property) || context.disabled);
 
     const {
         internalValue,
@@ -112,6 +115,8 @@ export function StorageUploadFieldBinding({
 
             <StorageSourceContext.Provider value={resolvedStorageSource}>
                 <StorageUpload
+                    aria-label={property.name ?? propertyKey}
+                    aria-describedby={describedBy}
                     value={internalValue}
                     name={propertyKey}
                     disabled={disabled}
@@ -126,7 +131,8 @@ export function StorageUploadFieldBinding({
                     multipleFilesSupported={multipleFilesSupported}/>
             </StorageSourceContext.Provider>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                              showError={showError}
                              error={error}
                              disabled={disabled}
@@ -245,6 +251,8 @@ function FileDropComponent({
                                onFileUploadComplete,
                                name,
                                helpText,
+                               ariaLabel,
+                               ariaDescribedBy,
                                isDndItemDragging
                            }: {
     storage: StorageConfig,
@@ -260,6 +268,8 @@ function FileDropComponent({
     onFileUploadComplete: (uploadedPath: string, entry: StorageFieldItem, fileMetadata?: Record<string, unknown>) => Promise<void>,
     name: string,
     helpText: string,
+    ariaLabel?: string,
+    ariaDescribedBy?: string,
     isDndItemDragging?: boolean
 }) {
 
@@ -288,21 +298,9 @@ function FileDropComponent({
             maxSize: storage.maxSize,
             onDrop: onFilesAdded,
             onDropRejected: (fileRejections) => {
-                for (const fileRejection of fileRejections) {
-                    for (const error of fileRejection.errors) {
-                        console.error("Error uploading file: ", error);
-                        if (error.code === "file-too-large") {
-                            snackbarContext.open({
-                                type: "error",
-                                message: `Error uploading file: File is larger than ${storage.maxSize} bytes`
-                            });
-                        } else if (error.code === "file-invalid-type") {
-                            snackbarContext.open({
-                                type: "error",
-                                message: "Error uploading file: File type is not supported"
-                            });
-                        }
-                    }
+                console.error("Files refused: ", fileRejections);
+                for (const message of fileRejectionMessages(fileRejections, t, storage.maxSize)) {
+                    snackbarContext.open({ type: "error", message });
                 }
             }
         }
@@ -313,6 +311,12 @@ function FileDropComponent({
     return (
         <div
             {...getRootProps()}
+            // Pressing it opens the file picker. With files in it, it holds
+            // their own buttons, which a button cannot.
+            role={internalValue.length > 0 ? "group" : "button"}
+            aria-label={ariaLabel}
+            aria-describedby={ariaDescribedBy}
+            aria-disabled={disabled || undefined}
             className={cls(
                 fieldBackgroundMixin,
                 disabled ? fieldBackgroundDisabledMixin : fieldBackgroundHoverMixin,
@@ -339,7 +343,7 @@ function FileDropComponent({
             >
                 <input
                     autoFocus={autoFocus}
-                    {...getInputProps({ disabled })}/>
+                    {...getInputProps({ disabled, "aria-label": t("upload_file") })}/>
 
                 {internalValue.map((entry) => (
                     <SortableStorageItem
@@ -392,9 +396,15 @@ export interface StorageUploadProps {
     onFilesAdded: (acceptedFiles: File[]) => Promise<void>; // Updated from useStorageUploadController
     storagePathBuilder: (file: File) => string;
     onFileUploadComplete: (uploadedPath: string, entry: StorageFieldItem, fileMetadata?: Record<string, unknown>) => Promise<void>;
+    /** Names the drop zone, which takes the focus. */
+    "aria-label"?: string;
+    /** The id of the text that describes it: the error under the field. */
+    "aria-describedby"?: string;
 }
 
 export function StorageUpload({
+                                  "aria-label": ariaLabel,
+                                  "aria-describedby": ariaDescribedBy,
                                   property,
                                   name,
                                   value, // This is internalValue from useStorageUploadController
@@ -482,6 +492,16 @@ export function StorageUpload({
     }, [value, multipleFilesSupported, onChange, setInternalValue]);
 
     const { t } = useTranslation();
+    // Said aloud: on the page a preview takes the place of the shimmering box.
+    const [uploaded, setUploaded] = useState<string | undefined>(undefined);
+    const onUploaded: typeof onFileUploadComplete = async (uploadedPath, entry, fileMetadata) => {
+        await onFileUploadComplete(uploadedPath, entry, fileMetadata);
+        setUploaded(entry.fileName ?? entry.file?.name);
+    };
+    const uploadedStatus = <span role="status" className="sr-only">
+        {uploaded !== undefined && t("file_uploaded_named", { name: uploaded })}
+    </span>;
+    const { dragInstructions } = useUiLabels();
     const helpText = multipleFilesSupported
         ? t("drag_drop_multiple")
         : t("drag_drop_single");
@@ -501,15 +521,18 @@ export function StorageUpload({
         onClear,
         metadata,
         storagePathBuilder,
-        onFileUploadComplete,
+        onFileUploadComplete: onUploaded,
         name,
         helpText,
+        ariaLabel,
+        ariaDescribedBy,
         isDndItemDragging // Pass this down
     };
 
     if (multipleFilesSupported) {
         return (
             <DndContext
+                accessibility={{ screenReaderInstructions: { draggable: dragInstructions } }}
                 sensors={sensors}
                 collisionDetection={closestCenter}
                 onDragStart={handleDragStart}
@@ -518,10 +541,14 @@ export function StorageUpload({
                 <SortableContext items={(value ?? []).map(v => v.id)} strategy={horizontalListSortingStrategy}>
                     <FileDropComponent {...fileDropProps}/>
                 </SortableContext>
+                {uploadedStatus}
             </DndContext>
         );
     } else {
         // For single file, no D&D context is needed
-        return <FileDropComponent {...fileDropProps} isDndItemDragging={false}/>;
+        return <>
+            <FileDropComponent {...fileDropProps} isDndItemDragging={false}/>
+            {uploadedStatus}
+        </>;
     }
 }

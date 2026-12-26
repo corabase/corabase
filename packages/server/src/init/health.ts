@@ -1,4 +1,5 @@
 import { AuthSchemaHealth, DataDriver, HealthCheckResult, RealtimeListenerHealth, RealtimeProvider, isSQLAdmin } from "@corabase/types";
+import { sawDatabaseDiskFull } from "../api/errors";
 import { describeCauseChain, logger, redactSensitiveText } from "../utils/logger";
 
 /**
@@ -36,6 +37,21 @@ export const DATABASE_PROBE_TIMEOUT_MS = 2_500;
  */
 export const AUTH_SCHEMA_RECHECK_MS = 60_000;
 
+/** The notice of a healthy process whose database a newer release has moved: see `probeAuthSchema`. */
+export const AUTH_SCHEMA_NEWER = "auth_schema_newer";
+
+/** The notice of a healthy process whose database accepts no writes: a standby after a failover, or one set read-only. */
+export const DATABASE_READ_ONLY_NOTICE = "database_read_only";
+
+/** The notice of a healthy process whose database lately refused a write for want of disk space. */
+export const DATABASE_DISK_FULL_NOTICE = "database_disk_full";
+
+/**
+ * How long after such a refusal the notice stays, in ms. Nothing short of a
+ * write shows that a disk is full, so the check repeats what requests met.
+ */
+const DISK_FULL_NOTICE_MS = 60_000;
+
 /**
  * @param realtimeProviders — optional; each reports the LISTEN connections it
  *   depends on. One down past {@link REALTIME_LISTENER_GRACE_MS} makes the
@@ -48,6 +64,7 @@ export function createHealthCheck(
 ): () => Promise<HealthCheckResult> {
     let authHealthyAt = 0;
     let authHealthy: AuthSchemaHealth | undefined;
+    let saidNewer = false;
     const checkAuthSchema = async (): Promise<AuthSchemaHealth | undefined> => {
         if (!authSchemaCheck) return undefined;
         if (authHealthy && Date.now() - authHealthyAt < AUTH_SCHEMA_RECHECK_MS) return authHealthy;
@@ -59,9 +76,13 @@ export function createHealthCheck(
         const start = performance.now();
         try {
             const admin = defaultDriver.admin;
+            // Notices, not failures: such a database still serves every read,
+            // and taking the pod out of service would end those too.
+            const found: string[] = [];
             if (isSQLAdmin(admin) && admin.probe) {
                 // on a connection of its own: a busy pool is load, not a database that is down
-                await admin.probe(DATABASE_PROBE_TIMEOUT_MS);
+                const answer = await admin.probe(DATABASE_PROBE_TIMEOUT_MS);
+                if (answer?.readOnly) found.push(DATABASE_READ_ONLY_NOTICE);
             } else if (isSQLAdmin(admin)) {
                 await admin.executeSql("SELECT 1");
             } else {
@@ -70,6 +91,8 @@ export function createHealthCheck(
                     limit: 1
                 });
             }
+
+            if (sawDatabaseDiskFull(DISK_FULL_NOTICE_MS)) found.push(DATABASE_DISK_FULL_NOTICE);
 
             const auth = await checkAuthSchema();
             const latencyMs = Math.round(performance.now() - start);
@@ -86,6 +109,22 @@ export function createHealthCheck(
                 };
             }
 
+            // A newer release moved the auth schema while this process ran: the
+            // old side of a rolling upgrade. It stays in rotation, and says so.
+            const newer = auth !== undefined && typeof auth.databaseVersion === "number" &&
+                auth.runtimeVersion !== undefined && auth.databaseVersion > auth.runtimeVersion;
+            if (newer) found.push(AUTH_SCHEMA_NEWER);
+            const notices = found.length > 0 ? { notices: found } : {};
+            if (newer && !saidNewer) {
+                saidNewer = true;
+                logger.warn(
+                    `A newer release has moved this database's auth schema to version ${auth.databaseVersion}; this process understands ` +
+                    `${auth.runtimeVersion}. It keeps serving, and /health answers 200 with the notice "${AUTH_SCHEMA_NEWER}". ` +
+                    "It will not start again on this database: replace it with the newer release.",
+                    { databaseVersion: auth.databaseVersion, runtimeVersion: auth.runtimeVersion }
+                );
+            }
+
             const listeners: RealtimeListenerHealth[] = realtimeProviders.flatMap((provider) => provider.health?.() ?? []);
             const down = listeners.filter((listener) => !listener.connected);
             if (down.length > 0) {
@@ -97,13 +136,15 @@ export function createHealthCheck(
                 return {
                     healthy: stuck.length === 0,
                     latencyMs,
-                    details: { realtime: { listeners } }
+                    details: { realtime: { listeners } },
+                    ...notices
                 };
             }
 
             return {
                 healthy: true,
-                latencyMs
+                latencyMs,
+                ...notices
             };
         } catch (error: unknown) {
             const latencyMs = Math.round(performance.now() - start);

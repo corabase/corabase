@@ -1,5 +1,5 @@
 ---
-sourceHash: 09ec9acaee45686e
+sourceHash: ef00d9d301d328f7
 title: Soft delete
 sidebar_label: Soft delete
 description: "softDelete sur une table transforme delete en un horodatage, masque les lignes marquées de chaque lecture et les restaure avec une simple mise à jour."
@@ -50,7 +50,7 @@ Une **restauration** est une simple mise à jour remettant le champ à `null`. I
 curl -X PATCH /api/data/invoices/7 -d '{"deletedAt": null}'
 ```
 
-Cette mise à jour est la seule qui puisse atteindre une ligne marquée. Toute autre modification de celle-ci renvoie `404`, tout comme la ligne le fait pour chaque lecture par défaut ; restaurez-la d'abord.
+Cette mise à jour est la seule qui puisse atteindre une ligne marquée. Toute autre modification de celle-ci renvoie `404`, tout comme la ligne le fait pour chaque lecture par défaut ; restaurez-la d'abord. De deux suppressions simultanées d'une même ligne, l'une réussit et l'autre renvoie un `404`. Une mise à jour qui arrive après la suppression renvoie aussi un `404`.
 
 L'inverse n'est pas une mise à jour. Définir le champ sur une valeur est refusé avec l'erreur `400` `FIELD_NOT_WRITABLE` — supprimez plutôt la ligne — afin que la permission `delete`, `beforeDelete` et `afterDelete` s'appliquent toujours. Un upsert peut créer une ligne déjà marquée, mais ne marque jamais une ligne déjà enregistrée.
 

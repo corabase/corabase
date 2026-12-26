@@ -25,6 +25,7 @@ import type { AuthRepository } from "./interfaces";
 import { createRequireAuth } from "./middleware";
 import { assertMayGrantRoles, assertMayManageAccount, callerIsAdmin, readRoleNames, requireScope } from "./access";
 import { mayPickUsers } from "./user-picking";
+import { createUserBody, readAdminBody, updateUserBody } from "./admin-user-bodies";
 import { assertAccountMetadata, rolesOutOfMetadata } from "./account-metadata";
 import type { AuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
@@ -38,6 +39,7 @@ import {
     normalizeUserEmailChange,
     runAfterUserDelete
 } from "./admin-user-ops";
+import { leavePreviousAddress } from "./address-ownership";
 import { replaceUserPassword, revokeAllSessions } from "./token-revocation";
 import { importUsers, readImportRequest } from "./import-users";
 import type { EmailService, EmailConfig } from "../email";
@@ -55,7 +57,7 @@ export interface AdminUsersRouteConfig {
     authHooks?: AuthHooks;
     /** The auth table's `onCreateUser` / `onResetPassword` (`defineAuthTable`'s `auth`), compiled. */
     authTableHooks?: CompiledAuthHooks;
-    /** The users table, whose column rules a new account's metadata is held to. */
+    /** The users table; see `AuthModuleConfig.usersTable`. */
     usersTable?: () => TableDescriptor | undefined;
 }
 
@@ -86,6 +88,36 @@ function readLastSeenBefore(c: Context<HonoEnv>): Date | undefined {
         throw ApiError.badRequest("`lastSeenBefore` must be a date in the past", "INVALID_INPUT");
     }
     return date;
+}
+
+/**
+ * What `GET /users` sorts by: the fields it serves, in the spellings it has
+ * taken, each with the store's own name. Any other column of the table, sorted
+ * by, would tell the order of values nobody is served.
+ */
+const SORTABLE_USER_FIELDS: ReadonlyMap<string, string> = new Map([
+    ["uid", "id"], ["id", "id"], ["email", "email"], ["roles", "roles"],
+    ["displayName", "displayName"], ["display_name", "displayName"],
+    ["photoURL", "photoUrl"], ["photoUrl", "photoUrl"], ["photo_url", "photoUrl"],
+    ["createdAt", "createdAt"], ["created_at", "createdAt"],
+    ["updatedAt", "updatedAt"], ["updated_at", "updatedAt"]
+]);
+
+/** `?orderBy=` and `?orderDir=`, or a 400 for one the list does not sort by. */
+function readUserOrder(c: Context<HonoEnv>): { orderBy?: string; orderDir?: "asc" | "desc" } {
+    const field = c.req.query("orderBy") || undefined;
+    const direction = c.req.query("orderDir") || undefined;
+    const orderBy = field === undefined ? undefined : SORTABLE_USER_FIELDS.get(field);
+    if (field !== undefined && orderBy === undefined) {
+        throw ApiError.badRequest(
+            `Users are not sorted by ${JSON.stringify(field)}. \`orderBy\` is one of uid, email, displayName, photoURL, roles, createdAt, updatedAt.`,
+            "INVALID_INPUT"
+        );
+    }
+    if (direction !== undefined && direction !== "asc" && direction !== "desc") {
+        throw ApiError.badRequest("`orderDir` is asc or desc", "INVALID_INPUT");
+    }
+    return { orderBy, orderDir: direction };
 }
 
 /** `?offset=`, as `GET /users` reads it. */
@@ -283,8 +315,7 @@ offset: 0 });
         const limitParam = c.req.query("limit");
         const offsetParam = c.req.query("offset");
         const search = c.req.query("search");
-        const orderBy = c.req.query("orderBy");
-        const orderDir = c.req.query("orderDir") as "asc" | "desc" | undefined;
+        const order = readUserOrder(c);
 
         // Same bounded guarantee as every other list ingress: an absent limit
         // gets this endpoint's own 25 default, and one above the ceiling is a
@@ -297,8 +328,7 @@ offset: 0 });
             limit,
             offset,
             search: search || undefined,
-            orderBy: orderBy || undefined,
-            orderDir: orderDir || undefined,
+            ...order,
             roleId: c.req.query("role") || undefined
         });
 
@@ -355,7 +385,8 @@ offset: 0 });
         const result = await authRepo.listUsersPaginated({
             limit,
             offset,
-            search: c.req.query("search") || undefined
+            search: c.req.query("search") || undefined,
+            withoutRoles: true
         });
         return c.json({ users: result.users.map(toPickedUser), limit: result.limit, offset: result.offset });
     });
@@ -373,7 +404,7 @@ offset: 0 });
     });
 
     router.post("/users", requireScope("users:write"), async (c) => {
-        const body = await c.req.json();
+        const body = readAdminBody(createUserBody, await c.req.json());
         const { email } = body;
         if (!email) {
             throw ApiError.badRequest("Email is required");
@@ -394,9 +425,6 @@ offset: 0 });
 
         // A chosen password is held to the password policy; an administrator
         // importing accounts may waive it with `skipPasswordPolicy: true`.
-        if (body.invite !== undefined && typeof body.invite !== "boolean") {
-            throw ApiError.badRequest("`invite` is true or false", "INVALID_INPUT");
-        }
         const prepared = await prepareAdminUserValues(body, {
             authRepo,
             emailService,
@@ -483,7 +511,7 @@ values: prepResult.values },
 
     router.put("/users/:uid", requireScope("users:write"), async (c) => {
         const uid = c.req.param("uid");
-        const body = await c.req.json();
+        const body = readAdminBody(updateUserBody, await c.req.json());
         const { password, email, displayName, disabled } = body;
         const roles = body.roles === undefined || body.roles === null ? undefined : readRoleNames(body.roles);
 
@@ -492,9 +520,6 @@ values: prepResult.values },
             throw ApiError.notFound("User not found");
         }
         if (disabled !== undefined) {
-            if (typeof disabled !== "boolean") {
-                throw ApiError.badRequest("`disabled` must be true or false", "INVALID_INPUT");
-            }
             const caller = c.get("user") as { uid?: string } | undefined;
             if (disabled && caller?.uid === uid) {
                 throw ApiError.badRequest("Cannot disable your own account", "SELF_DISABLE");
@@ -514,8 +539,12 @@ values: prepResult.values },
         }
 
         const updates: Record<string, unknown> = {};
+        let previousEmail: string | undefined;
         if (email !== undefined) {
-            updates.email = await normalizeUserEmailChange(authRepo, uid, email);
+            const change = await normalizeUserEmailChange(authRepo, uid, email);
+            updates.email = change.email;
+            previousEmail = change.previousEmail;
+            if (previousEmail !== undefined) updates.emailVerified = false;
         }
         if (displayName !== undefined) updates.displayName = displayName;
 
@@ -531,6 +560,7 @@ values: prepResult.values },
         if (Object.keys(updates).length > 0) {
             await authRepo.updateUser(uid, updates);
         }
+        if (previousEmail !== undefined) await leavePreviousAddress(authRepo, uid, { previousEmail, verified: false });
         // Not folded into `updates`: an administrator setting someone's password
         // is a reset, and a reset ends that account's sessions. Writing the hash
         // through `updateUser` is how this route used to skip that.

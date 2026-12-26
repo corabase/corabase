@@ -63,8 +63,8 @@ export interface CronJobDefinition<DB = RegisteredDatabase> {
     timeoutSeconds?: number;
 
     /**
-     * How far back to look, on startup, for a slot that elapsed while no
-     * instance was holding a timer for it. Off by default.
+     * How late a slot may still run: how far back to look, on startup, for one
+     * that elapsed while no instance was holding a timer for it. Off by default.
      *
      * The scheduler drives jobs with in-process `setTimeout` and computes the
      * next slot from *now* on every boot, so a slot only fires if some instance
@@ -77,6 +77,14 @@ export interface CronJobDefinition<DB = RegisteredDatabase> {
      * Set this to a window comfortably wider than a restart (a few minutes for
      * a frequent job; an hour or more for a daily one) and startup will run a
      * slot it finds unclaimed inside that window.
+     *
+     * The window also covers a database that is away when the slot comes
+     * round. The slot is held until the database answers, then runs once
+     * across replicas; past the window it is recorded in the history as
+     * missed. A run that failed because the database went away under it does
+     * not count, and is made again in the same way — so write a handler that
+     * may start over. Without a window, the job runs on every replica while
+     * the database is away.
      *
      * Two deliberate limits:
      *

@@ -209,6 +209,8 @@ function initPageEffects() {
   // Lazy videos: heavy below-the-fold clips ship with `preload="none"` and a
   // poster, and only get a <source> once they are close to the viewport. The
   // margin is generous so the first frames are decoded before the user arrives.
+  // Someone who asked for reduced motion gets the clip's first frame.
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const lazyVideos = document.querySelectorAll<HTMLVideoElement>("video[data-lazy-video][data-src]");
   if (lazyVideos.length) {
     const videoObserver = new IntersectionObserver((entries) => {
@@ -220,6 +222,11 @@ function initPageEffects() {
         const src = video.dataset.src;
         if (!src) return;
         delete video.dataset.src;
+
+        if (reducedMotion) {
+          video.autoplay = false;
+          video.preload = "auto";
+        }
 
         const source = document.createElement("source");
         source.src = src;

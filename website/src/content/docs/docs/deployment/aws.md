@@ -90,7 +90,7 @@ One thing therefore still needs the CLI, run from a checkout or a CI job with `D
 cora db push
 ```
 
-Any change that is not purely additive — a renamed column, a narrowed type, a removed field.
+Any change that is not purely additive — a narrowed type or a removed field. A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 If the instance is private, run it from CI or a bastion host inside the same VPC. The runtime image ships without the CLI, so this never runs inside the App Runner container. For versioned migrations, commit migration files with `cora db generate` and run `cora db migrate` as a release step instead.
 

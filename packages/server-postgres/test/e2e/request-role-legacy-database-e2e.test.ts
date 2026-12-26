@@ -179,7 +179,7 @@ describe.each(["postgres:16-alpine", "postgres:15-alpine"])("the 0.40 request-ro
         expect(process.exitCode ?? 0).toBe(0);
 
         const facts = await withClient(url, (run) => readCoraSchemaState(run));
-        expect(facts).toEqual({ state: "current", compat: true });
+        expect(facts).toEqual({ state: "current", compat: true, foreign: false });
         expect(await withClient(url, (run) => readRecordedRequestRoles(run))).toEqual(["acme_user"]);
         const [grants] = await query(url, "SELECT has_table_privilege('acme_user', 'public.songs', 'SELECT, INSERT, UPDATE, DELETE') AS songs");
         expect(grants.songs).toBe(true);

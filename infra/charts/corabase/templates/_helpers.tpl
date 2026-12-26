@@ -59,6 +59,74 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 {{- end -}}
 
+{{/* What the chart's Secret holds, for the release's own and the migration Job's copy. */}}
+{{- define "corabase.secretData" -}}
+DATABASE_URL: {{ .Values.config.databaseUrl | quote }}
+JWT_SECRET: {{ .Values.config.jwtSecret | quote }}
+CORABASE_SERVICE_KEY: {{ .Values.config.serviceKey | quote }}
+{{- if .Values.config.adminEmail }}
+CORABASE_ADMIN_EMAIL: {{ .Values.config.adminEmail | quote }}
+CORABASE_ADMIN_PASSWORD: {{ required "config.adminPassword is required when config.adminEmail is set (min 12 characters)." .Values.config.adminPassword | quote }}
+{{- end }}
+{{- if .Values.bundle.token }}
+CORABASE_BUNDLE_TOKEN: {{ .Values.bundle.token | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* The migration Job's own Secret and ServiceAccount: see job-migrate.yaml. */}}
+{{- define "corabase.migrateResourceName" -}}
+{{- printf "%s-migrate" (include "corabase.fullname" .) -}}
+{{- end -}}
+
+{{- define "corabase.migrateSecretName" -}}
+{{- default (include "corabase.migrateResourceName" .) .Values.existingSecret -}}
+{{- end -}}
+
+{{/*
+A container's resources, with the disk a fetched bundle needs. Takes {root, resources}.
+
+Merged into the given resources rather than replacing them. Unset, GKE Autopilot
+grants 1Gi of ephemeral storage and a real dependency tree exhausts it
+mid-install — npm then neither errors nor gets evicted, it just stops. The
+migration Job fetches and installs the same bundle, so it needs the same.
+*/}}
+{{- define "corabase.resources" -}}
+{{- $resources := deepCopy (default (dict) .resources) -}}
+{{- if eq .root.Values.bundle.mode "url" -}}
+{{- $storage := .root.Values.bundle.ephemeralStorage -}}
+{{- $_ := set $resources "requests" (merge (dict "ephemeral-storage" $storage) (default (dict) $resources.requests)) -}}
+{{- $_ := set $resources "limits" (merge (dict "ephemeral-storage" $storage) (default (dict) $resources.limits)) -}}
+{{- end -}}
+{{- toYaml $resources -}}
+{{- end -}}
+
+{{/*
+An operator's env value, as the string they wrote.
+
+YAML reads an unquoted number as a float, and `quote` prints a large one as
+1.23456789e+11: an account id or a chat id in `config.env` reached the process
+as another string. Whole numbers are printed in full.
+*/}}
+{{- define "corabase.envValue" -}}
+{{- if and (kindIs "float64" .) (eq (floor .) .) -}}
+{{- printf "%.0f" . | quote -}}
+{{- else -}}
+{{- . | quote -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Proxies between a caller and a unit. One answer for every unit behind the
+ingress. `default` would read an explicit 0 as unset.
+*/}}
+{{- define "corabase.trustedProxyHops" -}}
+{{- if kindIs "invalid" .Values.ingress.trustedProxyHops -}}
+{{- ternary 1 0 .Values.ingress.enabled -}}
+{{- else -}}
+{{- int .Values.ingress.trustedProxyHops -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "corabase.image" -}}
 {{- printf "%s:%s" .Values.image.repository (default .Chart.AppVersion .Values.image.tag) -}}
 {{- end -}}
@@ -114,8 +182,8 @@ this independently is how you get either nobody provisioning or a race.
 {{- end -}}
 
 {{/*
-One credential from the release Secret, by reference. Takes {root, key,
-optional}; `key` is the CORABASE_ name.
+One credential from the release Secret, by reference. Takes {root, secretName,
+key, optional}; `key` is the CORABASE_ name.
 
 Under a chart-owned Secret the chart wrote the key itself, so the reference is
 exactly what it was: required unless `optional` says otherwise.
@@ -140,7 +208,7 @@ and a required reference only ever caught the spelling, not the value.
 - name: {{ .key }}
   valueFrom:
     secretKeyRef:
-      name: {{ include "corabase.secretName" $root }}
+      name: {{ .secretName }}
       key: {{ .key }}
 {{- if or .optional $root.Values.existingSecret }}
       optional: true
@@ -149,7 +217,7 @@ and a required reference only ever caught the spelling, not the value.
 - name: {{ $legacy }}
   valueFrom:
     secretKeyRef:
-      name: {{ include "corabase.secretName" $root }}
+      name: {{ .secretName }}
       key: {{ $legacy }}
       optional: true
 {{- end }}
@@ -166,9 +234,11 @@ Secrets.
 Takes {root, unit}. `unit` may be empty — the migration Job has no unit-level
 overrides and passes one — and the only thing read from it is the bundle, which
 is what lets one Deployment carry a different build than its siblings.
+`secretName` is the Secret the credentials come from, the release's when absent.
 */}}
 {{- define "corabase.commonEnv" -}}
 {{- $unit := default (dict) .unit -}}
+{{- $secret := default (include "corabase.secretName" .root) .secretName -}}
 {{- with .root -}}
 - name: PORT
   value: {{ .Values.service.port | quote }}
@@ -177,14 +247,14 @@ is what lets one Deployment carry a different build than its siblings.
 - name: DATABASE_URL
   valueFrom:
     secretKeyRef:
-      name: {{ include "corabase.secretName" . }}
+      name: {{ $secret }}
       key: DATABASE_URL
 - name: JWT_SECRET
   valueFrom:
     secretKeyRef:
-      name: {{ include "corabase.secretName" . }}
+      name: {{ $secret }}
       key: JWT_SECRET
-{{ include "corabase.secretEnv" (dict "root" . "key" "CORABASE_SERVICE_KEY") }}
+{{ include "corabase.secretEnv" (dict "root" . "secretName" $secret "key" "CORABASE_SERVICE_KEY") }}
 {{- if .Values.config.corsOrigins }}
 - name: CORS_ORIGINS
   value: {{ .Values.config.corsOrigins | quote }}
@@ -201,8 +271,8 @@ is what lets one Deployment carry a different build than its siblings.
   value: "true"
 {{- end }}
 {{- if or .Values.config.adminEmail .Values.existingSecret }}
-{{ include "corabase.secretEnv" (dict "root" . "key" "CORABASE_ADMIN_EMAIL" "optional" true) }}
-{{ include "corabase.secretEnv" (dict "root" . "key" "CORABASE_ADMIN_PASSWORD" "optional" true) }}
+{{ include "corabase.secretEnv" (dict "root" . "secretName" $secret "key" "CORABASE_ADMIN_EMAIL" "optional" true) }}
+{{ include "corabase.secretEnv" (dict "root" . "secretName" $secret "key" "CORABASE_ADMIN_PASSWORD" "optional" true) }}
 {{- end }}
 - name: CORABASE_RATE_LIMIT_STORE
   value: {{ include "corabase.rateLimitStore" . | quote }}
@@ -238,7 +308,7 @@ is what lets one Deployment carry a different build than its siblings.
 - name: CORABASE_BUNDLE_FETCH_DIR
   value: {{ .Values.bundle.path | quote }}
 {{- if .Values.bundle.token }}
-{{ include "corabase.secretEnv" (dict "root" . "key" "CORABASE_BUNDLE_TOKEN") }}
+{{ include "corabase.secretEnv" (dict "root" . "secretName" $secret "key" "CORABASE_BUNDLE_TOKEN") }}
 {{- end }}
 {{- else }}
 - name: CORABASE_BUNDLE
@@ -246,7 +316,7 @@ is what lets one Deployment carry a different build than its siblings.
 {{- end }}
 {{- range $key, $value := .Values.config.env }}
 - name: {{ $key }}
-  value: {{ $value | quote }}
+  value: {{ include "corabase.envValue" $value }}
 {{- end }}
 {{- end -}}
 {{- end -}}
@@ -303,7 +373,7 @@ CDN or a cloud load balancer of their own raises it, because only they can know.
 */}}
 {{- if or (eq $role "api") (eq $role "all") }}
 - name: TRUSTED_PROXY_HOPS
-  value: {{ (default (ternary 1 0 $root.Values.ingress.enabled) $root.Values.ingress.trustedProxyHops) | quote }}
+  value: {{ include "corabase.trustedProxyHops" $root | quote }}
 {{- end }}
 {{- if eq $role "functions" }}
 {{- with $root.Values.functions.only }}
@@ -314,12 +384,11 @@ CDN or a cloud load balancer of their own raises it, because only they can know.
 - name: CORABASE_FUNCTIONS_EXCLUDE
   value: {{ join "," . | quote }}
 {{- end }}
-{{/* This unit sits behind the ingress only — one hop, same as the api. It is
-     stated rather than left to the default because the api-side proxy path
-     (CORABASE_FUNCTIONS_UPSTREAM) would add a second hop, and the difference
-     between them is every caller sharing one rate-limit bucket. */}}
+{{/* The ingress routes /api/functions here directly, so this unit is behind
+     exactly what the api is behind. It said 1 whatever `ingress.trustedProxyHops`
+     was, and behind a CDN every caller of a function then shared one bucket. */}}
 - name: TRUSTED_PROXY_HOPS
-  value: "1"
+  value: {{ include "corabase.trustedProxyHops" $root | quote }}
 {{- end }}
 {{- if eq $role "worker" }}
 {{- if ne (toString $root.Values.worker.cronScheduler) "<nil>" }}

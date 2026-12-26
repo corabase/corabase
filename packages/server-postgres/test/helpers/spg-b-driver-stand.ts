@@ -11,6 +11,7 @@ import { FixtureTableRegistry } from "./tables";
 import { HistoryService } from "../../src/history/HistoryService";
 import { RealtimeService } from "../../src/services/realtimeService";
 import { recordingDb } from "./spg-b-recording-db";
+import { openTransaction } from "./spg-c-db";
 
 export function driverStand(registry = new FixtureTableRegistry()) {
     const recording = recordingDb();
@@ -19,6 +20,6 @@ export function driverStand(registry = new FixtureTableRegistry()) {
     const history = new HistoryService(recording.db);
     const recordHistory = jest.spyOn(history, "recordHistory").mockResolvedValue(undefined);
     jest.spyOn(history, "assertRecordable").mockImplementation(() => undefined);
-    const driver = new PostgresBackendDriver(recording.db, realtime, registry, undefined, undefined, history);
+    const driver = new PostgresBackendDriver(openTransaction(recording.db), realtime, registry, undefined, undefined, history);
     return { driver, realtime, history, notifyUpdate, recordHistory, recording };
 }

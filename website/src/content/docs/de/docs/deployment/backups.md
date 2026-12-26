@@ -1,5 +1,5 @@
 ---
-sourceHash: 320e902410f3e236
+sourceHash: 07d1b3b939596e86
 title: Backups und Wiederherstellung
 sidebar_label: Backups
 description: "Erstellen, planen, auflisten und wiederherstellen von Datenbank-Backups mit pg_dump – was ein Backup enthält, die begleitende Rollendatei und das Einzige, was nicht abgedeckt ist: Ihre hochgeladenen Dateien."
@@ -44,6 +44,9 @@ auflöst, und zwar in der gleichen Reihenfolge: `--database-url`, `DATABASE_URL`
 in `.env`, Postgres in Docker (`--docker` oder das letzte `cora dev --docker`),
 und schließlich die verwaltete Entwicklungsdatenbank, die von `restore` verweigert wird.
 
+Ein leeres `--database-url` oder `--target-db`, wie es eine nicht gesetzte
+Shell-Variable hinterlässt, wird abgelehnt, bevor irgendetwas ausgeführt wird.
+
 Ein relatives
 `--out`, der Standardwert `./backups` und ein an `cora db restore` übergebener Dump-Pfad
 werden alle relativ zu dem Verzeichnis aufgelöst, aus dem Sie `cora` ausführen (normalerweise das
@@ -87,8 +90,10 @@ wiederhergestellt, schlägt das erste `GRANT` an diese Rolle fehl und die Wieder
 
 Behalten Sie die beiden Dateien zusammen. Das CLI lädt sie als Paar hoch und stellt sie wieder her, ein
 geplantes Backup bereinigt sie gemeinsam, und `cora db restore` sucht nach der `.globals.sql` im selben
-Verzeichnis oder Prefix wie nach dem `.dump`. Rollen werden **ohne Passwörter** neu erstellt;
-setzen Sie diese nach einer Wiederherstellung in einem neuen Cluster erneut. `PG_DUMPALL_PATH` verweist auf eine
+Verzeichnis oder Prefix wie nach dem `.dump`. Rollen werden **ohne Passwörter** neu erstellt.
+Setzen Sie nach einer Wiederherstellung in einem neuen Cluster das der App erneut, bevor die App startet,
+und zwar als Administrator: `ALTER ROLE cora_app PASSWORD '…'`, mit der Rolle und dem
+Passwort aus Ihrer `DATABASE_URL`. `PG_DUMPALL_PATH` verweist auf eine
 bestimmte `pg_dumpall`-Binärdatei.
 
 ### Was enthalten ist
@@ -262,7 +267,7 @@ Rollen fehlen könnten.
 | Option | Beschreibung |
 | --- | --- |
 | `--target-db <name>` | In diese Datenbank wiederherstellen statt in die in `DATABASE_URL` angegebene. |
-| `--create-db` | Zieldatenbank zuerst erstellen, falls sie noch nicht existiert. |
+| `--create-db` | Zieldatenbank zuerst erstellen, falls sie noch nicht existiert. Sie gehört danach der Rolle, der die gesicherte Datenbank gehörte, egal wer die Wiederherstellung ausführt. Darf die Verbindung sie nicht übergeben, gibt die Wiederherstellung das `ALTER DATABASE … OWNER TO …` aus, das ein Administrator ausführen muss: Bis dahin kann die Rolle der App ihre Schemas nicht anlegen, und der Server startet nicht. |
 | `--clean` | Ersetzt die im Backup enthaltenen Objekte in einer einzigen Transaktion mit der Wiederherstellung: seine Schemas vollständig und seine Tabellen anderswo. Listet vorab auf, was darüber hinaus gelöscht wird. |
 | `--no-owner` | Die im Dump aufgezeichnete Eigentümerschaft ignorieren. |
 | `--continue-on-error` | Fehler protokollieren und fortfahren. **Kann dazu führen, dass RLS nicht durchgesetzt wird**; nur verwenden, wenn Sie den Grund dafür kennen. |

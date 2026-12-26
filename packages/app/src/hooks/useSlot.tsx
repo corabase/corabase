@@ -1,8 +1,9 @@
-import type { AnySlotContribution, PartSlotName, SlotName, SlotRegistry } from "@corabase/cms-types";
+import type { AnySlotContribution, GivenSlotProps, PartSlotName, SlotName } from "@corabase/cms-types";
 import React, { useMemo } from "react";
 import { useCustomizationController } from "./useCustomizationController";
 import { useCollectionScope } from "../contexts/CollectionScopeContext";
 import { ErrorBoundary } from "@corabase/ui";
+import { renderContribution } from "./slot_old_names";
 
 const NO_CONTRIBUTIONS: readonly AnySlotContribution[] = [];
 
@@ -44,7 +45,7 @@ function shallowEqual(a: object, b: object): boolean {
 
 export function useSlot<K extends Exclude<SlotName, PartSlotName>>(
     slot: K,
-    props: SlotRegistry[K]
+    props: GivenSlotProps<K>
 ): React.ReactNode[] {
     const { resolvedSlots } = useCustomizationController();
     const collectionSlots = useCollectionScope()?.slots ?? NO_CONTRIBUTIONS;
@@ -72,10 +73,10 @@ export function useSlot<K extends Exclude<SlotName, PartSlotName>>(
                 // `ComponentType<any>` — which is what turns a component
                 // written against the wrong slot's props into an error where
                 // it is registered, rather than `undefined` at render.
-                const Component = s.Component as React.ComponentType<SlotRegistry[K]>;
+                const Component = s.Component as React.ComponentType<Record<string, unknown>>;
                 return (
                     <ErrorBoundary key={`${slot}_${i}`}>
-                        <Component {...stableProps} {...(s.props ?? {})}/>
+                        {renderContribution(slot, Component, { ...stableProps, ...s.props })}
                     </ErrorBoundary>
                 );
             });

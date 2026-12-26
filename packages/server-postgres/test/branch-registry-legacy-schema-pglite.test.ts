@@ -39,6 +39,7 @@ async function rows(pglite: PGlite, text: string): Promise<Record<string, unknow
 const LEGACY = `
     CREATE SCHEMA rebase;
     CREATE TABLE rebase.users (id int PRIMARY KEY, email text);
+    CREATE TABLE rebase.schema_meta (key text PRIMARY KEY, value text);
     INSERT INTO rebase.users VALUES (1, 'a@x.test'), (2, 'b@x.test');
 `;
 

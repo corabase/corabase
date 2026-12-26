@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from "@corabase/ui";
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField, isKeyHandled } from "@corabase/ui";
 import { useTranslation } from "@corabase/app";
 
 interface RenameGroupDialogProps {
@@ -65,7 +65,7 @@ export function RenameGroupDialog({
     };
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-        if (event.key === "Enter") {
+        if (event.key === "Enter" && !isKeyHandled(event.nativeEvent)) {
             event.preventDefault(); // Prevent default form submission behavior
             const trimmedName = name.trim();
             // We need to check the error state directly as well,
@@ -94,7 +94,10 @@ export function RenameGroupDialog({
     if (!open) return null;
 
     return (
-        <Dialog open={open}>
+        <Dialog open={open}
+            onOpenChange={(nextOpen) => {
+                if (!nextOpen) onClose();
+            }}>
             <DialogTitle>{t("rename_group")}</DialogTitle>
             <DialogContent>
                 <TextField

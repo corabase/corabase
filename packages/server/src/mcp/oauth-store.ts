@@ -19,11 +19,12 @@
  * — one use, and a second use kills the family — be stated once.
  */
 import type { DataDriver } from "@corabase/types";
-import { isSQLAdmin } from "@corabase/types";
+import { isSQLAdmin, scopesBeyond } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
 import { logger } from "../utils/logger.js";
 import { createDdlBootstrapper, provisioningExec, type SqlExec } from "../boot/ddl-bootstrap.js";
 import { sha256Hex } from "../utils/portable-crypto.js";
+import { scopeList, upgradeStoredMcpScope } from "./oauth-metadata.js";
 
 const CLIENTS = "cora.oauth_clients";
 const CODES = "cora.oauth_authorization_codes";
@@ -57,6 +58,12 @@ export interface OAuthClient {
     tokenEndpointAuthMethod: string;
 }
 
+/**
+ * How many unused registrations one full table gives back. Enough that the
+ * next few hundred do not each pay for the scan.
+ */
+const RECLAIM_BATCH = 500;
+
 export interface AuthorizationCodeRecord {
     clientId: string;
     uid: string;
@@ -66,6 +73,12 @@ export interface AuthorizationCodeRecord {
     codeChallengeMethod: string;
     scope: string;
     resource: string;
+}
+
+/** An authorization code as it was spent, and when it was minted. */
+export interface SpentAuthorizationCode extends AuthorizationCodeRecord {
+    /** Compared with the user's revocation watermark, as {@link LiveRefreshToken.issuedAt} is. */
+    issuedAt: Date;
 }
 
 export interface RefreshTokenRecord {
@@ -97,21 +110,54 @@ export interface LiveRefreshToken extends RefreshTokenRecord {
     issuedAt: Date;
 }
 
+/** What a new refresh token is exchanged for. */
+export type GrantSource = { refreshToken: string } | { code: string };
+
 export interface OAuthStore {
     ensureTables(): Promise<void>;
 
     registerClient(client: OAuthClient): Promise<void>;
     getClient(clientId: string): Promise<OAuthClient | null>;
     countClients(): Promise<number>;
+    /**
+     * Forget registrations nothing came of, oldest first and a batch at a time.
+     *
+     * Registration is open to anyone and a client that registers has no
+     * account behind it, so the table fills with ones nobody ever approved.
+     * Only those go: registered before `registeredBefore`, consented to by no
+     * one, and holding no live refresh token and no code still to be redeemed.
+     * A client a person approved stays until they disconnect it.
+     *
+     * @returns how many were forgotten.
+     */
+    reclaimUnusedClients(registeredBefore: Date): Promise<number>;
+
+    /**
+     * The database's clock, for a code's expiry: what dates the code is
+     * compared with the user's revocation watermark, which any server may have
+     * asked for.
+     */
+    now(): Promise<Date>;
 
     saveAuthorizationCode(code: string, record: AuthorizationCodeRecord, expiresAt: Date): Promise<void>;
     /**
      * Exchange a code, once. Returns null if it is unknown, expired, or has
      * already been redeemed.
      */
-    consumeAuthorizationCode(code: string): Promise<AuthorizationCodeRecord | null>;
+    consumeAuthorizationCode(code: string): Promise<SpentAuthorizationCode | null>;
 
-    saveRefreshToken(token: string, record: RefreshTokenRecord, expiresAt: Date): Promise<void>;
+    /**
+     * Store a refresh token.
+     *
+     * `issuedFrom` is what it was exchanged for, already spent: the code, or
+     * the token before it. The token is stored only if that has not been
+     * revoked in the meantime — by a replay, a Disconnect, `/revoke` — which
+     * would otherwise have killed every token of the grant but the one still
+     * on its way.
+     *
+     * @returns whether it was stored.
+     */
+    saveRefreshToken(token: string, record: RefreshTokenRecord, expiresAt: Date, issuedFrom?: GrantSource): Promise<boolean>;
     /**
      * Redeem a refresh token, rotating it. Returns null when the token is
      * unknown, expired or revoked — and, on a REPLAY, revokes every token in
@@ -147,7 +193,14 @@ export interface OAuthStore {
     revokeTokenForClient(token: string, clientId: string): Promise<boolean>;
 
     /**
-     * Remember that this person approved this client for this scope.
+     * Remember that this person approved this client for this scope, and end
+     * what it holds beyond that.
+     *
+     * One consent is kept per person and client, and it is what "connected
+     * apps" shows. A refresh token or a code from an earlier consent whose
+     * scope the new one does not cover would go on renewing what the person
+     * has just declined to give, listed as the narrower scope. One it does
+     * cover stays: the same client may run on several of their devices.
      *
      * Written, listed and revoked — but never *read* to skip the consent
      * screen, and that omission is deliberate. Skipping requires knowing who
@@ -167,8 +220,9 @@ export interface OAuthStore {
     /**
      * Disconnect one application, completely.
      *
-     * Revokes every refresh token this person holds for that client and forgets
-     * the consent, so the next authorization asks again. Returns false when
+     * Revokes every refresh token this person holds for that client, and any
+     * code still to be exchanged for one, and forgets the consent, so the next
+     * authorization asks again. Returns false when
      * there was nothing to revoke, which lets the route answer 404 rather than
      * reporting success for a client the user never connected.
      *
@@ -244,6 +298,27 @@ export function createOAuthStore(
         sweepCodes()
             .then(sweepRefreshTokens)
             .catch(error => logger.warn("[oauth] Sweeping expired codes and tokens failed", { error }));
+    };
+
+    /**
+     * Revoke every live token `where` names, and say how many there were.
+     *
+     * Repeated until there is nothing left. An UPDATE sees the rows there were
+     * when it began: a refresh holding its spent token's row lock can store the
+     * rotated token while this waits for that lock, and the first pass misses
+     * it. Every later refresh finds its spent token revoked and stores nothing
+     * (`saveRefreshToken`), so this ends.
+     */
+    const revokeTokens = async (where: string, params: unknown[]): Promise<number> => {
+        let revoked = 0;
+        for (;;) {
+            const rows = await exec(
+                `UPDATE ${REFRESH} SET revoked_at = now() WHERE revoked_at IS NULL AND ${where} RETURNING token_hash`,
+                params
+            );
+            if (rows.length === 0) return revoked;
+            revoked += rows.length;
+        }
     };
 
     return {
@@ -404,6 +479,35 @@ export function createOAuthStore(
             return Number(rows[0]?.n ?? 0);
         },
 
+        async reclaimUnusedClients(registeredBefore) {
+            const rows = await exec(
+                `DELETE FROM ${CLIENTS}
+                  WHERE client_id IN (
+                        SELECT cl.client_id
+                          FROM ${CLIENTS} cl
+                         WHERE cl.created_at < $1
+                           AND NOT EXISTS (SELECT 1 FROM ${CONSENTS} c WHERE c.client_id = cl.client_id)
+                           AND NOT EXISTS (
+                                SELECT 1 FROM ${REFRESH} r
+                                 WHERE r.client_id = cl.client_id
+                                   AND r.revoked_at IS NULL AND r.consumed_at IS NULL AND r.expires_at > now())
+                           AND NOT EXISTS (
+                                SELECT 1 FROM ${CODES} k
+                                 WHERE k.client_id = cl.client_id
+                                   AND k.consumed_at IS NULL AND k.expires_at > now())
+                         ORDER BY cl.created_at
+                         LIMIT ${RECLAIM_BATCH})
+              RETURNING client_id`,
+                [registeredBefore.toISOString()]
+            );
+            return rows.length;
+        },
+
+        async now() {
+            const [row] = await exec("SELECT now() AS now");
+            return toDate(row.now);
+        },
+
         async saveAuthorizationCode(code, record, expiresAt) {
             sweepIfDue();
             await exec(
@@ -439,7 +543,7 @@ export function createOAuthStore(
                     AND consumed_at IS NULL
                     AND expires_at > now()
               RETURNING client_id, uid, roles, redirect_uri,
-                        code_challenge, code_challenge_method, scope, resource`,
+                        code_challenge, code_challenge_method, scope, resource, expires_at`,
                 [await sha256Hex(code)]
             );
             const row = rows[0];
@@ -452,27 +556,45 @@ export function createOAuthStore(
                 codeChallenge: String(row.code_challenge),
                 codeChallengeMethod: String(row.code_challenge_method),
                 scope: String(row.scope),
-                resource: String(row.resource)
+                resource: String(row.resource),
+                // Every code is given the same lifetime, so its expiry dates it.
+                issuedAt: new Date(toDate(row.expires_at).getTime() - AUTHORIZATION_CODE_TTL_MS)
             };
         },
 
-        async saveRefreshToken(token, record, expiresAt) {
+        async saveRefreshToken(token, record, expiresAt, issuedFrom) {
             sweepIfDue();
-            await exec(
+            const values = [
+                await sha256Hex(token),
+                record.family,
+                record.clientId,
+                record.uid,
+                record.roles,
+                record.scope,
+                record.resource,
+                expiresAt.toISOString()
+            ];
+            // The lock is what makes the check hold until the insert commits: a
+            // revocation of the same grant writes this row too — revokes the
+            // token, deletes the code — so one of the two waits for the other.
+            // See `revokeTokens`.
+            let source = "";
+            let sourceHash: string[] = [];
+            if (issuedFrom && "code" in issuedFrom) {
+                source = `FROM (SELECT 1 FROM ${CODES} WHERE code_hash = $9 FOR UPDATE) AS source`;
+                sourceHash = [await sha256Hex(issuedFrom.code)];
+            } else if (issuedFrom) {
+                source = `FROM (SELECT 1 FROM ${REFRESH} WHERE token_hash = $9 AND revoked_at IS NULL FOR UPDATE) AS source`;
+                sourceHash = [await sha256Hex(issuedFrom.refreshToken)];
+            }
+            const rows = await exec(
                 `INSERT INTO ${REFRESH}
                     (token_hash, family, client_id, uid, roles, scope, resource, expires_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-                [
-                    await sha256Hex(token),
-                    record.family,
-                    record.clientId,
-                    record.uid,
-                    record.roles,
-                    record.scope,
-                    record.resource,
-                    expiresAt.toISOString()
-                ]
+                 SELECT $1::text, $2::text, $3::text, $4::text, $5::text[], $6::text, $7::text, $8::timestamptz ${source}
+              RETURNING token_hash`,
+                [...values, ...sourceHash]
             );
+            return rows.length > 0;
         },
 
         async consumeRefreshToken(token) {
@@ -516,10 +638,7 @@ export function createOAuthStore(
             const family = replay[0]?.family;
             if (family) {
                 logger.error("[oauth] Refresh token replayed — revoking the whole family", { family });
-                await exec(
-                    `UPDATE ${REFRESH} SET revoked_at = now() WHERE family = $1 AND revoked_at IS NULL`,
-                    [String(family)]
-                );
+                await revokeTokens("family = $1", [String(family)]);
             }
             return null;
         },
@@ -543,40 +662,50 @@ export function createOAuthStore(
                 roles: toStringArray(row.roles),
                 scope: String(row.scope),
                 resource: String(row.resource),
-                // A driver may hand a timestamptz back as a Date or as text;
-                // `String(date)` drops the milliseconds, so a Date stays one.
-                issuedAt: row.issued_at instanceof Date ? row.issued_at : new Date(String(row.issued_at))
+                issuedAt: toDate(row.issued_at)
             };
         },
 
         async revokeFamily(family) {
-            await exec(
-                `UPDATE ${REFRESH} SET revoked_at = now() WHERE family = $1 AND revoked_at IS NULL`,
-                [family]
-            );
+            await revokeTokens("family = $1", [family]);
         },
 
         async revokeTokenForClient(token, clientId) {
-            // One statement: revoke every sibling of the family the presented
-            // token belongs to, but only when that token is this client's. A
-            // token belonging to someone else matches nothing and changes
-            // nothing — no read side effect, so presenting a stranger's token
-            // here is inert rather than destructive.
-            const revoked = await exec(
-                `UPDATE ${REFRESH}
-                    SET revoked_at = now()
-                  WHERE revoked_at IS NULL
-                    AND family = (
-                        SELECT family FROM ${REFRESH}
-                         WHERE token_hash = $1 AND client_id = $2
-                    )
-              RETURNING token_hash`,
+            // Revoke every sibling of the family the presented token belongs
+            // to, but only when that token is this client's. A token belonging
+            // to someone else matches nothing and changes nothing — no read
+            // side effect, so presenting a stranger's token here is inert
+            // rather than destructive.
+            const revoked = await revokeTokens(
+                `family = (SELECT family FROM ${REFRESH} WHERE token_hash = $1 AND client_id = $2)`,
                 [await sha256Hex(token), clientId]
             );
-            return revoked.length > 0;
+            return revoked > 0;
         },
 
         async recordConsent(uid, clientId, scope) {
+            const approved = scopeList(upgradeStoredMcpScope(scope));
+            const beyond = (rows: Array<Record<string, unknown>>) => rows
+                .map(row => String(row.scope))
+                .filter(held => scopesBeyond(scopeList(upgradeStoredMcpScope(held)), approved).length > 0);
+            // Codes before tokens, as in `revokeGrant`. Asked again until there
+            // is nothing wider: a refresh under way can store one more, under a
+            // scope of its own.
+            const codes = beyond(await exec(
+                `SELECT DISTINCT scope FROM ${CODES} WHERE uid = $1 AND client_id = $2`, [uid, clientId]
+            ));
+            if (codes.length > 0) {
+                await exec(`DELETE FROM ${CODES} WHERE uid = $1 AND client_id = $2 AND scope = ANY($3::text[])`, [uid, clientId, codes]);
+            }
+            for (;;) {
+                const tokens = beyond(await exec(
+                    `SELECT DISTINCT scope FROM ${REFRESH} WHERE uid = $1 AND client_id = $2 AND revoked_at IS NULL`,
+                    [uid, clientId]
+                ));
+                if (tokens.length === 0) break;
+                const ended = await revokeTokens("uid = $1 AND client_id = $2 AND scope = ANY($3::text[])", [uid, clientId, tokens]);
+                logger.info("[oauth] Ended an application's earlier, wider grant", { uid, clientId, ended });
+            }
             await exec(
                 `INSERT INTO ${CONSENTS} (uid, client_id, scope)
                  VALUES ($1, $2, $3)
@@ -619,27 +748,25 @@ export function createOAuthStore(
         },
 
         async revokeGrant(uid, clientId) {
-            // Tokens first, then the consent. If this is interrupted between the
+            // Codes first: one spent a moment ago is still being exchanged, and
+            // stores its token only while its row is here. Deleted before the
+            // tokens are read, whatever it did store is among them.
+            await exec(`DELETE FROM ${CODES} WHERE uid = $1 AND client_id = $2`, [uid, clientId]);
+            // Tokens next, then the consent. If this is interrupted between the
             // two, the user is left with a consent row and no live tokens —
             // which re-prompts on the next authorization and grants nothing in
             // the meantime. The other order would leave live tokens behind with
             // no record that the user had ever approved them.
-            const revoked = await exec(
-                `UPDATE ${REFRESH}
-                    SET revoked_at = now()
-                  WHERE uid = $1 AND client_id = $2 AND revoked_at IS NULL
-              RETURNING token_hash`,
-                [uid, clientId]
-            );
+            const revoked = await revokeTokens("uid = $1 AND client_id = $2", [uid, clientId]);
             const consent = await exec(
                 `DELETE FROM ${CONSENTS} WHERE uid = $1 AND client_id = $2 RETURNING client_id`,
                 [uid, clientId]
             );
 
-            const found = revoked.length > 0 || consent.length > 0;
+            const found = revoked > 0 || consent.length > 0;
             if (found) {
                 logger.info("[oauth] Grant revoked by the user", {
-                    uid, clientId, refreshTokensRevoked: revoked.length
+                    uid, clientId, refreshTokensRevoked: revoked
                 });
             }
             return found;
@@ -660,6 +787,14 @@ export function createOAuthStore(
             return rows.length > 0;
         }
     };
+}
+
+/**
+ * Read a `timestamptz` column back. A driver may hand one over as a Date or as
+ * text; `String(date)` drops the milliseconds, so a Date stays one.
+ */
+function toDate(value: unknown): Date {
+    return value instanceof Date ? value : new Date(String(value));
 }
 
 /**

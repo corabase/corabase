@@ -1,4 +1,4 @@
-import { COMPOSITE_ID_SEPARATOR, numericKeyPart, type PrimaryKeyInfo } from "../util/identity";
+import { numericKeyPart, splitCompositeId, type PrimaryKeyInfo } from "../util/identity";
 
 /** The eight-four-four-four-twelve shape of a UUID, any version. */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,7 +29,6 @@ export function isAddressableId(idValue: string | number, primaryKeys: PrimaryKe
     if (primaryKeys.length === 0) return false;
     if (primaryKeys.length === 1) return partIsAddressable(idValue, primaryKeys[0]);
 
-    const parts = String(idValue).split(COMPOSITE_ID_SEPARATOR);
-    if (parts.length !== primaryKeys.length) return false;
-    return parts.every((part, i) => partIsAddressable(part, primaryKeys[i]));
+    const parts = splitCompositeId(String(idValue), primaryKeys.length);
+    return parts !== undefined && parts.every((part, i) => partIsAddressable(part, primaryKeys[i]));
 }

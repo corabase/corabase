@@ -1,6 +1,7 @@
 import { logger } from "@corabase/server";
 import { CDC_CHANNEL } from "./trigger-cdc";
 import { PgNotifyListener, type PgNotifyListenerStatus } from "../pg-notify-listener";
+import { parseJsonKeepingIntegers } from "../../utils/exact-json";
 
 /**
  * A single database change captured by the CDC triggers and delivered over the
@@ -32,6 +33,11 @@ export interface CdcChangeEvent {
         before?: Record<string, string | null> | null;
         after?: Record<string, string | null> | null;
     };
+    /**
+     * The transaction that made the change, from the WAL stream: it announces
+     * a commit that other sessions may not see yet (see `commit-visibility.ts`).
+     */
+    xid?: number;
 }
 
 /**
@@ -62,11 +68,14 @@ const OPS = new Set(["INSERT", "UPDATE", "DELETE", "TRUNCATE"]);
  *  - `{ schema, table, op, cols, keys }` — a statement's rows in a batch. With
  *    one column a key is the value; with several, an array in `cols` order;
  *  - `{ schema, table, op: "TRUNCATE" }`.
+ *
+ * A row trigger on a partition adds `root`, the partitioned table. The change
+ * is one of each: a project serves the whole, and may serve a partition too.
  */
 export function parseCdcPayload(payload: string): CdcChangeEvent[] | null {
     let parsed: unknown;
     try {
-        parsed = JSON.parse(payload);
+        parsed = parseJsonKeepingIntegers(payload);
     } catch {
         return null;
     }
@@ -102,13 +111,11 @@ export function parseCdcPayload(payload: string): CdcChangeEvent[] | null {
     }
 
     const row = obj.row && typeof obj.row === "object" && !Array.isArray(obj.row) ? (obj.row as Record<string, unknown>) : {};
-    return [{
-        schema,
-        table,
-        op: kind,
-        row,
-        truncated: obj.truncated === true
-    }];
+    const change: CdcChangeEvent = { schema, table, op: kind, row, truncated: obj.truncated === true };
+    const root = obj.root && typeof obj.root === "object" && !Array.isArray(obj.root) ? (obj.root as Record<string, unknown>) : {};
+    return typeof root.schema === "string" && typeof root.table === "string"
+        ? [change, { ...change, schema: root.schema, table: root.table }]
+        : [change];
 }
 
 /**

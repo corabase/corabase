@@ -1,5 +1,5 @@
 ---
-sourceHash: a5ac7f035f4cbc7e
+sourceHash: 046e1da4fcd5ad4c
 title: Referencia de hooks
 sidebar_label: Hooks
 description: Hooks de React proporcionados por Corabase para acceder a autenticación, datos, navegación, paneles laterales, almacenamiento y estado de la interfaz de usuario.
@@ -59,22 +59,22 @@ function UserMenu() {
 
 ## Filas: `useRows`, `useRow`, `useRowCount`, `useAggregate`, `useRowWrites`
 
-Lee y escribe las filas de una colección en la forma en que las envía el servidor: fechas como cadenas ISO, relaciones belongsTo bajo su columna de clave foránea (`author_id`). Es la misma forma que devuelven `client.data` y `context.data`, por lo que el código escrito con estos hooks se lee como código escrito contra el SDK.
+Lee y escribe las filas de una colección en la forma en que las envía el servidor: fechas como cadenas ISO, relaciones belongsTo bajo su columna de clave foránea (`authorId`). Es la misma forma que devuelven `client.data` y `context.data`, por lo que el código escrito con estos hooks se lee como código escrito contra el SDK.
 
 Las filas de cada colección provienen de la fuente de datos que declara (`dataSource`, consulta [Múltiples fuentes de datos](/docs/backend/multiple-sources)), y las de cualquier otra colección, de la fuente de datos predeterminada de la aplicación. Con un `client`, la opción predeterminada es `client.data`, y las agregaciones se realizan a través de HTTP. Sin él, es el controlador (driver) de la fuente de datos predeterminada (un driver de Firebase, por ejemplo). Donde la fuente de datos permita suscribirse, las filas se mantienen en tiempo real. Donde no pueda, cada hook de una colección vuelve a leer después de cada escritura en ella dentro del mismo `<Corabase>` (a través de `useRowWrites`, `context.data`, un formulario de registro o una vista de colección) y después de cada cambio anunciado por el driver de la fuente de datos. Lo mismo ocurre con las vistas de colección del administrador. Las opciones se comparan por valor, por lo que un objeto en línea no desencadena una nueva lectura en cada renderizado. `error` es una cadena con un mensaje, y una escritura que falla también rechaza la promesa (rejects).
 
 ```typescript
 import { useRowWrites, useRows } from "@corabase/app";
-type Order = { id: number; status: string; total: number; created_at: string };
+type Order = { id: number; status: string; total: number; createdAt: string };
 function PendingOrders() {
     const { rows, hasMore, loadMore } = useRows<Order>("orders", {
-        where: { status: ["==", "pending"] }, orderBy: ["created_at", "desc"], limit: 20 });
+        where: { status: ["==", "pending"] }, orderBy: ["createdAt", "desc"], limit: 20 });
     const { update, saving } = useRowWrites();
     return (
         <ul>
             {rows.map(order => (
                 <li key={order.id} onClick={() => !saving && update<Order>("orders", order.id, { status: "shipped" })}>
-                    {order.created_at}: {order.total}
+                    {order.createdAt}: {order.total}
                 </li>
             ))}
             {hasMore && <li onClick={loadMore}>Load more</li>}

@@ -199,8 +199,8 @@ describe("a save on the source-only editor", () => {
         const { saved, presentation } = writer();
         harness([project(posts)], { presentation });
         const collection = project(posts);
-        await run(() => controller.updatePropertiesOrder({ fullPath: "posts", parentCollectionSlugs: [], parentEntityIds: [], collection, newPropertiesOrder: ["title", "status"] }));
-        await run(() => controller.updateKanbanColumnsOrder({ fullPath: "posts", parentCollectionSlugs: [], parentEntityIds: [], collection, kanbanColumnProperty: "status", newColumnsOrder: ["published", "draft"] }));
+        await run(() => controller.updatePropertiesOrder({ fullPath: "posts", parentCollectionSlugs: [], parentRowIds: [], collection, newPropertiesOrder: ["title", "status"] }));
+        await run(() => controller.updateKanbanColumnsOrder({ fullPath: "posts", parentCollectionSlugs: [], parentRowIds: [], collection, kanbanColumnProperty: "status", newColumnsOrder: ["published", "draft"] }));
         expect(schemaPosts(posted)).toEqual([]);
         expect(saved).toEqual([
             { slug: "posts", delta: { fieldOrder: ["title", "status"] } },

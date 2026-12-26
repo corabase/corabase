@@ -286,7 +286,7 @@ function CollectionInsights(props: CollectionWidgetsSlotProps) {
     // The figures are collection-wide, so they stay off a view scoped to a
     // parent record (one customer's Orders tab), where they would read as
     // that record's.
-    if (!(slug in COLLECTION_KPIS) || props.parentEntityIds.length > 0) return null;
+    if (!(slug in COLLECTION_KPIS) || props.parentRowIds.length > 0) return null;
     if (slug === "orders") return <OrdersInsights {...props}/>;
     if (slug === "tickets") return <TicketsInsights {...props}/>;
     const kpis = COLLECTION_KPIS[slug];

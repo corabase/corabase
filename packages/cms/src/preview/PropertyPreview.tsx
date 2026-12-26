@@ -6,7 +6,7 @@ import { resourceKeyOf } from "@corabase/types";
 import type { PropertyPreviewProps } from "../types/components/PropertyPreviewProps";
 import { resolveProperty, RowReference, RowRelation, normalizeToRowRelation } from "@corabase/cms-types";
 import { getRelationTargetPath } from "../util/relations";
-import { useAuthController, useCustomizationController } from "@corabase/app";
+import { useAuthController, useCustomizationController, useTranslation } from "@corabase/app";
 import { EmptyValue } from "./components/EmptyValue";
 import { UrlComponentPreview } from "./components/UrlComponentPreview";
 import { StorageThumbnail } from "./components/StorageThumbnail";
@@ -323,7 +323,8 @@ export const PropertyPreview = React.memo(function PropertyPreview<P extends Pro
             content = buildWrongValueType(propertyKey, property.type, value);
         }
     } else if (property.type === "number") {
-        if (typeof value === "number") {
+        // An integer past 2^53 arrives as its digits, which a number cannot hold.
+        if (typeof value === "number" || (typeof value === "string" && /^-?\d+$/.test(value))) {
             content = <NumberPropertyPreview {...props}
                 value={value}
                 property={property as NumberProperty}/>;
@@ -352,8 +353,11 @@ function asDate(value: unknown): Date | null {
 
 function buildWrongValueType(name: string | undefined, type: string, value: any) {
     console.warn(`Unexpected value for property ${name}, of type ${type}`, value);
-    return (
-        <ErrorView title={"Unexpected value"}
-            error={`${JSON.stringify(value)}`}/>
-    );
+    return <UnexpectedValue value={value}/>;
+}
+
+function UnexpectedValue({ value }: { value: unknown }) {
+    const { t } = useTranslation();
+    return <ErrorView title={t("unexpected_value")}
+        error={`${JSON.stringify(value)}`}/>;
 }

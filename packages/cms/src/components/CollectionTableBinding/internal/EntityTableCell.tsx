@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { cls, Tooltip, iconSize } from "@corabase/ui";
 import { ErrorBoundary, MinusCircleIcon } from "@corabase/ui";
-import { getRowHeight, TableSize } from "@corabase/app";
+import { getRowHeight, TableSize, useTranslation } from "@corabase/app";
 import { ErrorTooltip } from "@corabase/app";
 import { TableCellOpener, TableCellOpenerKind } from "./TableCellOpener";
 import { RowEntityPreviewLayout } from "../../EntityPreviewNesting";
@@ -22,6 +22,8 @@ export interface RowTableCellOpener {
 
 export interface RowTableCellProps {
     children: React.ReactNode;
+    /** Names the cell for a screen reader, after its column: an empty one was a stop of the Tab key that said nothing. */
+    label?: string;
     actions?: React.ReactNode;
     /**
      * The value is used only to check changes and force re-renders
@@ -30,6 +32,12 @@ export interface RowTableCellProps {
     disabled: boolean;
     savedTimestamp?: number;
     error?: Error;
+    /**
+     * Something to know about the value that is not an error, said under the cell for as long as it is given.
+     *
+     * @outsidePromise Between the table's own cells.
+     */
+    notice?: string;
     allowScroll?: boolean;
     align: "right" | "left" | "center";
     size: TableSize;
@@ -168,6 +176,7 @@ const TableCellInner = ({
 export const RowTableCell = React.memo<RowTableCellProps>(
     function RowTableCell({
         children,
+        label,
         actions,
         size,
         selected,
@@ -175,6 +184,7 @@ export const RowTableCell = React.memo<RowTableCellProps>(
         disabledTooltip,
         savedTimestamp,
         error,
+        notice,
         align,
         allowScroll,
         removePadding,
@@ -192,6 +202,7 @@ export const RowTableCell = React.memo<RowTableCellProps>(
         isDraggable,
         frozen
     }: RowTableCellProps) {
+        const { t } = useTranslation();
 
         const internalRef = useRef<HTMLDivElement>(null);
         const ref = cellRef ?? internalRef;
@@ -332,6 +343,8 @@ export const RowTableCell = React.memo<RowTableCellProps>(
                     width: width ?? "100%",
                     textAlign: align
                 }}
+                role={disabled || !label ? undefined : "group"}
+                aria-label={disabled ? undefined : label}
                 tabIndex={selected || disabled ? undefined : 0}
                 onFocus={onFocus}
                 onMouseEnter={setOnHoverTrue}
@@ -363,6 +376,22 @@ export const RowTableCell = React.memo<RowTableCellProps>(
 
                 {actions}
 
+                {/* Beside the content and not around it: a wrapper that comes
+                    and goes would mount the editor again under the cursor. */}
+                {showError && <ErrorTooltip open={onHover || Boolean(selected)}
+                    title={error?.message ?? t("error")}
+                    align={"start"}
+                    className={"absolute inset-0 pointer-events-none"}>
+                    <span role={"alert"} className={"sr-only"}>{error?.message ?? t("error")}</span>
+                </ErrorTooltip>}
+
+                {notice && !showError && <Tooltip open={true}
+                    title={notice}
+                    align={"start"}
+                    className={"absolute inset-0 pointer-events-none"}>
+                    <span role={"status"} className={"sr-only"}>{notice}</span>
+                </Tooltip>}
+
                 {/*{disabled && onHover && disabledTooltip &&*/}
                 {/*    <div className="absolute top-1 right-1 text-xs">*/}
                 {/*        <Tooltip title={disabledTooltip}>*/}
@@ -386,25 +415,9 @@ export const RowTableCell = React.memo<RowTableCellProps>(
                 )}
                 {...sortableAttrsWithoutTabIndex}
             >
-                {showError ? (
-                    <ErrorTooltip
-                        className={"flex h-full w-full"}
-                        align={"start"}
-                        title={error?.message ?? "Error"}>
-                        {result}
-                    </ErrorTooltip>
-                ) : result}
+                {result}
             </div>
-        ) : (
-            showError ? (
-                <ErrorTooltip
-                    className={"flex h-full w-full"}
-                    align={"start"}
-                    title={error?.message ?? "Error"}>
-                    {result}
-                </ErrorTooltip>
-            ) : result
-        );
+        ) : result;
 
         return sortableContent;
     }

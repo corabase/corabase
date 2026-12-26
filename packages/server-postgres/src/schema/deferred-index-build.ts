@@ -72,8 +72,12 @@ import {
 export interface IndexBuildSession {
     query<T = unknown>(sql: string): Promise<{ rows: T[] }>;
     readonly dedicated: boolean;
-    /** Hand the connection back. Called once, after the last index. */
-    release(): void | Promise<void>;
+    /**
+     * Hand the connection back. Called once, after the last index — or, with
+     * `abandon`, while a statement is still running on it: then the connection
+     * is closed instead, whoever else could use it.
+     */
+    release(abandon?: boolean): void | Promise<void>;
 }
 
 export type OpenIndexBuildSession = () => Promise<IndexBuildSession>;
@@ -105,7 +109,8 @@ export const poolIndexBuildSession = (pool: Pick<Pool, "connect">): OpenIndexBui
             const result = await client.query<T & QueryResultRow>(config);
             return { rows: result.rows };
         },
-        release: () => client.release()
+        // `true` closes it, and a client with a statement running drops its socket.
+        release: (abandon = false) => client.release(abandon)
     };
 };
 
@@ -365,10 +370,12 @@ async function buildOne(
             return;
         }
         if (before.valid === false) {
+            if (options.cancelled?.()) return;
             say(`${qualified}: an earlier build left it INVALID — dropping it to build it again`);
             await runConcurrently(session, `DROP INDEX CONCURRENTLY IF EXISTS ${target};`, qualified);
         }
 
+        if (options.cancelled?.()) return;
         const started = Date.now();
         say(`${qualified}: building on "${index.schema}"."${index.table}"…`);
         try {
@@ -468,6 +475,9 @@ export async function buildDeferredIndexes(
     return outcome;
 }
 
+/** How long {@link ScheduledIndexBuild.stop} waits for the index being built. */
+const STOP_GRACE_MS = 3_000;
+
 /** Every deferred build in this process, chained so they run one at a time. */
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -485,6 +495,13 @@ export interface ScheduledIndexBuild {
     start(): void;
     /** Start nothing further. An index already building runs to completion. */
     cancel(): void;
+    /**
+     * {@link cancel}, and settle once nothing here will use the database again —
+     * for a backend whose pool closes next. An index being built is given a few
+     * seconds; one that takes longer has its connection closed. Postgres goes on
+     * with that `CREATE INDEX` by itself, and `pool.end()` does not wait for it.
+     */
+    stop(): Promise<void>;
     /** Settles when the run ends — `undefined` if it never ran or could not open a connection. */
     done: Promise<DeferredIndexOutcome | undefined>;
 }
@@ -495,9 +512,25 @@ export function scheduleDeferredIndexBuild(
     options: DeferredIndexOptions & { delayMs?: number; fallbackMs?: number } = {}
 ): ScheduledIndexBuild {
     let cancelled = false;
+    let abandoned = false;
+    /** Whether this build has its turn: one queued behind another backend's has not. */
+    let running = false;
+    let release: IndexBuildSession["release"] | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let resolveDone!: (outcome: DeferredIndexOutcome | undefined) => void;
     const done = new Promise<DeferredIndexOutcome | undefined>(resolve => { resolveDone = resolve; });
+
+    /** The session, handed back once: `stop` may do it before the build does. */
+    const openOnce: OpenIndexBuildSession = async () => {
+        const session = await openSession();
+        let released = false;
+        release = async (abandon) => {
+            if (released) return;
+            released = true;
+            await session.release(abandon);
+        };
+        return { dedicated: session.dedicated, query: sql => session.query(sql), release };
+    };
 
     const run = (): void => {
         if (timer) clearTimeout(timer);
@@ -508,12 +541,14 @@ export function scheduleDeferredIndexBuild(
         }
         const job = queue.then(async () => {
             if (cancelled) return undefined;
+            running = true;
             logger.info(
                 `[schema] Building ${indexes.length} index(es) in the background, one at a time ` +
                 "(CREATE INDEX CONCURRENTLY — reads and writes are not blocked)."
             );
-            return buildDeferredIndexes(openSession, indexes, { ...options, cancelled: () => cancelled });
+            return buildDeferredIndexes(openOnce, indexes, { ...options, cancelled: () => cancelled });
         }).catch((err: unknown) => {
+            if (abandoned) return undefined;
             logger.warn(`[schema] Indexes were not built this boot: ${describe(err)}`);
             return undefined;
         });
@@ -528,19 +563,50 @@ export function scheduleDeferredIndexBuild(
     };
     arm(options.fallbackMs ?? 60_000);
 
+    const cancel = (): void => {
+        cancelled = true;
+        if (timer) {
+            clearTimeout(timer);
+            timer = undefined;
+            resolveDone(undefined);
+        }
+    };
+
     return {
         start: () => {
             if (cancelled || timer === undefined) return;
             arm(options.delayMs ?? 0);
         },
-        cancel: () => {
-            cancelled = true;
-            if (timer) {
-                clearTimeout(timer);
-                timer = undefined;
-                resolveDone(undefined);
-            }
+        cancel,
+        stop: async () => {
+            cancel();
+            if (!running) return;
+            let grace: ReturnType<typeof setTimeout> | undefined;
+            const outlasted = await Promise.race([
+                done.then(() => false),
+                new Promise<boolean>(resolve => { grace = setTimeout(() => resolve(true), STOP_GRACE_MS); })
+            ]);
+            clearTimeout(grace);
+            if (!outlasted || !release) return;
+            abandoned = true;
+            logger.info("[schema] An index is still being built. Its connection is closed; the database finishes the index, or the next boot builds it again.");
+            await release(true);
         },
         done
     };
+}
+
+/** The builds each driver scheduled, by the realtime service torn down with it. */
+const builds = new WeakMap<object, Set<ScheduledIndexBuild>>();
+
+/** Have {@link stopIndexBuilds} stop `build` when `owner` is torn down. */
+export function stopIndexBuildWith(owner: object, build: ScheduledIndexBuild): void {
+    const owned = builds.get(owner) ?? new Set();
+    builds.set(owner, owned.add(build));
+    void build.done.then(() => owned.delete(build));
+}
+
+/** Stop every build given to {@link stopIndexBuildWith} for `owner`. Never throws. */
+export async function stopIndexBuilds(owner: object): Promise<void> {
+    await Promise.allSettled([...builds.get(owner) ?? []].map(build => build.stop()));
 }

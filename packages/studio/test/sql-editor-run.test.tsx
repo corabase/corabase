@@ -35,27 +35,31 @@ const translation = {
 
 import { NO_TABLES } from "./helpers/tableDescriptors";
 
+const snackbar = { open: jest.fn<(options: { message: string; action?: { label: string; onClick: () => void } }) => void>() };
+
 jest.mock("@corabase/app", () => ({
     useTranslation: () => translation,
     useCorabaseContext: () => ({ databaseAdmin }),
     useStudioCollectionRegistry: () => ({ collections: [], getCollection: () => undefined }),
     useTableDescriptors: () => NO_TABLES,
     useStudioSidePanelController: () => ({ open: jest.fn(), close: jest.fn() }),
-    useSnackbarController: () => ({ open: jest.fn() }),
+    useSnackbarController: () => snackbar,
     useModeController: () => ({ mode: "light", setMode: jest.fn() }),
     useApiBase: () => "http://api.test/api",
     useApiConfig: () => ({ getAuthToken: async () => "token" }),
     IconForView: () => null,
-    ErrorView: ({ error }: { error: unknown }) => <div role="alert">{String(error)}</div>,
+    ErrorView: ({ error }: { error: React.ReactNode }) => <div role="alert">{error}</div>,
     // The confirmation the console asks for, reduced to its title and its two
     // answers: a test can see it was asked, and answer it.
-    ConfirmationDialog: ({ open, title, onAccept, onCancel }: {
+    ConfirmationDialog: ({ open, title, body, onAccept, onCancel }: {
         open: boolean;
         title: string;
+        body?: React.ReactNode;
         onAccept: () => void;
         onCancel: () => void;
     }) => open
         ? <div role="dialog" aria-label={title}>
+            {body}
             <button onClick={onAccept}>accept</button>
             <button onClick={onCancel}>cancel</button>
         </div>
@@ -301,6 +305,9 @@ describe("the destructive-statement confirmation", () => {
             await run(text);
             const dialog = await screen.findByRole("dialog", { name: label("studio_sql_dangerous_operation") });
             expect(sent()).toEqual([]);
+            // What is about to run is on the question itself: the text may be a
+            // selection, and the editor is behind the dialog.
+            expect(dialog.textContent).toContain(text);
 
             fireEvent.click(within(dialog).getByRole("button", { name: "accept" }));
             await waitFor(() => expect(sent()).toEqual([text]));
@@ -494,5 +501,156 @@ describe("a stored active tab that names no tab", () => {
 
         expect((screen.getByLabelText("SQL") as HTMLTextAreaElement).value).toBe("SELECT 'typed'");
         await waitFor(() => expect(JSON.parse(localStorage.getItem("corabase_sql_tabs_default") ?? "[]")[0].sql).toBe("SELECT 'typed'"));
+    });
+});
+
+/**
+ * A 50,000-row query came back as "Rows: 1000" and nothing said the console's
+ * own limit had cut it: an export of it was a file with 1,000 rows, taken for
+ * all of them.
+ */
+describe("a result the automatic LIMIT may have cut", () => {
+    const rows = (count: number) => Array.from({ length: count }, (_row, id) => ({ id }));
+    const note = () => screen.queryByText(translation.t("studio_sql_auto_limited", { shown: (1000).toLocaleString() }));
+
+    async function run(count: number, text = "SELECT * FROM posts") {
+        executeSql.mockImplementation(async (sql) => sql.includes("posts") ? rows(count) : []);
+        render(<SQLEditor/>);
+        await typeSql(text);
+        fireEvent.click(screen.getByRole("button", { name: label("studio_sql_run") }));
+        await screen.findByText(String(count));
+    }
+    afterEach(() => { executeSql.mockImplementation(async () => []); });
+
+    it("says so when the limit was reached", async () => {
+        await run(1000);
+        expect(note()).toBeTruthy();
+    });
+
+    it("says nothing when fewer rows came back, or the query brought its own limit", async () => {
+        await run(999);
+        expect(note()).toBeNull();
+    });
+
+    it("says nothing of a limit it did not add", async () => {
+        await run(1000, "SELECT * FROM posts LIMIT 1000");
+        expect(note()).toBeNull();
+    });
+});
+
+/**
+ * Clicking a table, a snippet or a history entry wrote its SQL over whatever
+ * the tab held: a query being written was gone, with no undo.
+ */
+describe("picking SQL from the sidebar", () => {
+    const buffer = () => screen.getByLabelText<HTMLTextAreaElement>("SQL").value;
+    const history = "SELECT * FROM old_run";
+    async function pick() {
+        fireEvent.click(await screen.findByRole("tab", { name: label("studio_sql_sidebar_history") }));
+        fireEvent.click(await screen.findByRole("button", { name: history }));
+    }
+    const tabNames = () => screen.getAllByText(/^Query \d+$/).map(tab => tab.textContent);
+    beforeEach(() => localStorage.setItem("corabase_sql_history_default", JSON.stringify([history])));
+
+    it("opens beside a query that was typed and never run", async () => {
+        render(<SQLEditor/>);
+        await typeSql("SELECT a, b, c FROM a_long_query_being_written");
+        await pick();
+        expect(buffer()).toBe(history);
+        expect(tabNames()).toHaveLength(2);
+        fireEvent.click(screen.getByText("Query 1"));
+        expect(buffer()).toBe("SELECT a, b, c FROM a_long_query_being_written");
+    });
+
+    it("fills the tab when there is nothing in it to lose", async () => {
+        render(<SQLEditor/>);
+        await screen.findByLabelText("SQL");
+        await pick();
+        expect(buffer()).toBe(history);
+        await pick();
+        expect(tabNames()).toHaveLength(1);
+    });
+});
+
+describe("closing a tab", () => {
+    const closes = () => screen.getAllByLabelText(/^Close this query tab/);
+    const tabNames = () => screen.getAllByText(/^Query \d+$/).map(tab => tab.textContent);
+    beforeEach(() => { snackbar.open.mockClear(); });
+
+    it("offers the text back when it was typed and never run", async () => {
+        render(<SQLEditor/>);
+        await typeSql("SELECT a_long_query_being_written");
+        fireEvent.click(screen.getByLabelText(label("studio_sql_new_tab")));
+        expect(tabNames()).toEqual(["Query 1", "Query 2"]);
+
+        fireEvent.click(closes()[0]);
+        expect(tabNames()).toEqual(["Query 2"]);
+        const offer = snackbar.open.mock.calls[0]?.[0];
+        expect(offer?.message).toBe("Query 1 closed.");
+        expect(offer?.action?.label).toBe("Undo");
+
+        act(() => offer?.action?.onClick());
+        expect(tabNames()).toEqual(["Query 1", "Query 2"]);
+        expect((screen.getByLabelText("SQL") as HTMLTextAreaElement).value).toBe("SELECT a_long_query_being_written");
+    });
+
+    it("brings back a tab whose query ended while it was closed as one that can run", async () => {
+        let answer: (rows: unknown[]) => void = () => undefined;
+        executeSql.mockImplementation(sql => sql.includes("slow")
+            ? new Promise(resolve => { answer = resolve; })
+            : Promise.resolve([]));
+        render(<SQLEditor/>);
+        await typeSql("SELECT slow");
+        fireEvent.click(screen.getByLabelText(label("studio_sql_new_tab")));
+        fireEvent.click(screen.getByText("Query 1"));
+        fireEvent.click(await idleRunButton());
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        fireEvent.click(closes()[0]);
+        await act(async () => answer([]));
+
+        act(() => snackbar.open.mock.calls[0]?.[0].action?.onClick());
+        expect(screen.queryByText(label("studio_sql_executing_query"))).toBeNull();
+        expect(screen.getByRole<HTMLButtonElement>("button", { name: label("studio_sql_run") }).disabled).toBe(false);
+    });
+
+    it("offers nothing when nothing is lost", async () => {
+        render(<SQLEditor/>);
+        await screen.findByLabelText("SQL");
+        fireEvent.click(screen.getByLabelText(label("studio_sql_new_tab")));
+        fireEvent.click(closes()[1]);
+        expect(tabNames()).toEqual(["Query 1"]);
+        expect(snackbar.open).not.toHaveBeenCalled();
+    });
+});
+
+describe("a query Postgres refuses", () => {
+    it("shows the line it stopped at and its hint", async () => {
+        executeSql.mockImplementation(async (sql) => {
+            if (!sql.includes("nme")) return [];
+            throw Object.assign(new Error("column \"nme\" does not exist"), { code: "SQL_ERROR", details: { position: 10, hint: "Perhaps you meant \"name\"." } });
+        });
+        render(<SQLEditor/>);
+        await typeSql("select\n  nme from invoices");
+        fireEvent.click(screen.getByRole("button", { name: label("studio_sql_run") }));
+
+        const shown = (await screen.findByText(/does not exist/)).textContent;
+        expect(shown).toContain("column \"nme\" does not exist\nLine 2:   nme from invoices");
+        expect(shown).toContain("Perhaps you meant \"name\".");
+        executeSql.mockImplementation(async () => []);
+    });
+
+    it("numbers the line in the editor for a selection whose parameters were filled in", async () => {
+        executeSql.mockImplementation(async (sql) => {
+            if (!sql.includes("nme")) return [];
+            throw Object.assign(new Error("column \"nme\" does not exist"), { code: "SQL_ERROR", details: { position: 8 } });
+        });
+        render(<SQLEditor/>);
+        await typeSql("select 1;\n\nselect nme from invoices where id = :id");
+        fireEvent.change(screen.getByLabelText(label("studio_sql_params_value_for").replace("{{name}}", "id")), { target: { value: "7" } });
+        editorSelection = "select nme from invoices where id = :id";
+        fireEvent.click(screen.getByRole("button", { name: label("studio_sql_run") }));
+
+        expect((await screen.findByText(/does not exist/)).textContent).toContain("Line 3: select nme");
+        executeSql.mockImplementation(async () => []);
     });
 });

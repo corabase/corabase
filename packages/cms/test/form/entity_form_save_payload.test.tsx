@@ -315,6 +315,38 @@ describe("AdminRowForm: a string transform reaches the save", () => {
         expect(payloads).toEqual([{ slug: "my-slug" }]);
     });
 
+    // Stored before the column had the rule, or written past it: the record's
+    // state, and not an edit of whoever changes another field.
+    it("leaves a stored value the transform would change alone until it is edited", async () => {
+        const stored: Post = { title: "T", slug: "  Old " };
+        const { payloads, onSubmit } = recordingSubmit(() => ({ ...stored, title: "T2" }));
+        render(<AdminRowForm<Post>
+            path="posts"
+            id="1"
+            collection={{
+                slug: "posts",
+                name: "Posts",
+                properties: {
+                    title: { type: "string", name: "Title" },
+                    slug: { type: "string", name: "Slug", validation: { trim: true, lowercase: true } }
+                }
+            }}
+            row={rowOf(entityOf(stored))}
+            initialStatus="existing"
+            Builder={CaptureContext}
+            onSubmit={saving(onSubmit)}
+            computedInitialValues={stored}/>);
+
+        await act(async () => {
+            context.setFieldValue("title", "T2");
+        });
+        await act(async () => {
+            await context.submit();
+        });
+
+        expect(payloads).toEqual([{ title: "T2" }]);
+    });
+
 });
 
 describe("AdminRowForm: a save the server refuses field by field", () => {

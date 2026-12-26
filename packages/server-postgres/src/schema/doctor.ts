@@ -13,7 +13,12 @@ import path from "path";
 import { pathToFileURL } from "url";
 import chalk from "chalk";
 import { DEFAULT_DATA_SOURCE_KEY, LEGACY_SCHEMA_VERSION_PREFIX, type ColumnDescriptor, type ColumnType, type CompiledTable, type TableDescriptor } from "@corabase/types";
+import { CATALOGUE_COLUMNS, CATALOGUE_FOREIGN_KEYS } from "./catalogue-columns";
 import { generateSchema } from "./generate-drizzle-schema-logic";
+import { readCatalogueSchema } from "./catalogue-schema";
+import { registerSchema } from "../model/build-registry";
+import { findRelationDefects, type RelationDefect } from "../model/validate-relations";
+import { DECLARE_TO_SERVE } from "./undeclared-columns";
 import { compareGeneratedDeclarations, describeDeclarationDifferences } from "./generated-schema-staleness";
 import { describeSchemaDifference, readGeneratedSchemaDrift, type SchemaDifference } from "./generated-schema-diff";
 import { pgTypeOf, planSchema } from "./plan/plan-schema";
@@ -27,6 +32,7 @@ import { describeMismatch } from "@corabase/server";
 // The report is CLI output, not application logging — see cli-output.ts.
 import { out, outError } from "../cli-output";
 import { deepestErrorMessage, diagnoseDbError, parseHostInfo } from "../cli-errors";
+import { connectTimeoutMs } from "../cli-helpers";
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -34,7 +40,7 @@ export type IssueSeverity = "error" | "warning" | "info";
 
 export interface DoctorIssue {
     severity: IssueSeverity;
-    category: "missing_table" | "missing_column" | "type_mismatch" | "nullability_mismatch" | "extra_column" | "missing_constraint" | "primary_key_mismatch" | "schema_stale" | "missing_enum" | "enum_value_mismatch" | "missing_foreign_key" | "orphaned_junction" | "sdk_stale" | "sdk_not_generated" | "sdk_ungeneratable";
+    category: "missing_table" | "missing_column" | "type_mismatch" | "nullability_mismatch" | "extra_column" | "missing_constraint" | "primary_key_mismatch" | "schema_stale" | "missing_enum" | "enum_value_mismatch" | "missing_foreign_key" | "orphaned_junction" | "unresolved_relation" | "sdk_stale" | "sdk_not_generated" | "sdk_ungeneratable";
     table?: string;
     column?: string;
     expected?: string;
@@ -85,6 +91,8 @@ export interface DoctorPhase {
      * database it never reached.
      */
     blocked?: boolean;
+    /** Blocked because no connection opens: nothing else here can ask it either. */
+    unreachable?: boolean;
 }
 
 export interface DoctorReport {
@@ -570,6 +578,9 @@ const COVERING_CATEGORY: Record<SchemaDifference["kind"], DoctorIssue["category"
     "extra-column": "extra_column"
 };
 
+const EXTRA_COLUMN_DROP = "Boot never drops a column, so its data is still there. `cora db push` removes it (it asks first, "
+    + "since that deletes the data), or a migration does (`cora db generate`).";
+
 /** What to do about one boot difference, said the way the boot warning says it. */
 function generatedDriftFix(difference: SchemaDifference): string {
     const regenerate = " If backend/schema changed since schema.generated.ts was written, run `cora schema generate` first.";
@@ -581,9 +592,7 @@ function generatedDriftFix(difference: SchemaDifference): string {
                 : "`cora db push` drops the NOT NULL, which boot never does. If the column should stay required, "
                     + "mark the column `.notNull()`." + regenerate;
         case "extra-column":
-            return "Boot never drops a column, so its data is still there. `cora db push` removes it (it asks first, "
-                + "since that deletes the data), or a migration does (`cora db generate`). If a property should still "
-                + "read it, declare it again." + regenerate;
+            return `The API does not serve it. ${DECLARE_TO_SERVE} ${EXTRA_COLUMN_DROP}` + regenerate;
         case "type":
             return "`cora db push` converts it (it asks first when values may not convert), or a migration does." + regenerate;
         case "missing-column":
@@ -655,6 +664,7 @@ export async function checkTablesVsDatabase(
     const issues: DoctorIssue[] = [];
     // One database is read, the default one: a table routed to another has
     // no table here, and no push on this database creates one.
+    const declared = tables;
     tables = defaultDatabaseTables(tables);
     const descriptors = tables.map(table => table.descriptor);
     const bySlug = new Map(descriptors.map(descriptor => [descriptor.slug, descriptor]));
@@ -662,17 +672,19 @@ export async function checkTablesVsDatabase(
     // Dynamic import to avoid loading pg when not needed
     const pgModule = await import("pg");
     const { Pool } = pgModule.default ?? pgModule;
-    const pool = new Pool({ connectionString: databaseUrl });
+    const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: connectTimeoutMs(databaseUrl) });
+    pool.on("error", () => undefined);
 
     // Every schema a table is declared in, plus public and cora
     const schemas = Array.from(new Set(["public", "cora", ...descriptors.map(d => d.schema)]));
 
     try {
-        // Fetch all tables in the defined schemas
+        // Fetch all tables in the defined schemas, from the catalogue: a table
+        // this login was not granted is not one a push has to create.
         const tablesResult = await pool.query<{ table_schema: string; table_name: string }>(
-            `SELECT table_schema, table_name 
-             FROM information_schema.tables 
-             WHERE table_schema = ANY($1) AND table_type = 'BASE TABLE'`,
+            `SELECT n.nspname AS table_schema, c.relname AS table_name
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = ANY($1) AND c.relkind IN ('r', 'p')`,
             [schemas]
         );
         const existingTables = new Set(tablesResult.rows.map((r) =>
@@ -712,7 +724,7 @@ export async function checkTablesVsDatabase(
         // Fetch all columns in the defined schemas
         const columnsResult = await pool.query<DbColumn>(
             `SELECT table_schema, table_name, column_name, data_type, is_nullable, udt_name
-             FROM information_schema.columns
+             FROM ${CATALOGUE_COLUMNS} c
              WHERE table_schema = ANY($1)
              ORDER BY table_schema, table_name, ordinal_position`,
             [schemas]
@@ -774,20 +786,7 @@ export async function checkTablesVsDatabase(
             foreign_table_name: string;
             foreign_column_name: string;
         }>(
-            `SELECT
-                tc.constraint_name,
-                tc.table_schema,
-                tc.table_name,
-                kcu.column_name,
-                ccu.table_schema AS foreign_table_schema,
-                ccu.table_name AS foreign_table_name,
-                ccu.column_name AS foreign_column_name
-             FROM information_schema.table_constraints AS tc
-             JOIN information_schema.key_column_usage AS kcu
-                 ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-             JOIN information_schema.constraint_column_usage AS ccu
-                 ON ccu.constraint_name = tc.constraint_name AND ccu.constraint_schema = tc.constraint_schema
-             WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = ANY($1)`,
+            `SELECT * FROM ${CATALOGUE_FOREIGN_KEYS} fk WHERE fk.table_schema = ANY($1)`,
             [schemas]
         );
         const fksByTable = new Map<string, typeof fksResult.rows>();
@@ -1039,6 +1038,35 @@ export async function checkTablesVsDatabase(
             });
             issues.push(...generatedSchemaDriftIssues(differences, issues, descriptors));
         }
+
+        // What a declared table holds and does not declare, as boot reads it:
+        // not served, and still in the database.
+        const catalogue = await readCatalogueSchema({ client: pool, tables: descriptors, defaultSchema: "public" });
+        const { undeclared } = catalogue;
+        for (const { slug, table, columns, view } of undeclared) {
+            const displayName = table.startsWith("public.") ? table.slice("public.".length) : table;
+            for (const column of columns) {
+                // The old name of a foreign key a push renames is not one to declare or drop.
+                if (tablePlans.get(table)?.columns.some(planned => planned.legacyColumn === column)) continue;
+                if (issues.some(issue => issue.category === "extra_column" && issue.table === displayName && issue.column === column)) continue;
+                issues.push({
+                    severity: "warning",
+                    category: "extra_column",
+                    table: displayName,
+                    column,
+                    message: `Column "${column}" is in ${view ? "view" : "table"} "${displayName}" but "${slug}" does not declare it, so the API does not serve it.`,
+                    fix: view
+                        ? `${DECLARE_TO_SERVE} Otherwise leave it out of the view's query.`
+                        : `${DECLARE_TO_SERVE} ${EXTRA_COLUMN_DROP}`
+                });
+            }
+        }
+
+        // The check that stops boot, through boot's code: a relation naming a
+        // table or column this database does not have. A project it refuses
+        // must not read as in sync here.
+        const registry = registerSchema({ compiledTables: declared, tables: catalogue.tables, relations: catalogue.relations });
+        issues.push(...relationDefectIssues(findRelationDefects(registry), issues, descriptors));
     } finally {
         await pool.end();
     }
@@ -1046,6 +1074,47 @@ export async function checkTablesVsDatabase(
     // An `info` note — the orphaned junction — does not make the phase fail.
     return { passed: !issues.some(issue => issue.severity !== "info"),
 issues };
+}
+
+/**
+ * What boot refuses to start on, as doctor issues, in boot's words.
+ *
+ * Without the ones that are only a table or a column already reported missing:
+ * the push those ask for creates it, and boot then finds it.
+ */
+function relationDefectIssues(
+    defects: readonly RelationDefect[],
+    reported: readonly DoctorIssue[],
+    descriptors: readonly TableDescriptor[]
+): DoctorIssue[] {
+    const missing = reported.filter(issue => issue.category === "missing_table" || issue.category === "missing_column");
+    const names = (table: string): string => table.slice(table.lastIndexOf(".") + 1);
+    const awaitsPush = (table: string | undefined, ...columns: string[]): boolean => table !== undefined && missing.some(issue =>
+        issue.table !== undefined && names(issue.table) === names(table) &&
+        (issue.category === "missing_table" || (issue.column !== undefined && columns.includes(issue.column))));
+    return defects.filter(defect => {
+        const source = descriptors.find(d => d.slug === defect.table);
+        const relation = source?.relations.find(r => r.name === defect.relationName);
+        if (!source || !relation) return true;
+        const target = descriptors.find(d => d.slug === relation.target)?.table;
+        switch (relation.kind) {
+            case "belongsTo":
+                return !awaitsPush(target) && !awaitsPush(source.table, relation.localKey);
+            case "hasOne":
+            case "hasMany":
+                return !awaitsPush(target, relation.foreignKey) && !awaitsPush(source.table, ...(relation.sourceKey ? [relation.sourceKey] : []));
+            case "manyToMany":
+                return !awaitsPush(target) && !awaitsPush(relation.through.table, relation.through.sourceKey, relation.through.targetKey);
+            case "via":
+                return !awaitsPush(target) && !relation.steps.some(step => awaitsPush(step.table));
+        }
+    }).map(defect => ({
+        severity: "error" as const,
+        category: "unresolved_relation" as const,
+        table: defect.table,
+        message: `The server refuses to start: relation ${defect.table}.${defect.relationName} (${defect.kind}) cannot resolve. ${defect.problem}`,
+        fix: defect.fix
+    }));
 }
 
 /**
@@ -1222,6 +1291,7 @@ function formatCategory(cat: DoctorIssue["category"]): string {
         enum_value_mismatch: "Enum Value Mismatch",
         missing_foreign_key: "Missing Foreign Key",
         orphaned_junction: "Orphaned Junction Table",
+        unresolved_relation: "Relation Cannot Resolve",
         sdk_stale: "Stale SDK Types",
         sdk_not_generated: "SDK Types Not Generated",
         sdk_ungeneratable: "SDK Cannot Be Generated"
@@ -1309,7 +1379,8 @@ export async function runDoctor(options: {
                 passed: false,
                 issues: [],
                 skipped: `could not reach ${parseHostInfo(options.databaseUrl)} — ${reason}`,
-                blocked: true
+                blocked: true,
+                ...(banner ? { unreachable: true } : {})
             };
         }
     } else {

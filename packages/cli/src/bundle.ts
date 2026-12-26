@@ -16,8 +16,8 @@
 import fs from "fs";
 import path from "path";
 import { projectStateWritePath } from "./utils/project-files";
-import { createRequire } from "module";
 import { spawnSync } from "child_process";
+import type { ResultPromise } from "execa";
 import chalk from "chalk";
 import {
     BUNDLE_FORMAT_VERSION,
@@ -36,6 +36,7 @@ import {
 import { compareMountOrder, resolveBackendPaths } from "./manifest";
 import { cmsDirectories } from "./utils/cms-directories";
 import { schemaDirArgs } from "./utils/schema-dir";
+import { aliasResolver, readProjectPaths, type ProjectPaths } from "./utils/project-paths";
 import { loadProjectSchema, type ModuleAliases } from "./utils/project-schema";
 import { cliVersion } from "./utils/version";
 import { toolStdio } from "./utils/tool-stdio";
@@ -194,94 +195,6 @@ function discoverTypeRoots(projectRoot: string): string[] {
 }
 
 /**
- * Read a tsconfig's own `compilerOptions`.
- *
- * Parsed with the project's own TypeScript, because a tsconfig is not JSON: it
- * permits comments and trailing commas. Hand-rolled comment stripping gets this
- * wrong in a way that is easy to miss — a `paths` entry like
- * `"@acme/types/*": ["src/*"]` contains the character sequence that opens a
- * block comment, so a regex happily eats the rest of the file and the result
- * parses as *something*, just not the config the developer wrote.
- *
- * One level only, and only `paths` is used from it.
- */
-async function readCompilerOptions(
-    projectRoot: string,
-    file: string
-): Promise<Record<string, unknown> | undefined> {
-    if (!fs.existsSync(file)) return undefined;
-
-    const text = fs.readFileSync(file, "utf8");
-
-    try {
-        const require = createRequire(path.join(projectRoot, "package.json"));
-        const ts = require("typescript") as {
-            parseConfigFileTextToJson(fileName: string, text: string): {
-                config?: { compilerOptions?: Record<string, unknown> };
-                error?: unknown;
-            };
-        };
-        const { config } = ts.parseConfigFileTextToJson(file, text);
-        return config?.compilerOptions;
-    } catch {
-        // TypeScript is not resolvable from the project root. Fall back to
-        // stripping whole-line comments only — never block comments, for the
-        // reason above — and give up quietly if that still is not valid JSON.
-        try {
-            const parsed = JSON.parse(text.replace(/^\s*\/\/.*$/gm, "")) as {
-                compilerOptions?: Record<string, unknown>;
-            };
-            return parsed.compilerOptions;
-        } catch {
-            return undefined;
-        }
-    }
-}
-
-/**
- * Drop path aliases that resolve outside the project.
- *
- * A monorepo commonly aliases its workspace packages to their **source**
- * (`"@acme/types": ["packages/types/src/index.ts"]`) so editors jump to real
- * files. That is right for developing the monorepo and wrong for building a
- * bundle: it drags foreign `.ts` files into the program, none of which are under
- * the project's `rootDir`, and the compile fails on files the developer never
- * asked to build.
- *
- * A bundle is built against *installed packages*. Aliases pointing inside the
- * project are kept, because those are the project's own code.
- */
-function filterProjectPaths(
-    baseDir: string,
-    projectRoot: string,
-    paths: Record<string, string[]>,
-    baseUrl: string
-): { kept: Record<string, string[]>; dropped: string[] } {
-    const kept: Record<string, string[]> = {};
-    const dropped: string[] = [];
-
-    for (const [alias, targets] of Object.entries(paths)) {
-        if (!Array.isArray(targets)) continue;
-        const resolved = targets.map(target => path.resolve(baseUrl, target));
-        const allInside = resolved.every(target => {
-            const relative = path.relative(projectRoot, target);
-            return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-        });
-        if (allInside) {
-            kept[alias] = resolved.map(target => {
-                const relative = path.relative(baseDir, target);
-                return relative.split(path.sep).join("/");
-            });
-        } else {
-            dropped.push(alias);
-        }
-    }
-
-    return { kept,
-dropped };
-}
-
-/**
  * Compose the tsconfig used to compile the bundle.
  *
  * Extends the backend's own tsconfig when there is one, so the project's
@@ -295,6 +208,7 @@ async function writeBundleTsconfig(
     projectRoot: string,
     outDir: string,
     includes: string[],
+    aliases: ProjectPaths | undefined,
     options: BuildBundleOptions
 ): Promise<string> {
     const skipTypeCheck = options.skipTypeCheck === true;
@@ -313,27 +227,20 @@ async function writeBundleTsconfig(
         ? fromTsconfig(path.join("backend", "tsconfig.json"))
         : undefined;
 
-    // Neutralize aliases that escape the project (see `filterProjectPaths`).
-    let pathOverrides: Record<string, unknown> = {};
-    const baseOptions = await readCompilerOptions(projectRoot, backendTsconfigPath);
-    if (baseOptions?.paths && typeof baseOptions.paths === "object") {
-        const baseDir = path.dirname(backendTsconfigPath);
-        const baseUrl = path.resolve(
-            baseDir,
-            typeof baseOptions.baseUrl === "string" ? baseOptions.baseUrl : "."
-        );
-        const { kept, dropped } = filterProjectPaths(
-            tsconfigDir,
-            projectRoot,
-            baseOptions.paths as Record<string, string[]>,
-            baseUrl
-        );
-        pathOverrides = { baseUrl: fromTsconfig("."),
-paths: kept };
-        if (dropped.length > 0) {
+    // Restated rather than inherited: the aliases that leave the project are
+    // gone (see `readProjectPaths`). Each target is relative to this file, which
+    // is what `paths` means without a `baseUrl`; `null` unsets an inherited one,
+    // which would move them and which TypeScript 6 refuses.
+    const pathOverrides: Record<string, unknown> = {};
+    if (aliases) {
+        pathOverrides.paths = Object.fromEntries(Object.entries(aliases.paths).map(
+            ([alias, targets]) => [alias, targets.map(target => `./${fromTsconfig(target)}`)]
+        ));
+        if (aliases.hasBaseUrl) pathOverrides.baseUrl = null;
+        if (aliases.dropped.length > 0) {
             say(options, chalk.dim(
-                `    ignoring ${dropped.length} path alias(es) pointing outside the project ` +
-                `(${dropped.join(", ")}) — resolving those from node_modules instead`
+                `    ignoring ${aliases.dropped.length} path alias(es) pointing outside the project ` +
+                `(${aliases.dropped.join(", ")}) — resolving those from node_modules instead`
             ));
         }
     }
@@ -1204,12 +1111,15 @@ export function commentSpans(source: string): Array<[number, number]> {
  * rewrite is mechanical and verifiable: only relative specifiers are touched, and
  * only when the target file actually exists on disk.
  *
+ * `resolveAlias` answers the relative path an alias of the project stands for
+ * (`@lib/hi`), or undefined for a package; without it a bare name is left alone.
+ *
  * `write: false` computes the same answer and leaves every file as it was —
  * `cora normalize-imports --check`, which reports and must not repair.
  */
 export function normalizeEsmSpecifiers(
     outDir: string,
-    options: { write?: boolean } = {}
+    options: { write?: boolean; resolveAlias?: (file: string, specifier: string) => string | undefined } = {}
 ): { rewritten: number; unresolved: string[] } {
     const write = options.write !== false;
     const unresolved: string[] = [];
@@ -1217,7 +1127,7 @@ export function normalizeEsmSpecifiers(
 
     // The specifier of a static import/export, a bare side-effect import, or a
     // dynamic import. Emitted output is not minified, so these forms are stable.
-    const SPECIFIER = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(\.[^"']*)\2/g;
+    const SPECIFIER = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])([^"']+)\2/g;
 
     const walk = (dir: string): void => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -1237,9 +1147,14 @@ export function normalizeEsmSpecifiers(
         const comments = commentSpans(original);
         const inComment = (at: number) => comments.some(([start, end]) => at >= start && at < end);
 
-        const updated = original.replace(SPECIFIER, (match, prefix, quote, specifier, offset: number) => {
+        const updated = original.replace(SPECIFIER, (written, prefix, quote, name, offset: number) => {
             // Prose, not code. Neither rewritten nor reported — see commentSpans.
-            if (inComment(offset)) return match;
+            if (inComment(offset)) return written;
+
+            const alias = name.startsWith(".") ? undefined : options.resolveAlias?.(file, name);
+            const specifier = alias ?? name;
+            if (!specifier.startsWith(".")) return written;
+            const match = alias ? `${prefix}${quote}${alias}${quote}` : written;
 
             const target = path.resolve(dir, specifier);
 
@@ -1251,6 +1166,7 @@ export function normalizeEsmSpecifiers(
                     unresolved.push(`${path.basename(file)} → ${specifier}`);
                     return match;
                 }
+                if (alias) rewritten++;
                 if (!specifier.endsWith(".json")) return match;
 
                 // Node refuses a JSON module that does not say it is one
@@ -1258,10 +1174,10 @@ export function normalizeEsmSpecifiers(
                 // accept it, so this form runs under `cora dev` and dies on
                 // the runtime. Static or dynamic, the attribute goes where the
                 // form puts it.
-                const after = original.slice(offset + match.length);
+                const after = original.slice(offset + written.length);
                 const dynamic = prefix.includes("(");
                 if (dynamic ? /^\s*,/.test(after) : /^\s*(with|assert)\b/.test(after)) return match;
-                rewritten++;
+                if (!alias) rewritten++;
                 return dynamic ? `${match}, { with: { type: "json" } }` : `${match} with { type: "json" }`;
             }
 
@@ -1316,6 +1232,75 @@ function cleanOutDir(projectRoot: string, outDir: string): void {
 force: true });
     }
     fs.mkdirSync(outDir, { recursive: true });
+}
+
+/** The build before this one: see {@link setAsideOutDir}. */
+interface PreviousBuild {
+    /** Put it back in place of the half-written output. Answers whether there was one. */
+    restore(): boolean;
+    discard(): void;
+    /** Await `step`, and put the build back if Ctrl-C or a kill ends this process during it. */
+    guard(step: ResultPromise): Promise<void>;
+}
+
+/**
+ * {@link cleanOutDir}, keeping the last build until this one is written.
+ *
+ * A type error is the usual way a build fails, and it used to take the bundle
+ * a `cora start` on the same machine restarts from.
+ */
+function setAsideOutDir(projectRoot: string, outDir: string): PreviousBuild {
+    const relative = path.relative(projectRoot, outDir);
+    const asideRoot = path.join(projectStateWritePath(projectRoot), "previous-bundle");
+    const aside = path.join(asideRoot, relative.split(path.sep).join("__"));
+    const isBuild = (dir: string): boolean => fs.existsSync(path.join(dir, "manifest.json"));
+    let kept = false;
+    if (relative !== "" && !relative.startsWith("..")) {
+        // Set aside by a build that was killed, which left nothing better.
+        kept = isBuild(aside) && !isBuild(outDir);
+        if (!kept) fs.rmSync(aside, { recursive: true, force: true });
+        if (!kept && isBuild(outDir)) {
+            try {
+                fs.mkdirSync(path.dirname(aside), { recursive: true });
+                fs.renameSync(outDir, aside);
+                kept = true;
+            } catch {
+                // A mounted directory cannot be moved: built over, as before.
+            }
+        }
+    }
+    cleanOutDir(projectRoot, outDir);
+    const restore = (): boolean => {
+        if (!kept) return false;
+        kept = false;
+        fs.rmSync(outDir, { recursive: true, force: true });
+        fs.renameSync(aside, outDir);
+        fs.rmSync(asideRoot, { recursive: true, force: true });
+        return true;
+    };
+    return {
+        restore,
+        discard: () => {
+            kept = false;
+            fs.rmSync(asideRoot, { recursive: true, force: true });
+        },
+        guard: async step => {
+            const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+            const stopped = (signal: NodeJS.Signals): void => {
+                // Before the files it is writing are replaced.
+                step.kill("SIGKILL");
+                restore();
+                for (const each of signals) process.off(each, stopped);
+                process.kill(process.pid, signal);
+            };
+            for (const each of signals) process.on(each, stopped);
+            try {
+                await step;
+            } finally {
+                for (const each of signals) process.off(each, stopped);
+            }
+        }
+    };
 }
 
 /**
@@ -1573,6 +1558,19 @@ export function describeDepConflicts(conflicts: DeclaredDepConflict[]): string {
 }
 
 export async function buildBundle(options: BuildBundleOptions): Promise<BuildBundleResult> {
+    const build: { previous?: PreviousBuild } = {};
+    try {
+        return await writeBundle(options, build);
+    } catch (error) {
+        // Refused after it compiled: two buckets that read one variable, say.
+        if (build.previous?.restore()) {
+            say(options, chalk.dim(`  ${options.outDir ?? DEFAULT_BUNDLE_DIR}/ still holds the last build.`));
+        }
+        throw error;
+    }
+}
+
+async function writeBundle(options: BuildBundleOptions, build: { previous?: PreviousBuild }): Promise<BuildBundleResult> {
     const { projectRoot, app, appName } = options;
 
     /* Two of this project's manifests want versions of one package that no
@@ -1694,9 +1692,6 @@ export async function buildBundle(options: BuildBundleOptions): Promise<BuildBun
 
     log(options, chalk.dim(`  compiling ${includes.length} source group(s) → ${path.relative(projectRoot, outDir)}/`));
 
-    cleanOutDir(projectRoot, outDir);
-    const tsconfigPath = await writeBundleTsconfig(projectRoot, outDir, includes, options);
-
     const tsc = resolveLocalBin(projectRoot, "tsc");
     if (!tsc) {
         throw new Error(
@@ -1704,18 +1699,27 @@ export async function buildBundle(options: BuildBundleOptions): Promise<BuildBun
         );
     }
 
+    const aliases = await readProjectPaths(projectRoot);
+    const previous = build.previous = setAsideOutDir(projectRoot, outDir);
+    const tsconfigPath = await writeBundleTsconfig(projectRoot, outDir, includes, aliases, options);
+
     const { execa } = await import("execa");
     try {
-        await execa(tsc, ["-p", tsconfigPath], { cwd: projectRoot,
-stdio: toolStdio(options.quietStdout) });
+        await previous.guard(execa(tsc, ["-p", tsconfigPath], { cwd: projectRoot,
+stdio: toolStdio(options.quietStdout) }));
     } catch {
-        throw new Error("TypeScript compilation failed — the bundle was not written.");
+        const left = previous.restore()
+            ? `, and ${path.relative(projectRoot, outDir)}/ still holds the last build that compiled`
+            : "";
+        throw new Error(`TypeScript compilation failed — the bundle was not written${left}.`);
     }
 
     // Node resolves these files directly, so their specifiers must be complete.
-    const normalized = normalizeEsmSpecifiers(outDir);
+    const normalized = normalizeEsmSpecifiers(outDir, {
+        ...(aliases ? { resolveAlias: await aliasResolver(projectRoot, outDir, aliases) } : {})
+    });
     if (normalized.rewritten > 0) {
-        log(options, chalk.dim(`  resolved ${normalized.rewritten} relative import(s) for Node ESM`));
+        log(options, chalk.dim(`  resolved ${normalized.rewritten} import(s) for Node ESM`));
     }
     if (normalized.unresolved.length > 0) {
         say(options, chalk.yellow(
@@ -1859,6 +1863,8 @@ stdio: toolStdio(options.quietStdout) });
         `${JSON.stringify(manifest, null, 2)}\n`,
         "utf8"
     );
+
+    previous.discard();
 
     // The project's registry settings, credentials as `${VAR}` references only,
     // so a private package installs on the pod as it does on this machine.

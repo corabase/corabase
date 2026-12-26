@@ -24,7 +24,7 @@ see [Running on an existing or shared database](/docs/deployment/existing-databa
 
 ### `cora db push`
 
-Push schema changes directly to the database (development only):
+Push schema changes directly to the database, without a migration file:
 
 ```bash
 cora db push
@@ -61,7 +61,7 @@ application that builds its own backend names the directory with
 `CORABASE_PROVISION=false` or `CORABASE_MIGRATE_ON_BOOT=none`.
 
 :::caution
-`db push` modifies the database directly without migration files. Use `db generate` + `db migrate` for production.
+`db push` changes the database directly and leaves no migration file to review. For changes to your own tables in production, use `db generate` + `db migrate`. An upgrade guide may still ask for `cora db push` on production: with `CORABASE_PROVISION=false`, it is what brings Corabase's own tables, roles and grants up to date. It also applies every change to your own tables that is still waiting, so run it with `--dry-run` first. If you work with migrations, `cora db migrate` brings Corabase's own part up to date too.
 :::
 
 ### `cora db generate`
@@ -94,7 +94,7 @@ cora db migrate --baseline <version>
 
 The version is the numeric prefix of the migration file; `db generate` prints the
 command with it filled in. See
-[`--baseline`](/docs/cli/schema/#cora-db-migrate) for a database that already
+[`--baseline`](/docs/cli/migrations/#cora-db-migrate) for a database that already
 records migrations.
 
 After that, `db migrate` applies what boot has not, and on a database
@@ -292,6 +292,16 @@ one transaction and builds the `rebase` compatibility schema; it first checks th
 `cora_user` exists or can be created, and refuses with the SQL to run when it
 cannot, before changing anything. On a database already on `cora` it only brings
 the compatibility schema up to date.
+
+A `rebase` schema with none of Corabase's own tables or functions in it is taken for another
+application's and left alone, with a warning. If it is yours, rename it and push again:
+
+```sql
+-- Only if there is already a new `cora`, without users:
+ALTER SCHEMA cora RENAME TO cora_unused;
+
+ALTER SCHEMA rebase RENAME TO cora;
+```
 
 `--revert` is the way back, for a rollback to 0.39: it drops the compatibility
 schema (refused, naming them, if anything of yours depends on it), renames `cora`

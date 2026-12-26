@@ -48,6 +48,18 @@ describe("guessIdColumn", () => {
         expect(guessIdColumn(["SKU code", "title"], { "SKU code": "sku", title: "title" }, withSku)).toEqual("SKU code");
     });
 
+    // Taken for the id it was taken out of the row, which then lacked half its key.
+    test("does not pick one of several key columns", () => {
+        const translations: Properties = {
+            locale: { type: "string", isId: "manual" },
+            page: { type: "number", isId: "manual" },
+            text: { type: "string" }
+        };
+        const headers = ["locale", "page", "text"];
+        expect(guessIdColumn(headers, identity(headers), translations)).toBeUndefined();
+        expect(guessIdColumn(["id", ...headers], identity(["id", ...headers]), translations)).toBe("id");
+    });
+
     test("does not pick a first column that maps onto an ordinary property", () => {
         const withKey: Properties = {
             key: { type: "string" },

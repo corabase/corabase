@@ -137,6 +137,15 @@ function getExportHeaderGroups(properties: Properties,
     return groups;
 }
 
+/** Whether a map, or one in it, holds a key its schema does not name. */
+function hasUnnamedKeys(value: unknown, property: Property | undefined): boolean {
+    if (property?.type !== "map" || !property.properties) return false;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const properties: Properties = property.properties;
+    return Object.entries(value).some(([key, child]) => child !== undefined
+        && (!Object.hasOwn(properties, key) || hasUnnamedKeys(child, properties[key])));
+}
+
 /** How many columns per item the group's array spreads into, or 0 when it does not. */
 function expandedItemCount(group: ExportHeaderGroup, arrayValuesCount: ArrayValuesCount): number {
     if (group.key === undefined) return 0;
@@ -144,13 +153,16 @@ function expandedItemCount(group: ExportHeaderGroup, arrayValuesCount: ArrayValu
     return count > 1 ? count : 0;
 }
 
+const NO_GROUPS: ReadonlySet<number> = new Set();
+
 /** The group's columns for array item `index`. */
 function itemHeaders(group: ExportHeaderGroup, index: number): Header[] {
     return getHeaders(group.property as Property, `${group.key}[${index}]`, "");
 }
 
-function headersOf(groups: ExportHeaderGroup[], arrayValuesCount: ArrayValuesCount): Header[] {
-    return groups.flatMap((group) => {
+function headersOf(groups: ExportHeaderGroup[], arrayValuesCount: ArrayValuesCount, whole: ReadonlySet<number> = NO_GROUPS): Header[] {
+    return groups.flatMap((group, groupIndex) => {
+        if (group.key !== undefined && whole.has(groupIndex)) return [{ label: group.key, key: group.key }];
         const count = expandedItemCount(group, arrayValuesCount);
         return count > 0
             ? Array.from({ length: count }, (_, i) => itemHeaders(group, i)).flat()
@@ -187,7 +199,11 @@ export interface CsvExportWriterParams {
  * leave out. At the end, a page written with fewer columns than the file has
  * is re-cut: its cells copied, and an array's swapped for, or extended with,
  * the kept item cells (or empty ones). Usually the longest array is met in the
- * first page and nothing is re-cut. A property key with `.` or `[` in it
+ * first page and nothing is re-cut. A map has a column per declared field, and
+ * where some row's holds a key the schema does not name, one column with the
+ * map as JSON: the other keys had no column and were left out of the file. That
+ * too is known only at the end, so a page keeps each map's JSON as well. A
+ * property key with `.` or `[` in it
  * resolves through other properties when spread, so an export with one keeps
  * its rows' records and writes them at the end, as before.
  */
@@ -214,6 +230,8 @@ interface CsvExportPage {
     spread: number[];
     /** By `row * groups + group`, for the rows that hold items `spread` leaves out. */
     items?: (RowItemCells | undefined)[];
+    /** Per map group, each row's map as one cell. */
+    maps: Map<number, string[]>;
     /** The rows' records, when the export cannot be re-cut (see the writer). */
     entries?: Record<string, unknown>[];
 }
@@ -238,6 +256,9 @@ export function createCsvExportWriter({
     // A key the spread column's path would read through some other property.
     const keepEntries = flattenArrays && groups.some((group) => group.key !== undefined && /[.[\]]/.test(group.key));
     const pages: CsvExportPage[] = [];
+    const mapGroups = groups.flatMap(({ property }, groupIndex) => property?.type === "map" && property.properties ? [groupIndex] : []);
+    /** The map groups the file writes whole. */
+    const whole = new Set<number>();
 
     return {
         addPage(data, additionalData) {
@@ -250,8 +271,14 @@ export function createCsvExportWriter({
             }
             const spread = groups.map((group) => expandedItemCount(group, arrayValuesCount));
             const entries = mergeExportRows(data, additionalData, properties, "csv", dateExportType);
+            for (const groupIndex of mapGroups) {
+                const { key, property } = groups[groupIndex];
+                if (!whole.has(groupIndex) && key !== undefined && entries.some((entry) => hasUnnamedKeys(entry[key], property))) {
+                    whole.add(groupIndex);
+                }
+            }
             if (keepEntries) {
-                pages.push({ text: "", rows: entries.length, spread, entries });
+                pages.push({ text: "", rows: entries.length, spread, maps: new Map(), entries });
                 return;
             }
             const headers = headersOf(groups, arrayValuesCount);
@@ -280,12 +307,14 @@ export function createCsvExportWriter({
                     (items ??= [])[row * groups.length + groupIndex] = cells;
                 });
             });
-            pages.push({ text: lines.join(""), rows: entries.length, spread, items });
+            const maps = new Map(mapGroups.map((groupIndex) =>
+                [groupIndex, entries.map((entry) => toCSVCell(entry[groups[groupIndex].key ?? ""]))]));
+            pages.push({ text: lines.join(""), rows: entries.length, spread, items, maps });
         },
 
         finish() {
             const counts = flattenArrays ? arrayValuesCount : {};
-            const headers = headersOf(groups, counts);
+            const headers = headersOf(groups, counts, whole);
             const parts: BlobPart[] = [entryToCSVRow(headers.map(h => h.label))];
             const spread = groups.map((group) => expandedItemCount(group, counts));
 
@@ -294,10 +323,10 @@ export function createCsvExportWriter({
             for (let page = pages.shift(); page; page = pages.shift()) {
                 if (page.entries) {
                     parts.push(page.entries.map((entry) => rowCells(entry, headers).join(",") + "\r\n").join(""));
-                } else if (page.spread.every((count, groupIndex) => count === spread[groupIndex])) {
+                } else if (whole.size === 0 && page.spread.every((count, groupIndex) => count === spread[groupIndex])) {
                     parts.push(page.text);
                 } else {
-                    parts.push(recutPage(page, groups, spread, itemWidths));
+                    parts.push(recutPage(page, groups, spread, itemWidths, whole));
                 }
             }
             return parts;
@@ -358,9 +387,10 @@ function itemIndicesWithValues(entry: Record<string, unknown>,
 /**
  * A page written with fewer columns than the file has, cut back into cells
  * and written again: each array the file spreads further than the page did
- * gets its kept item cells, or empty ones.
+ * gets its kept item cells, or empty ones, and each map the file writes whole
+ * its JSON in place of its fields' cells.
  */
-function recutPage(page: CsvExportPage, groups: ExportHeaderGroup[], spread: number[], itemWidths: number[]): string {
+function recutPage(page: CsvExportPage, groups: ExportHeaderGroup[], spread: number[], itemWidths: number[], whole: ReadonlySet<number>): string {
     const text = page.text;
     const out: string[] = [];
     let pos = 0;
@@ -378,6 +408,10 @@ function recutPage(page: CsvExportPage, groups: ExportHeaderGroup[], spread: num
                 const end = csvCellEnd(text, pos);
                 groupCells.push(text.slice(pos, end));
                 pos = end;
+            }
+            if (whole.has(groupIndex)) {
+                cells.push(page.maps.get(groupIndex)?.[row] ?? "");
+                return;
             }
             const count = spread[groupIndex];
             if (count === written) {
@@ -514,7 +548,6 @@ function processValueForExport(inputValue: unknown,
                 value = exportType === "csv"
                     ? inputValue.map((e) => JSON.stringify(e))
                     : inputValue.map((e) => processValueForExport(e, property.of as Property, exportType, dateExportType));
-                ;
             } else {
                 value = inputValue.map((e) => processValueForExport(e, property.of as Property, exportType, dateExportType));
             }

@@ -10,6 +10,7 @@ import { ErrorBoundary } from "@corabase/ui";
 import { cls, IconButton, PencilIcon, Typography } from "@corabase/ui";
 import { useSnackbarController, useStorageSource, useTranslation, StorageFieldItem, useStorageUploadController, StorageSourceContext } from "@corabase/app";
 import { getThumbnailMeasure } from "../../../preview/util";
+import { fileRejectionMessages } from "../../../util/file_rejections";
 import { StorageUploadProgress } from "../../../form/components/StorageUploadProgress";
 import { useCollectionRegistryController } from "../../../hooks/navigation/contexts/CollectionRegistryContext";
 import { EntityTableCellActions } from "../internal/EntityTableCellActions";
@@ -179,26 +180,17 @@ function StorageUpload({
         accept: storage.acceptedFiles ? storage.acceptedFiles.map(e => ({ [e]: [] })).reduce((a, b) => ({ ...a,
 ...b }), {}) : undefined,
         disabled,
+        // A cell that holds one path takes one file: react-dropzone's default
+        // is several, of which the first was uploaded and the rest dropped.
+        multiple: multipleFilesSupported,
         maxSize: storage.maxSize,
         noClick: true,
         noKeyboard: true,
         onDrop: onFilesAdded,
-        onDropRejected: (fileRejections, event) => {
-            for (const fileRejection of fileRejections) {
-                for (const error of fileRejection.errors) {
-                    console.error("Error uploading file: ", error);
-                    if (error.code === "file-too-large") {
-                        snackbarContext.open({
-                            type: "error",
-                            message: t("error_uploading_file_size", { maxSize: String(storage.maxSize) })
-                        });
-                    } else if (error.code === "file-invalid-type") {
-                        snackbarContext.open({
-                            type: "error",
-                            message: t("error_uploading_file_type")
-                        });
-                    }
-                }
+        onDropRejected: (fileRejections) => {
+            console.error("Files refused: ", fileRejections);
+            for (const message of fileRejectionMessages(fileRejections, t, storage.maxSize)) {
+                snackbarContext.open({ type: "error", message });
             }
         }
     }
@@ -228,7 +220,7 @@ function StorageUpload({
             )}
         >
 
-            <input autoFocus={autoFocus} {...getInputProps()}/>
+            <input autoFocus={autoFocus} {...getInputProps({ "aria-label": t("upload_file") })}/>
 
             {internalValue.map((entry, index) => {
                 let child;
@@ -263,7 +255,7 @@ function StorageUpload({
                 className="grow m-2 max-w-[200px]"
                 onClick={open}>
                 <Typography
-                    className="text-surface-400 dark:text-surface-600"
+                    className="text-text-secondary dark:text-text-secondary-dark"
                     variant={"body2"}
                     align={"center"}>
                     {helpText}

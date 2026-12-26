@@ -37,6 +37,15 @@ export function unusedDb() {
 }
 
 /**
+ * `db` as the handle of a transaction already open. A driver on the pool opens
+ * one for each write and binds itself to it; on this one it writes through the
+ * `dataService` it holds, which is what a test that stubs it needs.
+ */
+export function openTransaction<D extends object>(db: D): D & { rollback: () => never } {
+    return Object.assign(db, { rollback: (): never => { throw new Error("rolled back"); } });
+}
+
+/**
  * `rows` as drizzle asked for them: objects, or — in array mode — arrays in
  * the order of the statement's select (or `returning`) list, matched on each
  * item's last quoted identifier.

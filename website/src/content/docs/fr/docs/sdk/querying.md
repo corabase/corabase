@@ -1,5 +1,5 @@
 ---
-sourceHash: a60230da71af5511
+sourceHash: 749e4a208faf4af7
 title: Interroger les données
 sidebar_label: Interroger les données
 description: Opérations CRUD, query builder fluide, opérateurs de filtrage, tri, sélection de colonnes et agrégats avec le SDK typé Corabase.
@@ -71,6 +71,8 @@ const maybe = await client.data.products.findById(42);
 // Row | undefined
 ```
 
+`undefined` signifie que la ligne n'existe pas. Une table que le serveur ne sert pas lève `TABLE_NOT_FOUND`.
+
 `findById` prend les relations à charger, tout comme `find` :
 `findById(1, { include: ["tags"] })`.
 
@@ -121,7 +123,7 @@ const { data } = await client.data.products
 | `.fields(...columns)` | Retourner [uniquement ces colonnes](#retourner-moins-de-colonnes) | `.fields("id", "title")` |
 | `.distinct()` | Fusionner les lignes identiques sur ces colonnes | `.fields("status").distinct()` |
 | `.search(text)` | Recherche textuelle — voir [Recherche](/docs/backend/search) | `.search("laptop")` |
-| `.vectorSearch(prop, vector, opts?)` | Recherche des plus proches voisins sur une propriété `vector` | `.vectorSearch("embedding", vec)` |
+| `.vectorSearch(prop, vector, opts?)` | Recherche des plus proches voisins sur une colonne `vector` | `.vectorSearch("embedding", vec)` |
 | `.include(...relations)` | [Charger les lignes associées](/docs/sdk/relations#loading-related-rows) | `.include("author", "tags")` |
 | `.find()` | Exécuter la requête | Retourne `FindResult<M>` |
 | `.aggregate(params)` | [Réduire au lieu de renvoyer des lignes](#agrégats) | `.aggregate({ select: [{ fn: "count" }] })` |
@@ -187,7 +189,7 @@ await client.data.products.find({
         featured: ["==", true],
         price: [">=", 100],
         category: ["in", ["electronics", "gadgets"]],
-        deleted_at: ["!=", null]
+        deletedAt: ["!=", null]
     }
 });
 
@@ -273,7 +275,7 @@ Trois encodages méritent d'être connus, car ce sont ceux sur lesquels une cha�
 
 | Condition | Format réseau | Note |
 |-----------|---------------|------|
-| `cond("deleted_at", "==", null)` | `deleted_at.isnull.null` | `eq.null` est une recherche de la chaîne de quatre caractères `null` |
+| `cond("deletedAt", "==", null)` | `deletedAt.isnull.null` | `eq.null` est une recherche de la chaîne de quatre caractères `null` |
 | `cond("id", "in", [])` | `id.in.(\)` | `in.()` est une liste contenant une chaîne vide, ce qui correspond à une requête différente |
 | `cond("author.name", "==", "bob")` | `author.name.eq.bob` | un [chemin de relation](/docs/sdk/relations#querying-through-a-relation) conserve son point |
 
@@ -367,7 +369,7 @@ const { data } = await client.data.posts.fields("id", "title").find();
 Deux règles s'appliquent toujours, quelles que soient les colonnes nommées :
 
 - **La clé primaire est toujours renvoyée.** Une ligne qui ne peut pas être adressée ne peut pas être mise à jour, supprimée ou dépassée par pagination — et `meta.nextCursor` en découle, de sorte qu'une projection sans elle désactiverait silencieusement la navigation par curseur.
-- **Les colonnes `excludeFromApi` restent masquées.** Le fait d'en nommer une ne la démasque pas.
+- **Les colonnes `.private()` restent masquées.** Le fait d'en nommer une ne la démasque pas.
 
 Une colonne inconnue génère une erreur 400 `UNKNOWN_FIELD`. Si elle était interprétée comme « à omettre », une faute de frappe comme `fields: ["titel"]` renverrait des lignes sans titre et sans aucune indication sur la cause.
 

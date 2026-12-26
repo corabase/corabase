@@ -1,5 +1,5 @@
 ---
-sourceHash: a60230da71af5511
+sourceHash: 749e4a208faf4af7
 title: Daten abfragen
 sidebar_label: Daten abfragen
 description: CRUD-Operationen, Fluent Query Builder, Filteroperatoren, Sortierung, Spaltenauswahl und Aggregate mit dem typisierten Corabase SDK.
@@ -71,6 +71,8 @@ const maybe = await client.data.products.findById(42);
 // Row | undefined
 ```
 
+`undefined` bedeutet, dass es die Zeile nicht gibt. Eine Tabelle, die der Server nicht bereitstellt, wirft `TABLE_NOT_FOUND`.
+
 `findById` akzeptiert wie `find` zu ladende Relationen:
 `findById(1, { include: ["tags"] })`.
 
@@ -121,7 +123,7 @@ const { data } = await client.data.products
 | `.fields(...columns)` | [Nur diese Spalten](#spaltenauswahl-einschränken) zurückgeben | `.fields("id", "title")` |
 | `.distinct()` | Zeilen zusammenführen, die in diesen Spalten identisch sind | `.fields("status").distinct()` |
 | `.search(text)` | Volltextsuche – siehe [Suche](/docs/backend/search) | `.search("laptop")` |
-| `.vectorSearch(prop, vector, opts?)` | Nearest-Neighbor-Suche über eine `vector`-Eigenschaft | `.vectorSearch("embedding", vec)` |
+| `.vectorSearch(prop, vector, opts?)` | Nearest-Neighbor-Suche über eine `vector`-Spalte | `.vectorSearch("embedding", vec)` |
 | `.include(...relations)` | [Verknüpfte Zeilen laden](/docs/sdk/relations#loading-related-rows) | `.include("author", "tags")` |
 | `.find()` | Abfrage ausführen | Gibt `FindResult<M>` zurück |
 | `.aggregate(params)` | [Aggregieren statt Zeilen zurückzugeben](#aggregate) | `.aggregate({ select: [{ fn: "count" }] })` |
@@ -187,7 +189,7 @@ await client.data.products.find({
         featured: ["==", true],
         price: [">=", 100],
         category: ["in", ["electronics", "gadgets"]],
-        deleted_at: ["!=", null]
+        deletedAt: ["!=", null]
     }
 });
 
@@ -273,7 +275,7 @@ Drei Kodierungen sollte man kennen, da man sie bei manuell geschriebenen Query-S
 
 | Bedingung | Wire-Format | Hinweis |
 |-----------|-------------|---------|
-| `cond("deleted_at", "==", null)` | `deleted_at.isnull.null` | `eq.null` sucht nach der vier Zeichen langen Zeichenkette `null` |
+| `cond("deletedAt", "==", null)` | `deletedAt.isnull.null` | `eq.null` sucht nach der vier Zeichen langen Zeichenkette `null` |
 | `cond("id", "in", [])` | `id.in.(\)` | `in.()` ist eine Liste, die einen leeren String enthält, was eine andere Abfrage darstellt |
 | `cond("author.name", "==", "bob")` | `author.name.eq.bob` | ein [Relations-Pfad](/docs/sdk/relations#querying-through-a-relation) behält seinen Punkt |
 
@@ -367,7 +369,7 @@ const { data } = await client.data.posts.fields("id", "title").find();
 Zwei Dinge gelten immer, unabhängig von Ihrer Auswahl:
 
 - **Der Primärschlüssel wird immer zurückgegeben.** Eine Zeile, die nicht adressiert werden kann, kann weder aktualisiert, gelöscht noch weiter paginiert werden – und `meta.nextCursor` wird daraus abgeleitet, sodass eine Projektion ohne ihn das Weiterblättern stillschweigend deaktivieren würde.
-- **`excludeFromApi`-Spalten bleiben verborgen.** Die explizite Angabe einer solchen Spalte hebt deren Ausblendung nicht auf.
+- **`.private()`-Spalten bleiben verborgen.** Die explizite Angabe einer solchen Spalte hebt deren Ausblendung nicht auf.
 
 Eine unbekannte Spalte führt zu einem 400 `UNKNOWN_FIELD`. Würde dies als „einfach weglassen“ interpretiert, würde ein falsch geschriebenes `fields: ["titel"]` Zeilen ohne Titel zurückgeben, ohne jeden Hinweis auf die Ursache.
 

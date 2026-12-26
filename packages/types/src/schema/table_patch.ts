@@ -1,4 +1,4 @@
-import type { SecurityRule } from "../types/security_rules";
+import { isRedactedSecurityRule, type SecurityRule } from "../types/security_rules";
 import type { SearchConfig } from "../types/search";
 import type { ColumnDef } from "./columns";
 import type { TableDescriptor } from "./descriptor";
@@ -271,6 +271,11 @@ export interface ReplaceRulePatch {
     table: string;
     index: number;
     rule: SecurityRule;
+    /**
+     * The rule the edit was made against. The server refuses the edit when the
+     * rule at `index` is another one by now, rather than write over it.
+     */
+    expected?: SecurityRule;
 }
 
 /** Remove the rule at `index`. The last rule cannot be removed: set `"admin-only"` instead. @group Schema */
@@ -278,6 +283,11 @@ export interface RemoveRulePatch {
     op: "removeRule";
     table: string;
     index: number;
+    /**
+     * The rule the edit was made against. The server refuses the edit when the
+     * rule at `index` is another one by now, rather than remove it.
+     */
+    expected?: SecurityRule;
 }
 
 /**
@@ -649,10 +659,14 @@ function operationProblems(value: unknown, index: number): TablePatchProblem[] {
         case "replaceRule":
             return [
                 ...(isRecord(value.rule) ? [] : [problem("`rule` must be a rule object.", "rls")]),
-                ...(isIndex(value.index) ? [] : [problem("`index` must be a position in the rules.", "rls")])
+                ...(isIndex(value.index) ? [] : [problem("`index` must be a position in the rules.", "rls")]),
+                ...(value.expected === undefined || isRecord(value.expected) ? [] : [problem("`expected` must be a rule object.", "rls")])
             ];
         case "removeRule":
-            return isIndex(value.index) ? [] : [problem("`index` must be a position in the rules.", "rls")];
+            return [
+                ...(isIndex(value.index) ? [] : [problem("`index` must be a position in the rules.", "rls")]),
+                ...(value.expected === undefined || isRecord(value.expected) ? [] : [problem("`expected` must be a rule object.", "rls")])
+            ];
         case "setOption": {
             const option = value.option;
             if (typeof option === "string" && option in MIGRATION_KEYS) return [problem(MIGRATION_KEYS[option], option)];
@@ -740,20 +754,52 @@ function sameValue(a: unknown, b: unknown): boolean {
  *
  * A policy's name is a hash of its rule as written, so an editor that sends
  * the whole list back (one `setRls`) would rewrite every rule's text and risk
- * renaming policies it never changed. This pairs the lists by position: an
- * equal rule is left alone, a different one is replaced, a longer list adds
- * rules and a shorter one removes from the end. Positions are those of the
- * list as it is when each operation runs.
+ * renaming policies it never changed. This finds the rules both lists have, in
+ * order, and leaves them alone; between them a rule is replaced by the one in
+ * its place, a longer run adds rules and a shorter one removes them. Positions
+ * are those of the list as it is when each operation runs, and an operation on
+ * a rule says which rule it expects there.
  *
  * @group Schema
  */
 export function rulePatches(table: string, before: readonly SecurityRule[], after: readonly SecurityRule[]): TablePatch[] {
     const out: TablePatch[] = [];
-    const shared = Math.min(before.length, after.length);
-    for (let index = 0; index < shared; index++) {
-        if (!sameValue(before[index], after[index])) out.push({ op: "replaceRule", table, index, rule: after[index] });
+    // A rule served without its conditions cannot be compared with the one written.
+    const expecting = (rule: SecurityRule): { expected?: SecurityRule } => (isRedactedSecurityRule(rule) ? {} : { expected: rule });
+    /** How far the positions have moved from those of `before`. */
+    let moved = 0;
+    let a = 0;
+    let b = 0;
+    for (const [keptA, keptB] of [...keptRules(before, after), [before.length, after.length]]) {
+        while (a < keptA && b < keptB) {
+            out.push({ op: "replaceRule", table, index: a + moved, rule: after[b], ...expecting(before[a]) });
+            a++;
+            b++;
+        }
+        for (let index = keptA - 1; index >= a; index--) out.push({ op: "removeRule", table, index: index + moved, ...expecting(before[index]) });
+        for (let index = b; index < keptB; index++) out.push({ op: "addRule", table, rule: after[index], index });
+        moved += (keptB - b) - (keptA - a);
+        a = keptA + 1;
+        b = keptB + 1;
     }
-    for (let index = shared; index < after.length; index++) out.push({ op: "addRule", table, rule: after[index], index });
-    for (let index = before.length - 1; index >= after.length; index--) out.push({ op: "removeRule", table, index });
+    return out;
+}
+
+/** The rules two lists have in common, in order, by their positions in each: the longest such pairing. */
+function keptRules(before: readonly SecurityRule[], after: readonly SecurityRule[]): [number, number][] {
+    const lengths = Array.from({ length: before.length + 1 }, () => new Array<number>(after.length + 1).fill(0));
+    for (let a = before.length - 1; a >= 0; a--) {
+        for (let b = after.length - 1; b >= 0; b--) {
+            lengths[a][b] = sameValue(before[a], after[b]) ? lengths[a + 1][b + 1] + 1 : Math.max(lengths[a + 1][b], lengths[a][b + 1]);
+        }
+    }
+    const out: [number, number][] = [];
+    let a = 0;
+    let b = 0;
+    while (a < before.length && b < after.length) {
+        if (sameValue(before[a], after[b])) out.push([a++, b++]);
+        else if (lengths[a + 1][b] >= lengths[a][b + 1]) a++;
+        else b++;
+    }
     return out;
 }

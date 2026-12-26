@@ -1,5 +1,5 @@
 ---
-sourceHash: b3bb3de6f99555dd
+sourceHash: 89326587e28d4283
 title: Tâches en arrière-plan
 sidebar_label: Tâches en arrière-plan
 description: Une file d'attente de tâches durable basée sur Postgres — des traitements qui survivent à un redémarrage, réessayés avec backoff, avec conservation des échecs plutôt que leur abandon.
@@ -44,7 +44,7 @@ await initializeCorabaseBackend({
 
 Désactivé sauf si vous le demandez : un worker continue de chercher du travail tant que le processus est actif, ce qui n'est pas un comportement par défaut souhaité sans configuration explicite. Il nécessite un pilote capable d'exécuter du SQL — sur un pilote qui ne le peut pas, la file d'attente n'est pas disponible et vous en êtes informé au démarrage plutôt qu'à la première mise en file d'attente.
 
-Un worker inactif ne fait pas de scrutation (polling) toutes les deux secondes. Chaque mise en file d'attente envoie un `NOTIFY` sur le canal `cora_jobs` lors de son commit, et un worker maintenant un `LISTEN` dessus la réserve immédiatement — une tâche mise en file d'attente par un autre processus (le rôle `api`, un autre réplica) démarre en quelques millisecondes, et une tâche différée dès son échéance. En arrière-plan, il effectue de toute façon une vérification toutes les 30 secondes. Une tâche mise en file d'attente par ce processus, une nouvelle tentative qu'il a planifiée et une tâche qu'il a récupérée le réveillent sans notification.
+Un worker inactif ne fait pas de scrutation (polling) toutes les deux secondes. Chaque mise en file d'attente envoie un `NOTIFY` sur le canal `cora_jobs` lors de son commit, et un worker maintenant un `LISTEN` dessus la réserve immédiatement — une tâche mise en file d'attente par un autre processus (le rôle `api`, un autre réplica) démarre en quelques millisecondes, et une tâche différée dès son échéance : quand il démarre et quand il devient inactif, un worker demande à la base de données quand la prochaine tâche stockée est due. En arrière-plan, il effectue de toute façon une vérification toutes les 30 secondes. Une tâche mise en file d'attente par ce processus, une nouvelle tentative qu'il a planifiée et une tâche qu'il a récupérée le réveillent sans notification.
 
 Le `LISTEN` a besoin de sa propre connexion, trouvée de la même manière que pour le temps réel : `DATABASE_DIRECT_URL` s'il est défini, sinon `DATABASE_URL`. Derrière un pooler en mode transaction comme PgBouncer, définissez `DATABASE_DIRECT_URL` : un pooler ne maintient pas de `LISTEN`, et les tâches provenant d'autres processus devraient alors attendre la vérification des 30 secondes. Lorsqu'il n'y a aucune connexion de ce type (la base de données de développement intégrée au processus), un worker inactif applique plutôt un backoff : il vérifie après `pollIntervalMs` (2 secondes), puis deux fois plus longtemps après chaque vérification infructueuse, jusqu'à 30 secondes, et recommence dès qu'il trouve du travail. Un worker inactif effectue environ 2 900 tentatives de réservation par jour au lieu de 43 200.
 
@@ -90,6 +90,10 @@ Un processus interrompu en pleine tâche ne peut pas libérer sa réservation, d
 
 Ainsi, un gestionnaire lent sur un worker actif conserve sa tâche, peu importe le temps nécessaire, et le timeout détermine uniquement la rapidité avec laquelle les tâches d'un worker mort sont remises en jeu. Une tentative qui a perdu sa réservation ne peut pas non plus écraser le résultat de la tâche : son succès ou son échec est consigné dans les logs et ignoré, et seule la tentative qui détient la réservation tranche.
 
+Les tâches reprises à un worker mort sont redistribuées une par une à chaque worker, de sorte qu'une tâche qui tue son worker n'épuise pas les tentatives des autres.
+
+Si la base de données disparaît pendant qu'une tâche s'exécute, le worker essaie pendant une minute d'enregistrer son résultat : une tâche qui a réussi n'est donc pas enregistrée comme échouée.
+
 ```typescript no-verify
 jobs: {
     enabled: true,
@@ -98,6 +102,8 @@ jobs: {
     visibilityTimeoutMs: 300_000 // how long an unrenewed claim holds
 }
 ```
+
+Un worker qui a des gestionnaires pour plusieurs types de tâches ne donne jamais tous ses emplacements à un seul : avec `concurrency: 5`, un même type exécute au plus quatre tâches à la fois, de sorte qu'un long arriéré d'un type laisse de la place aux autres.
 
 ### Un gestionnaire qui ne se termine jamais
 
@@ -147,7 +153,13 @@ jobQueue?.register(WEBHOOK_DELIVERY_TASK, ctx => dispatcher.deliverQueuedJob(ctx
 
 Seul l'**identifiant** du webhook est stocké sur la tâche, jamais le webhook lui-même — son secret de signature se trouverait sinon en clair dans `cora.jobs` tant que la durée de rétention conserve la ligne, et un webhook modifié entre la mise en file d'attente et l'envoi doit être expédié dans son état actuel. Passer `ctx` comme second argument permet à chaque tentative d'envoyer son propre `X-Webhook-Attempt` ; toutes les tentatives d'un même envoi transmettent le même `X-Webhook-Delivery`, permettant au récepteur de dédupliquer les relances.
 
-Un envoi que le dispatcher refuse d'expédier (une destination loopback, link-local, privée ou non-`http(s)`), ou auquel le récepteur répond par une redirection, échouera de la même manière à chaque fois. Il est placé en dead-letter après une seule tentative, avec la cause indiquée dans `last_error`. Tout autre échec fait l'objet de nouvelles tentatives comme n'importe quelle tâche.
+Un envoi que le dispatcher refuse d'expédier (une destination loopback, link-local, privée ou non-`http(s)`), ou auquel le récepteur répond par une redirection, échouera de la même manière à chaque fois. Il est placé en dead-letter après une seule tentative, avec la cause indiquée dans `last_error`.
+
+Tout autre échec est réessayé selon un calendrier qui lui est propre, quel que soit le nombre d'`attempts` de vos autres tâches : 15 tentatives sur environ 25 heures. Les attentes sont de 5 secondes, 30 secondes, 2, 10 et 30 minutes, 1 et 2 heures, puis 3 heures à chaque fois. Un récepteur hors service pendant une journée reçoit donc quand même ce qu'il a manqué. `onDelivery` est appelé après chaque tentative envoyée, et `givenUp: true` marque la dernière. Un récepteur qui a dépassé le délai trois fois de suite est laissé tranquille par périodes de 30 secondes, afin que ses envois n'occupent pas tout le worker.
+
+Un envoi dont aucun processus ne connaît le webhook est réessayé pendant environ un quart d'heure, ce qui couvre un déploiement qui ajoute le webhook, puis reste `failed`. Celui dont le webhook est désactivé échoue aussitôt. Quand votre dispatcher et les webhooks de Studio sont tous deux sur la file d'attente, chaque envoi va à celui qui connaît son webhook.
+
+L'envoi est enregistré dans la même transaction que l'écriture qu'il signale : aucun des deux n'existe donc sans l'autre. Pour une table d'[une autre base de données](/docs/backend/multiple-sources/#what-a-second-database-does-not-share), il est enregistré juste après le commit.
 
 ## Arrêt
 

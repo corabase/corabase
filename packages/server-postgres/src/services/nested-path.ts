@@ -1,6 +1,7 @@
 import type { RelationDescriptor } from "@corabase/types";
 import { namesHiddenFromCaller } from "./field-viewer";
 import { ApiError } from "@corabase/server";
+import { splitDataPath } from "@corabase/common";
 
 import { requireTableAt } from "./collection-helpers";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
@@ -26,6 +27,11 @@ export interface NestedPathHop {
     relation: RelationDescriptor;
     /** The table the relation points at (`registry.requireTable(relation.target)`). */
     target: RuntimeTable;
+    /**
+     * Every row the path goes through, root first; the last is the parent's.
+     * `through`: the relation of the row before it that the path reaches it by.
+     */
+    ancestors: { table: RuntimeTable; id: string; through?: { relationKey: string; relation: RelationDescriptor } }[];
 }
 
 /**
@@ -42,7 +48,7 @@ export function isNestedPath(path: string): boolean {
 }
 
 export function splitPathSegments(path: string): string[] {
-    return path.split("/").filter(s => s && s !== "undefined");
+    return splitDataPath(path).filter(s => s !== "undefined");
 }
 
 /**
@@ -66,6 +72,7 @@ export function resolveNestedPath(
 
     let parent = requireTableAt(segments[0], registry);
     let parentId = segments[1];
+    const ancestors: NestedPathHop["ancestors"] = [{ table: parent, id: parentId }];
 
     for (let i = 2; i < segments.length; i += 2) {
         const relationKey = segments[i];
@@ -81,12 +88,14 @@ export function resolveNestedPath(
                 parentId,
                 relationKey,
                 relation,
-                target
+                target,
+                ancestors
             };
         }
 
         parent = target;
         parentId = segments[i + 1];
+        ancestors.push({ table: parent, id: parentId, through: { relationKey, relation } });
     }
 
     // Unreachable: the loop returns on the final segment, and the odd-length
@@ -103,10 +112,22 @@ export function isJunctionBackedRelation(relation: RelationDescriptor): boolean 
     return isSharedRelation(relation);
 }
 
+/** The tables that hold the links of the `via` relations `named`, for the refusal below. */
+function joinedTables(named: readonly string[], table: RuntimeTable, registry: PostgresTableRegistry): string {
+    const held = named.flatMap(key => {
+        const relation = table.relations.get(key);
+        // The last step is the target, which holds the link only when it is the only one.
+        return relation?.kind === "via" ? relation.steps.slice(0, Math.max(1, relation.steps.length - 1)).map(step => step.table) : [];
+    });
+    // By the name a write addresses them with; one no route serves has only its own.
+    return [...new Set(held)].map(name => `'${registry.getTableBySqlName(name)?.slug ?? name}'`).join(", ");
+}
+
 /**
  * Reject a create or update whose body names a relation Corabase does not write
- * — a multi-hop `via`, or one whose step joins on either of several columns
- * (`writable: false`) — before anything is read or written.
+ * — a `via` that is multi-hop, joins on either of several columns, or passes
+ * through a table with content of its own (`writable: false`) — before
+ * anything is read or written.
  *
  * A single-hop `via` is written through this door as it shipped (to-one: the
  * target's key; to-many: one junction's rows). A longer chain used to get as
@@ -118,7 +139,7 @@ export function isJunctionBackedRelation(relation: RelationDescriptor): boolean 
  * under. An `undefined` value is no value — the transformer skips it — so it
  * is not a write; `null` is, since it would unlink.
  */
-export function assertNoReadOnlyRelationValues(values: Record<string, unknown>, table: RuntimeTable): void {
+export function assertNoReadOnlyRelationValues(values: Record<string, unknown>, table: RuntimeTable, registry: PostgresTableRegistry): void {
     const named: string[] = [];
     for (const [key, value] of Object.entries(values)) {
         if (value === undefined) continue;
@@ -129,9 +150,10 @@ export function assertNoReadOnlyRelationValues(values: Record<string, unknown>, 
     if (named.length === 0) return;
     const list = named.map(key => `'${key}'`).join(", ");
     throw ApiError.badRequest(
-        `${list} on '${table.slug}' ${named.length > 1 ? "are multi-hop or either-column `via` relations" : "is a multi-hop or either-column `via` relation"}, ` +
-        "which is read-only: only single-hop via relations are writable — a to-one chain of one step, or a to-many " +
-        "chain through one junction table, each step joining on one condition. Write the rows the chain joins directly.",
+        `${list} on '${table.slug}' ${named.length > 1 ? "are read-only `via` relations" : "is a read-only `via` relation"}: ` +
+        "only single-hop via relations are writable — a to-many chain through one declared table that holds the key to " +
+        "both ends and no content of its own (a column with a constant default is content), or a to-one chain of one step to a column of the target other than its " +
+        `primary key. Write the rows of ${joinedTables(named, table, registry)} directly.`,
         "RELATION_NOT_WRITABLE",
         { collection: table.slug, fields: named }
     );

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2293d54d01a089d4
+sourceHash: 7024e5d59b1ae0cb
 title: Clés API
 sidebar_label: Clés API
 description: "Clés longue durée pour les scripts, la CI, les agents et les intégrations : clés de service et clés personnelles, leurs scopes, leur composition avec la sécurité au niveau des lignes (RLS), et les routes qui les gèrent."
@@ -158,14 +158,16 @@ Ensuite, un compte connecté gère ses propres clés :
 const { key } = await client.personalKeys.createKey({
     name: "My laptop",
     scopes: ["data:read", "functions:invoke:export"]
-});
+}, { password });
 console.log(key.key); // shown once
 
 const { keys } = await client.personalKeys.listKeys();
 await client.personalKeys.revokeKey(keys[0].id);
 ```
 
-De même via REST. `$ACCESS_TOKEN` est le jeton d'accès propre au compte, obtenu lors de la connexion :
+Une clé survit à la session dans laquelle elle a été créée. La créer demande donc une connexion datant de moins de 10 minutes ou le mot de passe actuel (sinon `403 REAUTHENTICATION_REQUIRED`) et, sur un compte avec un second facteur, une session qui l'a utilisé. Se connecter sur un nouvel appareil avec un code venant d'un autre compte comme une connexion.
+
+De même via REST, où `password` va dans le corps. `$ACCESS_TOKEN` est le jeton d'accès propre au compte, obtenu lors de la connexion :
 
 ```bash
 curl -X POST "$API_URL/api/auth/keys" \
@@ -176,7 +178,7 @@ curl -X POST "$API_URL/api/auth/keys" \
 
 Une clé personnelle prend `name`, `scopes` et `expires_at`. Elle ne comporte aucun `roles`, car elle s'exécute avec ceux de son propriétaire, et aucun `rate_limit`. Envoyer l'un ou l'autre renvoie une erreur `400 INVALID_INPUT`.
 
-Ce qu'une clé personnelle détient correspond à ses scopes, réduits à ce que son propriétaire détient **actuellement**. Retirez un rôle au propriétaire et chaque clé qu'il a créée est restreinte d'autant. Supprimez le compte et ses clés cessent de fonctionner. Désactivez `personalKeys` et chaque clé personnelle cesse également de fonctionner. Et sur un compte dont l'adresse n'a pas encore été vérifiée, la première preuve de l'adresse (un lien magique, un code par e-mail, une réinitialisation, un fournisseur d'identité qui s'en porte garant) révoque chaque clé créée avant celle-ci : quelqu'un d'autre pourrait avoir enregistré l'adresse. Voir [Liaison de comptes](/docs/backend/authentication/#account-linking-across-sign-in-methods).
+Ce qu'une clé personnelle détient correspond à ses scopes, réduits à ce que son propriétaire détient **actuellement**. Retirez un rôle au propriétaire et chaque clé qu'il a créée est restreinte d'autant. Supprimez le compte et ses clés cessent de fonctionner. Désactivez `personalKeys` et chaque clé personnelle cesse également de fonctionner. Un nouveau mot de passe met fin aux sessions du compte, mais pas à ses clés : révoquez-les ici. Et sur un compte dont l'adresse n'a pas encore été vérifiée, la première preuve de l'adresse (un lien magique, un code par e-mail, une réinitialisation, un fournisseur d'identité qui s'en porte garant) révoque chaque clé créée avant celle-ci : quelqu'un d'autre pourrait avoir enregistré l'adresse. Voir [Liaison de comptes](/docs/backend/authentication/#account-linking-across-sign-in-methods).
 
 Seul un compte peut avoir des clés personnelles. Une clé API, la clé de service et une session invité sont refusées : `403 API_KEY_SELF_MANAGEMENT_FORBIDDEN` pour une clé, `403 PERSONAL_KEY_NEEDS_ACCOUNT` pour les deux autres. Lorsque la fonctionnalité est désactivée, chaque route répond par `403 PERSONAL_KEYS_DISABLED`.
 
@@ -228,6 +230,7 @@ Chaque clé est vérifiée par rapport à l'entité qui la crée, de la même ma
 |---|---|
 | `400 INVALID_SCOPES` | Un scope est malformé, inconnu, ou comporte une cible qu'il n'accepte pas. `details.validScopes` liste les scopes qu'une clé peut détenir. Il omet `keys:*`, qu'aucune clé ne peut détenir |
 | `400 UNKNOWN_SCOPE_TARGET` | Une cible désigne une table, une source de stockage ou une fonction que ce backend ne dessert pas |
+| `400 INVALID_INPUT` | Un champ qu'une nouvelle clé n'a pas, comme un `expires_at` mal orthographié ; le message le nomme. Aussi un nom manquant, ou un champ du mauvais type |
 | `400 KEY_MANAGEMENT_SCOPE` | `keys:read` ou `keys:write` a été demandé |
 | `403 SCOPE_EXCEEDS_CREATOR` | Un scope que le créateur ne détient pas. Une clé ne détient jamais plus que le compte qui l'a créée |
 | `403 ROLE_EXCEEDS_CREATOR` | Un rôle de clé de service que le créateur ne détient pas, lorsque le créateur n'est pas un administrateur |

@@ -11,7 +11,7 @@ import {
     runLocalQuery,
     sortRows
 } from "./offline-query";
-import { DEFAULT_LIST_LIMIT } from "@corabase/types";
+import { DEFAULT_LIST_LIMIT, type FilterCondition, type LogicalCondition, type WhereFilterOp } from "@corabase/types";
 import { resolveFindWindow } from "@corabase/common";
 import type { FindParams } from "./transport";
 
@@ -167,6 +167,52 @@ describe("local query engine", () => {
                 conditions: [{ column: "status", operator: "==", value: "published" }]
             })).toBe(false);
         });
+    });
+
+    describe("not", () => {
+        const c = (column: string, operator: WhereFilterOp, value: unknown): FilterCondition => ({ column, operator, value });
+        const not = (...conditions: LogicalCondition["conditions"]): LogicalCondition => ({ type: "not", conditions });
+
+        it("leaves out the rows it names", () => {
+            expect(matchesLogical({ status: "draft" }, not(c("status", "==", "draft")))).toBe(false);
+            expect(matchesLogical({ status: "live" }, not(c("status", "==", "draft")))).toBe(true);
+        });
+
+        it("negates the conjunction of its conditions", () => {
+            const both = not(c("status", "==", "draft"), c("author", "==", "me"));
+            expect(matchesLogical({ status: "draft", author: "me" }, both)).toBe(false);
+            expect(matchesLogical({ status: "draft", author: "you" }, both)).toBe(true);
+        });
+
+        it("keeps a comparison with NULL unknown, as SQL does", () => {
+            // NOT (NULL = 'draft') is NULL, and NULL selects no row.
+            expect(matchesLogical({ status: null }, not(c("status", "==", "draft")))).toBe(false);
+            expect(matchesLogical({ status: null }, not({ type: "or", conditions: [c("status", "==", "draft"), c("a", "==", 1)] }))).toBe(false);
+            expect(matchesLogical({ status: null, a: 2 }, not(c("status", "==", "draft"), c("a", "==", 1)))).toBe(true);
+            expect(matchesLogical({ status: null }, not(c("status", "is-null", null)))).toBe(false);
+            expect(matchesLogical({ status: null }, not(c("status", "in", [])))).toBe(true);
+            expect(matchesLogical({ status: null }, not(not(c("status", "==", "draft"))))).toBe(false);
+        });
+
+        it("leaves out a group with nothing in it, as the server does", () => {
+            const empty: LogicalCondition = { type: "or", conditions: [] };
+            expect(matchesLogical({ a: 1 }, empty)).toBe(true);
+            expect(matchesLogical({ a: 1 }, { type: "or", conditions: [empty, c("a", "==", 2)] })).toBe(false);
+        });
+
+        it("does not call a group or an operator of a newer server exact", () => {
+            expect(isExactlyEvaluable({ logical: not(c("a", "==", 1)) })).toBe(true);
+            const newer: LogicalCondition[] = JSON.parse(JSON.stringify([
+                { type: "xor", conditions: [c("a", "==", 1)] },
+                { type: "and", conditions: [{ column: "a", operator: "spaceship", value: 1 }] }
+            ]));
+            for (const logical of newer) expect(isExactlyEvaluable({ logical })).toBe(false);
+        });
+    });
+
+    it("counts NULL as not in an empty list, as the server does", () => {
+        expect(matchesOperator(null, "not-in", [])).toBe(true);
+        expect(matchesOperator(null, "in", [])).toBe(false);
     });
 
     describe("ordering", () => {
@@ -334,6 +380,28 @@ describe("local query engine", () => {
                     .toEqual({ op, exact: true });
             }
             expect(isExactlyEvaluable({ where: { a: ["is-null", null] } })).toBe(true);
+        });
+
+        it("takes an ordering comparison for the rows whose values order alike everywhere", () => {
+            const exact = (op: "<" | ">=", rowValue: unknown, value: unknown) =>
+                isExactlyEvaluable({ where: { v: [op, value] } }, [{ v: rowValue }]);
+            const instant = "2026-08-01T00:00:00.000Z";
+            for (const [rowValue, value] of [
+                [1, 2], [1, "2"], [null, "Banana"], [undefined, 1], [true, "false"], [instant, "2026-08-01T02:00:00+02:00"],
+                [instant, new Date(0)], [new Date(0), instant], ["2026-08-01", "2026-07-01"]
+            ]) expect({ rowValue, value, exact: exact("<", rowValue, value) }).toEqual({ rowValue, value, exact: true });
+            for (const [rowValue, value] of [
+                ["apple", "Banana"], ["9", 10], ["9", "10"], [1, "one"], [1, new Date(0)], [instant, "2026-08-01"], ["2026-08-01", instant], [[1], 1]
+            ]) expect({ rowValue, value, exact: exact(">=", rowValue, value) }).toEqual({ rowValue, value, exact: false });
+            // One row it does not know is enough.
+            expect(isExactlyEvaluable({ where: { v: ["<", 5] } }, [{ v: 1 }, { v: "a" }])).toBe(false);
+            // The rest of the query is judged as it was.
+            expect(isExactlyEvaluable({ searchString: "x", where: { v: ["<", 5] } }, [{ v: 1 }])).toBe(false);
+        });
+
+        it("orders instants by their time, however they are spelled", () => {
+            expect(compareValues("2026-08-01T00:00:00Z", "2026-08-01T00:00:00.500Z")).toBeLessThan(0);
+            expect(compareValues("2026-08-01T00:00:00Z", "2026-08-01T02:00:00+02:00")).toBe(0);
         });
 
         it("refuses a numeric range too, because the operand type does not settle it", () => {

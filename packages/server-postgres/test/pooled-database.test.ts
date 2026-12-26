@@ -29,11 +29,11 @@ import { ensurePooledRoleDefaults, roleSearchPathStatement, searchPathMatches } 
  * schema. The boot sets the role's default to the path every direct
  * connection already pins.
  */
-function pooledAnswering(searchPath: string): Pool {
+function pooledAnswering(searchPath: string, formats?: Record<string, string>): Pool {
     // Never connected: `query` is replaced, and nothing else is asked of it.
     const pool = new Pool({ connectionString: "postgres://nobody@127.0.0.1:1/none" });
     jest.spyOn(pool, "query").mockImplementation(async () => ({
-        rows: [{ search_path: searchPath, role: "rebase", database: "app" }], command: "SELECT", rowCount: 1, oid: 0, fields: []
+        rows: [{ search_path: searchPath, role: "rebase", database: "app", formats }], command: "SELECT", rowCount: 1, oid: 0, fields: []
     }));
     return pool;
 }
@@ -68,6 +68,40 @@ describe("ensurePooledRoleDefaults", () => {
         await expect(ensurePooledRoleDefaults(pooledAnswering("\"$user\", public"), "postgres://db/app", { provision: true }))
             .resolves.toBeUndefined();
         expect(String(warn.mock.calls[0]?.[0])).toContain("Run once");
+    });
+});
+
+describe("how the values of a statement outside a transaction are spelled", () => {
+    const ISO = { DateStyle: "ISO, DMY", IntervalStyle: "postgres", bytea_output: "hex", extra_float_digits: "3" };
+    const boot = async (formats: Record<string, string>, provision = true) => {
+        const pool = pooledAnswering("public", formats);
+        await ensurePooledRoleDefaults(pool, "postgres://db/app", { provision, pools: [pool] });
+        return { carries: pool.listenerCount("acquire") > 0, said: warn.mock.calls.map(call => String(call[0])) };
+    };
+
+    it("is as it is where the driver reads it", async () => {
+        expect(await boot(ISO)).toEqual({ carries: false, said: [] });
+    });
+
+    it.each([true, false])("is never made the role's own, which every program that signs in as it would read by (provision: %s)", async (provision) => {
+        const { carries, said } = await boot({ ...ISO, DateStyle: "German, DMY", extra_float_digits: "0" }, provision);
+        expect(queries).toEqual([]);
+        expect(carries).toBe(true);
+        expect(said).toEqual([expect.stringContaining("changes what every other program that signs in as \"rebase\" reads")]);
+        // What a transaction helps, and what it does not.
+        expect(said[0]).toMatch(/a named statement, a COPY, a CALL, .* and what follows a COMMIT inside one text\./);
+        expect(said[0]).toMatch(/Send a BEGIN first, and what follows a COMMIT as a query of its own\. For a procedure that commits, .* only the role's defaults help\./);
+        expect(said[0]).toContain("DateStyle = 'German, DMY', extra_float_digits = '0'");
+        expect(said[0]).toContain(`ALTER ROLE "rebase" IN DATABASE "app" SET DateStyle TO 'ISO, DMY';`);
+        expect(said[0]).toContain(`ALTER ROLE "rebase" IN DATABASE "app" SET extra_float_digits TO '1';`);
+        expect(said[0]).not.toContain("search_path");
+    });
+
+    it("is brought by each statement when the pooler does not say", async () => {
+        const pool = pooledAnswering("public");
+        jest.spyOn(pool, "query").mockImplementation(async () => { throw new Error("no answer"); });
+        await ensurePooledRoleDefaults(pool, "postgres://db/app", { provision: true, pools: [pool] });
+        expect(pool.listenerCount("acquire")).toBe(1);
     });
 });
 

@@ -1,6 +1,7 @@
-import { WebhookDispatcher, WebhookConfig, type WebhookDeliveryResult } from "../src/services/webhook-service";
+import { isCorabaseOwnTable, WebhookDispatcher, WebhookConfig, type WebhookDeliveryResult } from "../src/services/webhook-service";
 import { createHmac } from "crypto";
 import { logger } from "../src/utils/logger";
+import { patiently } from "./helpers/patiently";
 
 // This suite is about the dispatcher — matching, payloads, signatures,
 // retries, deadlines, lanes — and stubs the network at `fetch`. So it sends
@@ -114,6 +115,72 @@ events: ["INSERT"] })]);
             expect(results[0].success).toBe(true);
         });
 
+        it("matches every table and every event for a webhook on \"*\"", async () => {
+            const dispatcher = makeDispatcher();
+            dispatcher.setWebhooks([
+                makeWebhook({ id: "table", table: "*", events: ["INSERT"] }),
+                makeWebhook({ id: "event", table: "orders", events: ["*"] })
+            ]);
+            mockFetch.mockImplementation(async () => respond(200));
+            const reached = async (table: string, event: "INSERT" | "UPDATE" | "DELETE") =>
+                (await dispatcher.onEntityChange(table, event, "1", { id: "1" })).map(r => r.webhookId);
+
+            expect(dispatcher.watchesTable("anything")).toBe(true);
+            expect(await reached("orders", "INSERT")).toEqual(["table", "event"]);
+            expect(await reached("orders", "DELETE")).toEqual(["event"]);
+            expect(await reached("posts", "INSERT")).toEqual(["table"]);
+            expect(await reached("posts", "DELETE")).toEqual([]);
+        });
+
+        it("leaves Corabase's own tables out of \"*\", and sends them to a webhook that names one", async () => {
+            const dispatcher = makeDispatcher();
+            mockFetch.mockImplementation(async () => respond(200));
+            dispatcher.setWebhooks([makeWebhook({ id: "all", table: "*" })]);
+            expect(dispatcher.watchesTable("users", true)).toBe(false);
+            expect(await dispatcher.onEntityChange("users", "INSERT", "1", { id: "1" }, null, true)).toEqual([]);
+            // A table of the same name in the project's own schema is the project's.
+            expect(dispatcher.watchesTable("users", false)).toBe(true);
+
+            dispatcher.setWebhooks([makeWebhook({ id: "all", table: "*" }), makeWebhook({ id: "named", table: "users" })]);
+            expect(dispatcher.watchesTable("users", true)).toBe(true);
+            const results = await dispatcher.onEntityChange("users", "INSERT", "1", { id: "1" }, null, true);
+            expect(results.map(r => r.webhookId)).toEqual(["named"]);
+        });
+
+        it("knows Corabase's own tables wherever they live", () => {
+            const at = (schema: string, table: string) => ({ schema, table });
+            const inPublic = { schema: "public", table: "members", auth: {} };
+            const inApp = { schema: "app", table: "members", auth: {} };
+            expect(isCorabaseOwnTable(inPublic, inPublic, true)).toBe(true);
+            expect(isCorabaseOwnTable(inApp, inApp, true)).toBe(true);
+            expect(isCorabaseOwnTable(at("cora", "users"), undefined, true)).toBe(true);
+            // Tables that releases before the `cora` schema left in `public`.
+            expect(isCorabaseOwnTable(at("public", "_rebase_history"), undefined, false)).toBe(true);
+            // Built-in auth's sessions live beside an auth table with a schema of its own.
+            expect(isCorabaseOwnTable(at("app", "refresh_tokens"), inApp, true)).toBe(true);
+            // The same common names elsewhere are the project's.
+            expect(isCorabaseOwnTable(at("public", "jobs"), inPublic, true)).toBe(false);
+            expect(isCorabaseOwnTable(at("shop", "jobs"), inApp, true)).toBe(false);
+            expect(isCorabaseOwnTable(at("app", "orders"), inApp, true)).toBe(false);
+            // Beside the auth table too: only auth's own tables are ever put there.
+            for (const table of ["jobs", "branches", "api_keys"]) expect(isCorabaseOwnTable(at("app", table), inApp, true)).toBe(false);
+            expect(isCorabaseOwnTable(at("public", "users"), undefined, true)).toBe(false);
+        });
+
+        it("leaves a table of the project's out only for being one of Corabase's, wherever it is declared", () => {
+            const at = (schema: string, table: string) => ({ schema, table });
+            for (const [schema, table] of [["cora", "shipments"], ["public", "drizzle_notes"], ["public", "_auth_log"], ["shop", "_rebase_import"], ["cora", "drizzle_notes"]]) {
+                expect([schema, table, isCorabaseOwnTable(at(schema, table), undefined, true)]).toEqual([schema, table, false]);
+                // Not declared: a table of Corabase's that no list names yet, for all anybody can tell.
+                expect([schema, table, isCorabaseOwnTable(at(schema, table), undefined, false)]).toEqual([schema, table, true]);
+            }
+            for (const table of ["users", "refresh_tokens", "api_keys", "jobs", "webhooks", "oauth_clients"]) {
+                expect(isCorabaseOwnTable(at("cora", table), undefined, true)).toBe(true);
+            }
+            expect(isCorabaseOwnTable({ ...at("cora", "accounts"), auth: {} }, at("cora", "accounts"), true)).toBe(true);
+            expect(isCorabaseOwnTable(at("app", "refresh_tokens"), at("app", "members"), true)).toBe(true);
+        });
+
         it("does not match different table", async () => {
             const dispatcher = makeDispatcher();
             dispatcher.setWebhooks([makeWebhook({ table: "users" })]);
@@ -189,6 +256,17 @@ name: "Test User" };
             expect(payload.record).toEqual(entity);
             expect(payload.timestamp).toBeTruthy();
             expect(payload.schema).toBe("public");
+        });
+
+        it("payload names the schema the table is in", async () => {
+            const dispatcher = makeDispatcher();
+            dispatcher.setWebhooks([makeWebhook()]);
+            mockFetch.mockImplementation(async () => respond(200));
+
+            await dispatcher.recordEntityChange("users", "INSERT", "id_1", { id: "id_1" }, undefined, false, "crm");
+            await dispatcher.flush();
+
+            expect(JSON.parse(mockFetch.mock.calls[0][1].body as string).schema).toBe("crm");
         });
 
         it("UPDATE payload includes old_record", async () => {
@@ -426,6 +504,21 @@ url: "https://b.com/hook" })
     });
 
     describe("timeouts and response bodies", () => {
+        // Longer than a timer can hold, which Node runs after 1 ms.
+        it("does not abort a delivery at once when its timeout is 30 days", async () => {
+            const dispatcher = makeDispatcher({ timeoutMs: 30 * 24 * 60 * 60 * 1000 });
+            dispatcher.setWebhooks([makeWebhook()]);
+            mockFetch.mockImplementation(async (_url, init) => {
+                await new Promise(resolve => setTimeout(resolve, 40));
+                init.signal?.throwIfAborted();
+                return respond(200);
+            });
+
+            const results = await dispatcher.onEntityChange("users", "INSERT", "id_1", { id: "id_1" });
+
+            expect(results[0].success).toBe(true);
+        });
+
         it("keeps the deadline armed across the body read", async () => {
             // The receiver answers 200 immediately and then trickles the body.
             // With the timer cleared at the headers, this delivery never ends.
@@ -546,7 +639,7 @@ url: "https://b.com/hook" })
             await new Promise(r => setTimeout(r, 20));
 
             // The POST is open, and the caller is long gone.
-            expect(mockFetch).toHaveBeenCalledTimes(1);
+            await patiently(() => expect(mockFetch).toHaveBeenCalledTimes(1));
             expect(flushed).toBe(false);
 
             release();

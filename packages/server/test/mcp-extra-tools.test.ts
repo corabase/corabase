@@ -13,10 +13,14 @@
  *   a tool whose scope the vocabulary never grants is reported, not hidden.
  */
 import { describe, it, expect, beforeAll, jest } from "@jest/globals";
+import { compileSchema } from "@corabase/common";
+import { col, defineTable } from "@corabase/types";
 import { configureJwt, generateMcpAccessToken } from "../src/auth/jwt";
 import { mcpCallerDriver, type McpToolDefinition } from "../src/mcp/mcp-tools";
 import type { McpScopeVocabulary } from "../src/mcp/oauth-metadata";
 import { logger } from "../src/utils/logger";
+import { routeByTable } from "../src/services/routed-driver";
+import { fakeDataDriver } from "./helpers/server-b-fakes";
 import { buildApp, rpc, stubDriver, PUBLIC_URL } from "./helpers/mcp-harness";
 
 beforeAll(() => {
@@ -151,5 +155,26 @@ describe("a tool list that cannot be served", () => {
         expect(said.filter(line => line.includes("[mcp] Tool"))).toEqual([
             expect.stringContaining('"archive_stage" needs the scope "data:write"')
         ]);
+    });
+});
+
+describe("the caller's driver over a database whose driver cannot run as a user", () => {
+    const caller = { uid: "account-1", roles: [], scopes: ["data:read"], clientId: "c" };
+    const owners = jest.fn(async () => [{ secret: "every row" }]);
+    const main = Object.assign(fakeDataDriver(), {
+        withAuth: async () => fakeDataDriver({ fetchCollection: async () => [{ own: "row" }] })
+    });
+    const unscopable = fakeDataDriver({ fetchCollection: owners });
+    const routed = routeByTable({ defaultDriver: main, all: [main, unscopable], serving: path => path === "events" ? unscopable : main });
+    const [events] = compileSchema([defineTable("events", { columns: { id: col.integer().primaryKey() }, rls: "admin-only" })]);
+
+    it("refuses that database's tables, however they are named, and serves the others", async () => {
+        const ctx = { driver: routed, tables: [], caller };
+        await expect(mcpCallerDriver(ctx, events.descriptor)).rejects.toThrow(/cannot run as the caller/);
+        const db = await mcpCallerDriver(ctx);
+        expect(await db.fetchCollection({ path: "posts" })).toEqual([{ own: "row" }]);
+        await expect((async () => db.fetchCollection({ path: "events" }))()).rejects.toMatchObject({ statusCode: 501, code: "NOT_SUPPORTED" });
+        await expect(mcpCallerDriver({ ...ctx, driver: unscopable })).rejects.toThrow(/cannot run as the caller/);
+        expect(owners).not.toHaveBeenCalled();
     });
 });

@@ -33,6 +33,7 @@ import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { BranchDiffView } from "./BranchDiffView";
 
 import { LoadFailureView } from "../load-failure-view";
+import { ListDetailPanels } from "../SidebarPanels";
 
 function formatSize(bytes: number | undefined): string {
     if (bytes === undefined || bytes === null) return "—";
@@ -192,10 +193,13 @@ export function BranchesView() {
     const selected = branches.find(b => b.name === selectedBranch);
 
     return (
-        <div className="flex h-full w-full overflow-hidden bg-surface-card">
-            {/* ── Branch List ── */}
-            <div className={cls("flex flex-col w-[320px] min-w-[260px] border-r h-full bg-surface-sheet", defaultBorderMixin)}>
-                <div className={cls("flex items-center justify-between px-4 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
+        <>
+            <ListDetailPanels
+                listLabel={t("studio_tool_branches")}
+                detailOpen={selected !== undefined}
+                onBack={() => setSelectedBranch(null)}
+                list={<>
+                <div className={cls("flex flex-wrap items-center justify-between px-4 min-h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                     <div className="flex items-center gap-2">
                         <GitBranchIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark"/>
                         <Typography variant="subtitle2" className="font-semibold">{t("studio_tool_branches")}</Typography>
@@ -236,11 +240,13 @@ export function BranchesView() {
                         </div>
                     ) : (
                         branches.map(branch => (
-                            <div
+                            <button
                                 key={branch.name}
+                                type="button"
+                                aria-current={selectedBranch === branch.name || undefined}
                                 onClick={() => setSelectedBranch(branch.name)}
                                 className={cls(
-                                    "flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors duration-150",
+                                    "w-full text-left flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors duration-150",
                                     selectedBranch === branch.name
                                         ? "bg-surface-active text-text-primary dark:text-text-primary-dark"
                                         : "hover:bg-surface-hover"
@@ -258,14 +264,12 @@ export function BranchesView() {
                                         {formatSize(branch.sizeBytes)}
                                     </Typography>
                                 )}
-                            </div>
+                            </button>
                         ))
                     )}
                 </div>
-            </div>
-
-            {/* ── Detail Panel ── */}
-            <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+                </>}
+                detail={<>
                 {!selected ? (
                     <div className="flex flex-col items-center justify-center h-full gap-3">
                         <GitBranchIcon size={iconSize.large} className="text-surface-200 dark:text-surface-700"/>
@@ -276,7 +280,7 @@ export function BranchesView() {
                 ) : (
                     <>
                         {/* Header */}
-                        <div className={cls("flex items-center justify-between px-5 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
+                        <div className={cls("flex items-center justify-between px-5 min-h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                             <div className="flex items-center gap-2.5 min-w-0">
                                 <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"/>
                                 <div className="flex items-center gap-2 min-w-0">
@@ -331,7 +335,7 @@ export function BranchesView() {
                                         </div>
                                     </Alert>
                                     <div className="p-4 rounded-lg border bg-surface-sheet border-hairline-strong">
-                                        <Typography variant="caption" className="text-[10px] uppercase tracking-wider text-surface-400 mb-2 block font-medium">{t("studio_branches_connection_details")}</Typography>
+                                        <Typography variant="caption" className="text-[10px] uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark mb-2 block font-medium">{t("studio_branches_connection_details")}</Typography>
                                         <div className="space-y-2">
                                             <div className="flex items-center gap-2">
                                                 {/* The *database*, as the branch's record names it — not
@@ -368,7 +372,8 @@ export function BranchesView() {
                         />
                     </>
                 )}
-            </div>
+                </>}
+            />
 
             {/* ── Create Dialog ── */}
             <Dialog open={createOpen} onOpenChange={(open) => {
@@ -431,6 +436,7 @@ export function BranchesView() {
             <ConfirmationDialog
                 open={!!deleteTarget}
                 onAccept={handleDelete}
+                acceptLabel={t("delete")}
                 onCancel={() => setDeleteTarget(null)}
                 title={t("studio_branches_delete_title")}
                 body={
@@ -440,7 +446,7 @@ export function BranchesView() {
                 }
                 loading={deleting}
             />
-        </div>
+        </>
     );
 }
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 06f8a34ca63c1aa1
+sourceHash: 5d59ed00e84f043a
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada rota HTTP que um backend Corabase monta — dados, autenticação, armazenamento, administração, meta — com o controle de acesso de cada uma e a página que a explica.
@@ -50,14 +50,20 @@ fixa. `:slug` é o slug de uma tabela (seu nome, a menos que `defineTable` defin
 | `PATCH` | `/api/data/:slug/bulk` | RLS | Atualiza várias linhas por id — [API REST](/docs/backend/api/) |
 | `POST` | `/api/data/:slug/bulk/delete` | RLS | Exclui várias linhas por id — [API REST](/docs/backend/api/) |
 | `POST` | `/api/data/_batch` | RLS | Escreve em várias tabelas em uma única transação — [Escrita via REST](/docs/backend/writes/#cross-table-batches) |
+| `GET` | `/api/data/:parent/:parentId/*` | RLS | As linhas de uma relação, ou uma delas, sob uma linha que quem chama pode ler — [Rotas aninhadas](/docs/backend/api/#nested-routes) |
+| `GET` | `/api/data/:parent/:parentId/*/count` | RLS | Quantas linhas essa relação tem |
+| `POST` | `/api/data/:parent/:parentId/*` | RLS | Cria uma linha na relação, ou vincula uma |
+| `POST` | `/api/data/:parent/:parentId/*/query` | RLS | A listagem aninhada, com os parâmetros de consulta no corpo |
+| `POST` | `/api/data/:parent/:parentId/*/count` | RLS | A contagem aninhada, com os parâmetros de consulta no corpo |
+| `PATCH` | `/api/data/:parent/:parentId/*` | RLS | Atualiza uma linha da relação, ou as colunas próprias do seu vínculo |
+| `PUT` | `/api/data/:parent/:parentId/*` | RLS | Alias obsoleto desse `PATCH` |
+| `DELETE` | `/api/data/:parent/:parentId/*` | RLS | Exclui uma linha da relação; em uma many-to-many, remove o vínculo |
 | `GET` | `/api/data/:slug/:id/history` | RLS | [Histórico de Entidades](/docs/backend/history/) |
 | `POST` | `/api/data/:slug/:id/history/:historyId/revert` | RLS | [Histórico de Entidades](/docs/backend/history/) |
 
-`:id` é a chave da linha. Em uma tabela com chave composta, é o valor de cada
-coluna da chave, na ordem da chave, unido por `:::` (cada parte codificada para URL):
-uma tabela com chave em `(agency_id, id)` endereça uma linha como
-`/api/data/proposals/<agency_id>:::<id>`. Um endereço com o número incorreto de
-partes é recusado com `400 COMPOSITE_KEY_ADDRESS`, listando as colunas da chave.
+`:id` é a chave da linha. Em uma tabela com chave composta, é o valor de cada coluna da chave, na ordem da chave, unido por `:::` (cada parte codificada para URL): uma tabela com chave em `(agency_id, id)` endereça uma linha como `/api/data/proposals/<agency_id>:::<id>`. Um endereço com o número incorreto de partes é recusado com `400 COMPOSITE_KEY_ADDRESS`, listando as colunas da chave. Quando uma parte contém `:::` ou termina em dois-pontos, comece o endereço com `:::` e escreva dentro das partes `~` como `~0` e `:` como `~1`: a chave `("a:", "b")` é `:::a~1:::b`.
+
+Uma linha cuja chave é o nome de uma rota, como `count`, não tem endereço próprio. Leia-a com um filtro na chave: `?id=eq.count`.
 
 Contagem e agregação são rotas próprias, registradas antes de `/:id` para que
 `aggregate` não seja lido como um id de entidade. `?select=` e `?groupBy=` são
@@ -78,16 +84,16 @@ como um único `404 NO_TABLES`. Consulte [Apenas backend](/docs/getting-started/
 | `POST` | `/api/auth/register` | none | [Autenticação](/docs/backend/authentication/) |
 | `POST` | `/api/auth/login` | none | [Endpoints de autenticação](/docs/backend/auth-endpoints/) |
 | `POST` | `/api/auth/refresh` | none (um token de atualização) | [Endpoints de autenticação](/docs/backend/auth-endpoints/) |
-| `POST` | `/api/auth/logout` | session | [Endpoints de autenticação](/docs/backend/auth-endpoints/) |
+| `POST` | `/api/auth/logout` | none (encerra a sessão do refresh token recebido) | [Endpoints de autenticação](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/me` | session | [Endpoints de autenticação](/docs/backend/auth-endpoints/) |
 | `PATCH` | `/api/auth/me` | session | [Endpoints de autenticação](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/sessions` | session | [Endpoints de autenticação](/docs/backend/auth-endpoints/) |
-| `DELETE` | `/api/auth/sessions` | session | Revoga todas as outras sessões |
+| `DELETE` | `/api/auth/sessions` | session | Revoga todas as sessões, incluindo esta |
 | `DELETE` | `/api/auth/sessions/:id` | session | Revoga uma sessão |
 | `POST` | `/api/auth/forgot-password` | none | [Autenticação](/docs/backend/authentication/) |
 | `POST` | `/api/auth/reset-password` | none (um token de redefinição) | [Autenticação](/docs/backend/authentication/) |
 | `POST` | `/api/auth/change-password` | session | [Autenticação](/docs/backend/authentication/) |
-| `POST` | `/api/auth/change-email` | session | Envia um link de confirmação para o novo endereço — [Alterando um endereço de e-mail](/docs/backend/auth-endpoints/#changing-an-email-address) |
+| `POST` | `/api/auth/change-email` | session | Exige a senha atual. Envia um link de confirmação para o novo endereço — [Alterando um endereço de e-mail](/docs/backend/auth-endpoints/#changing-an-email-address) |
 | `POST` | `/api/auth/confirm-email-change` | none (um token de link) | Move a conta para o novo endereço — [Alterando um endereço de e-mail](/docs/backend/auth-endpoints/#changing-an-email-address) |
 | `POST` | `/api/auth/send-verification` | session | [Autenticação](/docs/backend/authentication/) |
 | `GET` | `/api/auth/verify-email` | none (um token de verificação) | [Autenticação](/docs/backend/authentication/) |
@@ -105,17 +111,18 @@ como um único `404 NO_TABLES`. Consulte [Apenas backend](/docs/getting-started/
 | `POST` | `/api/auth/anonymous/link` | session (um convidado) | Converte um convidado em uma conta |
 | `POST` | `/api/auth/find-user` | session | Desativado a menos que `AUTH_ALLOW_USER_LOOKUP` — é uma superfície de enumeração |
 | `POST` | `/api/auth/:provider` | none | Um por provedor OAuth/OIDC configurado |
-| `POST` | `/api/auth/link/:provider` | session | Vincula um provedor à conta autenticada |
-| `POST` | `/api/auth/mfa/enroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/link/:provider/start` | session | Corpo `{ password? }`, responde `{ linkProof, expiresAt }` para o vínculo abaixo — [Endpoints de autenticação](/docs/backend/auth-endpoints/) |
+| `POST` | `/api/auth/link/:provider` | session | Vincula um provedor à conta autenticada. Exige o `linkProof` de `/start` ou, sem senha, um login nos últimos 10 minutos |
+| `POST` | `/api/auth/mfa/enroll` | session | O primeiro fator exige a `password` atual — [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `POST` | `/api/auth/mfa/verify` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/mfa/factors` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `DELETE` | `/api/auth/mfa/unenroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `POST` | `/api/auth/mfa/recovery-codes` | session (`aal2`) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
-| `POST` | `/api/auth/mfa/challenge` | none (um login em andamento) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
-| `POST` | `/api/auth/mfa/challenge/verify` | none (um id de desafio) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/mfa/challenge` | session, ou o token de um login em andamento | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/mfa/challenge/verify` | session, ou o token de um login em andamento | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/scopes` | session | Todos os escopos conhecidos por este backend e aqueles que o chamador possui — [Papéis e escopos](/docs/backend/roles-and-scopes/) |
 | `GET` | `/api/auth/keys` | session (uma conta) | As próprias [chaves pessoais](/docs/backend/api-keys/#personal-keys) do chamador |
-| `POST` | `/api/auth/keys` | session (uma conta) | A chave em texto simples é retornada uma única vez. `403 PERSONAL_KEYS_DISABLED` a menos que a tabela de autenticação defina `auth.personalKeys` |
+| `POST` | `/api/auth/keys` | session (uma conta) | Exige um login nos últimos 10 minutos, ou a `password` atual. A chave em texto simples é retornada uma única vez. `403 PERSONAL_KEYS_DISABLED` a menos que a tabela de autenticação defina `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (uma conta) | Revoga uma das chaves próprias do chamador |
 | `GET` | `/.well-known/jwks.json` | none | O JWKS público, quando a [assinatura assimétrica](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) estiver configurada |
 
@@ -129,7 +136,7 @@ para uma tabela não acessa nada disso. Consulte [Papéis e escopos](/docs/backe
 
 | Método | Caminho | Gate | Mais informações |
 |---|---|---|---|
-| `POST` | `/api/admin/bootstrap` | none, e somente enquanto nenhum administrador existir | Recusado em produção — consulte [Bootstrap do Primeiro Usuário](/docs/backend/authentication/#first-user-bootstrap) |
+| `POST` | `/api/admin/bootstrap` | session, e somente enquanto nenhum administrador existir | Recusado em produção — consulte [Bootstrap do Primeiro Usuário](/docs/backend/authentication/#first-user-bootstrap) |
 | `GET` | `/api/admin/users` | `users:read` | Gerenciamento de usuários |
 | `POST` | `/api/admin/users` | `users:write` | Gerenciamento de usuários. Papéis além dos do próprio chamador são recusados |
 | `POST` | `/api/admin/users/import` | `users:write` | [Importa contas](/docs/backend/auth-endpoints/#importing-accounts) mantendo seus ids: sem e-mail, sem senha a menos que seu hash bcrypt venha junto, ignorando id ou e-mail já existente. No máximo 100 por requisição. Papéis além dos do próprio chamador são recusados |
@@ -178,13 +185,13 @@ para uma tabela não acessa nada disso. Consulte [Papéis e escopos](/docs/backe
 | `POST` | `/api/admin/branches/:name/merge` | `database:write` | Escreve as linhas da branch na branch pai, `{ expectedFingerprint, onConflict?, skipBlocked? }`; `409` se algum dos lados foi alterado desde o diff ou se houver conflito de linhas |
 | `GET` | `/api/admin/schema/status` | `schema:read` | [Edição de schema em tempo real](/docs/backend/live-schema-editing/) |
 | `POST` | `/api/admin/schema/plan` | `schema:read` | Planeja uma alteração; nunca aplica nenhuma |
-| `POST` | `/api/admin/schema/apply` | `schema:write` | Somente uma pessoa física, a menos que `CORABASE_LIVE_SCHEMA_ALLOW_MACHINE_APPLY` |
+| `POST` | `/api/admin/schema/apply` | `schema:read` e `schema:write` | Somente uma pessoa física, a menos que `CORABASE_LIVE_SCHEMA_ALLOW_MACHINE_APPLY` |
 | `POST` | `/api/admin/schema/reconcile/plan` | `schema:read` | Planeja o relaxamento de `NOT NULL` e a remoção das colunas não declaradas listadas em `drop`, para [reconciliação de schema](/docs/cli/schema/#cora-schema-reconcile); nunca aplica nenhuma |
-| `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Aplica um plano de reconciliação, apenas se seu `digest` for o `confirm` enviado |
+| `POST` | `/api/admin/schema/reconcile/apply` | `schema:read` e `schema:write` | Aplica um plano de reconciliação, apenas se seu `digest` for o `confirm` enviado |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Faz uma nova introspecção do PostgreSQL e recarrega REST, Realtime, OpenAPI, políticas de armazenamento, webhooks, papéis e tarefas agendadas em tempo de execução sem reiniciar |
 | `GET` | `/api/admin/db/tables` | `database:read` | Lista tabelas de usuário do PostgreSQL com colunas, índices, políticas RLS e sobreposições `cora.table_meta` |
-| `POST` | `/api/admin/db/tables` | `database:write` | Cria uma tabela PostgreSQL com políticas RLS iniciais opcionais e metadados (`dryRun: true` visualiza o SQL), recarregando em seguida em tempo real |
-| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renomeia uma tabela, alterna o Row Level Security (`rlsEnabled`) ou atualiza as configurações de sobreposição da API em `cora.table_meta` (`meta`: apenas as chaves enviadas mudam; `null`, `[]` ou `{}` limpa uma chave), recarregando em seguida em tempo real |
+| `POST` | `/api/admin/db/tables` | `database:write` | Cria uma tabela PostgreSQL com políticas RLS iniciais opcionais e metadados (`dryRun: true` visualiza o SQL), recarregando em seguida em tempo real. Em um projeto que declara suas tabelas em código, `meta` resulta em `409` |
+| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renomeia uma tabela, alterna o Row Level Security (`rlsEnabled`) ou atualiza as configurações de sobreposição da API em `cora.table_meta` (`meta`: apenas as chaves enviadas mudam; `null`, `[]` ou `{}` limpa uma chave), recarregando em seguida em tempo real. Em um projeto que declara suas tabelas em código, `meta` resulta em `409`: as configurações de uma tabela estão na declaração dela |
 | `DELETE` | `/api/admin/db/tables/:table` | `database:write` | Remove uma tabela PostgreSQL (requer `{ confirm: "<table>" }`, a menos que `dryRun: true`) |
 | `POST` | `/api/admin/db/tables/:table/columns` | `database:write` | Adiciona uma coluna a uma tabela PostgreSQL e recarrega em tempo real |
 | `PATCH` | `/api/admin/db/tables/:table/columns/:column` | `database:write` | Altera uma coluna (renomeação, tipo, nulidade, valor padrão) e recarrega em tempo real |
@@ -313,7 +320,7 @@ ambiente correspondente: um projeto criado via scaffold a acessa através de eje
 | `POST` | `/api/storage/metadata` | session + `storageAuthorize`, por chave | [Armazenamento](/docs/backend/storage/#storage-endpoints): metadados para até 100 objetos |
 | `GET` | `/api/storage/list` | session + `storageAuthorize` | [Armazenamento](/docs/backend/storage/) |
 | `POST` | `/api/storage/folder` | session + `storageAuthorize` | [Armazenamento](/docs/backend/storage/) |
-| `GET` | `/api/storage/sources` | session | As fontes de armazenamento nomeadas que este backend atende |
+| `GET` | `/api/storage/sources` | none | As fontes de armazenamento nomeadas que este backend atende |
 | `OPTIONS` | `/api/storage/tus` | none | Uploads retomáveis: as versões do TUS e extensões suportadas por este servidor |
 | `POST` | `/api/storage/tus` | session + `storageAuthorize` | Uploads retomáveis: criação |
 | `GET` | `/api/storage/tus/:id` | proprietário do upload | Uploads retomáveis: offset |
@@ -390,6 +397,7 @@ antes de possuir qualquer token.
 | Método | Caminho | Gate | Mais informações |
 |---|---|---|---|
 | `GET` | `/.well-known/oauth-protected-resource` | none | Metadados da RFC 9728 identificando este recurso e seu servidor de autorização. Também servido no formato com sufixo de caminho |
+| `GET` | `/.well-known/oauth-protected-resource/mcp` | none | O mesmo documento, no caminho que a RFC 9728 dá a um recurso com caminho |
 | `GET` | `/.well-known/oauth-authorization-server` | none | Metadados da RFC 8414: os endpoints, tipos de concessão (grant types) e métodos PKCE suportados por esta implantação |
 | `POST` | `/mcp` | Portador OAuth ou uma chave de API | O endpoint do protocolo MCP. Atua **como o usuário autenticado** (ou como quem a chave representa), portanto cada leitura e escrita está sujeita ao mesmo RLS. Os escopos `data:*` decidem quais ferramentas são oferecidas |
 | `GET` | `/mcp` | Portador OAuth ou uma chave de API | Responde `405` com `Allow: POST, DELETE`: este servidor não abre conexões contínuas iniciadas por ele. O token é verificado primeiro, portanto tokens ausentes ou expirados recebem o desafio `401` em vez disso |
@@ -409,7 +417,7 @@ restringe cada chamada ao RLS.
 
 | Método | Caminho | Gate | Mais informações |
 |---|---|---|---|
-| `POST` | `/api/admin/apps/mcp` | session, nunca anônimo | **Experimental.** As mesmas ferramentas de `/mcp`, para a pessoa autenticada, com `data:read`, `data:write` e `data:delete`, sob seu RLS. A `savedAppsView` do painel administrativo abre [aplicativos salvos](/docs/ai/remote-mcp/) por meio dele |
+| `POST` | `/api/admin/apps/mcp` | session, nunca anônimo | **Experimental.** As mesmas ferramentas de `/mcp`, para a pessoa autenticada, com `data:read`, `data:write` e `data:delete`, sob seu RLS. A `savedAppsView` do painel administrativo abre [aplicativos salvos](/docs/ai/remote-mcp/) por meio dele. `GET` responde `405` e `DELETE` `204`, como em `/mcp` |
 
 ## Conteúdo relacionado
 

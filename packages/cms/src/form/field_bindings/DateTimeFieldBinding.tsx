@@ -1,6 +1,6 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { DateProperty } from "@corabase/cms-types";
-import React, { useContext } from "react";
+import React, { useContext, useId } from "react";
 
 import { FieldHelperText } from "../components/FieldHelperText";
 import { InspectorClearButton } from "../components/InspectorClearButton";
@@ -34,6 +34,8 @@ export function DateTimeFieldBinding({
     hideLabel,
     size = "large"
 }: DateTimeFieldProps) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const { locale } = useCustomizationController();
     const isInspector = useContext(FormDensityContext) === "inspector";
@@ -58,6 +60,9 @@ export function DateTimeFieldBinding({
             clearable={isInspector ? false : property.admin?.clearable}
             invisible={isInspector}
             pickerButton={true}
+            // At the row's end, as the chevrons of the rail's other controls:
+            // 12px in from it, it was drawn over the time.
+            className={isInspector ? "[&>button]:right-0" : undefined}
             locale={locale}
             error={showError}
             disabled={disabled}
@@ -70,11 +75,12 @@ export function DateTimeFieldBinding({
             // labels on its behalf, and FieldBlock's label is a <span> that
             // points at nothing — so without this the control is nameless.
             aria-label={hideLabel ? (property.name ?? propertyKey) : undefined}
+            aria-describedby={describedBy}
             // 16px under the label, as the text field beside it: the 64px
             // labelled box is sized for a 24px line.
             inputClassName={
                 isInspector
-                    ? "text-xs tabular-nums min-h-[30px] px-2 -mx-2 rounded-md hover:bg-surface-hover"
+                    ? "text-xs tabular-nums min-h-[30px] pl-2 pr-4 -mx-2 rounded-md hover:bg-surface-hover"
                     : (!hideLabel && size === "large" ? "text-base" : undefined)
             }
         />
@@ -91,7 +97,8 @@ export function DateTimeFieldBinding({
                 </div>
                 : field}
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}

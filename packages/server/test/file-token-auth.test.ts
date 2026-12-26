@@ -144,6 +144,12 @@ describe("fileTokenAuth Middleware", () => {
             expect(isPathMatch("default/uploads-private/x.txt", "default/uploads")).toBe(false);
         });
 
+        it("does not match what lies under a granted object's name", () => {
+            // On an object store `docs/private` and `docs/private/secret.txt`
+            // are two objects. Only a grant ending in `/` is a folder.
+            expect(isPathMatch("default/docs/private/secret.txt", "default/docs/private")).toBe(false);
+        });
+
         it("allows dots that are part of a name", () => {
             expect(isPathMatch("default/uploads/..hidden.txt", "default/uploads/")).toBe(true);
         });

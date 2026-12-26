@@ -20,6 +20,7 @@ import type { CorabaseBackendConfig } from "../src/init";
 import type { HonoEnv } from "../src/api/types";
 import { tablesFrom } from "./helpers/tables";
 import { CronScheduler } from "../src/cron/cron-scheduler";
+import { logger } from "../src/utils/logger";
 
 const SERVICE_KEY = "db-cron-test-service-key-0123456789abcdef!";
 
@@ -156,6 +157,31 @@ describe("database cron jobs with no code cron jobs", () => {
         // Without a store, every replica runs every slot of a database job.
         expect(setStore).toHaveBeenCalledTimes(1);
         expect(backend.cronScheduler!.listJobs().find(j => j.id === "db:expire_sessions")?.nextRunAt).toBeDefined();
+    });
+
+    it("keeps a pause for the whole fleet from a process that only serves the cron routes", async () => {
+        // The `api` role: a pause made there was held in its own memory, and
+        // the worker that runs the job never heard of it.
+        const setStore = jest.spyOn(CronScheduler.prototype, "setStore");
+        await boot([dbJob("expire_sessions")], { cronPersistence: true, ownership: { cronScheduler: false } });
+        expect(setStore).toHaveBeenCalledTimes(1);
+    });
+
+    it("registers a job again only when it changed", async () => {
+        const warn = jest.spyOn(logger, "warn");
+        const job = dbJob("expire_sessions");
+        const { backend } = await boot([job, dbJob("other")]);
+        const register = jest.spyOn(CronScheduler.prototype, "registerJobs");
+
+        await backend.reloadSchema();
+        expect(register).not.toHaveBeenCalled();
+
+        job.schedule = "0 5 * * *";
+        await backend.reloadSchema();
+        expect(register.mock.calls.map(([jobs]) => jobs.map(({ id }) => id))).toEqual([["db:expire_sessions"]]);
+        const scheduled = backend.cronScheduler!.listJobs().find(j => j.id === "db:expire_sessions");
+        expect(scheduled).toMatchObject({ schedule: "0 5 * * *", nextRunAt: expect.any(String) });
+        expect(warn.mock.calls.filter(([message]) => String(message).includes("Duplicate cron job id"))).toEqual([]);
     });
 
     it("arms them in a worker that owns the scheduler and serves no cron surface", async () => {

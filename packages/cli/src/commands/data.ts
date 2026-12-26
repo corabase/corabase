@@ -22,7 +22,7 @@ import chalk from "chalk";
 
 import { parseCommandArgs, UsageError, wantsHelp } from "../utils/args";
 import { unknownCommand } from "../utils/unknown-command";
-import { PROJECT_TARGET_FLAGS, readJson, type ProjectTarget } from "../utils/project-target";
+import { PROJECT_TARGET_FLAGS, readJson, TargetError, type ProjectTarget } from "../utils/project-target";
 import {
     cellText,
     emit,
@@ -589,56 +589,73 @@ export const IMPORT_FLAGS = {
     "--batch": Number
 } satisfies arg.Spec;
 
-/** Parse one CSV document into rows of strings. Quotes, doubled quotes and newlines in quotes. Exported for tests. */
+/**
+ * Parse one CSV document into rows of strings. Quotes, doubled quotes and
+ * newlines in quotes. A line that cannot be read whole is refused by its number
+ * in the file; the columns a short line does not reach are left out of its row,
+ * so an upsert does not empty them. Exported for tests.
+ */
 export function parseCsv(text: string): Record<string, string>[] {
-    const records: string[][] = [];
+    const records: { cells: string[]; line: number }[] = [];
     let field = "";
-    let record: string[] = [];
-    let quoted = false;
+    let cells: string[] = [];
+    let line = 1;
+    let startedAt = 1;
+    /** The line the open quote is on; 0 outside quotes. */
+    let quotedAt = 0;
+    const endRecord = (): void => {
+        cells.push(field);
+        if (cells.length > 1 || field !== "") records.push({ cells, line: startedAt });
+        cells = [];
+        field = "";
+    };
     for (let i = 0; i < text.length; i++) {
         const ch = text[i];
-        if (quoted) {
+        const newline = ch === "\n" || (ch === "\r" && text[i + 1] !== "\n");
+        if (newline) line++;
+        if (quotedAt > 0) {
             if (ch === "\"" && text[i + 1] === "\"") {
                 field += "\"";
                 i++;
             } else if (ch === "\"") {
-                quoted = false;
+                quotedAt = 0;
             } else {
                 field += ch;
             }
-            continue;
-        }
-        if (ch === "\"") quoted = true;
-        else if (ch === ",") {
-            record.push(field);
+        } else if (ch === "\"" && field === "") {
+            quotedAt = line;
+        } else if (ch === ",") {
+            cells.push(field);
             field = "";
-        } else if (ch === "\n" || ch === "\r") {
-            if (ch === "\r" && text[i + 1] === "\n") i++;
-            record.push(field);
-            records.push(record);
-            record = [];
-            field = "";
-        } else field += ch;
+        } else if (newline) {
+            endRecord();
+            startedAt = line;
+        } else if (ch !== "\r") field += ch;
     }
-    if (field !== "" || record.length > 0) {
-        record.push(field);
-        records.push(record);
-    }
-    const nonEmpty = records.filter(r => !(r.length === 1 && r[0] === ""));
-    const [header, ...rows] = nonEmpty;
+    if (quotedAt > 0) throw new UsageError(`Line ${quotedAt} opens a quote that is never closed. Nothing was read from the file.`);
+    if (field !== "" || cells.length > 0) endRecord();
+    const [header, ...rows] = records;
     if (!header) return [];
-    return rows.map(r => Object.fromEntries(header.map((column, i) => [column, r[i] ?? ""])));
+    return rows.map(row => {
+        if (row.cells.slice(header.cells.length).some(cell => cell !== "")) {
+            throw new UsageError(`Line ${row.line} has ${row.cells.length} cells and the header ${header.cells.length}. A value holding a comma goes in quotes.`);
+        }
+        return Object.fromEntries(header.cells.slice(0, row.cells.length).map((column, i) => [column, row.cells[i]]));
+    });
 }
 
 /** Rows out of a file, by its `--format` or its extension. Exported for tests. */
-export function readImportRows(text: string, format: string): Record<string, unknown>[] {
+export function readImportRows(contents: string, format: string): Record<string, unknown>[] {
+    // Excel saves a byte-order mark, which would be part of the first column's name.
+    const text = contents.replace(/^\uFEFF/, "");
     if (format === "csv") return parseCsv(text);
     if (format === "ndjson") {
-        return text.split(/\r?\n/).filter(line => line.trim()).map((line, i) => {
+        return text.split(/\r?\n/).flatMap((line, i) => {
+            if (!line.trim()) return [];
             try {
                 const row: unknown = JSON.parse(line);
                 if (!isRecord(row)) throw new Error("not an object");
-                return row;
+                return [row];
             } catch (e) {
                 throw new UsageError(`Line ${i + 1} is not a JSON object: ${e instanceof Error ? e.message : String(e)}`);
             }
@@ -653,6 +670,19 @@ export function readImportRows(text: string, format: string): Record<string, unk
     const rows = Array.isArray(parsed) ? parsed : isRecord(parsed) && Array.isArray(parsed.data) ? parsed.data : undefined;
     if (!rows || !rows.every(isRecord)) throw new UsageError("A JSON import is an array of row objects (or `{ \"data\": [...] }`, what `data query --format json` writes).");
     return rows;
+}
+
+/**
+ * Why the request that began after `start` rows of the file ended the import.
+ * The server counts a refused row from 0 within its request; the file, from 1.
+ */
+function importStopped(e: unknown, table: string, start: number, end: number): unknown {
+    if (!(e instanceof TargetError)) return e;
+    if (e.code === "timeout" || e.code === "network_error") {
+        const sure = start > 0 ? `Rows 1–${start} of ${table} are written. ` : "";
+        return new TargetError(`${e.message.replace(/\.$/, "")}. ${sure}Rows ${start + 1}–${end} of ${table} may be written or not.`, e.hint, e.code);
+    }
+    return new TargetError(e.message.replace(/(\(\d{3}\): Row )(\d+)(?: of \d+)?/, (_whole, before: string, row: string) => `${before}${start + Number(row) + 1}`), e.hint, e.code);
 }
 
 async function importRows(rawArgs: string[]): Promise<void> {
@@ -688,24 +718,30 @@ async function importRows(rawArgs: string[]): Promise<void> {
     let written = 0;
     for (let start = 0; start < rows.length; start += batch) {
         const slice = rows.slice(start, start + batch);
+        const end = start + slice.length;
         try {
             const res = await target.request(tablePath(table, "bulk"), {
                 method: "POST",
                 timeoutMs: 120_000,
+                // The rows are not used here, and a caller who may add rows
+                // without reading them is refused one that is asked for.
+                headers: { Prefer: "return=minimal" },
                 json: {
                     rows: slice,
                     ...(flags["--upsert"] ? { upsert: true, onConflict: flags["--upsert"] } : {}),
                     ...(flags["--ignore-duplicates"] ? { ignoreDuplicates: true } : {})
                 }
             });
-            await readJson(res, target, `Rows ${start + 1}–${start + slice.length} of ${table} were refused (${written} written before them)`);
+            const body = await readJson(res, target, `Rows ${start + 1}–${end} of ${table} were refused (${written} written before them)`);
+            const meta = isRecord(body) ? body.meta : undefined;
+            written += isRecord(meta) && typeof meta.written === "number" ? meta.written : slice.length;
         } catch (e) {
-            reportTargetError(e, target);
+            reportTargetError(importStopped(e, table, start, end), target);
         }
-        written += slice.length;
-        if (!isJsonMode() && rows.length > batch) note(chalk.gray(`${written}/${rows.length}`));
+        if (!isJsonMode() && rows.length > batch) note(chalk.gray(`${end}/${rows.length}`));
     }
-    emit(() => success(`Imported ${written} row(s) into ${table} on ${target.label}.`), { table, written });
+    const left = flags["--ignore-duplicates"] && written < rows.length ? `; ${rows.length - written} already there, left as they are` : "";
+    emit(() => success(`Imported ${written} row(s) into ${table} on ${target.label}${left}.`), { table, written });
 }
 
 /* ═══════════════════════════════════════════════════════════════

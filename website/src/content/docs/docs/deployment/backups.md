@@ -42,6 +42,9 @@ resolves, in the same order: `--database-url`, `DATABASE_URL` in the shell, the
 in `.env`, Postgres in Docker (`--docker`, or the last `cora dev --docker`),
 then the managed development database, which `restore` refuses.
 
+An empty `--database-url` or `--target-db`, which is what a shell variable that is
+not set leaves, is refused before anything runs.
+
 A relative
 `--out`, the default `./backups` and a dump path given to `cora db restore`
 all resolve against the directory you run `cora` from, normally the project
@@ -85,8 +88,10 @@ first `GRANT` to that role fails and the restore stops.
 
 Keep the two files together. The CLI uploads and restores them as a pair, a
 scheduled backup prunes them as one, and `cora db restore` looks for the `.globals.sql` in the same
-directory or prefix as the `.dump`. Roles are recreated **without passwords**;
-set them again after a restore into a new cluster. `PG_DUMPALL_PATH` points at a
+directory or prefix as the `.dump`. Roles are recreated **without passwords**.
+After a restore into a new cluster, set the app's again before the app starts,
+as an administrator: `ALTER ROLE cora_app PASSWORD '…'`, with the role and the
+password your `DATABASE_URL` has. `PG_DUMPALL_PATH` points at a
 specific `pg_dumpall` binary.
 
 ### What is in it
@@ -260,7 +265,7 @@ roles may be missing.
 | Option | Description |
 | --- | --- |
 | `--target-db <name>` | Restore into this database instead of the one in `DATABASE_URL`. |
-| `--create-db` | Create the target database first if it does not exist. |
+| `--create-db` | Create the target database first if it does not exist. It ends up owned by the role that owned the backed-up one, whoever runs the restore. Where the connection may not hand it over, the restore prints the `ALTER DATABASE … OWNER TO …` an administrator has to run: until then the app's role cannot create its schemas and the server does not start. |
 | `--clean` | Replace what the backup holds, in one transaction with the restore: its schemas whole, and its tables elsewhere. Says first what that drops beyond the backup. |
 | `--no-owner` | Ignore the ownership recorded in the dump. |
 | `--continue-on-error` | Log and continue past errors. **May leave RLS unenforced**; use it only when you know why. |

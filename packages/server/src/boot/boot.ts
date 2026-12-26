@@ -29,7 +29,7 @@ import type { HonoEnv } from "../api/types";
 import { installRootErrorHandler } from "../api/root-error-handler";
 import { describeCauseChain, logger, type Logger } from "../utils/logger";
 import { serveSPA } from "../serve-spa";
-import { installShutdownHandlers } from "../init/shutdown";
+import { drainHttpServer, installShutdownHandlers } from "../init/shutdown";
 import { listenWithPortRetry, cleanupDevPortFile } from "../utils/dev-port";
 import { waitForPostgresSources } from "./database-wait";
 
@@ -37,6 +37,7 @@ import { bootEnvExtension, loadBootEnv, resolveCorsOptions, resolveEnableSwagger
 import { runtimeCors } from "./runtime-cors";
 import { numericEnvVar } from "../env";
 import { resolveRole, RoleConfigurationError } from "./role";
+import { RateLimitStoreConfigurationError } from "../auth/resolve-rate-limit-store";
 import { resolveProvisionOnly } from "./provision-only";
 import { installEsmResolveCache, preservesSymlinks } from "./esm-resolve-cache";
 import { shareCompatiblePackages } from "./shared-packages";
@@ -616,7 +617,7 @@ export async function bootFromBundle(options: BootOptions = {}): Promise<BootedR
                 .filter(source => source.key !== DEFAULT_DATA_SOURCE_KEY)
                 .map(async source => ({
                     key: source.key,
-                    result: await probeDataSource(source)
+                    result: await probeDataSource(source, backend.driverRegistry.get(source.key)?.admin)
                 }))
         );
 
@@ -647,6 +648,7 @@ export async function bootFromBundle(options: BootOptions = {}): Promise<BootedR
         return c.json({
             status: healthy ? "ok" : "degraded",
             latencyMs: result.latencyMs,
+            ...(result.notices && result.notices.length > 0 ? { notices: result.notices } : {}),
             ...(verbose && result.details ? { details: result.details } : {}),
             ...(unhealthy.length > 0
                 ? {
@@ -1065,15 +1067,9 @@ async function bootStaticApp(
     // app dropped requests, and the only symptom was a connection reset on the
     // client, which reads as a network blip.
     const staticBackend = {
-        shutdown: async () => {
-            await new Promise<void>((resolve) => {
-                // `close` stops accepting and waits for in-flight responses.
-                // Errors are ignored deliberately: a server that was never
-                // listening (`listen: false`) rejects, and failing the shutdown
-                // over that would turn a clean exit into a force-kill.
-                server.close(() => resolve());
-            });
-        }
+        // Stops accepting and waits for in-flight responses. A server that was
+        // never listening (`listen: false`) has nothing to wait for.
+        shutdown: () => drainHttpServer(server)
     } as CorabaseBackendInstance;
 
     if (options.handleSignals !== false) {
@@ -1103,7 +1099,7 @@ async function bootStaticApp(
         port,
         dataSources: [],
         shutdown: async () => {
-            await new Promise<void>((resolve) => server.close(() => resolve()));
+            await drainHttpServer(server);
             if (!isProduction) cleanupDevPortFile(devRoot);
         }
     };
@@ -1151,6 +1147,7 @@ export type BootFailureLog = Pick<Logger, "error" | "debug">;
 function isConfigurationFailure(err: unknown): err is Error & { hint?: string } {
     return err instanceof BundleError
         || err instanceof RoleConfigurationError
+        || err instanceof RateLimitStoreConfigurationError
         || err instanceof FunctionSelectionError
         || isSchemaDefinitionError(err)
         || isSchemaLoadError(err)

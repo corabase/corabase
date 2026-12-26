@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals
  * new one stood. The durable rendition cache, functions' `corabase.storage` and
  * every custom path still read through `getObject`.
  */
+import { Readable } from "node:stream";
 import { GCSStorageController } from "../src/storage/GCSStorageController";
 import { gcsWorld, FakeGcsStorage } from "./helpers/fake-object-stores";
 
@@ -23,7 +24,7 @@ const KEY = "covers/hero.png";
 
 /** The fake's file class, whose methods the race is staged on. */
 const fileProto = Object.getPrototypeOf(new FakeGcsStorage().bucket(BUCKET).file(KEY)) as {
-    download: (...args: unknown[]) => Promise<[Buffer]>;
+    createReadStream: (...args: unknown[]) => Readable;
     getMetadata: (...args: unknown[]) => Promise<unknown>;
 };
 
@@ -61,15 +62,16 @@ describe("GCSStorageController.getObject reads one generation", () => {
 
     it("returns the bytes it read under the version they belong to when an overwrite follows the read", async () => {
         // The overwrite lands right after the bytes are read.
-        const original = fileProto.download;
+        const original = fileProto.createReadStream;
         let overwritten = false;
-        spies.push(jest.spyOn(fileProto, "download").mockImplementation(async function (this: unknown, ...args: unknown[]) {
-            const result = await original.apply(this, args);
-            if (!overwritten) {
+        spies.push(jest.spyOn(fileProto, "createReadStream").mockImplementation(function (this: unknown, ...args: unknown[]) {
+            const bytes = original.apply(this, args);
+            return Readable.from((async function* () {
+                yield* bytes;
+                if (overwritten) return;
                 overwritten = true;
                 writeVersion("version-two", V2_AT);
-            }
-            return result;
+            })());
         }));
 
         const got = await read(controller);

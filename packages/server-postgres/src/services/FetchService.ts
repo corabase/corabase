@@ -1,9 +1,9 @@
-import { and, asc, Column, count, desc, eq, getTableColumns, gt, is, isNotNull, isNull, lt, or, sql, SQL } from "drizzle-orm";
+import { and, asc, Column, count, desc, eq, getTableColumns, gt, gte, is, isNotNull, isNull, lt, lte, or, sql, SQL } from "drizzle-orm";
 import { AnyPgColumn, PgTable, PgTimestamp, PgTimestampString } from "drizzle-orm/pg-core";
 import { FilterValues, INCLUDE_COUNT_KEY, isPercentileFraction, JUNCTION_PIVOT_KEY, MAX_INCLUDE_DEPTH, OrderByTuple, type RelationDescriptor, LogicalCondition, type FilterCondition, parseRelationAggregateSort } from "@corabase/types";
-import { isTimeZoneName } from "@corabase/types";
+import { isNumericColumnType, isTimeZoneName } from "@corabase/types";
 import type { ColumnDescriptor } from "@corabase/types";
-import { isJsNumberType } from "@corabase/common";
+import { arrayElementType, isJsNumberType } from "@corabase/common";
 import type { DriverAggregate, DriverAggregateGroup, IncludeSpec, NullsPlacement, ReadOperation, ReadQuery, VectorSearchParams } from "@corabase/types";
 import { apiHiddenKeys, includableRelations, type RelatedTables, queryableColumnKeys, unknownAggregateField, unknownIncludeRelation, unknownOrderByField, unknownProjectionField, normalizeDriverOrderBy, normalizeInclude, encodeCursor, type IncludeNode, type NormalizedInclude } from "@corabase/common";
 import { generateForeignKeyName, toWireKey } from "@corabase/utils";
@@ -25,23 +25,28 @@ import {
     rowIdentityCondition,
     primaryKeyColumns,
     buildCompositeId,
-    COMPOSITE_ID_SEPARATOR,
     type PrimaryKeyInfo
 } from "./collection-helpers";
 import { RelationService } from "./RelationService";
 import { DrizzleClient } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
-import { toRestRow, canReadRelation } from "./row-pipeline";
+import { toRestRow, toRestScalar, canReadRelation } from "./row-pipeline";
 import { visibleColumnProjection } from "./hidden-columns";
+import { serializeBytes } from "../data-transformer";
+import { storedTableOf, undeclaredColumnsOf } from "../schema/undeclared-columns";
 import type { RuntimeTable } from "../model/runtime-table";
 import { isNestedPath, resolveNestedPath, type NestedPathHop } from "./nested-path";
+import { assertEveryRowVisible, keyTexts } from "./other-tables-scan";
 import { relatedRowsOrder } from "./relation-tables";
 // One rule, one place. See `soft-delete.ts` for why every read has to ask.
 import { andSoftDelete, withSoftDelete, type WithDeleted } from "./soft-delete";
+import { relationScope, visibleParents } from "./parent-visibility";
 import { beforeQueryCondition, beforeQueryConditions, hasBeforeQuery, type ReadCallContextProvider } from "./read-scope";
 import { hasAfterRead, resolveTableHooks } from "./table-hooks";
-import { ApiError, logger } from "@corabase/server";
-import { reachedDatabase } from "../utils/pg-error-utils";
+import { isViewTable } from "./view-access";
+import { ApiError, base64Of, logger } from "@corabase/server";
+import { parseJsonKeepingIntegers } from "../utils/exact-json";
+import { parsePgArrayLiteral } from "../utils/pg-array-null-patch";
 
 
 /**
@@ -65,7 +70,28 @@ type ResolvedOrderKey = {
     nulls?: NullsPlacement;
     target: AnyPgColumn | SQL;
     cursorTarget?: SQL;
+    /** Postgres holds this key to NOT NULL, so a cursor over it has no NULLs to page through. */
+    neverNull?: boolean;
 };
+
+/** What decides which rows a count counts, the same for the page beside it. */
+interface CountedRead {
+    filter?: unknown;
+    logical?: LogicalCondition;
+    searchString?: string;
+    withDeleted?: WithDeleted;
+}
+
+const COUNTED = ["filter", "logical", "searchString", "withDeleted"] as const satisfies readonly (keyof CountedRead)[];
+
+/** A page's options, as far as they say where it starts and ends. */
+interface PageRead extends CountedRead {
+    limit?: number;
+    offset?: number;
+    startAfter?: Record<string, unknown>;
+    vectorSearch?: VectorSearchParams;
+    distinct?: boolean;
+}
 
 /**
  * Service for handling all row read operations.
@@ -123,7 +149,7 @@ export function numericAggregateAliases(
  * Its callers answer it as a relation the table does not declare before they
  * get here, so reaching this with one is a missed door — refused all the same.
  */
-function assertRelationReadable(
+export function assertRelationReadable(
     runtime: RuntimeTable,
     key: string,
     relation: RelationDescriptor,
@@ -202,6 +228,40 @@ function assertPercentileComputable(aggregate: DriverAggregate, column: AnyPgCol
     }
 }
 
+/** The types Postgres has no `min` or `max` for. */
+const UNORDERED_KINDS: ReadonlySet<ColumnDescriptor["type"]["kind"]> = new Set(["boolean", "json", "jsonb", "uuid", "vector"]);
+
+/**
+ * Refuse an aggregate the column's type has no answer for, which Postgres
+ * answers with an error of its own ("function sum(text) does not exist"), a
+ * 500. A type the schema does not know (`other`) is left to Postgres.
+ */
+function assertAggregateComputable(aggregate: DriverAggregate, column: ColumnDescriptor | undefined, sqlType: string): void {
+    if (!column) return;
+    const { kind } = column.type;
+    const refuse = (needs: string): never => {
+        throw ApiError.badRequest(
+            `\`${aggregate.fn}\` is defined on ${needs}, and '${aggregate.field}' is ${sqlType}.`,
+            "INVALID_AGGREGATE_SELECT"
+        );
+    };
+    switch (aggregate.fn) {
+        case "sum":
+        case "avg":
+            if (!isNumericColumnType(column.type) && kind !== "other") refuse("a number column");
+            break;
+        case "min":
+        case "max":
+            if (UNORDERED_KINDS.has(kind)) refuse("a column of numbers, text, dates or times");
+            break;
+        case "countDistinct":
+        case "distinct":
+        case "mode":
+            if (kind === "json") refuse("a column whose values compare, as `jsonb` does");
+            break;
+    }
+}
+
 /** The values of a listing's sort keys on `row`, the keys it does not carry left out. */
 export function sortValuesOf(row: Record<string, unknown>, orderBy: string | OrderByTuple[]): Record<string, unknown> {
     const keys = typeof orderBy === "string" ? [orderBy] : orderBy.map(([field]) => field);
@@ -224,6 +284,11 @@ export function rememberStoredSortValues(served: Record<string, unknown>, stored
 /** Whether a served value is the stored one, as a cursor would write both down. */
 function statesTheSame(served: unknown, stored: unknown): boolean {
     return Object.is(served, stored) || JSON.stringify(served) === JSON.stringify(stored);
+}
+
+/** Whether a row carries its key. An empty text is one; a row of a view, or one without its key columns, may have none. */
+function holdsKey(row: Record<string, unknown>, keys: readonly PrimaryKeyInfo[]): boolean {
+    return keys.some(({ fieldName }) => row[fieldName] !== undefined && row[fieldName] !== null);
 }
 
 /**
@@ -255,6 +320,52 @@ export class FetchService {
         private callContext?: ReadCallContextProvider
     ) {
         this.relationService = new RelationService(db, registry, callContext);
+    }
+
+    /**
+     * The last page this service read that ended its listing, and how many rows
+     * that listing holds: kept only where every read sees one snapshot.
+     */
+    private ended?: { path: string; read: CountedRead; total: number };
+    private oneSnapshot = false;
+    /**
+     * The last row read whole by its key, where every read sees one snapshot:
+     * `GET /:id?fields=` and `?include=` read the row whole for its `ETag` and
+     * then again as it was asked for.
+     */
+    private wholeRow?: { path: string; id: string | number; withDeleted: WithDeleted | undefined; row: Record<string, unknown> | undefined };
+
+    /**
+     * Every read from here on is in one REPEATABLE READ transaction, so a page
+     * that came back short has counted its listing already: {@link count},
+     * asked for the same rows, answers from it without another statement.
+     */
+    readsOneSnapshot(): void {
+        this.oneSnapshot = true;
+    }
+
+    /**
+     * Note the total a page gives away: fewer rows than its limit means it
+     * reached the end, `offset` rows further on than it started. An empty page
+     * past the end says only that the end is somewhere before it.
+     *
+     * Not where a `beforeQuery` runs: it is told whether it narrows a list or a
+     * count, and may answer each its own way.
+     */
+    private noteEnd(path: string, runtime: RuntimeTable, options: PageRead, rows: number): void {
+        this.ended = undefined;
+        if (!this.oneSnapshot || options.vectorSearch || options.distinct || options.startAfter) return;
+        const limit = FetchService.pageLimit(options);
+        const offset = options.offset && options.offset > 0 ? options.offset : 0;
+        if (!limit || rows >= limit || (rows === 0 && offset > 0)) return;
+        if (hasBeforeQuery(this.registry, runtime)) return;
+        this.ended = { path, read: options, total: offset + rows };
+    }
+
+    /** The rows a page asks for at most; none for a plain listing that names no limit. */
+    private static pageLimit(options: PageRead): number | undefined {
+        if (options.vectorSearch) return options.limit || 10;
+        return options.searchString ? options.limit || 50 : options.limit;
     }
 
     /**
@@ -969,15 +1080,10 @@ target });
         // The address the batch groups its results by. Both sides derive it the
         // same way, so they agree by construction rather than by both happening
         // to pick column zero.
-        const addressOf = (row: Record<string, unknown>): string | undefined => {
-            const address = buildCompositeId(row, idInfoArray);
-            return address && address.split(COMPOSITE_ID_SEPARATOR).some(part => part !== "")
-                ? address
-                : undefined;
-        };
-        const addressable = rows.filter(row => addressOf(row) !== undefined);
+        const addressOf = (row: Record<string, unknown>): string => buildCompositeId(row, idInfoArray);
+        const addressable = rows.filter(row => holdsKey(row, idInfoArray));
         if (addressable.length === 0) return;
-        const rowIds = addressable.map(row => addressOf(row) as string);
+        const rowIds = addressable.map(addressOf);
 
         const requested = this.resolveIncludeLevel(runtime, include.tree, include.wildcard);
         this.assertCountsAllowed(runtime, requested);
@@ -1005,72 +1111,63 @@ target });
             // mutates what the caller will see rather than a copy of it.
             const loaded: Record<string, unknown>[] = [];
 
-            try {
-                if (relation.cardinality === "one") {
-                    // Rendered by the loader exactly as the target's own route
-                    // renders it (`toRestRow`). The rows go along so a `belongsTo` takes each foreign
-                    // key from the row rather than selecting it again.
-                    const results = await this.relationService.batchFetchRelatedEntities(
-                        collectionPath, rowIds, key, relation, narrow, { parentRows: addressable }
-                    );
-                    for (const row of addressable) {
-                        const related = results.get(String(addressOf(row)));
-                        // `null`, not "absent": a to-one relation that reaches
-                        // nothing is a fact about the row, and leaving the key
-                        // off makes it indistinguishable from not having asked.
-                        if (!related) { row[key] = null; continue; }
-                        const [shaped] = this.shapeRelatedRows([related.values], node, targetRuntime);
-                        row[key] = shaped;
-                        loaded.push(shaped);
-                    }
-                } else {
-                    // The include's own order and limit, which the loader
-                    // applies per parent in SQL — and, for `count`, the totals
-                    // the same statement counts before the limit.
-                    const totals = node.count ? new Map<string, number>() : undefined;
-                    const window = node.limit !== undefined || (node.orderBy && node.orderBy.length > 0) || totals
-                        ? { limit: node.limit, orderBy: node.orderBy, totals }
-                        : undefined;
-                    const results = await this.relationService.batchFetchRelatedEntitiesMany(
-                        collectionPath, rowIds, key, relation, narrow, window
-                    );
-                    for (const row of addressable) {
-                        const address = String(addressOf(row));
-                        const related = results.get(address) ?? [];
-                        if (totals) {
-                            // Without a limit nothing was cut: the total is
-                            // the related rows themselves, one per target.
-                            const total = node.limit !== undefined
-                                ? totals.get(address) ?? 0
-                                : new Set(related.map(e => String(e.id))).size;
-                            const counts = (row[INCLUDE_COUNT_KEY] ??= {}) as Record<string, number>;
-                            counts[key] = total;
-                        }
-                        const shaped = this.shapeRelatedRows(
-                            // The junction's own columns ride along under
-                            // `_pivot` — the link's data, not the target's, so
-                            // it is nested rather than merged: two posts sharing
-                            // a tag see one tag row and two different links, and
-                            // a flattened `role` would collide with a column of
-                            // the target's own. It is not part of the target's
-                            // REST rendering for the same reason: the target's
-                            // collection does not describe the link's columns.
-                            related.map(e => (e.pivot ? { ...e.values, [JUNCTION_PIVOT_KEY]: e.pivot } : e.values)),
-                            node, targetRuntime
-                        );
-                        row[key] = shaped;
-                        loaded.push(...shaped);
-                    }
+            // One that fails fails the read: a relation left off the row reads
+            // as one that was not asked for.
+            if (relation.cardinality === "one") {
+                // Rendered by the loader exactly as the target's own route
+                // renders it (`toRestRow`). The rows go along so a `belongsTo` takes each foreign
+                // key from the row rather than selecting it again.
+                const results = await this.relationService.batchFetchRelatedEntities(
+                    collectionPath, rowIds, key, relation, narrow, { parentRows: addressable, fields: node.fields }
+                );
+                for (const row of addressable) {
+                    const related = results.get(addressOf(row));
+                    // `null`, not "absent": a to-one relation that reaches
+                    // nothing is a fact about the row, and leaving the key
+                    // off makes it indistinguishable from not having asked.
+                    if (!related) { row[key] = null; continue; }
+                    const [shaped] = this.shapeRelatedRows([related.values], node, targetRuntime);
+                    row[key] = shaped;
+                    loaded.push(shaped);
                 }
-            } catch (e) {
-                // An `include` that failed is not an `include` that matched
-                // nothing. A Postgres error also poisons the surrounding
-                // transaction, so swallowing one loses every later relation in
-                // the same request too — one failure, several missing fields.
-                if (e instanceof ApiError) throw e;
-                if (reachedDatabase(e)) throw e;
-                logger.warn(`[include] Failed to load relation '${key}' on ${collectionPath}`, { error: e });
-                continue;
+            } else {
+                // The include's own order and limit, which the loader
+                // applies per parent in SQL — and, for `count`, the totals
+                // the same statement counts before the limit.
+                const totals = node.count ? new Map<string, number>() : undefined;
+                const window = node.limit !== undefined || (node.orderBy && node.orderBy.length > 0) || totals
+                    ? { limit: node.limit, orderBy: node.orderBy, totals }
+                    : undefined;
+                const results = await this.relationService.batchFetchRelatedEntitiesMany(
+                    collectionPath, rowIds, key, relation, narrow, window, node.fields
+                );
+                for (const row of addressable) {
+                    const address = addressOf(row);
+                    const related = results.get(address) ?? [];
+                    if (totals) {
+                        // Without a limit nothing was cut: the total is
+                        // the related rows themselves, one per target.
+                        const total = node.limit !== undefined
+                            ? totals.get(address) ?? 0
+                            : new Set(related.map(e => String(e.id))).size;
+                        const counts = (row[INCLUDE_COUNT_KEY] ??= {}) as Record<string, number>;
+                        counts[key] = total;
+                    }
+                    const shaped = this.shapeRelatedRows(
+                        // The junction's own columns ride along under
+                        // `_pivot` — the link's data, not the target's, so
+                        // it is nested rather than merged: two posts sharing
+                        // a tag see one tag row and two different links, and
+                        // a flattened `role` would collide with a column of
+                        // the target's own. It is not part of the target's
+                        // REST rendering for the same reason: the target's
+                        // collection does not describe the link's columns.
+                        related.map(e => (e.pivot ? { ...e.values, [JUNCTION_PIVOT_KEY]: e.pivot } : e.values)),
+                        node, targetRuntime
+                    );
+                    row[key] = shaped;
+                    loaded.push(...shaped);
+                }
             }
 
             const children = Object.keys(node.children).length > 0
@@ -1126,7 +1223,7 @@ target });
         idInfoArray: { fieldName: string; type: "string" | "number" }[],
         distinct?: boolean
     ): Record<string, AnyPgColumn> | undefined {
-        const visible = visibleColumnProjection<AnyPgColumn>(getTableColumns(table), runtime.descriptor);
+        const visible = visibleColumnProjection<AnyPgColumn>(getTableColumns(table), runtime.descriptor, undeclaredColumnsOf(table));
         if (!fields || fields.length === 0) return visible;
 
         let tableColumns: Record<string, AnyPgColumn>;
@@ -1149,7 +1246,7 @@ target });
             if (column !== undefined) { projection[name] = column; continue; }
             // Present on the table but not in `available` means it was excluded
             // — hidden, and staying hidden. Absent from both is a typo.
-            if (tableColumns[name] !== undefined) continue;
+            if (tableColumns[name] !== undefined && !undeclaredColumnsOf(table).has(name)) continue;
             // A relation is not a column: `include` loads it, and naming it in
             // `fields` too is how a caller says to return it. Read as a typo,
             // `fields=title,author&include=author` was a 400 on every door.
@@ -1190,8 +1287,8 @@ target });
             const runtime = requireTableAt(collectionPath, this.registry);
             const pks = getPrimaryKeys(runtime, this.registry);
             if (pks.length === 0) return undefined;
+            if (!holdsKey(row, pks)) return undefined;
             const address = buildCompositeId(row, pks);
-            if (!address || !address.split(COMPOSITE_ID_SEPARATOR).some(part => part !== "")) return undefined;
             // A single key's own value, so it compares against the column as
             // it came; a composite key's whole address, because the keyset
             // comparison ends on every key column and the first alone ties
@@ -1222,6 +1319,11 @@ target });
      * descending. With one sort key that is the familiar
      * `k > v OR (k = v AND id < cursorId)`; with several it nests, each key's
      * tie handing the decision to the next.
+     *
+     * `beforeNulls` is the same comparison without the rows whose first key is
+     * NULL, given where those sort last. They keep Postgres from starting at the
+     * cursor (`k > v OR k IS NULL` is no index range), and they are on a page
+     * only once the other rows run out.
      */
     private buildCursorConditions(
         table: PgTable<any>,
@@ -1229,8 +1331,8 @@ target });
         options: { orderBy?: string | OrderByTuple[]; order?: "desc" | "asc"; startAfter?: Record<string, unknown> },
         collectionPath: string,
         relatedRows?: ReadonlyMap<string, SQL>
-    ): SQL[] {
-        if (!options.startAfter) return [];
+    ): { after: SQL; beforeNulls?: SQL } | undefined {
+        if (!options.startAfter) return undefined;
         const cursor = options.startAfter;
         const keys = normalizeDriverOrderBy(options.orderBy, options.order);
         const keyColumns = FetchService.keyColumns(table, idInfoArray, collectionPath);
@@ -1274,6 +1376,8 @@ target });
                     if (!key.cursorTarget && !(key.field in cursorValues) && is(key.target, Column)) {
                         key.cursorTarget = FetchService.onCursorRow(table, key.target, keyColumns, cursorKey);
                     }
+                    // A view's key is a declaration only; a table's is a constraint.
+                    key.neverNull = is(key.target, Column) && key.target.primary && !isViewTable(runtime.descriptor);
                 }
                 const values = resolved.map(({ field, cursorTarget }) => cursorTarget
                     // An aggregate is not stored on the row, so the cursor
@@ -1290,14 +1394,21 @@ target });
                 if (values.every((value, i) => resolved[i].cursorTarget || value !== undefined)) {
                     const seekValues = values.map((value, i) =>
                         this.preciseCursorValue(table, resolved[i].target, value, keyColumns, cursorKey));
-                    return [this.buildKeysetComparison(resolved, seekValues, keyColumns, cursorKey)];
+                    const after = this.buildKeysetComparison(resolved, seekValues, keyColumns, cursorKey);
+                    const [first, ...others] = resolved;
+                    if (first.neverNull || first.cursorTarget || values[0] === null || !FetchService.nullsLast(first)) return { after };
+                    return {
+                        after,
+                        beforeNulls: this.buildKeysetComparison(
+                            [{ ...first, neverNull: true }, ...others], seekValues, keyColumns, cursorKey)
+                    };
                 }
             }
         } else if (cursorKey) {
-            return [FetchService.keyAfter(keyColumns, cursorKey)];
+            return { after: FetchService.keyAfter(keyColumns, cursorKey) };
         }
 
-        return [];
+        return undefined;
     }
 
     /** The table's primary key columns, in key order. */
@@ -1388,6 +1499,7 @@ target });
         cursorKey: unknown[]
     ): unknown {
         if (value === null || value === undefined) return value;
+        if (is(target, Column) && target.getSQLType() === "bytea") return serializeBytes(value, `'${target.name}'`);
         if (is(target, Column) && servedApproximately(target, value)) {
             const carried = sql`CAST(${String(value)} AS numeric)`;
             // The double nearest the largest bigint is one past it.
@@ -1570,11 +1682,18 @@ target });
                 : or(isNotNull(target), and(isNull(target), rest))!;
         }
 
-        return nullsLast
-            // NULLS LAST, so the NULLs are still ahead of a non-null cursor row.
-            ? or(after(target, value), isNull(target), and(eq(target, value), rest))!
-            // NULLS FIRST, so they are behind it and nothing has to admit them.
-            : or(after(target, value), and(eq(target, value), rest))!;
+        // NULLS LAST, so the NULLs are still ahead of a non-null cursor row.
+        if (nullsLast && !keys[index].neverNull) {
+            return or(after(target, value), isNull(target), and(eq(target, value), rest))!;
+        }
+        // NULLS FIRST, so they are behind it and nothing has to admit them; and
+        // a primary key holds none. "At the cursor's value or past it" is then
+        // true of every row wanted, and it is stated on its own because that is
+        // where Postgres can start reading the index from: an `OR` alone is
+        // only a filter, and each page walked over all the pages before it.
+        // Not past the value and not before it is the tie.
+        const from = direction === "asc" ? gte(target, value) : lte(target, value);
+        return and(from, or(after(target, value), rest))!;
     }
 
     /**
@@ -1595,40 +1714,17 @@ target });
         return relatedRowsOrder(hop.relation) ?? orderBy;
     }
 
+    /** The rows a nested path reaches: its relation's, under parents this caller can see. */
+    private async nestedScope(hop: NestedPathHop, withDeleted: WithDeleted): Promise<SQL[]> {
+        const scope = this.buildRelationScope(hop);
+        const parents = await visibleParents(this.registry, this.callContext, hop, withDeleted);
+        return parents ? [scope, parents] : [scope];
+    }
+
     private buildRelationScope(hop: NestedPathHop): SQL {
         // The rows of this relation, reached by URL rather than by `include`.
         assertRelationReadable(hop.parent, hop.relationKey, hop.relation, "a nested path", this.registry.relatedTables());
-        const parentPks = requirePrimaryKeys(hop.parent, this.registry);
-        const parsedParent = parseIdValues(hop.parentId, parentPks);
-        // What a single-column link compares against. A link from a composite
-        // key has no such value, and `findRelationDefects` refuses one at boot.
-        const parsedParentId = parsedParent[parentPks[0].fieldName];
-
-        // The parent row by every key column, for the shapes that read it.
-        const parent = () => {
-            const table = pgTableOf(hop.parent, this.registry);
-            const columns = primaryKeyColumns(table, parentPks, hop.parent.slug);
-            return {
-                table,
-                key: columns.map((column, i) => ({ column, value: parsedParent[parentPks[i].fieldName] }))
-            };
-        };
-
-        const targetTable = pgTableOf(hop.target, this.registry);
-        const targetPks = requirePrimaryKeys(hop.target, this.registry);
-        const targetIdColumn = targetTable[targetPks[0].fieldName as keyof typeof targetTable] as AnyPgColumn;
-        if (!targetIdColumn) {
-            throw new Error(`ID field '${targetPks[0].fieldName}' not found in table '${hop.target.slug}'`);
-        }
-
-        return DrizzleConditionBuilder.buildRelationScopeCondition(
-            hop.relation,
-            parent,
-            parsedParentId as string | number,
-            targetTable,
-            targetIdColumn,
-            this.registry
-        );
+        return relationScope(this.registry, hop);
     }
 
     /**
@@ -1641,14 +1737,14 @@ target });
      * deleted it. A row that is not under this parent is reported as absent,
      * which is what a caller addressing it through the parent should see.
      */
-    private async isAddressableUnder(collectionPath: string, id: string | number): Promise<boolean> {
+    private async isAddressableUnder(collectionPath: string, id: string | number, withDeleted?: WithDeleted): Promise<boolean> {
         if (!isNestedPath(collectionPath)) return true;
         const hop = resolveNestedPath(collectionPath, this.registry);
         if (!hop) return true;
         // "Is row 7 one of this parent's members" is the relation's value one
         // row at a time — the same reading the listing below is refused.
         assertRelationReadable(hop.parent, hop.relationKey, hop.relation, "a nested path", this.registry.relatedTables());
-        return this.relationService.isRelated(hop, id);
+        return this.relationService.isRelated(hop, id, withDeleted);
     }
 
     /**
@@ -1660,20 +1756,19 @@ target });
      * the rows owned by nobody), no soft-delete filter, no `afterRead`, no
      * field stripping. The columns come back under their table names; a sweep
      * reads values, not keys. Paged by the key rather than an offset, so a row
-     * deleted during the scan never shifts another past the next page.
+     * deleted during the scan never shifts another past the next page, and by
+     * the key as Postgres writes it: a bigint past 2^53 or a timestamp's
+     * microseconds, read into JavaScript, is another key, and the rows between
+     * the two would be skipped.
      */
     async *scanStoredRows(collectionPath: string, pageSize = 500): AsyncGenerator<Record<string, unknown>[]> {
         const runtime = requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
         const keys = primaryKeyColumns(table, requirePrimaryKeys(runtime, this.registry), collectionPath);
-        const keyNames = keys.map(column => {
-            const entry = Object.entries(getTableColumns(table)).find(([, candidate]) => candidate === column);
-            if (!entry) throw new Error(`Key column '${column.name}' not found in table '${collectionPath}'`);
-            return entry[0];
-        });
         const limit = Math.max(1, pageSize);
+        await assertEveryRowVisible(this.db, table);
 
-        let after: unknown[] | undefined;
+        let after: string[] | undefined;
         for (;;) {
             // (k1 > v1) OR (k1 = v1 AND k2 > v2) OR … — the row after `after`.
             // A const, so the narrowing below holds inside the callbacks; `after`
@@ -1681,18 +1776,17 @@ target });
             const cursor = after;
             const past = cursor
                 ? or(...keys.map((column, i) => and(
-                    ...keys.slice(0, i).map((earlier, j) => eq(earlier, cursor[j])),
-                    gt(column, cursor[i])
+                    ...keys.slice(0, i).map((earlier, j) => sql`${earlier} = ${cursor[j]}`),
+                    sql`${column} > ${cursor[i]}`
                 )))
                 : undefined;
-            const query = this.db.select().from(table);
-            const rows: Record<string, unknown>[] = await (past ? query.where(past) : query)
+            const query = this.db.select({ row: getTableColumns(storedTableOf(table)), key: keyTexts(keys) }).from(table);
+            const page: { row: Record<string, unknown>; key: string[] }[] = await (past ? query.where(past) : query)
                 .orderBy(...keys.map(column => asc(column)))
                 .limit(limit);
-            if (rows.length > 0) yield rows;
-            if (rows.length < limit) return;
-            const last = rows[rows.length - 1];
-            after = keyNames.map(name => last[name]);
+            if (page.length > 0) yield page.map(({ row }) => row);
+            if (page.length < limit) return;
+            after = page[page.length - 1].key;
         }
     }
 
@@ -1726,18 +1820,23 @@ target });
 
         const runtime = requireTableAt(effectivePath, this.registry);
         this.assertCallerMayRead(runtime.slug, options);
+        const ended = this.ended;
+        if (ended?.path === collectionPath && !options.vectorSearch && COUNTED.every(key => ended.read[key] === options[key])) {
+            return ended.total;
+        }
         const table = pgTableOf(runtime, this.registry);
 
         let query = this.db.select({ count: count() }).from(table).$dynamic();
         const allConditions: SQL[] = [];
 
-        if (hop) allConditions.push(this.buildRelationScope(hop));
+        if (hop) allConditions.push(...await this.nestedScope(hop, options.withDeleted));
 
         // Soft delete. A listing that filters and a count that does not is a
         // page saying "1 of 4 results".
         withSoftDelete(allConditions, runtime, table, options.withDeleted);
 
         if (options.searchString) {
+            this.registry.refuseWithheldSearch(runtime);
             const searchConditions = DrizzleConditionBuilder.buildSearchConditions(
                 options.searchString, table, runtime.descriptor
             );
@@ -1832,16 +1931,21 @@ target });
         this.assertCallerMayRead(runtime.slug, { filter: options.filter, logical: options.logical });
         for (const { filter } of options.aggregates) if (filter) this.assertCallerMayRead(runtime.slug, { filter });
         const table = pgTableOf(runtime, this.registry);
-        const columns = getTableColumns(table);
         const hidden: ReadonlySet<string> = currentFieldViewer() === undefined
             ? new Set()
             : apiHiddenKeys(runtime.descriptor);
+
+        const holdsBigints = (field: string | undefined): boolean => {
+            const type = field === undefined ? undefined : runtime.columnsByKey.get(field)?.type;
+            const kind = type && (arrayElementType(type) ?? type).kind;
+            return kind === "bigint" || kind === "bigserial";
+        };
 
         const columnFor = (field: string, forWhat: string): AnyPgColumn => {
             // A private column is a column the API does not have: an API
             // caller naming one gets the typo's answer, which lists no
             // private column — the REST check answers with the same function.
-            const column = hidden.has(field) ? undefined : columns[field as keyof typeof columns] as AnyPgColumn | undefined;
+            const column = hidden.has(field) ? undefined : columnAtKey(table, field);
             if (!column) {
                 const answer = unknownAggregateField(field, forWhat, listedColumnKeys(table, runtime.descriptor));
                 throw ApiError.badRequest(answer.message, "UNKNOWN_AGGREGATE_FIELD", answer.details);
@@ -1932,6 +2036,7 @@ target });
             }
             const column: AnyPgColumn | SQL = jsonLeafFor(aggregate.field as string, NUMERIC_FUNCTIONS.has(aggregate.fn))
                 ?? columnFor(aggregate.field as string, `${aggregate.fn}()`);
+            if (!is(column, SQL)) assertAggregateComputable(aggregate, runtime.columnsByKey.get(aggregate.field as string), column.getSQLType());
             const where = filterClause();
             switch (aggregate.fn) {
                 case "count": selection[aggregate.alias] = sql`count(${column})${where}`; break;
@@ -1953,6 +2058,8 @@ target });
                 // shape: pg hands some array types over as their literal text.
                 case "distinct":
                     selection[aggregate.alias] = sql`coalesce(jsonb_agg(DISTINCT ${column} ORDER BY ${column})${filterClause(sql`${column} IS NOT NULL`)}, '[]'::jsonb)`;
+                    // Read as text, so no digit is lost to `JSON.parse`.
+                    if (holdsBigints(aggregate.field)) selection[aggregate.alias] = sql`(${selection[aggregate.alias]})::text`;
                     break;
             }
         }
@@ -1961,7 +2068,17 @@ target });
         // that turns each row into one row per element.
         const lateral: SQL[] = [];
         const groupColumns = (options.groupBy ?? []).map(group => {
-            if (typeof group === "string") return { field: group, column: jsonLeafFor(group, false) ?? columnFor(group, "groupBy") as AnyPgColumn | SQL };
+            if (typeof group === "string") {
+                const grouped: AnyPgColumn | SQL = jsonLeafFor(group, false) ?? columnFor(group, "groupBy");
+                if (!is(grouped, SQL) && grouped.getSQLType() === "json") {
+                    throw ApiError.badRequest(
+                        `\`groupBy\` needs a column whose values compare, as \`jsonb\` does, and '${group}' on "${collectionPath}" is json.`,
+                        "INVALID_AGGREGATE_GROUP",
+                        { field: group }
+                    );
+                }
+                return { field: group, column: grouped };
+            }
             const column = columnFor(group.field, `${group.transform}()`);
             return { field: group.key, column: this.groupExpression(group, column, lateral, collectionPath) };
         });
@@ -1979,6 +2096,7 @@ target });
         // revenue that was withdrawn.
         withSoftDelete(conditions, runtime, table, options.withDeleted);
         if (options.searchString) {
+            this.registry.refuseWithheldSearch(runtime);
             const searchConditions = DrizzleConditionBuilder.buildSearchConditions(
                 options.searchString, table, runtime.descriptor
             );
@@ -2040,10 +2158,46 @@ target });
             options.aggregates,
             runtime.columnsByKey
         );
+        // The functions that answer a column's own values, and the groups: each
+        // value as the row serves it, not as Postgres wrote it.
+        const valued = new Map<string, ColumnDescriptor>();
+        for (const { fn, field, alias } of options.aggregates) {
+            const column = field === undefined ? undefined : runtime.columnsByKey.get(field);
+            if (column && (fn === "min" || fn === "max" || fn === "mode")) valued.set(alias, column);
+        }
+        for (const group of options.groupBy ?? []) {
+            const column = runtime.columnsByKey.get(typeof group === "string" ? group : group.field);
+            if (!column) continue;
+            if (typeof group === "string") valued.set(group, column);
+            else if (group.transform === "unnest") {
+                const element = arrayElementType(column.type);
+                if (element) valued.set(group.key, { ...column, type: element });
+            }
+        }
+        const distincts = new Map(options.aggregates.flatMap(({ fn, field, alias }) => {
+            const column = field === undefined ? undefined : runtime.columnsByKey.get(field);
+            return fn === "distinct" && column ? [[alias, column] as const] : [];
+        }));
+        const isBytes = (column: ColumnDescriptor) => (arrayElementType(column.type) ?? column.type).kind === "bytea";
+        // JSON holds a `bytea` as `\\x` and its hex.
+        const bytesOfHex = (value: unknown): unknown => Array.isArray(value) ? value.map(bytesOfHex)
+            : typeof value === "string" ? Buffer.from(value.slice(2), "hex") : value;
         return rows.map(row => {
             const out: Record<string, unknown> = { ...row };
+            for (const [alias, column] of distincts) {
+                const list = typeof out[alias] === "string" ? parseJsonKeepingIntegers(out[alias]) : out[alias];
+                out[alias] = Array.isArray(list)
+                    ? list.map(item => toRestScalar(isBytes(column) ? bytesOfHex(item) : item, column))
+                    : list;
+            }
+            for (const [alias, column] of valued) {
+                const value = out[alias];
+                // An array of some types arrives as Postgres's literal.
+                const read = typeof value === "string" && arrayElementType(column.type) ? parsePgArrayLiteral(value) : value;
+                out[alias] = toRestScalar(read, column);
+            }
             for (const alias of numericAliases) {
-                if (out[alias] === null || out[alias] === undefined) continue;
+                if (valued.has(alias) || out[alias] === null || out[alias] === undefined) continue;
                 const parsed = Number(out[alias]);
                 if (!Number.isNaN(parsed)) out[alias] = parsed;
             }
@@ -2193,7 +2347,7 @@ target });
         this.assertCallerMayRead(runtime.slug, { filter: { [fieldName]: ["==", value] } });
         const table = pgTableOf(runtime, this.registry);
         const idInfoArray = requirePrimaryKeys(runtime, this.registry);
-        const field = table[fieldName as keyof typeof table] as AnyPgColumn;
+        const field = columnAtKey(table, fieldName);
 
         if (!field) return true;
 
@@ -2315,6 +2469,7 @@ target });
         // the lateral join the relational query API compiles a to-many into.
         const rows = (await this.fetchRowsWithConditionsRaw<M>(path, read))
             .map(row => toRestRow(row, runtime, this.registry));
+        this.noteEnd(collectionPath, runtime, options, rows.length);
 
         if (normalizedInclude) {
             await this.loadIncludes(rows, runtime, path, normalizedInclude);
@@ -2345,7 +2500,7 @@ target });
             withDeleted?: WithDeleted;
         }
     ): Promise<Record<string, unknown> | null> {
-        if (!await this.isAddressableUnder(collectionPath, id)) return null;
+        if (!await this.isAddressableUnder(collectionPath, id, options?.withDeleted)) return null;
 
         const runtime = requireTableAt(collectionPath, this.registry);
         this.assertCallerMayRead(runtime.slug, { include, fields: options?.fields });
@@ -2378,15 +2533,25 @@ target });
             ? and(addressed, narrowing) as SQL
             : addressed;
         // No projection is every column: without a join, the same query `select()` builds.
-        const result = await this.db
-            .select(projection ?? getTableColumns(table))
+        const columns = projection ?? getTableColumns(table);
+        const whole = this.wholeRow;
+        const held = whole !== undefined && !narrowing && whole.path === collectionPath && whole.id === id && whole.withDeleted === withDeleted;
+        const [stored] = held ? [whole.row] : await this.db
+            .select(columns)
             .from(table)
             .where(andSoftDelete(identity, runtime, table, withDeleted))
-            .limit(1);
+            .limit(1) as Record<string, unknown>[];
+        // Not where a hook runs: a `beforeQuery` is shown what each read asks
+        // for, and an `afterRead` may edit in place a value both rows hold.
+        if (this.oneSnapshot && !held && !options?.fields && !narrowing
+            && !hasBeforeQuery(this.registry, runtime) && !hasAfterRead(resolveTableHooks(this.registry, collectionPath))) {
+            this.wholeRow = { path: collectionPath, id, withDeleted, row: stored };
+        }
 
-        if (result.length === 0) return null;
+        if (!stored) return null;
 
-        const row = toRestRow(result[0] as Record<string, unknown>, runtime, this.registry, true);
+        const read = held ? Object.fromEntries(Object.keys(columns).map(key => [key, stored[key]])) : stored;
+        const row = toRestRow(read, runtime, this.registry, true);
 
         if (normalizedInclude) {
             await this.loadIncludes([row], runtime, collectionPath, normalizedInclude);
@@ -2426,8 +2591,11 @@ target });
         return this.writtenRowShape(collectionPath);
     }
 
-    /** The columns a read of one row selects, and how it renders them. See {@link insertReturning}. */
-    writtenRowShape(collectionPath: string): WrittenRowShape | undefined {
+    /**
+     * The columns a read of one row selects, and how it renders them. See
+     * {@link insertReturning}. `fields`: only those, and the key.
+     */
+    writtenRowShape(collectionPath: string, fields?: string[]): WrittenRowShape | undefined {
         const runtime = requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
         // Not a real drizzle table (a stub in a test): nothing to return, so
@@ -2437,7 +2605,7 @@ target });
         const idInfoArray = requirePrimaryKeys(runtime, this.registry);
         // The read's projection, kept in the table's column order, so the
         // rendered row has its keys in the order the read gives them.
-        const visible = this.columnProjection(table, runtime, undefined, idInfoArray);
+        const visible = this.columnProjection(table, runtime, fields, idInfoArray);
         const columns: Record<string, AnyPgColumn> = {};
         for (const [name, column] of Object.entries(tableColumns)) {
             if (!visible || name in visible) columns[name] = column;
@@ -2527,6 +2695,7 @@ target });
         // a vector search. Present only when the collection opted in and the
         // request carried a search string, so a caller can order by it, show
         // it, or blend it with a score of their own.
+        if (options.searchString) this.registry.refuseWithheldSearch(runtime);
         const rankSelect = options.searchString
             ? DrizzleConditionBuilder.buildSearchRankExpression(options.searchString, table, runtime.descriptor)
             : undefined;
@@ -2571,7 +2740,7 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
                 : selectFrom();
         const allConditions: SQL[] = [];
 
-        if (options.relatedTo) allConditions.push(this.buildRelationScope(options.relatedTo));
+        if (options.relatedTo) allConditions.push(...await this.nestedScope(options.relatedTo, options.withDeleted));
 
         // Soft delete, on the `db.select` path. Both paths serve the same
         // request, so a deleted row must not come back down one and not the
@@ -2659,6 +2828,11 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
             );
         if (orderExpressions.length > 0) query = query.orderBy(...orderExpressions);
 
+        const limitValue = FetchService.pageLimit(options);
+        // The page's full condition, where the query was first given a narrower
+        // one that answers any page but the last. See `buildCursorConditions`.
+        let wholeCondition: SQL | undefined;
+
         if (options.startAfter) {
             // Keyset seeking on the REST path. `startAfter` arrived on this
             // signature from the beginning and was never read here, so
@@ -2666,17 +2840,18 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
             // decoded, handed over, and dropped one function short of the
             // comparison built to consume it.
             await this.assertCursorRow(table, idInfoArray, options, collectionPath, scope);
-            const cursorConditions = this.buildCursorConditions(table, idInfoArray, options, collectionPath, context.relatedRows);
-            if (cursorConditions.length > 0) {
-                allConditions.push(...cursorConditions);
-                const finalCondition = DrizzleConditionBuilder.combineConditionsWithAnd(allConditions);
-                if (finalCondition) query = query.where(finalCondition);
+            const cursor = this.buildCursorConditions(table, idInfoArray, options, collectionPath, context.relatedRows);
+            if (cursor) {
+                const after = DrizzleConditionBuilder.combineConditionsWithAnd([...allConditions, cursor.after]);
+                if (cursor.beforeNulls && limitValue && !wantsDistinct) {
+                    query = query.where(DrizzleConditionBuilder.combineConditionsWithAnd([...allConditions, cursor.beforeNulls]));
+                    wholeCondition = after;
+                } else {
+                    query = query.where(after);
+                }
             }
         }
 
-        const limitValue = options.vectorSearch
-            ? (options.limit || 10)
-            : options.searchString ? (options.limit || 50) : options.limit;
         if (limitValue) query = query.limit(limitValue);
 
         // Offset (numeric pagination)
@@ -2684,7 +2859,10 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
 
         if (iterative) await enableIterativeScan(this.db);
 
-        const rawResults = await query;
+        let rawResults = await query;
+        // Not filled by the rows that have a value: the ones with none are next.
+        // Read again whole, so the page is one statement's answer.
+        if (wholeCondition && limitValue && rawResults.length < limitValue) rawResults = await query.where(wholeCondition);
 
         if (vectorMeta) {
             const threshold = options.vectorSearch?.threshold;

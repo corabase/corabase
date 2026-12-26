@@ -30,7 +30,7 @@ import {
     vectorExcludePatternsOf,
     type DdlRenderOptions
 } from "./plan/render-ddl";
-import type { ForeignKeyPlan, PolicyPlan, SchemaPlan, TablePlan } from "./plan/types";
+import type { ForeignKeyPlan, PlanOptions, PolicyPlan, SchemaPlan, TablePlan } from "./plan/types";
 import type { GeneratedColumnDependency } from "./generated-column-conflicts";
 
 export { quoteSqlLiteral, defaultBelongsToOnDelete };
@@ -187,7 +187,7 @@ export interface JunctionTablePlan {
     foreignKeys: ForeignKeyPlan[];
 }
 
-const planOf = (tables: readonly CompiledTable[]): SchemaPlan => planSchema(tables);
+const planOf = (tables: readonly CompiledTable[], options: PlanOptions = {}): SchemaPlan => planSchema(tables, options);
 
 /**
  * The FK columns the declared collections own — one entry per `relation`
@@ -292,6 +292,8 @@ export interface PolicyPlanOptions {
      * are left out, and the boot drops any left in the database.
      */
     adminRequestRoleAvailable?: boolean;
+    /** See `PlanOptions.comparedAsText`. */
+    comparedAsText?: ReadonlySet<string>;
 }
 
 /** One policy as the boot writes it, before it is rendered to statements. */
@@ -304,8 +306,8 @@ interface WrittenPolicy {
 }
 
 /** The planned tables in the order the boot writes them: collections first, then the junctions no collection declares. */
-const policyTablesOf = (tables: readonly CompiledTable[]): TablePlan[] => {
-    const plan = planOf(tables);
+const policyTablesOf = (tables: readonly CompiledTable[], options: PolicyPlanOptions = {}): TablePlan[] => {
+    const plan = planOf(tables, { comparedAsText: options.comparedAsText });
     return [
         ...plan.tables.filter(t => t.kind === "collection" && t.rlsMode === "managed"),
         ...plan.tables.filter(t => t.kind === "junction" && t.rlsMode === "managed")
@@ -363,7 +365,7 @@ export const planTablePolicies = (
     tables: readonly CompiledTable[],
     options: PolicyPlanOptions = {}
 ): TablePolicyPlan[] =>
-    policyTablesOf(tables).map(table => {
+    policyTablesOf(tables, options).map(table => {
         const policies: PolicyApplyPlan[] = writtenPolicies(table, options).map(({ policy, adminTarget, adminRequestTarget }) => {
             const restrictive = policy.mode === "restrictive";
             return {

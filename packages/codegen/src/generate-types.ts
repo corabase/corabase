@@ -431,6 +431,10 @@ function planTable(table: TableDescriptor, run: Run): TablePlan {
  * deliberately *not* a `{ __type: "relation" }` envelope: that shape is the
  * panel's view-model and never reaches a developer's `find()`.
  *
+ * A to-one may be `null`, a required link's too: its key is always there, and
+ * the row it points at may be hidden from the caller by its policies, or
+ * soft-deleted. The server then answers `null` in its place.
+ *
  * Falls back to an open record when the target is not part of this generation
  * run, since there is no `Row` to point at.
  */
@@ -443,7 +447,7 @@ function includedRelationType(relation: RelationDescriptor, run: Run): string {
     // each target as `_pivot`.
     const pivot = relation.kind === "manyToMany" ? pivotType(relation.through.pivot, "read") : undefined;
     const elementType = pivot ? `${rowType} & { _pivot?: ${pivot} }` : rowType;
-    return relation.cardinality === "many" ? `Array<${elementType}>` : elementType;
+    return relation.cardinality === "many" ? `Array<${elementType}>` : `${elementType} | null`;
 }
 
 /**
@@ -539,7 +543,8 @@ export function generateTypedefs(input: readonly TableDescriptor[]): string {
  *  2. **Read** — a row carries `authorId`. Always: it is a column.
  *  3. **Read with `include`** — the target's own row arrives under `author`.
  *     Optional, because it is absent from every read that did not name it; the
- *     generated `RowWith` makes it required for a read that did.
+ *     generated `RowWith` makes it required for a read that did. `null` where
+ *     there is no row to serve.
  *
  * `fields` narrows which columns a read returns, but a column is optional here
  * only because the value may be null, never because the caller might not have
@@ -719,9 +724,9 @@ function includeHelperLines(): string[] {
         " * relation made **required**.",
         " *",
         " * `Row` types a relation as optional because it is absent from every read",
-        " * that did not name it. Once a read has named it, it is there — and having",
-        " * to write `row.author?.name` after asking for the author is the type",
-        " * describing a possibility the query already ruled out.",
+        " * that did not name it. Once a read has named it, it is there. A relation to",
+        " * one row may still be `null`: nothing is linked, or the row it points at is",
+        " * hidden from the caller or deleted — a required link's too.",
         " */",
         "export type RowWith<A extends TableName, I> =",
         "  Database[A][\"Row\"] & Required<Pick<Database[A][\"Row\"], IncludedKeys<A, I> & keyof Database[A][\"Row\"]>>;",

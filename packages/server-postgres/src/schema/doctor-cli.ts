@@ -6,7 +6,7 @@
 import path from "path";
 import chalk from "chalk";
 import { runDoctor } from "./doctor";
-import { exitCodeForPolicyGate, runPolicyChecks } from "./doctor-policy-checks";
+import { exitCodeForPolicyGate, runPolicyChecks, type PolicyCheckStatus } from "./doctor-policy-checks";
 import { runSearchScaleCheck } from "./doctor-search-scale";
 import { runRuntimeCodeReport } from "./doctor-runtime-code";
 import { runDatabasePreflight } from "./doctor-database";
@@ -63,10 +63,18 @@ async function main() {
         databaseUrl: databaseUrl ?? undefined
     });
 
-    const policyStatus = await runPolicyChecks(schemaDir, databaseUrl);
+    // A database that opened no connection has said so once. Asking it again
+    // for each of these repeated the reason, and against an address nothing
+    // answers at waited the whole timeout every time.
+    let policyStatus: PolicyCheckStatus = "unchecked";
+    if (report.schemaToDatabase.unreachable) {
+        console.log(chalk.gray("  ⏭ RLS policies, search on large tables: not checked (no connection to the database)"));
+    } else {
+        policyStatus = await runPolicyChecks(schemaDir, databaseUrl);
 
-    // A hint about speed, not drift: it never changes the exit code.
-    await runSearchScaleCheck(schemaDir, databaseUrl);
+        // A hint about speed, not drift: it never changes the exit code.
+        await runSearchScaleCheck(schemaDir, databaseUrl);
+    }
 
     // Whether the project could be served without its source, and if not,
     // the code that stands in the way. Informational, like the hint above.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 46713d35d5da5c94
+sourceHash: ddd893f0a0b319c7
 title: REST API
 sidebar_label: REST API
 description: Endpoint API REST generati automaticamente per ogni tabella, con filtri, ordinamento, paginazione e inclusione delle relazioni.
@@ -138,7 +138,7 @@ Per lo stesso motivo, l'uso combinato di `page` e `offset` restituisce un errore
 
 ### Escludere il conteggio
 
-`meta.total` è un `COUNT(*)` su tutte le righe corrispondenti — su tabelle di grandi dimensioni rappresenta gran parte del costo computazionale di una richiesta di elenco. `?count=none` (`GET /api/data/orders?count=none`) lo esclude: `meta.total` non sarà presente, mentre `meta.hasMore` rimarrà esatto (la query richiede una riga in più rispetto alla pagina). `?count=exact` è il valore predefinito; qualsiasi altro valore restituisce un errore 400 `INVALID_COUNT`. Una lettura con `?distinct=true` non viene mai conteggiata, così come una ricerca vettoriale con `vectorThreshold` (vedi [Ricerca vettoriale](/docs/backend/vector-search/)).
+`meta.total` è un `COUNT(*)` su tutte le righe corrispondenti — su tabelle di grandi dimensioni rappresenta gran parte del costo computazionale di una richiesta di elenco. `?count=none` (`GET /api/data/orders?count=none`) lo esclude: `meta.total` non sarà presente, mentre `meta.hasMore` rimarrà esatto (la query richiede una riga in più rispetto alla pagina). `?count=exact` è il valore predefinito; qualsiasi altro valore restituisce un errore 400 `INVALID_COUNT`. Una pagina con meno righe del suo `limit` è la fine dell'elenco, quindi il suo totale non richiede alcun `COUNT(*)`, a meno che non venga eseguito un hook `beforeQuery`. Una lettura con `?distinct=true` non viene mai conteggiata, così come una ricerca vettoriale con `vectorThreshold` (vedi [Ricerca vettoriale](/docs/backend/vector-search/)).
 
 ### Paginazione basata su cursore
 
@@ -245,10 +245,11 @@ Tutti gli errori, provenienti da qualsiasi route, vengono restituiti in una stru
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | La richiesta non è valida o richiede un'operazione impossibile |
 | 401 | `UNAUTHORIZED` | Nessuna credenziale fornita o credenziale non associata ad alcuna identità |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | Credenziale associata a un'identità priva delle autorizzazioni necessarie |
-| 404 | `NOT_FOUND` | La risorsa richiesta non esiste |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | La riga, o la tabella, non esiste |
 | 409 | `CONFLICT` | Conflitto di stato — chiave duplicata, stato dell'albero non coerente |
 | 501 | variabile | La funzionalità esiste ma **non è configurata** in questa installazione |
-| 503 | `SERVICE_UNAVAILABLE` | Una dipendenza non è raggiungibile; la richiesta non è stata elaborata |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Una dipendenza non è raggiungibile o non può servire la richiesta in questo momento. Non è stato salvato nulla; inviala di nuovo |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | La connessione al database si è persa durante il commit di una scrittura. La scrittura potrebbe essere stata salvata |
 
 Una funzionalità non disponibile perché disabilitata in questa installazione risponde con 501 accompagnato da codice e motivazione, non con 404 — un 404 imprevisto su una route appena invocata dall'interfaccia utente farebbe pensare a un deploy non funzionante.
 
@@ -285,7 +286,7 @@ GET /api/data/articles?include=*
 GET /api/data/articles?include=comments.author
 ```
 
-Un nome che non corrisponde a una relazione della tabella restituisce un errore **400 `UNKNOWN_RELATION`**, a qualunque livello di annidamento. In passato veniva ignorato, restituendo uno status 200 con il campo semplicemente assente — comportamento indistinguibile da una riga priva di dati correlati, per cui un refuso appariva identico a un dato vuoto. Un percorso più profondo di tre passaggi restituisce `INCLUDE_TOO_DEEP`. Il nome deve corrispondere esattamente alla chiave della relazione specificata in `relations` nella tabella; le varianti slug e snake_case supportate nelle versioni precedenti non sono valide. Le righe correlate vengono restituite secondo l'[`orderBy`](/docs/collections/relations/) dichiarato per la relazione quando la richiesta non ne specifica uno, e una foreign key generata da una relazione su una colonna `bigint` o `numeric` viene restituita sotto forma di numero.
+Un nome che non corrisponde a una relazione della tabella restituisce un errore **400 `UNKNOWN_RELATION`**, a qualunque livello di annidamento. In passato veniva ignorato, restituendo uno status 200 con il campo semplicemente assente — comportamento indistinguibile da una riga priva di dati correlati, per cui un refuso appariva identico a un dato vuoto. Un percorso più profondo di tre passaggi restituisce `INCLUDE_TOO_DEEP`. Il nome deve corrispondere esattamente alla chiave della relazione specificata in `relations` nella tabella; le varianti slug e snake_case supportate nelle versioni precedenti non sono valide. Le righe correlate vengono restituite secondo l'[`orderBy`](/docs/collections/relations/) dichiarato per la relazione quando la richiesta non ne specifica uno, e una foreign key generata da una relazione su una colonna `bigint` o `numeric` viene restituita sotto forma di numero. Un `bigint` oltre 2⁵³ − 1 viene servito come stringa delle sue cifre, qui e ovunque, e accettato di ritorno in questa forma. Un `numeric` è un numero, esatto fino a circa 15 cifre significative. Se ne ha di più viene arrotondato, e rimandare indietro l'intera riga salva il valore arrotondato: ometti quel campo dalla scrittura, oppure invia le sue cifre come stringa.
 
 ### Filtrare una singola relazione
 
@@ -342,7 +343,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Ogni hook viene atteso in modo asincrono (`await`), e qualsiasi eccezione generata annulla l'intera operazione di scrittura:
 
 1. **`beforeSave`, `beforeDelete`** vengono eseguiti prima della scrittura. Possono modificare i valori in ingresso, convalidare o rifiutare la richiesta lanciando un'eccezione — il chiamante riceverà un errore **400 `CALLBACK_REJECTED`** e non verrà scritto nulla.
-2. **`afterSave`, `afterDelete`** vengono eseguiti dopo la scrittura ma *prima* del commit. Il lancio di un'eccezione esegue il rollback della riga e restituisce lo stesso errore 400, con `details.stage` che indica l'hook interessato. Mantengono la transazione aperta durante l'esecuzione, il che li rende il luogo inadatto per invocare webhook o altre chiamate di rete — la sezione [Hook](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) spiega dove gestire queste operazioni.
+2. **`afterSave`, `afterDelete`** vengono eseguiti dopo la scrittura ma *prima* del commit. Il lancio di un'eccezione esegue il rollback della riga e restituisce lo stesso errore 400, con `details.stage` che indica l'hook interessato. (Un [errore del database](/docs/backend/hooks#blocking-vs-async-semantics) dentro un hook mantiene il proprio codice.) Mantengono la transazione aperta durante l'esecuzione, il che li rende il luogo inadatto per invocare webhook o altre chiamate di rete — la sezione [Hook](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) spiega dove gestire queste operazioni.
 
 ## Endpoint di sistema
 
@@ -357,7 +358,7 @@ Ogni hook viene atteso in modo asincrono (`await`), e qualsiasi eccezione genera
 
 ## OpenAPI / Swagger
 
-La specifica OpenAPI viene generata automaticamente dalle tabelle: descrive gli endpoint di elenco, query, conteggio, aggregazione, lettura, creazione, aggiornamento, eliminazione e operazioni bulk per ogni tabella gestita dal backend, le relative route annidate e `_batch`, con i parametri di query e gli schemi di risposta associati. Non rappresenta una mappa esaustiva dell'intera superficie HTTP — le route di autenticazione, storage, funzioni e cron sono documentate esclusivamente su questo sito — e le colonne contrassegnate con `.private()` ne vengono escluse. Il campo `description` della tabella e il metodo `.describe()` della colonna ne costituiscono le descrizioni.
+La specifica OpenAPI viene generata automaticamente dalle tabelle: descrive gli endpoint di elenco, query, conteggio, aggregazione, lettura, creazione, aggiornamento, eliminazione e operazioni bulk per ogni tabella gestita dal backend, le relative route annidate, la cronologia e `_batch`, e le [RPC](/docs/backend/rpc/) che il chiamante può invocare, con i parametri di query e gli schemi di risposta associati. Non rappresenta una mappa esaustiva dell'intera superficie HTTP — le route di autenticazione, storage, funzioni e cron sono documentate esclusivamente su questo sito — e le colonne contrassegnate con `.private()` ne vengono escluse. Il campo `description` della tabella e il metodo `.describe()` della colonna ne costituiscono le descrizioni.
 
 Per una tabella con [`softDelete`](/docs/collections/soft-delete/), la specifica indica che l'eliminazione, singola o massiva, sposta la riga nel cestino, e documenta `?hard=true` su entrambe le operazioni di eliminazione e `?deleted=include|only` per l'elenco, la lettura singola, il conteggio e l'aggregazione. L'API explorer di Studio invia esclusivamente i parametri dichiarati nella specifica: è questo meccanismo che gli consente di eliminare definitivamente una riga o visualizzare il cestino.
 

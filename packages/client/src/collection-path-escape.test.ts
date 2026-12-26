@@ -46,6 +46,56 @@ describe("a collection path that would leave /data", () => {
     });
 });
 
+describe("a row whose key is the name of a route", () => {
+    it("is refused where the server would answer with that route", async () => {
+        const { transport, resolved } = recordingTransport();
+        const root = createTableClient(transport, "tags");
+        const nested = createTableClient(transport, "posts/1/tags");
+        await expect(root.findById("count")).rejects.toMatchObject({ code: "INVALID_ID" });
+        await expect(root.findById("aggregate")).rejects.toMatchObject({ code: "INVALID_ID" });
+        await expect(root.update("bulk", {})).rejects.toMatchObject({ code: "INVALID_ID" });
+        await expect(nested.findById("count")).rejects.toMatchObject({ code: "INVALID_ID" });
+        expect(resolved).toHaveLength(0);
+    });
+
+    it("is addressed where nothing else answers", async () => {
+        const { transport, resolved } = recordingTransport();
+        const root = createTableClient(transport, "tags");
+        await root.update("count", {});
+        await root.delete("count");
+        await root.findById("bulk");
+        await createTableClient(transport, "posts/1/tags").findById("aggregate");
+        expect(resolved).toEqual(["/api/data/tags/count", "/api/data/tags/count", "/api/data/tags/bulk", "/api/data/posts/1/tags/aggregate"]);
+    });
+});
+
+describe("a key in the path of a nested table", () => {
+    it.each([
+        ["posts/a?b/comments", "/api/data/posts/a%3Fb/comments"],
+        ["posts/a#b/comments", "/api/data/posts/a%23b/comments"],
+        ["posts/a\\b\nc/comments", "/api/data/posts/a%5Cb%0Ac/comments"],
+        ["posts/50%/comments", "/api/data/posts/50%25/comments"],
+        ["posts/a%2Fb/comments", "/api/data/posts/a%2Fb/comments"]
+    ])("does not end the path early (%j)", async (slug, pathname) => {
+        const { transport, resolved } = recordingTransport();
+        await createTableClient(transport, slug).delete("7").catch(() => undefined);
+        expect(resolved).toEqual([`${pathname}/7`]);
+    });
+
+    it("names the same row on the socket, which takes the path as text", () => {
+        const { transport } = recordingTransport();
+        const listened: string[] = [];
+        const listen = (props: { path: string }) => { listened.push(props.path); return () => undefined; };
+        for (const slug of ["posts/caf%C3%A9 50%25/comments", "posts/a%2Fb/comments", "posts/50%/comments", "posts"]) {
+            const client = createTableClient(transport, slug, { listenCollection: listen, listenOne: listen });
+            client.listen?.(undefined, () => undefined);
+            client.listenById?.("1", () => undefined);
+        }
+        expect(listened.filter((_, i) => i % 2 === 0)).toEqual(["posts/café 50%/comments", "posts/a%2Fb/comments", "posts/50%/comments", "posts"]);
+        expect(listened.filter((_, i) => i % 2 === 1)).toEqual(listened.filter((_, i) => i % 2 === 0));
+    });
+});
+
 describe("a row id that would address the collection", () => {
     it.each([["."], [".."]])("is refused before any request (%j)", async (id) => {
         const { transport, resolved } = recordingTransport();

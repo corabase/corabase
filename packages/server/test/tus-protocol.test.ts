@@ -124,4 +124,49 @@ describe("TUS", () => {
             expect(fs.readFileSync(path.join(root, "default/docs/stale.txt"), "utf-8")).toBe("helloworld");
         });
     });
+
+    describe("the length an upload declares", () => {
+        const declare = (length: string, key = "docs/empty.txt") => app.request("http://api.example.com/api/storage/tus", {
+            method: "POST",
+            headers: {
+                "Tus-Resumable": "1.0.0",
+                "Upload-Length": length,
+                "Upload-Metadata": `key ${b64(key)},filetype ${b64("text/plain")}`
+            }
+        });
+
+        // The protocol allows it, and a client sends nothing after it: the
+        // upload is complete when it is created.
+        it("may be nothing: an empty file is stored at once", async () => {
+            const res = await declare("0");
+            expect(res.status).toBe(201);
+            expect(res.headers.get("Upload-Offset")).toBe("0");
+            const file = await app.request("http://api.example.com/api/storage/file/docs/empty.txt");
+            expect([file.status, await file.text(), file.headers.get("content-type")]).toEqual([200, "", "text/plain"]);
+            // Nothing waits for a chunk that will not come.
+            expect(fs.readdirSync(path.join(root, ".tus-uploads"))).toEqual([]);
+        });
+
+        it.each(["10abc", "-1", "1.5", "1e3", "0x10", " ", "ten"])("is refused when it is not a number of bytes: %s", async (length) => {
+            const res = await declare(length);
+            expect(res.status).toBe(400);
+        });
+    });
+
+    it("refuses a key that names a folder, as the form upload does", async () => {
+        const res = await app.request("http://api.example.com/api/storage/tus", {
+            method: "POST",
+            headers: { "Tus-Resumable": "1.0.0", "Upload-Length": "4", "Upload-Metadata": `key ${b64("docs/")}` }
+        });
+        expect([res.status, await res.json()]).toMatchObject([400, { error: { code: "INVALID_STORAGE_KEY" } }]);
+
+        for (const key of ["docs/", "docs/.", "/"]) {
+            const form = new FormData();
+            form.append("file", new File(["text"], "a.txt"));
+            form.append("key", key);
+            const upload = await app.request("http://api.example.com/api/storage/upload", { method: "POST", body: form });
+            expect([key, upload.status, await upload.json()]).toMatchObject([key, 400, { error: { code: "INVALID_STORAGE_KEY", message: expect.stringContaining("folder") } }]);
+        }
+        expect(fs.existsSync(path.join(root, "default", "docs"))).toBe(false);
+    });
 });

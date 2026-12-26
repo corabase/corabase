@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_ROLES, policy, reachable, role, snapshot, table } from "../../test/fixtures/snapshot";
 import type { DbSnapshot } from "../types";
 import { policyAlwaysTrue as check } from "./policy-always-true";
-import { isUnconditionalTrue } from "./sql";
+import { isUnconditionalTrue } from "./evaluate";
 
 // These tests are about the policy's shape; `reachable` grants every table to
 // the exposed roles, because a policy on a table nobody can reach is not reported.

@@ -22,12 +22,14 @@ import {
     diagnoseAtlasFailure,
     failedStatementTable,
     formatBaselineRemedy,
+    formatChangedMigrationBanner,
     formatConnectionEofBanner,
     parseConnectionEof,
     formatGeneratedColumnRefusalBanner,
     formatEnumLabelDropBanner,
     formatNotNullViolationBanner,
     parseAlreadyProvisioned,
+    parseChangedMigration,
     parseEnumLabelDrop,
     parseFailedMigrationVersion,
     parseFailedStatement,
@@ -61,6 +63,33 @@ const NOT_NULL =
 
 const ENUM_DROP =
     "Error: dropping value \"review\" from enum \"posts_status\" is not supported";
+
+describe("a scratch database that is not empty", () => {
+    const stderr = 'Error: sql/sqlimport: taking database snapshot before computing module state: sql/migrate: connected database is not clean: found schema "cora"';
+
+    // It said `cora db branch prune --include-dev-diff`, which also removes
+    // every other project's scratch databases on the server, and its branches
+    // with no entry here.
+    it("names it and the statement that removes that one", async () => {
+        const said = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr, devDatabase: "app_dev_diff" });
+        expect(said).toContain('"app_dev_diff" is not empty');
+        expect(said).toContain('DROP DATABASE "app_dev_diff";');
+        expect(said).not.toContain("prune");
+    });
+
+    // Removing it changed nothing: the next one is a copy of template1 too.
+    it("points at template1 when this command had just made it", async () => {
+        const said = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr, devDatabase: "app_dev_diff", devDatabaseMadeNow: true });
+        expect(said).toContain("template1");
+        expect(said).not.toContain("DROP DATABASE");
+    });
+
+    it("does not offer to drop one the developer named", async () => {
+        const said = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr, devDatabase: "planning" });
+        expect(said).toContain("CORABASE_ATLAS_DEV_URL");
+        expect(said).not.toContain("DROP DATABASE");
+    });
+});
 
 describe("a migration against a database boot has already provisioned", () => {
     it("recognises 42710 on a type", () => {
@@ -219,7 +248,7 @@ describe("a NOT NULL refusal: only remedies that work for this column", () => {
         expect(hint).not.toContain(".default(");
         expect(hint).toContain('UPDATE \\"people\\" SET \\"bio\\" = \'…\' WHERE \\"bio\\" IS NULL');
         expect(hint).toContain("Two ways forward");
-        expect(hint).toContain("Nothing in this push was applied");
+        expect(hint).toContain("None of the planned changes was applied");
         expect(hint).not.toContain("for this column");
     });
 
@@ -257,9 +286,9 @@ describe("an enum option id that was renamed", () => {
         expect(hint).toContain("cora db migrate");
     });
 
-    it("says nothing was applied — the push failed safe", () => {
+    it("says none of the plan was applied — the push failed safe", () => {
         expect(formatEnumLabelDropBanner({ label: "review", enumType: "posts_status" }))
-            .toContain("Nothing was applied");
+            .toContain("None of the planned changes was applied");
     });
 });
 
@@ -285,7 +314,7 @@ describe("a retype a generated column stands in the way of", () => {
         });
         expect(hint).toContain("A generated column reads a column this push retypes");
         expect(hint).toContain('ALTER TABLE "public"."people" ALTER COLUMN "nickname" TYPE character varying(100);');
-        expect(hint).toContain("nothing in this push was applied");
+        expect(hint).toMatch(/none of them was applied/);
         expect(hint).toContain("DROP COLUMN");
     });
 
@@ -334,7 +363,7 @@ describe("a retype PostgreSQL has no implicit cast for (42804)", () => {
             stderr: UNCASTABLE_DRY_RUN
         });
         expect(hint).toContain('ALTER TABLE "public"."people" ALTER COLUMN "wake_at" TYPE date USING "wake_at"::date;');
-        expect(hint).toContain("nothing in this push was applied");
+        expect(hint).toContain("none of the planned changes was applied");
         expect(hint).toContain("columnType");
     });
 });
@@ -357,7 +386,7 @@ describe("a unique constraint over rows that already repeat a value (23505)", ()
         });
         expect(hint).toContain('Cannot make "public"."people" ("nickname") unique');
         expect(hint).toContain('SELECT "nickname", count(*) FROM "public"."people" GROUP BY "nickname" HAVING count(*) > 1;');
-        expect(hint).toContain("nothing in");
+        expect(hint).toContain("none of");
     });
 
     it("lists the repeated values when the database could say which", () => {
@@ -367,6 +396,61 @@ describe("a unique constraint over rows that already repeat a value (23505)", ()
         );
         expect(banner).toContain("bob");
         expect(banner).toContain("× 3");
+    });
+});
+
+/** What Atlas 1.4.4 prints, and all it says of it. */
+const CHECKSUM = `You have a checksum error in your migration directory.
+
+\tL3: 20260102000000_two.sql was edited
+
+Please check your migration files and run 'atlas migrate hash' to re-hash the contents
+
+Error: checksum mismatch
+`;
+
+describe("a migration file that is not the one atlas.sum lists", () => {
+    const banner = (change: "edited" | "added" | "removed", passed: boolean | null) => formatChangedMigrationBanner({
+        file: "drizzle/migrations/2_two.sql", change, passed, migrationsUrl: "file://drizzle/migrations", manager: "pnpm", member: "backend"
+    });
+    const HASH = "pnpm exec atlas migrate hash --dir file://drizzle/migrations";
+
+    it("reads the file and what became of it", () => {
+        expect(parseChangedMigration(CHECKSUM)).toEqual({ name: "20260102000000_two.sql", version: "20260102000000", change: "edited" });
+        expect(parseChangedMigration(CHECKSUM.replace("edited", "removed"))?.change).toBe("removed");
+        expect(parseChangedMigration("Error: checksum file not found")).toBeNull();
+    });
+
+    it("names the file and the command, for a migrate and a generate", async () => {
+        for (const args of [["apply"], ["diff", "x"]]) {
+            const hint = await diagnoseAtlasFailure({
+                domain: "migrate", args, stderr: "Error: checksum mismatch\n",
+                migrations: { url: "file://drizzle/migrations/analytics", read: () => null, validate: async () => CHECKSUM }
+            });
+            expect(hint).toContain("drizzle/migrations/analytics/20260102000000_two.sql was changed after it was generated");
+            expect(hint).toContain("atlas migrate hash --dir file://drizzle/migrations/analytics");
+        }
+    });
+
+    it("gives the command where the edit is still to run, and where it is run from", () => {
+        const text = banner("edited", false);
+        expect(text).toContain(HASH);
+        expect(text).toContain("in backend/");
+        expect(text).toContain("another database has already run it");
+        expect(text).not.toContain("This database has already run it");
+    });
+
+    it("says first to put the file back where this database has already run it", () => {
+        const text = banner("edited", true);
+        expect(text).toContain("This database has already run it");
+        expect(text.indexOf("Put the file back")).toBeGreaterThan(-1);
+        expect(text.indexOf("Put the file back")).toBeLessThan(text.indexOf(HASH));
+        expect(text).toContain("pnpm exec cora db generate <name>");
+        expect(banner("removed", true)).toContain("Put the file back");
+    });
+
+    it("says it does not know when the database could not be asked", () => {
+        expect(banner("edited", null)).toContain("a database has already run it");
     });
 });
 

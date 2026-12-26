@@ -17,6 +17,7 @@ import { cls } from "../util";
 import { SelectInputLabel } from "./common/SelectInputLabel";
 import { InputLabel } from "./InputLabel";
 import { usePortalContainer } from "../hooks/PortalContainerContext";
+import { useUiLabels } from "../hooks/UiLabelsContext";
 
 export type SelectValue = string | number | boolean;
 
@@ -162,6 +163,8 @@ export type SelectProps<T extends SelectValue = string> = {
      * on the screen.
      */
     "aria-label"?: string;
+    /** The id of the text that describes the control — the error under it, a hint. */
+    "aria-describedby"?: string;
 };
 
 export const Select = forwardRef<HTMLDivElement, SelectProps>(({
@@ -194,9 +197,11 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(({
     dataType = "string",
     portalContainer: manualContainer, // Rename to avoid confusion
     "aria-label": ariaLabel,
+    "aria-describedby": ariaDescribedBy,
     ...props
 }, ref) => {
 
+    const labels = useUiLabels();
     const [openInternal, setOpenInternal] = useState(open ?? false);
 
     useEffect(() => {
@@ -393,9 +398,10 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(({
                     // anything that names itself.
                     // A label drawn inside the box is a `<label>` of its own
                     // that names the trigger, whatever it holds.
-                    aria-label={ariaLabel ?? (labelInside ? undefined : (typeof label === "string" ? label : (typeof renderValue === "string" ? renderValue : "Select an option")))}
+                    aria-label={ariaLabel ?? (labelInside ? undefined : (typeof label === "string" ? label : (typeof renderValue === "string" ? renderValue : labels.selectOption)))}
                     aria-labelledby={!ariaLabel && labelInside ? labelId : undefined}
                     aria-invalid={error || undefined}
+                    aria-describedby={ariaDescribedBy}
                     className={cls(
                         "h-full",
                         // With the label inside, the value starts where the
@@ -485,6 +491,8 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(({
                         shrink={labelShrunk}
                         className={cls(
                             "pointer-events-none absolute left-0",
+                            // At rest it shares its line with the chevron.
+                            !labelShrunk && "max-w-[calc(100%-56px)]",
                             size === "large" ? "top-1" : "top-[-1px]",
                             disabled
                                 ? "text-text-disabled dark:text-text-disabled-dark"

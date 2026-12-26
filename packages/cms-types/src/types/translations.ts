@@ -47,6 +47,7 @@ export interface CorabaseTranslations {
     unsaved_changes_body: string;
     discard_changes: string;
     keep_editing: string;
+    leave_without_saving?: string;
     /** Dialog title when clearing a new/copy form */
     clear_form?: string;
     /** Confirmation body when discarding changes on an existing entity */
@@ -336,11 +337,14 @@ export interface CorabaseTranslations {
     see_console_details: string;
     drop_here_create_group: string;
     filter_for_null_values: string;
+    filter_operator?: string;
     value_updated_elsewhere: string;
     /** Banner over a form whose record someone else deleted while it was open */
     entity_deleted_elsewhere: string;
     /** That banner's action: keep the form's values as a new record */
     save_as_new: string;
+    /** In place of a saved app that tried to leave its page */
+    saved_app_left?: string;
     add_property: string;
     edit_name: string;
     this_entity_not_exist: string;
@@ -703,6 +707,10 @@ export interface CorabaseTranslations {
     no_enum_values_configured: string;
     items_need_backfill: string;
     kanban_order_not_configured: string;
+    /** Above a board, how many rows have no value in the field its columns come from. */
+    kanban_rows_without_column?: string;
+    /** On a drag handle, for a screen reader: how to move the item with the keyboard. */
+    drag_instructions?: string;
     /** A list in a one-line preview (a table cell, a card): `{{count}} items`. */
     preview_items_count?: string;
     preview_items_count_one?: string;
@@ -735,6 +743,10 @@ export interface CorabaseTranslations {
     is_false: string;
     error_uploading_file_size: string;
     error_uploading_file_type: string;
+    error_uploading_one_file?: string;
+    error_server_unreachable?: string;
+    uploading_file_named?: string;
+    file_uploaded_named?: string;
     drag_drop_files: string;
     drag_drop_file: string;
 
@@ -788,6 +800,8 @@ export interface CorabaseTranslations {
     no_active_sessions?: string;
     revoking?: string;
     revoke_all_sessions?: string;
+    revoke_all_sessions_title?: string;
+    revoke_all_sessions_body?: string;
     unknown_device?: string;
     unknown_address?: string;
     session_details?: string;
@@ -850,6 +864,9 @@ export interface CorabaseTranslations {
 
     /** Editor image-bubble */
     alt_text: string;
+    key_value_duplicate_key?: string;
+    vector_not_a_number?: string;
+    markdown_source_only?: string;
     title: string;
 
     /** MapFieldBinding */
@@ -955,6 +972,8 @@ export interface CorabaseTranslations {
     email_change_undeliverable?: string;
     email_change_unchanged?: string;
     email_change_needs_second_factor?: string;
+    email_change_needs_password?: string;
+    email_change_needs_sign_in?: string;
     auth_confirming_email_change?: string;
     auth_email_change_confirmed_title?: string;
     auth_email_change_confirmed_body?: string;
@@ -974,6 +993,8 @@ export interface CorabaseTranslations {
     account_access_title?: string;
     /** The name of the "Disable or enable account" action on a user. */
     account_access_action?: string;
+    account_disable?: string;
+    account_enable?: string;
     account_disabled_label?: string;
     account_disabled_description?: string;
     account_disabled_success?: string;
@@ -1112,6 +1133,7 @@ export interface CorabaseTranslations {
     // ─── Studio: SQL Editor ─────────────────────────────────────
     studio_sql_executing_query?: string;
     studio_sql_query_error?: string;
+    studio_sql_error_line?: string;
     studio_sql_run_query_placeholder?: string;
     studio_sql_visual_execution_plan?: string;
     studio_sql_success?: string;
@@ -1166,6 +1188,7 @@ export interface CorabaseTranslations {
     studio_sql_update_no_row?: string;
     studio_sql_ran_as_other_role?: string;
     studio_sql_result_truncated?: string;
+    studio_sql_auto_limited?: string;
     studio_sql_download_full_csv?: string;
     studio_sql_downloading_full_csv?: string;
     studio_sql_download_full_failed?: string;
@@ -1195,6 +1218,10 @@ export interface CorabaseTranslations {
     studio_sql_sidebar_delete_snippet?: string;
     /** Accessible name for the ✕ on a query tab. */
     studio_sql_close_tab?: string;
+    studio_editor_aria?: string;
+    studio_editor_plain?: string;
+    studio_editor_plain_aria?: string;
+    studio_tab_closed?: string;
     /** Accessible name for the + beside the query tabs. */
     studio_sql_new_tab?: string;
     studio_sql_snippet_failed?: string;
@@ -1288,6 +1315,9 @@ export interface CorabaseTranslations {
     studio_rls_disable_rls?: string;
     studio_rls_create_policy?: string;
     studio_rls_policies?: string;
+    studio_rls_group_rule?: string;
+    studio_rls_group_corabase?: string;
+    studio_rls_group_database?: string;
     studio_rls_no_policies?: string;
     studio_rls_no_policies_desc?: string;
     studio_rls_add_first_policy?: string;
@@ -1999,12 +2029,14 @@ export interface CorabaseTranslations {
     studio_roles_header_description?: string;
     studio_roles_source_code?: string;
     studio_roles_source_builtin?: string;
+    studio_roles_admin_description?: string;
     /** The zero-code panel's home: generated from the database, and how to move to code. */
     zero_code_panel_title?: string;
     zero_code_panel_body?: string;
     zero_code_panel_link?: string;
     studio_users_edit_role_aria?: string;
     studio_users_delete_role_aria?: string;
+    studio_users_delete_role_body?: string;
     studio_users_edit_user_title?: string;
     studio_users_new_password_label?: string;
     studio_users_disable_account?: string;
@@ -2012,6 +2044,7 @@ export interface CorabaseTranslations {
     studio_users_role_description_placeholder?: string;
     studio_users_builtin_scopes?: string;
     studio_users_custom_scope_label?: string;
+    studio_users_remove_scope_aria?: string;
     studio_users_default_role_label?: string;
     studio_users_assignable_label?: string;
     studio_users_save_role?: string;
@@ -2041,6 +2074,7 @@ export interface CorabaseTranslations {
     studio_webhooks_test_aria?: string;
     studio_webhooks_edit_aria?: string;
     studio_webhooks_delete_aria?: string;
+    studio_webhooks_delete_body?: string;
     studio_webhooks_edit_title?: string;
     studio_webhooks_new_title?: string;
     studio_webhooks_name_placeholder?: string;
@@ -2166,6 +2200,7 @@ export interface CorabaseTranslations {
     studio_home_default_deny?: string;
     studio_home_workbench?: string;
     studio_home_groups?: string;
+    studio_home_groups_one?: string;
     studio_home_tools_unit?: string;
     studio_backups_denied_title?: string;
     studio_backups_denied_hint?: string;
@@ -2265,6 +2300,7 @@ export interface CorabaseTranslations {
     studio_api_keys_scopes?: string;
     studio_api_keys_no_scopes?: string;
     studio_api_keys_scopes_count?: string;
+    studio_api_keys_scopes_count_one?: string;
     studio_api_keys_plane_data?: string;
     studio_api_keys_plane_data_hint?: string;
     studio_api_keys_plane_admin?: string;
@@ -2332,6 +2368,9 @@ export interface CorabaseTranslations {
     studio_api_keys_error_unknown_scope_target?: string;
     studio_api_keys_error_key_management_scope?: string;
     studio_api_keys_error_generic?: string;
+    studio_api_keys_needs_password?: string;
+    studio_api_keys_needs_sign_in?: string;
+    studio_api_keys_needs_second_factor?: string;
     /** Built-in scopes, keyed by the scope: `data:read` → `studio_scope_data_read_label` / `_description`. */
     studio_scope_data_read_label?: string;
     studio_scope_data_read_description?: string;
@@ -2397,11 +2436,13 @@ export interface CorabaseTranslations {
     studio_logs_transport_polling_title?: string;
     studio_logs_instance_title?: string;
     studio_logs_all_levels?: string;
+    studio_logs_level?: string;
     studio_logs_level_debug?: string;
     studio_logs_level_info?: string;
     studio_logs_level_warn?: string;
     studio_logs_level_error?: string;
     studio_logs_all_sources?: string;
+    studio_logs_source?: string;
     studio_logs_source_api?: string;
     studio_logs_source_auth?: string;
     studio_logs_source_storage?: string;
@@ -2422,6 +2463,7 @@ export interface CorabaseTranslations {
     studio_logs_denied_title?: string;
     studio_logs_denied_hint?: string;
     studio_logs_empty?: string;
+    studio_logs_only_noise?: string;
     studio_logs_new_entries_one?: string;
     studio_logs_new_entries?: string;
     studio_logs_copy_visible?: string;
@@ -2445,6 +2487,7 @@ export interface CorabaseTranslations {
     studio_rls_disable_confirm_title?: string;
     studio_rls_disable_confirm_body?: string;
     studio_rls_drop_policy_title?: string;
+    studio_rls_drop_policy_action?: string;
     studio_rls_drop_policy_body?: string;
     studio_rls_unapplied?: string;
     studio_rls_unapplied_tooltip?: string;
@@ -2453,6 +2496,7 @@ export interface CorabaseTranslations {
     studio_rls_reapplied_on_start?: string;
     studio_rls_disable_reapplied?: string;
     studio_rls_nothing_changed?: string;
+    studio_rls_reload_rules?: string;
 
 
     // ─── Studio: empty states that name a remedy ────────────────
@@ -2489,8 +2533,11 @@ export interface CorabaseTranslations {
     studio_branch_diff_row_deleted?: string;
     studio_branch_diff_row_conflict?: string;
     studio_branch_diff_conflicts?: string;
+    studio_branch_diff_conflicts_one?: string;
     studio_branch_diff_target_changes?: string;
+    studio_branch_diff_target_changes_one?: string;
     studio_branch_diff_target_changes_referencing?: string;
+    studio_branch_diff_target_changes_referencing_one?: string;
     studio_branch_diff_referenced_by?: string;
     studio_branch_diff_row_counts?: string;
     studio_branch_diff_column_change?: string;
@@ -2501,18 +2548,25 @@ export interface CorabaseTranslations {
     studio_branch_diff_merge_writes?: string;
     studio_branch_diff_merge_target_kept?: string;
     studio_branch_diff_merge_target_kept_count?: string;
+    studio_branch_diff_merge_target_kept_count_one?: string;
     studio_branch_diff_merge_schema_skipped?: string;
+    studio_branch_diff_merge_schema_skipped_one?: string;
     studio_branch_diff_merge_conflicts?: string;
+    studio_branch_diff_merge_conflicts_one?: string;
     studio_branch_diff_merge_referenced_conflicts?: string;
+    studio_branch_diff_merge_referenced_conflicts_one?: string;
     studio_branch_diff_merge_referenced_reached?: string;
+    studio_branch_diff_merge_referenced_reached_one?: string;
     studio_branch_diff_conflict_abort?: string;
     studio_branch_diff_conflict_branch?: string;
     studio_branch_diff_conflict_target?: string;
     studio_branch_diff_merge_blocked?: string;
+    studio_branch_diff_merge_blocked_one?: string;
     studio_branch_diff_merge_skip_blocked?: string;
     studio_branch_diff_merge_atomic?: string;
     studio_branch_diff_merge_confirm?: string;
     studio_branch_diff_merged?: string;
+    studio_branch_diff_merged_one?: string;
     studio_backups_not_configured_title?: string;
     studio_backups_not_configured_body?: string;
     studio_cron_empty_title?: string;
@@ -2672,7 +2726,393 @@ export interface CorabaseTranslations {
     select_row?: string;
     relation_open_record?: string;
     select?: string;
+    select_all?: string;
     studio_home_quick_start?: string;
     studio_home_quick_start_dev?: string;
     studio_home_quick_start_outside_dev?: string;
+
+    // ─── The kit's own words ─────────────────────────────────────
+    dismiss?: string;
+    loading_ellipsis?: string;
+    color_auto?: string;
+    open_calendar?: string;
+    clear_date?: string;
+    invalid_date_value?: string;
+    provided_value_is?: string;
+    new_version_available?: string;
+    new_version_description?: string;
+    see_error_in_console?: string;
+    reload?: string;
+    reload_page?: string;
+    try_again?: string;
+    access_denied?: string;
+    access_denied_description?: string;
+    something_went_wrong?: string;
+    something_went_wrong_description?: string;
+    upload_file?: string;
+    search_ellipsis?: string;
+    no_results_found?: string;
+    select_all_options?: string;
+    select_an_option?: string;
+    panel?: string;
+    scroll_tabs_left?: string;
+    scroll_tabs_right?: string;
+    filter_column?: string;
+    column_load_failed?: string;
+
+    // ─── Sorting a table column ──────────────────────────────────
+    sort_action_none?: string;
+    sort_action_ascending?: string;
+    sort_action_descending?: string;
+    sort_action_rank?: string;
+
+    // ─── Fields, filters and previews ────────────────────────────
+    filter_op_in?: string;
+    filter_op_not_in?: string;
+    filter_op_contains?: string;
+    filter_op_not_contains?: string;
+    filter_op_any?: string;
+    filter_op_contains_any?: string;
+    filter_op_is_null?: string;
+    filter_op_is_not_null?: string;
+    filter_op_is_empty?: string;
+    filter_op_is_not_empty?: string;
+    filter_for_empty_relations?: string;
+    filter_value_of?: string;
+    drag_to_move_click_for_options?: string;
+    click_for_options?: string;
+    drag_to_move?: string;
+    read_only?: string;
+    collection_not_found_path?: string;
+    collection_named_not_found?: string;
+    specified_collection_does_not_exist?: string;
+    could_not_find_collection?: string;
+    see_details_for?: string;
+    see_details?: string;
+    relation_not_set?: string;
+    relation_does_not_exist?: string;
+    unexpected_value_of?: string;
+    browser_cannot_play_audio?: string;
+    no_matches?: string;
+    select_ellipsis?: string;
+    no_named_yet?: string;
+    no_entries_yet?: string;
+    search_users_ellipsis?: string;
+    no_users_match?: string;
+    could_not_load_users?: string;
+    field_not_supported?: string;
+    binary_not_valid?: string;
+    binary_invalid?: string;
+    binary_size?: string;
+    binary_empty?: string;
+    binary_edit?: string;
+    binary_add?: string;
+    binary_clear?: string;
+    binary_value_of?: string;
+    binary_placeholder?: string;
+    latitude?: string;
+    longitude?: string;
+    latitude_range?: string;
+    longitude_range?: string;
+    location_needs_both?: string;
+    clear_location?: string;
+    /** A coordinate's placeholder: "e.g. 41.3874". */
+    coordinate_example?: string;
+    vector_dimensions?: string;
+    vector_empty?: string;
+    vector_embedding?: string;
+    vector_hide_values?: string;
+    vector_show_values?: string;
+    vector_edit_values?: string;
+    vector_add_values?: string;
+    vector_values_of?: string;
+    vector_placeholder?: string;
+
+    // ─── Fields, filters and previews ────────────────────────────
+    key_placeholder?: string;
+    value_placeholder?: string;
+
+    // ─── Validation messages ─────────────────────────────────────
+    validation_this_field?: string;
+    validation_vector?: string;
+    validation_unique?: string;
+    validation_unresolved_property?: string;
+    validation_unsupported_type?: string;
+    validation_error_with?: string;
+    validation_one_of?: string;
+    validation_min_length?: string;
+    validation_max_length?: string;
+    validation_exact_length?: string;
+    validation_invalid_format?: string;
+    validation_email?: string;
+    validation_url?: string;
+    validation_number?: string;
+    validation_min?: string;
+    validation_max?: string;
+    validation_less_than?: string;
+    validation_more_than?: string;
+    validation_positive?: string;
+    validation_negative?: string;
+    validation_integer?: string;
+    validation_date?: string;
+    validation_not_before?: string;
+    validation_not_after?: string;
+    validation_unique_in_array?: string;
+    validation_min_entries?: string;
+    validation_max_entries?: string;
+    validation_dimensions?: string;
+
+    // ─── Record forms, history, import and the text editor ───────
+    discard_changes_question?: string;
+    discard_changes_undoable?: string;
+    clear_form_undoable?: string;
+    changes_discarded?: string;
+    form_cleared?: string;
+    undo?: string;
+    record_updated?: string;
+    record_meta?: string;
+    properties?: string;
+    open_full_screen?: string;
+    error_executing_action?: string;
+    action_executed?: string;
+    new_named?: string;
+    there_are_unsaved_changes?: string;
+    breadcrumb?: string;
+    main_navigation?: string;
+    previous_value?: string;
+    history_created?: string;
+    history_deleted?: string;
+    history_no_changes?: string;
+    history_revert_body?: string;
+    user_picture?: string;
+    name_of_property?: string;
+    property_name_label?: string;
+    all_rows_imported_as_new?: string;
+    import_rows_done?: string;
+    import_stopped_at_row?: string;
+    import_stopped_at_rows?: string;
+    import_unanswered_row?: string;
+    import_unanswered_rows?: string;
+    import_failed_row?: string;
+    import_retry_from_row?: string;
+    import_download_rows_left?: string;
+    editor_table?: string;
+    editor_table_description?: string;
+    editor_table_size?: string;
+    editor_placeholder?: string;
+    editor_switch_to_visual?: string;
+    editor_switch_to_markdown?: string;
+    editor_visual?: string;
+    saved_apps?: string;
+    saved_apps_back?: string;
+    saved_apps_description?: string;
+    saved_apps_no_api?: string;
+    saved_apps_loading?: string;
+    saved_apps_empty?: string;
+    saved_app_team?: string;
+    saved_app_only_you?: string;
+    saved_app?: string;
+    saved_app_opening?: string;
+
+    // ─── Sign-in screen, user pickers and notices ────────────────
+    auth_no_access?: string;
+    auth_sign_in_with_email?: string;
+    auth_sign_in_with?: string;
+    auth_no_account_question?: string;
+    auth_create_one?: string;
+    auth_have_account_question?: string;
+    auth_google_failed_with?: string;
+    auth_google_failed?: string;
+    auth_google_not_loaded?: string;
+    auth_welcome?: string;
+    auth_create_account?: string;
+    auth_sign_in_title?: string;
+    auth_bootstrap_subtitle?: string;
+    auth_register_subtitle?: string;
+    auth_sign_in_subtitle?: string;
+    auth_display_name?: string;
+    auth_display_name_placeholder?: string;
+    auth_forgot_password?: string;
+    auth_check_email?: string;
+    auth_reset_link_sent?: string;
+    auth_back_to_sign_in?: string;
+    auth_reset_subtitle?: string;
+    auth_send_reset_link?: string;
+    schema_drift_detected?: string;
+    user_not_set?: string;
+    user_current?: string;
+    user_impersonating?: string;
+    user_run_as?: string;
+    user_count_of?: string;
+    user_count_one?: string;
+    user_count?: string;
+    user_search_placeholder?: string;
+    user_no_match?: string;
+    user_showing_first?: string;
+    user_showing_results?: string;
+    user_you?: string;
+    unsaved_changes_in_collection?: string;
+    more_properties?: string;
+    logo?: string;
+
+    // ─── Kinds of field ──────────────────────────────────────────
+    field_kind_text_field?: string;
+    field_kind_multiline?: string;
+    field_kind_switch?: string;
+    field_kind_select?: string;
+    field_kind_multi_select?: string;
+    field_kind_user_select?: string;
+    field_kind_number_input?: string;
+    field_kind_number_select?: string;
+    field_kind_multi_number_select?: string;
+    field_kind_file_upload?: string;
+    field_kind_multi_file_upload?: string;
+    field_kind_reference?: string;
+    field_kind_multi_references?: string;
+    field_kind_relation?: string;
+    field_kind_date_time?: string;
+    field_kind_group?: string;
+    field_kind_key_value?: string;
+    field_kind_repeat?: string;
+    field_kind_custom_array?: string;
+    field_kind_block?: string;
+    field_kind_vector_input?: string;
+    field_kind_geopoint?: string;
+    field_kind_binary?: string;
+
+    // ─── Sign-in screen, user pickers and notices ────────────────
+    auth_password_reset_no_provider?: string;
+    auth_password_reset_ask_admin?: string;
+
+    // ─── Studio: API explorer, script editor, policies and branches ───
+    studio_api_explorer_no_url?: string;
+    studio_api_explorer_loading?: string;
+    studio_api_explorer_reference?: string;
+    studio_api_explorer_filter?: string;
+    studio_api_explorer_no_match?: string;
+    studio_api_explorer_try_it?: string;
+    studio_api_explorer_select?: string;
+    studio_api_explorer_parameters?: string;
+    studio_api_explorer_param_in?: string;
+    studio_api_explorer_request_body?: string;
+    studio_api_explorer_responses?: string;
+    studio_api_explorer_read_only?: string;
+    studio_api_explorer_array_of?: string;
+    studio_api_explorer_request_failed?: string;
+    studio_api_explorer_invalid_json?: string;
+    studio_api_explorer_param_missing?: string;
+    studio_api_explorer_network_error?: string;
+    studio_api_explorer_path_params?: string;
+    studio_api_explorer_query_params?: string;
+    studio_api_explorer_custom_headers?: string;
+    studio_api_explorer_request_url?: string;
+    studio_api_explorer_sending?: string;
+    studio_api_explorer_send?: string;
+    studio_api_explorer_add_header?: string;
+    studio_api_explorer_header_name_n?: string;
+    studio_api_explorer_header_value_n?: string;
+    studio_api_explorer_header_name?: string;
+    studio_api_explorer_no_headers?: string;
+    studio_branch_diff_guide?: string;
+    studio_branch_diff_hide_mechanical?: string;
+    studio_branch_diff_hide_mechanical_one?: string;
+    studio_branch_diff_show_mechanical?: string;
+    studio_branch_diff_show_mechanical_one?: string;
+    studio_branch_diff_breaking?: string;
+    studio_branch_diff_access?: string;
+    studio_branch_diff_additive?: string;
+    studio_branch_diff_headline_breaking?: string;
+    studio_branch_diff_headline_access?: string;
+    studio_branch_diff_headline_additive?: string;
+    studio_branch_diff_headline_mechanical?: string;
+    studio_branch_diff_headline_none?: string;
+    studio_js_snippet_saved?: string;
+    studio_js_save_as_snippet?: string;
+    studio_js_export_json?: string;
+    studio_js_tab_table?: string;
+    studio_js_tab_console?: string;
+    studio_js_executing?: string;
+    studio_js_empty?: string;
+    studio_js_execution_error?: string;
+    studio_js_no_console?: string;
+    studio_js_return_value?: string;
+    studio_js_save_snippet?: string;
+    studio_js_snippet_name?: string;
+    studio_js_snippet_placeholder?: string;
+    studio_js_run_script?: string;
+    studio_sql_run_query?: string;
+    studio_sql_elapsed?: string;
+    studio_sql_editable_table?: string;
+    studio_logs_hide_noise?: string;
+    studio_logs_not_authorised?: string;
+    studio_logs_load_failed_status?: string;
+    studio_rls_sidebar_tables?: string;
+    studio_rls_sidebar_info?: string;
+    studio_rls_not_served?: string;
+    studio_rls_internal?: string;
+    studio_rls_info_title?: string;
+    studio_rls_info_body?: string;
+    studio_rls_total_tables?: string;
+    studio_rls_with_policies?: string;
+    studio_rls_total_policies?: string;
+    studio_rls_without_rls_one?: string;
+    studio_rls_without_rls?: string;
+    studio_rls_without_rls_body?: string;
+    studio_rls_no_policy_tables_one?: string;
+    studio_rls_no_policy_tables?: string;
+    studio_rls_no_policy_tables_body?: string;
+    studio_rls_external_title?: string;
+    studio_rls_external_body?: string;
+    studio_rls_unmanaged_title?: string;
+    studio_rls_unmanaged_body?: string;
+    studio_rls_system_title?: string;
+    studio_rls_system_body?: string;
+    studio_rls_junction_title?: string;
+    studio_rls_junction_body?: string;
+    studio_rls_off_title?: string;
+    studio_rls_off_body?: string;
+    studio_policy_preset_public_read?: string;
+    studio_policy_preset_public_read_description?: string;
+    studio_policy_preset_auth_read?: string;
+    studio_policy_preset_auth_read_description?: string;
+    studio_policy_preset_auth_insert?: string;
+    studio_policy_preset_auth_insert_description?: string;
+    studio_policy_preset_admin_all?: string;
+    studio_policy_preset_admin_all_description?: string;
+    studio_policy_preset_user_select_own?: string;
+    studio_policy_preset_user_select_own_description?: string;
+    studio_policy_preset_user_update_own?: string;
+    studio_policy_preset_user_update_own_description?: string;
+    studio_policy_preset_user_delete_own?: string;
+    studio_policy_preset_user_delete_own_description?: string;
+    studio_home_search?: string;
+
+    // ─── Sign-in failures, import files, tabs of the consoles ────
+    auth_sign_in_failed_with?: string;
+    auth_sign_in_not_started_here?: string;
+    auth_enter_email_address?: string;
+    side_dialog_title?: string;
+    import_csv_empty?: string;
+    import_csv_unclosed_quote?: string;
+    import_csv_extra_cells?: string;
+    import_file_unreadable?: string;
+    import_json_not_a_list?: string;
+    import_not_a_workbook?: string;
+    import_no_worksheets_readable?: string;
+    import_no_worksheets?: string;
+    import_spreadsheet_empty?: string;
+    import_spreadsheet_no_headers?: string;
+    studio_js_tab_name?: string;
+    studio_sql_tab_name?: string;
+    studio_logs_no_api_url?: string;
+    studio_logs_load_failed?: string;
+    studio_rls_fetch_failed?: string;
+    studio_home_module?: string;
+
+    // ─── Committing a change as source only ──────────────────────
+    schema_change_commit_source_only_body?: string;
+
+    // ─── Studio: a table the project's code leaves out ───────────
+    studio_tables_not_served_not_declared?: string;
+    studio_tables_settings_undeclared?: string;
 }

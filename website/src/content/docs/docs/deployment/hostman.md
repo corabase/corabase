@@ -130,7 +130,7 @@ On a server, uploads stay on its disk: the Compose file keeps them on a named vo
 
 `ensure` never changes something that already exists. It does not alter a column type, drop anything, or edit an existing enum's labels, because a deploy must not reshape a schema as a side effect.
 
-Any change that is not purely additive — a renamed column, a narrowed type, a removed field — needs `cora db push`, run from a checkout:
+Any change that is not purely additive — a narrowed type or a removed field — needs `cora db push`, run from a checkout:
 
 ```bash
 pnpm exec cora db push --dry-run --database-url '<connection string>'
@@ -140,6 +140,8 @@ Read the SQL the dry run prints, then run it again without `--dry-run`. Two thin
 
 - **Reachability.** A database on a private network is not reachable from your laptop. Enable public access for the duration, or run the command from a server in the same network.
 - **The scratch database.** `db push` plans every change in a throwaway copy of the schema, in a database named after yours with `_dev_diff` on the end. When `gen_user` may not create it, `cora` plans in a throwaway in-memory PGlite instead, so this needs no setup, even on the smallest configuration. To plan against the same Postgres version as production (PGlite is PostgreSQL 18), give `gen_user` the **CREATEDB** privilege or create `default_db_dev_diff` once from the panel, on any configuration but the smallest.
+
+A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 For versioned migrations, commit migration files with `cora db generate` and run `cora db migrate` as a release step instead.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: d2ee2226398604bd
+sourceHash: 5d2d07c4f33120b9
 title: Commandes de base de données
 sidebar_label: Commandes de base de données
 description: Les commandes cora db — push, generate et migrate, sauvegardes et restaurations, extraction d'une copie, chaîne de connexion, base de données de développement gérée et branches.
@@ -17,7 +17,7 @@ description: Les commandes cora db — push, generate et migrate, sauvegardes et
 
 ### `cora db push`
 
-Appliquez les modifications de schéma directement à la base de données (développement uniquement) :
+Appliquez les modifications de schéma directement à la base de données, sans fichier de migration :
 
 ```bash
 cora db push
@@ -32,7 +32,7 @@ Le code SQL qu'une déclaration de table ne peut pas formuler (fonctions, décle
 Un déploiement applique les mêmes fichiers : `cora build` les intègre dans le bundle, et le démarrage du serveur exécute chaque fichier nouveau ou modifié après les tables et l'authentification et avant les stratégies, le tout enregistré dans la même table `cora.sql_files`. La transaction de chaque fichier acquiert d'abord un advisory lock, de sorte que plusieurs instances démarrant en même temps, ou un push pendant un déploiement, n'exécutent chaque fichier qu'une seule fois. Un fichier peut s'exécuter pendant 15 minutes au maximum. Un fichier en échec bloque le démarrage et son nom est indiqué. `cora dev` les applique également au démarrage. Une application qui construit son propre backend indique le répertoire avec `createPostgresAdapter({ sqlDir: "backend/sql" })`. Rien n'est appliqué avec `CORABASE_PROVISION=false` ou `CORABASE_MIGRATE_ON_BOOT=none`.
 
 :::caution
-`db push` modifie directement la base de données sans fichiers de migration. Utilisez `db generate` + `db migrate` pour la production.
+`db push` modifie directement la base de données et ne laisse aucun fichier de migration à relire. Pour les changements de vos propres tables en production, utilisez `db generate` + `db migrate`. Un guide de mise à niveau peut tout de même demander `cora db push` en production : avec `CORABASE_PROVISION=false`, c'est cette commande qui met à jour les tables, les rôles et les droits propres à Corabase. Elle applique aussi tous les changements encore en attente sur vos propres tables : exécutez-la donc d'abord avec `--dry-run`. Si vous travaillez avec des migrations, `cora db migrate` met aussi à jour la partie de Corabase.
 :::
 
 ### `cora db generate`
@@ -61,7 +61,7 @@ Sur une base de données qui a déjà démarré, la première migration crée de
 cora db migrate --baseline <version>
 ```
 
-La version correspond au préfixe numérique du fichier de migration ; `db generate` affiche la commande avec cette valeur déjà renseignée. Consultez [`--baseline`](/docs/cli/schema/#cora-db-migrate) pour une base de données qui enregistre déjà des migrations.
+La version correspond au préfixe numérique du fichier de migration ; `db generate` affiche la commande avec cette valeur déjà renseignée. Consultez [`--baseline`](/docs/cli/migrations/#cora-db-migrate) pour une base de données qui enregistre déjà des migrations.
 
 Ensuite, `db migrate` applique ce que le démarrage n'a pas appliqué, et sur une base de données gérée par `cora dev`, cela représente moins qu'il n'y paraît. Le démarrage ajoute chaque nouvelle table, colonne et valeur d'énumération dès que la déclaration d'une table change. Ainsi, au moment où `db generate` écrit la migration qui ajoute une colonne, la colonne s'y trouve déjà : ce `db migrate` s'arrête à nouveau sur `already exists` et indique le `--baseline <version>` qui l'enregistre. Chaque nouvelle propriété implique une nouvelle baseline. N'enregistrez une migration comme appliquée que lorsque le démarrage a déjà effectué chaque modification qu'elle contient. Une migration qui supprime, renomme ou restreint un élément contient des instructions que le démarrage n'exécute jamais, et l'enregistrer revient à les ignorer. En développement, `cora db push` est la commande qui modifie le schéma ; réservez `db generate` et `db migrate` pour une base de données que le démarrage n'a pas déjà modifiée.
 
@@ -162,6 +162,16 @@ le schéma en une transaction et crée le schéma de compatibilité `rebase` ; i
 d'abord que `cora_user` existe ou peut être créé, et refuse en affichant le SQL à exécuter
 sinon, avant de modifier quoi que ce soit. Sur une base déjà en `cora`, il ne fait que
 mettre à jour le schéma de compatibilité.
+
+Un schéma `rebase` sans aucune table ni fonction propre à Corabase est pris pour celui d'une autre application
+et laissé tel quel, avec un avertissement. S'il est à vous, renommez-le et refaites le push :
+
+```sql
+-- Only if there is already a new `cora`, without users:
+ALTER SCHEMA cora RENAME TO cora_unused;
+
+ALTER SCHEMA rebase RENAME TO cora;
+```
 
 `--revert` est le chemin du retour, pour revenir à la 0.39 : il supprime le schéma de
 compatibilité (refusé, en les nommant, si quelque chose chez vous en dépend), renomme

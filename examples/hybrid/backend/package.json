@@ -6,7 +6,8 @@
     "dependencies": {
         "@corabase/server": "workspace:*",
         "@corabase/server-postgres": "workspace:*",
-        "@corabase/types": "workspace:*"
+        "@corabase/types": "workspace:*",
+        "drizzle-orm": "^0.45.4"
     },
     "devDependencies": {
         "@types/node": "^26.6.12",

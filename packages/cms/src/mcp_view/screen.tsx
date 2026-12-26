@@ -12,6 +12,7 @@ import {
     iconSize
 } from "@corabase/ui";
 import { CollectionPanel } from "../components/CollectionPanel";
+import { InitialSearchContext } from "../components/CollectionViewBinding/InitialSearch";
 import { RowForm } from "../components/RowForm";
 import { useCollectionRegistryController } from "../hooks/navigation/contexts/CollectionRegistryContext";
 import type { HostContext, ViewBridge } from "./bridge";
@@ -146,14 +147,19 @@ function blockTitle(block: TableBlock | RecordBlock, collection: AdminCollection
         const name = collection?.singularName ?? collection?.name ?? block.table;
         return block.id === undefined ? `New ${name.toLowerCase()}` : name;
     }
-    return collection?.name ?? block.table;
+    const name = collection?.name ?? block.table;
+    // The admin panel's own views never list deleted rows, so this one says it does.
+    if (block.deleted === "only") return `${name} (deleted)`;
+    return block.deleted === "include" ? `${name} (with deleted)` : name;
 }
 
 /**
  * show_table: the admin panel's collection view of the table, where a row opens its
  * form over the screen. It sizes to its rows, up to what the screen leaves
  * it — inline, the screen's height cap; full screen, the window — and then
- * scrolls inside.
+ * scrolls inside. It asks for the rows the tool gave the model: its filter,
+ * search and sort, which the person can change; the deleted rows are the
+ * driver's (`ToolDriverOptions.withDeleted`), as the panel has no view of them.
  */
 function TableView({ block, collection }: {
     block: TableBlock;
@@ -162,22 +168,27 @@ function TableView({ block, collection }: {
     const overrides = useMemo<Partial<AdminCollection>>(() => {
         // The model's filter, as one the person can clear.
         const where = filterOf(block.where);
+        const sort = orderOf(block.orderBy);
         return {
+            ...(sort && { sort }),
             ...(where && { defaultFilter: where }),
             ...(block.limit !== undefined && { pagination: block.limit })
         };
-    }, [block.where, block.limit]);
-    const sort = orderOf(block.orderBy);
+    }, [block.where, block.orderBy, block.limit]);
+    const search = useMemo(
+        () => block.searchString ? { path: collection.slug, searchString: block.searchString } : null,
+        [collection.slug, block.searchString]);
 
     return (
-        <CollectionPanel
-            collection={collection.slug}
-            title={false}
-            className="flex-1 rounded-xl overflow-hidden"
-            {...(block.view && { viewMode: block.view })}
-            {...(sort && { orderBy: sort })}
-            collectionOverrides={overrides}
-        />
+        <InitialSearchContext.Provider value={search}>
+            <CollectionPanel
+                collection={collection.slug}
+                title={false}
+                className="flex-1 rounded-xl overflow-hidden"
+                {...(block.view && { viewMode: block.view })}
+                collectionOverrides={overrides}
+            />
+        </InitialSearchContext.Provider>
     );
 }
 
@@ -194,7 +205,8 @@ function RecordView({ block, collection }: { block: RecordBlock; collection: Adm
                 id={id}
                 {...(id === undefined && block.values && { defaultValues: block.values })}
                 onSaved={params => {
-                    if (id === undefined) setCreated(params.id);
+                    // The form it has holds what was typed during the save.
+                    if (id === undefined && !params.unsavedChanges) setCreated(params.id);
                 }}
             />
         </Card>

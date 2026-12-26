@@ -22,8 +22,12 @@ runs the query as the signed-in user, so row-level security applies to the
 figures too. `corabase.sql()` would not do: it runs as the database owner and
 counts every row, whoever asks.
 
+The queries read the `orders` table of the `ecommerce` template
+(`cora init my-shop --template ecommerce`); put your own table and columns in
+their place.
+
 ```ts
-// functions/dashboard.ts
+// backend/functions/dashboard.ts
 import { defineFunction, getSql, requireAuth } from "@corabase/server/functions";
 
 export default defineFunction((app) => {
@@ -33,10 +37,10 @@ export default defineFunction((app) => {
     app.get("/summary", async (c) => {
         const [row] = await getSql(c)(`
             SELECT
-                COUNT(*) FILTER (WHERE order_date >= now() - interval '30 days')                       AS orders,
-                COUNT(*) FILTER (WHERE order_date >= now() - interval '60 days'
-                                   AND order_date <  now() - interval '30 days')                       AS previous_orders,
-                COALESCE(SUM(total) FILTER (WHERE order_date >= now() - interval '30 days'), 0)        AS revenue
+                COUNT(*) FILTER (WHERE created_at >= now() - interval '30 days')                       AS orders,
+                COUNT(*) FILTER (WHERE created_at >= now() - interval '60 days'
+                                   AND created_at <  now() - interval '30 days')                       AS previous_orders,
+                COALESCE(SUM(total) FILTER (WHERE created_at >= now() - interval '30 days'), 0)        AS revenue
             FROM orders
         `);
         return c.json({
@@ -51,7 +55,7 @@ export default defineFunction((app) => {
         const rows = await getSql(c)(`
             SELECT to_char(days.day, 'YYYY-MM-DD') AS day, COALESCE(SUM(o.total), 0) AS revenue
             FROM generate_series(current_date - 29, current_date, interval '1 day') AS days(day)
-            LEFT JOIN orders o ON o.order_date >= days.day AND o.order_date < days.day + interval '1 day'
+            LEFT JOIN orders o ON o.created_at >= days.day AND o.created_at < days.day + interval '1 day'
             GROUP BY days.day
             ORDER BY days.day
         `);
