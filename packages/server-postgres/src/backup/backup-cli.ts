@@ -891,6 +891,16 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
             ? `The restore ran as one transaction, so "${targetName}" holds what it held before.`
             : `"${targetName}" may hold part of the backup: restore into it again with --clean${createdTarget ? ", or drop it" : ""}.`;
         if (rolesApplied > 0) left += ` The ${rolesApplied} cluster role(s) recreated before it stay.`;
+        // The database `--create-db` made belongs to whoever restores it, and the
+        // backup's owner is who the app connects as.
+        const handOver = async (): Promise<void> => {
+            if (createdTarget && targetDb && dumped.databaseOwner && !args["--no-owner"]
+                && !await setDatabaseOwner(targetConnection, targetDb, dumped.databaseOwner)) {
+                outWarn(chalk.yellow(`  ⚠️  "${targetDb}" belongs to the role that restored it, not to "${dumped.databaseOwner}" as in the backup.`));
+                outWarn(chalk.yellow("     If the app connects as that role, it cannot start until an administrator runs:"));
+                outWarn(chalk.yellow(`     ALTER DATABASE ${quoteIdentifier(targetDb)} OWNER TO ${quoteIdentifier(dumped.databaseOwner)};`));
+            }
+        };
         try {
             if (replacing) {
                 await restoreDumpReplacing({
@@ -917,6 +927,13 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
                 const { message, hint } = describeCleanRestoreFailure(targetDb ?? "the target database", err, rolesApplied);
                 throw new BackupToolError(message, hint);
             }
+            if (args["--continue-on-error"]) {
+                await handOver();
+                throw new BackupToolError(
+                    `pg_restore ended with the errors above, going on past those it could. "${targetDb ?? "the target database"}" lacks what they name.`,
+                    "Check that the tables they name still have their row rules before an app connects:  cora doctor --policies"
+                );
+            }
             // pg_restore has printed its own error above; execa's repeats the
             // command line, which says nothing the reader can act on.
             throw new BackupToolError(
@@ -927,12 +944,7 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
             );
         }
 
-        if (createdTarget && targetDb && dumped.databaseOwner && !args["--no-owner"]
-            && !await setDatabaseOwner(targetConnection, targetDb, dumped.databaseOwner)) {
-            outWarn(chalk.yellow(`  ⚠️  "${targetDb}" belongs to the role that restored it, not to "${dumped.databaseOwner}" as in the backup.`));
-            outWarn(chalk.yellow("     If the app connects as that role, it cannot start until an administrator runs:"));
-            outWarn(chalk.yellow(`     ALTER DATABASE ${quoteIdentifier(targetDb)} OWNER TO ${quoteIdentifier(dumped.databaseOwner)};`));
-        }
+        await handOver();
 
         print("");
         print(chalk.green(`  ✓ Restore completed into "${targetDb ?? "the target database"}".`));

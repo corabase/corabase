@@ -400,7 +400,10 @@ const TOC_ROUTINE = /^\d+;\s+\d+\s+\d+\s+(?:FUNCTION|PROCEDURE|AGGREGATE)\s+(\S+
 const TOC_TYPE = /^\d+;\s+\d+\s+\d+\s+(?:TYPE|DOMAIN)\s+(\S+)\s+(.+)\s+(\S+)$/;
 
 /** The database's own TOC entry, listed with `--create` only. */
-const TOC_DATABASE = /^\d+;\s+\d+\s+\d+\s+DATABASE\s+-\s+.+\s+(\S+)$/;
+const TOC_DATABASE = /^\d+;\s+\d+\s+\d+\s+DATABASE\s+-\s+(.+\s+(\S+))$/;
+
+/** The header line of a listing that names the database, and so says where its name ends in its own entry. */
+const TOC_DBNAME = /^;\s+dbname: (.+)$/;
 
 /**
  * The schemas and tables in `pg_restore --list` output: the objects a
@@ -415,8 +418,10 @@ const TOC_DATABASE = /^\d+;\s+\d+\s+\d+\s+DATABASE\s+-\s+.+\s+(\S+)$/;
  */
 export function parseDumpObjects(list: string): DumpObjects {
     const objects: DumpObjects = { schemas: [], tables: [], relations: [], routines: [], types: [] };
+    let databaseName: string | undefined;
     for (const line of list.split("\n")) {
         const trimmed = line.trim();
+        databaseName ??= TOC_DBNAME.exec(trimmed)?.[1];
         const relation = TOC_RELATION.exec(trimmed);
         if (relation) objects.relations.push({ schema: relation[1], name: relation[2] });
         const routine = TOC_ROUTINE.exec(trimmed);
@@ -424,7 +429,11 @@ export function parseDumpObjects(list: string): DumpObjects {
         const type = TOC_TYPE.exec(trimmed);
         if (type) objects.types.push({ schema: type[1], name: type[2] });
         const database = TOC_DATABASE.exec(trimmed);
-        if (database) objects.databaseOwner = database[1];
+        if (database) {
+            objects.databaseOwner = databaseName !== undefined && database[1].startsWith(`${databaseName} `)
+                ? database[1].slice(databaseName.length + 1)
+                : database[2];
+        }
         const entry = TOC_ENTRY.exec(trimmed);
         if (!entry) continue;
         const [, kind, namespace, name] = entry;

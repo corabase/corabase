@@ -55,6 +55,11 @@ describe("the owner of a database --create-db made", () => {
         expect(ran()).toEqual(["ALTER DATABASE \"my shop\" OWNER TO \"cora_app\""]);
     });
 
+    it("is read whole when the role's name has a space in it", () => {
+        const listed = ";     dbname: my shop\n4398; 1262 16385 DATABASE - my shop app owner\n";
+        expect(parseDumpObjects(listed).databaseOwner).toBe("app owner");
+    });
+
     it("is left alone when it is already that role", async () => {
         mockQuery.mockResolvedValue({ rowCount: 1, rows: [{ owner: "cora_app" }] });
         await expect(setDatabaseOwner(ADMIN, "shop", "cora_app")).resolves.toBe(true);
