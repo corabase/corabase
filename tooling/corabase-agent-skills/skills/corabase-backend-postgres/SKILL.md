@@ -269,7 +269,9 @@ import { tables, enums, relations } from "./schema.generated.js";
 import { users, posts, tags, defaultRls } from "../schema/index.js";
 
 const app = new Hono<HonoEnv>();
-const server = createServer(getRequestListener(app.fetch));
+// Room for a long URL, and idle connections kept longer than the proxy in front keeps
+// them (nginx: one minute, Caddy: two), or a request sent as one closes is lost.
+const server = createServer({ maxHeaderSize: 64 * 1024, keepAliveTimeout: 130_000 }, getRequestListener(app.fetch));
 
 const { db, pool, connectionString } = createPostgresDatabaseConnection({
     connectionString: process.env.DATABASE_URL!,

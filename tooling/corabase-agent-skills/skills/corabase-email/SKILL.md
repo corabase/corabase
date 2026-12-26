@@ -653,7 +653,9 @@ const env = loadEnv({
 
 // 2. Set up Hono and HTTP server
 const app = new Hono<HonoEnv>();
-const server = createServer(getRequestListener(app.fetch));
+// Room for a long URL, and idle connections kept longer than the proxy in front keeps
+// them (nginx: one minute, Caddy: two), or a request sent as one closes is lost.
+const server = createServer({ maxHeaderSize: 64 * 1024, keepAliveTimeout: 130_000 }, getRequestListener(app.fetch));
 
 // 3. Create database adapter (the connection, not only its string: a string
 //    alone opens no pool)

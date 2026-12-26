@@ -414,7 +414,9 @@ dotenv.config({ path: "../../.env" });
 const env = loadEnv();
 
 const app = new Hono<HonoEnv>();
-const server = createServer(getRequestListener(app.fetch));
+// Room for a long URL, and idle connections kept longer than the proxy in front keeps
+// them (nginx: one minute, Caddy: two), or a request sent as one closes is lost.
+const server = createServer({ maxHeaderSize: 64 * 1024, keepAliveTimeout: 130_000 }, getRequestListener(app.fetch));
 
 // Table with history enabled (normally in backend/schema/products.ts)
 const products = defineTable("products", {
