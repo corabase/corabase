@@ -24,17 +24,23 @@ import { planSchema, quoteSqlLiteral } from "./plan/plan-schema";
 import { diffPlanAgainstCatalogue, type DeferredIndexBuild } from "./plan/diff-plan";
 import { readExistingSchema, type Queryable } from "./ensure-tables";
 
-/** The derived and declared indexes a live table lacks (or holds INVALID) whose columns it already has. */
-export async function missingIndexesOfLiveTables(
-    client: Queryable,
-    tables: readonly CompiledTable[]
-): Promise<DeferredIndexBuild[]> {
+/** Every index the tables plan, against what the database holds. */
+async function planLiveIndexes(client: Queryable, tables: readonly CompiledTable[]) {
     const schema = planSchema(tables, { databaseExtensions: declaredDatabaseExtensions() });
     const schemas = Array.from(new Set(schema.tables.map(table => table.schema)));
     // No row probes: whether a table holds rows decides only constraints on a
     // column being added, which this does not plan.
     const existing = await readExistingSchema(client, schemas, { probeTables: () => [] });
     const plan = diffPlanAgainstCatalogue(schema, existing, { deferLiveIndexes: true });
+    return { schema, existing, plan };
+}
+
+/** The derived and declared indexes a live table lacks (or holds INVALID) whose columns it already has. */
+export async function missingIndexesOfLiveTables(
+    client: Queryable,
+    tables: readonly CompiledTable[]
+): Promise<DeferredIndexBuild[]> {
+    const { schema, existing, plan } = await planLiveIndexes(client, tables);
 
     const specs = new Map(schema.tables.flatMap(table => table.indexes)
         .map(spec => [`${spec.schema}.${spec.indexName}`, spec]));
@@ -49,11 +55,28 @@ export async function missingIndexesOfLiveTables(
     });
 }
 
-/** Drops an index a failed build left INVALID, and nothing else. */
-export async function dropInvalidIndex(client: Queryable, index: DeferredIndexBuild): Promise<void> {
+/**
+ * The planned indexes the database holds INVALID: UNIQUE, search and vector
+ * ones too. A build that failed left them, by a boot over repeated values or by
+ * a connection that went away. Atlas and `IF NOT EXISTS` go by the name, so a
+ * push took each for built and said all was in place.
+ */
+export async function unfinishedIndexesOfLiveTables(
+    client: Queryable,
+    tables: readonly CompiledTable[]
+): Promise<DeferredIndexBuild[]> {
+    const { plan } = await planLiveIndexes(client, tables);
+    return plan.deferredIndexes.filter(build => build.invalid);
+}
+
+/** Drops an index a failed build left INVALID, and nothing else: not one another session is building. */
+export async function dropInvalidIndex(client: Queryable, index: DeferredIndexBuild): Promise<boolean> {
     const name = `"${index.schema}"."${index.indexName}"`;
-    const { rows } = await client.query<{ invalid: boolean }>(
-        `SELECT NOT indisvalid AS invalid FROM pg_index WHERE indexrelid = to_regclass(${quoteSqlLiteral(name)})`
+    const { rows } = await client.query<{ unfinished: boolean }>(
+        `SELECT NOT i.indisvalid AND NOT EXISTS (SELECT 1 FROM pg_stat_progress_create_index p WHERE p.relid = i.indrelid) AS unfinished
+         FROM pg_index i WHERE i.indexrelid = to_regclass(${quoteSqlLiteral(name)})`
     );
-    if (rows[0]?.invalid) await client.query(`DROP INDEX CONCURRENTLY IF EXISTS ${name}`);
+    if (rows[0]?.unfinished !== true) return false;
+    await client.query(`DROP INDEX CONCURRENTLY IF EXISTS ${name}`);
+    return true;
 }

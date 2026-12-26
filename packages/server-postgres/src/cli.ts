@@ -1365,6 +1365,7 @@ async function dbSchemaCommand(
             if (databaseUrl) await adoptIdenticalIndexes(databaseUrl, schemaDir, dryRun);
 
             const prebuilt = databaseUrl ? await prebuildMissingIndexes(databaseUrl, schemaDir, dryRun) : [];
+            const unfinished = databaseUrl ? await dropUnfinishedIndexes(databaseUrl, schemaDir, dryRun) : [];
 
             // A key's name, a domain, a COLLATE, a COMMENT: what the database
             // says its own way, and `schema.sql` cannot. First, as it rewrites
@@ -1541,7 +1542,7 @@ async function dbSchemaCommand(
                     for (const line of grants.open) outWarn(`       ${line}`);
                     outWarn("");
                 }
-                if (!schemaChanges && !rlsHeading && changedSearch.length === 0 && searchColumns.length === 0) {
+                if (!schemaChanges && !rlsHeading && changedSearch.length === 0 && searchColumns.length === 0 && unfinished.length === 0) {
                     out(chalk.green(policyPlan && grants.takenBack.length === 0 && grants.open.length === 0
                         ? "  ✓ No changes: the database already matches these tables."
                         : "  ✓ No schema changes: the tables already match backend/schema."));
@@ -1562,11 +1563,17 @@ async function dbSchemaCommand(
                     for (const line of authTableNotes) out(chalk.gray(line));
                     out("");
                 }
-                if (prebuilt.length > 0) {
-                    out(chalk.gray(`  ${prebuilt.length} index(es) on existing tables would be built first,`));
+                if (unfinished.length > 0) {
+                    out(chalk.bold("  Indexes a failed build left unusable, which the push would build again:"));
+                    for (const name of unfinished) out(chalk.gray(`       ${name}`));
+                    out("");
+                }
+                const builtFirst = prebuilt.filter(name => !unfinished.includes(name));
+                if (builtFirst.length > 0) {
+                    out(chalk.gray(`  ${builtFirst.length} index(es) on existing tables would be built first,`));
                     out(chalk.gray("  CONCURRENTLY, so the apply would not build them under a write lock (the plan"));
                     out(chalk.gray("  above lists them because they do not exist yet):"));
-                    for (const name of prebuilt) {
+                    for (const name of builtFirst) {
                         out(chalk.gray(`       ${name}`));
                     }
                     out("");
@@ -2177,7 +2184,6 @@ async function prebuildMissingIndexes(databaseUrl: string, schemaDir: string, dr
     out(chalk.gray(`  Building ${missing.length} index(es) on existing tables first — CONCURRENTLY, so writes go on:`));
     try {
         const { buildDeferredIndexes } = await import("./schema/deferred-index-build");
-        const { dropInvalidIndex } = await import("./schema/push-index-prebuild");
         // This process's one connection, which is the dedicated session the
         // builder needs: it lifts `statement_timeout` and resets it, and takes
         // and releases its claims, on the same backend.
@@ -2192,10 +2198,6 @@ async function prebuildMissingIndexes(databaseUrl: string, schemaDir: string, dr
         ));
         committedByPush.push(...outcome.built.map(index => `the index ${index}`));
         for (const failure of outcome.failed) {
-            // What a failed build leaves is there by name, so Atlas would plan
-            // nothing for it: an index no query uses, on a push that succeeded.
-            const husk = missing.find(index => `${index.schema}.${index.indexName}` === failure.index);
-            if (husk) await withAppClient(databaseUrl, client => dropInvalidIndex(client, husk));
             outWarn(chalk.yellow(`  ⚠️  ${failure.index} was not built ahead (${failure.error}); the push builds it inside its transaction instead.`));
         }
     } catch (err) {
@@ -2203,6 +2205,31 @@ async function prebuildMissingIndexes(databaseUrl: string, schemaDir: string, dr
     }
     out("");
     return names;
+}
+
+/**
+ * Drop what failed index builds left INVALID, so that the plan builds those
+ * indexes: see `unfinishedIndexesOfLiveTables`. With `dryRun`, only name them.
+ */
+async function dropUnfinishedIndexes(databaseUrl: string, schemaDir: string, dryRun: boolean): Promise<string[]> {
+    try {
+        const { loadTables } = await import("./schema/load-tables");
+        const { dropInvalidIndex, unfinishedIndexesOfLiveTables } = await import("./schema/push-index-prebuild");
+        const tables = await loadTables(schemaDir);
+        const left = await readTablesAtlasLeaves(databaseUrl, schemaDir);
+        return await withAppClient(databaseUrl, async client => {
+            const unfinished = (await unfinishedIndexesOfLiveTables(client, tables))
+                .filter(index => !left.some(table => table.name === `${index.schema}.${index.table}`));
+            const names: string[] = [];
+            for (const index of unfinished) {
+                if (dryRun || await dropInvalidIndex(client, index)) names.push(`${index.schema}.${index.indexName}`);
+            }
+            return names;
+        });
+    } catch (err) {
+        outWarn(chalk.yellow(`  ⚠️  Whether a failed build left an unusable index could not be settled (${err instanceof Error ? err.message : String(err)}).`));
+        return [];
+    }
 }
 
 async function ensureAuthSchemaAndFunctions(databaseUrl: string): Promise<void> {

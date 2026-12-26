@@ -10,7 +10,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { LegacyCollectionConfig, LegacyPostgresCollectionConfig } from "@corabase/common/migrate";
 import { ensureTables, type Queryable } from "../src/schema/ensure-tables";
-import { dropInvalidIndex, missingIndexesOfLiveTables } from "../src/schema/push-index-prebuild";
+import { dropInvalidIndex, missingIndexesOfLiveTables, unfinishedIndexesOfLiveTables } from "../src/schema/push-index-prebuild";
 import { compileSet } from "./helpers/plan-tables";
 
 const authors: LegacyCollectionConfig = {
@@ -107,6 +107,26 @@ describe("missingIndexesOfLiveTables", () => {
             await db.exec(rows.map(({ name }) => `DROP INDEX "public"."${name}"`).join(";"));
             const missing = await missingIndexesOfLiveTables(queryable, compileSet([authors, indexed]));
             expect(missing.map(index => index.indexName)).toEqual([rows[0].name]);
+        } finally {
+            await db.close();
+        }
+    }, 30_000);
+});
+
+describe("unfinishedIndexesOfLiveTables", () => {
+    it("names a UNIQUE index a boot could not build over repeated values, which the push took for built", async () => {
+        const { db, queryable } = await database();
+        try {
+            await ensureTables(queryable, compileSet([authors, posts]));
+            await db.exec("INSERT INTO posts (title) VALUES ('a'), ('a')");
+            const unique: LegacyCollectionConfig = { ...posts, indexes: [{ on: ["title"], unique: true, reason: "one title" }] };
+            await expect(ensureTables(queryable, compileSet([authors, unique]))).rejects.toThrow("could not create unique index");
+
+            const [left, ...more] = await unfinishedIndexesOfLiveTables(queryable, compileSet([authors, unique]));
+            expect(more).toEqual([]);
+            expect(left).toMatchObject({ table: "posts", unique: true });
+            expect(await dropInvalidIndex(queryable, left)).toBe(true);
+            expect(await unfinishedIndexesOfLiveTables(queryable, compileSet([authors, unique]))).toEqual([]);
         } finally {
             await db.close();
         }
