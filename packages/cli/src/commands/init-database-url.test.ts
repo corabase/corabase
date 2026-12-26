@@ -95,6 +95,9 @@ describe("cora init", () => {
     });
 
     it("refuses --database-url that is not a connection string, and scaffolds nothing", async () => {
+        // Empty is `--database-url "$DB"` with the variable unset.
+        await expect(createCorabaseApp(["node", "cora", "init", "app", "--yes", "--database-url", ""]))
+            .rejects.toThrow("exit");
         await expect(createCorabaseApp(["node", "cora", "init", "app", "--yes", "--database-url", "notaurl"]))
             .rejects.toThrow("process.exit(1)");
 

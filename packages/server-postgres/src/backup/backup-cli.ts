@@ -489,6 +489,14 @@ export function parseRestoreLine(rawArgs: string[]) {
             `${args._.map(word => `"${redactConnectionPasswords(word)}"`).join(", ")}. Nothing was run.`
         );
     }
+    // `--target-db "$COPY"` with the variable unset. Read as "no flag", the
+    // restore went into DATABASE_URL's own database.
+    if (args["--target-db"]?.trim() === "") {
+        throw new Error(
+            "--target-db is empty, which is what a variable that is not set leaves. Nothing was run. " +
+            "Leave the flag out to restore into the database DATABASE_URL names."
+        );
+    }
     return args;
 }
 

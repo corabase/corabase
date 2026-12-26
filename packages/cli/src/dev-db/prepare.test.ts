@@ -192,6 +192,24 @@ describe("an explicit database", () => {
     });
 });
 
+describe("--database-url with nothing in it", () => {
+    // `--database-url "$STAGING"` with the variable unset. Read as "no flag", a
+    // `cora db restore --clean --yes` meant for staging emptied the database
+    // `.env` names.
+    it.each(["", "  "])("is refused, never another database (%j)", async (flagUrl) => {
+        writeEnvFile("DATABASE_URL=postgresql://me@prod.example.com:5432/app\n");
+
+        expect(() => resolveProjectDatabase(root, { flagUrl })).toThrow(/--database-url is empty.*Nothing was run/);
+        await expect(prepareDatabaseEnv(root, { flagUrl })).rejects.toMatchObject({ isRefusal: true });
+    });
+
+    it("leaves a command given no flag alone", () => {
+        writeEnvFile("DATABASE_URL=postgresql://me@prod.example.com:5432/app\n");
+
+        expect(resolveProjectDatabase(root, { flagUrl: null })).toMatchObject({ source: "env-file" });
+    });
+});
+
 describe("after `cora dev --docker`", () => {
     /**
      * The failure this pins: while `cora dev --docker` served the project,

@@ -226,6 +226,16 @@ export function resolveProjectDatabaseAndBranch(
         env?: Record<string, string | undefined>;
     } = {}
 ): ProjectDatabase {
+    // An empty flag is `--database-url "$STAGING"` with the variable unset. The
+    // command line named a database, and acting on another one is the one thing
+    // that must not follow: `db restore --clean` would empty it.
+    if (typeof options.flagUrl === "string" && options.flagUrl.trim() === "") {
+        throw new Refusal(
+            "--database-url is empty, which is what a variable that is not set leaves. " +
+            "Nothing was run. Leave the flag out to use the project's own database."
+        );
+    }
+
     const envFile = readEnvFile(projectRoot);
     const active = readActiveBranch(projectRoot);
 

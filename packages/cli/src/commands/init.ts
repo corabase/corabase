@@ -493,7 +493,7 @@ async function promptForOptions(rawArgs: string[], pm: PackageManager): Promise<
     }
 
     const databaseUrlArg = args["--database-url"]?.trim();
-    if (databaseUrlArg) {
+    if (databaseUrlArg !== undefined) {
         const problem = databaseUrlProblem(databaseUrlArg);
         if (problem) {
             console.error(chalk.red(`✗ --database-url is ${problem}.`));
