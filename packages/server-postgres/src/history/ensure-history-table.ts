@@ -153,6 +153,11 @@ export async function ensureHistoryTableExists(db: HistoryDb, options: BootLockO
     // it inserts exactly an entry, with the owner's rights, for that single
     // statement, and only the request role may call it. The same reasoning,
     // at more length, is on `cora.enqueue_job` in the job store.
+    //
+    // `enable_seqscan`: Postgres 18 keeps the plan of a function's statement for
+    // as long as the connection lives. Made while the table was still empty, it
+    // read the whole table for each entry's stamp, so an import with history
+    // read (entries × entries / 2) rows until the first `ANALYZE` came by.
     const signature = entryFormat === 2 ? RECORD_HISTORY_SIGNATURE : LEGACY_RECORD_HISTORY_SIGNATURE;
     try {
         await db.execute(sql.raw(entryFormat === 2
@@ -164,6 +169,7 @@ export async function ensureHistoryTableExists(db: HistoryDb, options: BootLockO
             LANGUAGE sql
             SECURITY DEFINER
             SET search_path = pg_catalog, pg_temp
+            SET enable_seqscan = off
             AS $fn$
                 INSERT INTO cora.entity_history
                     (table_name, entity_id, action, changed_fields, "values", previous_values, updated_by, format, updated_at)
@@ -178,6 +184,7 @@ export async function ensureHistoryTableExists(db: HistoryDb, options: BootLockO
             LANGUAGE sql
             SECURITY DEFINER
             SET search_path = pg_catalog, pg_temp
+            SET enable_seqscan = off
             AS $fn$
                 INSERT INTO cora.entity_history
                     (table_name, entity_id, action, changed_fields, "values", previous_values, updated_by, updated_at)
