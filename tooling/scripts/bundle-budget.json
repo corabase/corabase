@@ -25,10 +25,17 @@
         },
         "cms-shell": {
             "chunks": {
-                "cms-shell": 855297
+                "cms-shell": 773324
             },
-            "totalBytes": 855297,
-            "totalGzipBytes": 279444
+            "totalBytes": 773324,
+            "totalGzipBytes": 251331
+        },
+        "scaffold": {
+            "chunks": {
+                "scaffold": 1201012
+            },
+            "totalBytes": 1201012,
+            "totalGzipBytes": 381765
         }
     }
 }

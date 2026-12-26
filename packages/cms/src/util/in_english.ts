@@ -4,9 +4,9 @@ export type Translate = (key: string, vars?: Record<string, string | number>) =>
 
 /**
  * The catalogue's own lines, for the modules that fall back to
- * {@link inEnglish}; a test holds them to it. A copy, because `@corabase/app`
- * is one file that an admin loads at start: reading the catalogue here kept all
- * of it in there, for apps that never show it.
+ * {@link inEnglish}; a test holds them to it. A copy, because the catalogue is
+ * one object: reading a line of it here kept all of it in every bundle that
+ * validates a form, for apps that never show the rest.
  */
 export const IN_ENGLISH = {
     required: "Required",

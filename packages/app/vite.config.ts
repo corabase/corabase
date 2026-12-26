@@ -26,7 +26,10 @@ export default defineConfig(() => ({
             formats: ["es"],
             entry: path.resolve(__dirname, "src/index.ts"),
             name: "Corabase Core",
-            fileName: (format) => `index.${format}.js`
+            // One file per source module (`preserveModules` below), so the
+            // entry is `index.es.js` — the path package.json's `exports` names
+            // — and `hooks/useFetch.ts` becomes `hooks/useFetch.es.js`.
+            fileName: (format, entryName) => `${entryName}.${format}.js`
         },
         target: "ESNEXT",
         minify: false,
@@ -38,11 +41,14 @@ export default defineConfig(() => ({
                 warn(warning);
             },
             output: {
-                globals: {
-                    "json-logic-js": "jsonLogic",
-                    "fast-equals": "fastEquals",
-                    "lodash/cloneDeep.js": "cloneDeep"
-                }
+                // As in `@corabase/ui` and `@corabase/cms`. Shipped as one file,
+                // whatever any screen used of this package came with the login
+                // screen: the table controller, the storage uploads and
+                // `fuse.js` (90 kB, 29 kB compressed), which only a table or an
+                // icon search needs. Guarded by the `scaffold` target of
+                // tooling/scripts/check-bundle-budget.mjs.
+                preserveModules: true,
+                preserveModulesRoot: path.resolve(__dirname, "src")
             }
         }
     },

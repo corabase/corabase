@@ -80,6 +80,14 @@ export default defineConfig({
                             test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
                             tags: ["$initial"]
                         },
+                        // The icons the by-name map and a lazy view both hold:
+                        // left alone, the home page fetches 41 files of one
+                        // icon each.
+                        {
+                            name: "vendor-lucide-shared",
+                            test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+                            minShareCount: 2
+                        },
                         // The same for the kit and the core runtime, which this app
                         // resolves to source: what the entry reaches statically goes
                         // to one chunk each, and their lazy modules (the /debug/ui
