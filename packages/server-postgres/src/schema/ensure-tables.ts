@@ -58,7 +58,8 @@ import {
     type WithheldConstraint
 } from "./plan/diff-plan";
 import { extractCauseMessage, extractPgError } from "../utils/pg-error-utils";
-import { atomicBatch, isLockTimeout, isMultiStatementRefusal, joinStatements, sleep } from "./boot-ddl";
+import { atomicBatch, isLockTimeout, isMultiStatementRefusal, isStatementTimeout, joinStatements, sleep } from "./boot-ddl";
+import { lockNotes, slowPushSteps } from "./push-lock-notes";
 import {
     buildDeferredIndexes,
     TABLE_BUSY_REASON,
@@ -817,6 +818,13 @@ export async function ensureTables(
         action.kind !== "add-enum-value" &&
         !CONCURRENTLY_RE.test(action.sql);
 
+    // Said before, not after: the boot that adds a search block to a table of a
+    // million rows shuts its readers out for seconds, on a server in use.
+    const onLiveTables = plan.actions.filter(action => !createdTables.has(action.target.split(".").slice(0, 2).join(".")));
+    for (const note of await lockNotes(async text => (await client.query<Record<string, unknown>>(text)).rows, slowPushSteps(onLiveTables.map(action => action.sql), []))) {
+        logger.warn(`[schema] ${note}`);
+    }
+
     const applyBatch = async (group: EnsureAction[]): Promise<boolean> => {
         const statements = group.map(action => action.sql);
         try {
@@ -884,7 +892,11 @@ export async function ensureTables(
             const lockHint = isLockTimeout(err)
                 ? "\n  hint: another session held this table's lock for every attempt (a long transaction, a " +
                   "report or a dump). Nothing was changed; boot again once it has finished."
-                : "";
+                : isStatementTimeout(err)
+                    ? "\n  hint: the table is too large for this change to finish within the server's time limit for one statement, " +
+                      "and each start tries it again while others wait for the table. Nothing was changed. Run `cora db push` " +
+                      "against this database at a quiet time: it has no such limit, and the next start finds the change made."
+                    : "";
             throw new Error(
                 `Failed to ${action.kind} ${action.target}: ${message}${vectorExtensionHint(message)}${lockHint}\n  ${action.sql}`
             );

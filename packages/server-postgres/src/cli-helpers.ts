@@ -822,6 +822,18 @@ export function readSearchDdl(sqlDir: string = generatedSqlDir()): string {
 }
 
 /**
+ * `search.sql` as the transactions it is applied in: the columns, then each
+ * index. Adding a column to a table already there rewrites it and shuts out its
+ * readers, and one transaction for all kept them out for as long again, while
+ * the index was built.
+ */
+export function searchDdlSteps(sql: string): string[] {
+    const isIndex = (line: string): boolean => /^CREATE INDEX IF NOT EXISTS .*;$/.test(line);
+    const lines = sql.split("\n");
+    return [lines.filter(line => !isIndex(line)).join("\n"), ...lines.filter(isIndex)];
+}
+
+/**
  * Bring the search column, its index and their helpers up to date.
  *
  * Runs *after* Atlas, not before: the statements are `ALTER TABLE ... ADD
@@ -841,7 +853,9 @@ export async function applySearchDdl(
     const sql = readSearchDdl(sqlDir);
     if (!sql) return;
 
-    await withAppClient(databaseUrl, client => client.query(sql));
+    await withAppClient(databaseUrl, async client => {
+        for (const step of searchDdlSteps(sql)) await client.query(step);
+    });
     out(chalk.gray("  ✓ Applied full-text search columns and indexes"));
 }
 
@@ -852,6 +866,27 @@ export async function readChangedSearchColumns(databaseUrl: string, schemaDir: s
     const specs = planSchema(await tablesIn(schemaDir)).tables.flatMap(table => table.search ?? []);
     if (specs.length === 0) return [];
     return withAppClient(databaseUrl, client => changedSearchColumns(async text => (await client.query(text)).rows, specs));
+}
+
+/** The search columns the push adds to a table already there: see `missingSearchColumns`. */
+export async function readMissingSearchColumns(databaseUrl: string, schemaDir: string): Promise<{ table: string; column: string }[]> {
+    const { missingSearchColumns } = await import("./schema/search-column");
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const specs = planSchema(await tablesIn(schemaDir)).tables.flatMap(table => table.search ?? []);
+    if (specs.length === 0) return [];
+    return withAppClient(databaseUrl, client => missingSearchColumns(async text => (await client.query(text)).rows, specs));
+}
+
+/** Which large tables the plan keeps others waiting for: see `push-lock-notes.ts`. */
+export async function readPushLockNotes(
+    databaseUrl: string,
+    planStatements: readonly string[],
+    searchColumns: readonly { table: string; column: string }[]
+): Promise<string[]> {
+    const { lockNotes, slowPushSteps } = await import("./schema/push-lock-notes");
+    const steps = slowPushSteps(planStatements, searchColumns);
+    if (steps.length === 0) return [];
+    return withAppClient(databaseUrl, client => lockNotes(async text => (await client.query(text)).rows, steps));
 }
 
 /**

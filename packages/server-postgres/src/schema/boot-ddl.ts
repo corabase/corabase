@@ -92,6 +92,9 @@ export const resolveBootLockOptions = (options: BootLockOptions = {}): ResolvedB
 /** `55P03 lock_not_available` — what `lock_timeout` raises. */
 export const isLockTimeout = (err: unknown): boolean => extractPgError(err)?.code === "55P03";
 
+/** `57014` query_canceled: the connection's `statement_timeout` ran out. */
+export const isStatementTimeout = (err: unknown): boolean => extractPgError(err)?.code === "57014";
+
 /**
  * `42601` "cannot insert multiple commands into a prepared statement": the
  * handle runs every query over the extended protocol, which carries exactly one

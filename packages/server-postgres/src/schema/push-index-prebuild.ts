@@ -1,5 +1,5 @@
 /**
- * The foreign-key indexes `cora db push` builds before Atlas plans.
+ * The indexes `cora db push` builds before Atlas plans.
  *
  * Corabase derives a btree for every `belongsTo` key and every junction's target
  * column (15b00afcd). On a table that already exists — every table of a
@@ -7,7 +7,8 @@
  * it to Atlas, which builds it inside the push's one transaction: a plain
  * `CREATE INDEX`, holding writes to the table for the whole build, about 0.4 s
  * at a million rows and 6 s at ten million. Atlas's own concurrent mode would
- * run the entire apply outside a transaction, which the push relies on.
+ * run the entire apply outside a transaction, which the push relies on. An
+ * index declared on a table that already has its rows is the same build.
  *
  * So the push builds those first, `CONCURRENTLY`, with the builder the boot
  * uses for the same indexes (`deferred-index-build.ts`: one at a time, a lock
@@ -19,12 +20,12 @@
  * created by Atlas, and its index with it, on a column that holds no values.
  */
 import { declaredDatabaseExtensions, type CompiledTable } from "@corabase/types";
-import { planSchema } from "./plan/plan-schema";
+import { planSchema, quoteSqlLiteral } from "./plan/plan-schema";
 import { diffPlanAgainstCatalogue, type DeferredIndexBuild } from "./plan/diff-plan";
 import { readExistingSchema, type Queryable } from "./ensure-tables";
 
-/** The derived foreign-key indexes a live table lacks (or holds INVALID) whose columns it already has. */
-export async function missingForeignKeyIndexes(
+/** The derived and declared indexes a live table lacks (or holds INVALID) whose columns it already has. */
+export async function missingIndexesOfLiveTables(
     client: Queryable,
     tables: readonly CompiledTable[]
 ): Promise<DeferredIndexBuild[]> {
@@ -33,15 +34,26 @@ export async function missingForeignKeyIndexes(
     // No row probes: whether a table holds rows decides only constraints on a
     // column being added, which this does not plan.
     const existing = await readExistingSchema(client, schemas, { probeTables: () => [] });
-    const plan = diffPlanAgainstCatalogue(schema, existing);
+    const plan = diffPlanAgainstCatalogue(schema, existing, { deferLiveIndexes: true });
 
     const specs = new Map(schema.tables.flatMap(table => table.indexes)
         .map(spec => [`${spec.schema}.${spec.indexName}`, spec]));
     return plan.deferredIndexes.filter(build => {
         const spec = specs.get(`${build.schema}.${build.indexName}`);
-        if (spec?.derived !== "foreign-key") return false;
+        // A UNIQUE one is a rule the rows may break: Atlas's transaction undoes
+        // the whole push then, where a build ahead of it would leave a husk.
+        if (!spec || spec.unique) return false;
         const columns = existing.tables.get(`${build.schema}.${build.table}`);
         if (!columns) return false;
         return [...spec.keys.map(key => key.column), ...spec.include].every(column => columns.has(column));
     });
+}
+
+/** Drops an index a failed build left INVALID, and nothing else. */
+export async function dropInvalidIndex(client: Queryable, index: DeferredIndexBuild): Promise<void> {
+    const name = `"${index.schema}"."${index.indexName}"`;
+    const { rows } = await client.query<{ invalid: boolean }>(
+        `SELECT NOT indisvalid AS invalid FROM pg_index WHERE indexrelid = to_regclass(${quoteSqlLiteral(name)})`
+    );
+    if (rows[0]?.invalid) await client.query(`DROP INDEX CONCURRENTLY IF EXISTS ${name}`);
 }

@@ -603,6 +603,25 @@ export async function changedSearchColumns(
     return changed;
 }
 
+/** The search columns a table that is already there lacks: `search.sql` adds them, and adding one rewrites the table. */
+export async function missingSearchColumns(
+    query: (text: string) => Promise<Record<string, unknown>[]>,
+    specs: readonly SearchColumnSpec[]
+): Promise<{ table: string; column: string }[]> {
+    const missing: { table: string; column: string }[] = [];
+    for (const spec of specs) {
+        const there = new Set((await query(
+            "SELECT attname FROM pg_attribute " +
+            `WHERE attrelid = to_regclass(${quote(`"${spec.schema}"."${spec.table}"`)}) AND attnum > 0 AND NOT attisdropped`
+        )).map(row => String(row.attname)));
+        if (there.size === 0) continue;
+        for (const { column } of searchColumnStamps(spec)) {
+            if (!there.has(column)) missing.push({ table: `${spec.schema}.${spec.table}`, column });
+        }
+    }
+    return missing;
+}
+
 /**
  * The index names the spec creates.
  *

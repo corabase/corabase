@@ -50,6 +50,8 @@ import {
     applyPlannedChanges,
     readColumnDependents,
     readChangedSearchColumns,
+    readMissingSearchColumns,
+    readPushLockNotes,
     readPlanRemovals,
     readScratchTypes,
     giveScratchTypes,
@@ -721,6 +723,18 @@ function reportRemovals(removals: readonly string[]): void {
     outWarn("");
 }
 
+/** Whether a planned statement builds the index `name` (`schema.index`), which a real push has built by then. */
+const createsIndex = (statement: string, name: string): boolean =>
+    statement.startsWith(`CREATE INDEX "${name.slice(name.indexOf(".") + 1)}" ON "${name.slice(0, name.indexOf("."))}".`);
+
+/** Which large tables wait for this push, or nothing. */
+function reportLockNotes(notes: readonly string[]): void {
+    if (notes.length === 0) return;
+    outWarn(chalk.yellow("  ⚠️  This push works through large tables while others wait. Run it at a quiet time:"));
+    for (const line of notes) outWarn(`       ${line}`);
+    outWarn("");
+}
+
 /** The SQLSTATE Postgres gave an error, if it did. */
 function sqlStateOf(err: unknown): string | undefined {
     return typeof err === "object" && err !== null && "code" in err && typeof err.code === "string" ? err.code : undefined;
@@ -1334,7 +1348,7 @@ async function dbSchemaCommand(
                 await ensureAuthSchemaAndFunctions(databaseUrl);
             }
 
-            // Before Atlas plans: the foreign-key indexes an existing table is
+            // Before Atlas plans: the indexes an existing table is
             // missing, built CONCURRENTLY — so the plan finds them, and the
             // push's one transaction never builds one while holding the
             // table's writes. See `schema/push-index-prebuild.ts`. A dry-run
@@ -1350,7 +1364,7 @@ async function dbSchemaCommand(
             // twin. See `schema/index-adoption.ts`.
             if (databaseUrl) await adoptIdenticalIndexes(databaseUrl, schemaDir, dryRun);
 
-            const prebuilt = databaseUrl ? await prebuildForeignKeyIndexes(databaseUrl, schemaDir, dryRun) : [];
+            const prebuilt = databaseUrl ? await prebuildMissingIndexes(databaseUrl, schemaDir, dryRun) : [];
 
             // A key's name, a domain, a COLLATE, a COMMENT: what the database
             // says its own way, and `schema.sql` cannot. First, as it rewrites
@@ -1449,6 +1463,13 @@ async function dbSchemaCommand(
             // too, and the SQL alone does not say so of a collation.
             const removals = databaseUrl && !unreadable ? await readPlanRemovals(databaseUrl, plan) : [];
 
+            // Columns `search.sql` adds, which Atlas is kept from seeing; and
+            // which large tables all of it keeps others waiting for.
+            const searchColumns = databaseUrl ? await readMissingSearchColumns(databaseUrl, schemaDir) : [];
+            const lockNotes = databaseUrl
+                ? await readPushLockNotes(databaseUrl, dryRun ? planStatements.filter(statement => !prebuilt.some(name => createsIndex(statement, name))) : planStatements, searchColumns)
+                : [];
+
             // A removed enum option plans nothing (no ALTER TYPE … DROP VALUE
             // exists), so the push would succeed and the database go on
             // accepting the value. Not a refusal — boot does the same — but said.
@@ -1495,7 +1516,13 @@ async function dbSchemaCommand(
                     out(chalk.gray(planListing.split("\n").map((l) => `       ${l}`).join("\n")));
                     out("");
                 }
+                if (searchColumns.length > 0) {
+                    out(chalk.bold("  Search columns and their indexes the push would add (`.corabase/sql/search.sql`):"));
+                    for (const { table, column } of searchColumns) out(chalk.gray(`       ${table}.${column}`));
+                    out("");
+                }
                 reportRemovals(removals);
+                reportLockNotes(lockNotes);
                 const [rlsHeading, ...rlsChanges] = policyLines.changes;
                 if (rlsHeading) {
                     out(chalk.bold(rlsHeading));
@@ -1514,7 +1541,7 @@ async function dbSchemaCommand(
                     for (const line of grants.open) outWarn(`       ${line}`);
                     outWarn("");
                 }
-                if (!schemaChanges && !rlsHeading && changedSearch.length === 0) {
+                if (!schemaChanges && !rlsHeading && changedSearch.length === 0 && searchColumns.length === 0) {
                     out(chalk.green(policyPlan && grants.takenBack.length === 0 && grants.open.length === 0
                         ? "  ✓ No changes: the database already matches these tables."
                         : "  ✓ No schema changes: the tables already match backend/schema."));
@@ -1536,7 +1563,7 @@ async function dbSchemaCommand(
                     out("");
                 }
                 if (prebuilt.length > 0) {
-                    out(chalk.gray(`  ${prebuilt.length} foreign-key index(es) on existing tables would be built first,`));
+                    out(chalk.gray(`  ${prebuilt.length} index(es) on existing tables would be built first,`));
                     out(chalk.gray("  CONCURRENTLY, so the apply would not build them under a write lock (the plan"));
                     out(chalk.gray("  above lists them because they do not exist yet):"));
                     for (const name of prebuilt) {
@@ -1631,6 +1658,7 @@ async function dbSchemaCommand(
             }
 
             reportRemovals(removals);
+            reportLockNotes(lockNotes);
             const decision = decidePushSafety({
                 destructiveCount: destructive.length + pruned.length,
                 allowDestructive: argsList["--allow-destructive"] === true,
@@ -1911,7 +1939,7 @@ async function dbSchemaCommand(
 }
 
 /**
- * Build, CONCURRENTLY and before Atlas plans, the derived foreign-key indexes
+ * Build, CONCURRENTLY and before Atlas plans, the indexes
  * an existing table is missing — see `schema/push-index-prebuild.ts`. With
  * `dryRun`, only find them.
  *
@@ -2127,13 +2155,13 @@ async function reportKeptEnumLabels(databaseUrl: string, schemaDir: string): Pro
     }
 }
 
-async function prebuildForeignKeyIndexes(databaseUrl: string, schemaDir: string, dryRun: boolean): Promise<string[]> {
+async function prebuildMissingIndexes(databaseUrl: string, schemaDir: string, dryRun: boolean): Promise<string[]> {
     let missing: DeferredIndexBuild[];
     try {
         const { loadTables } = await import("./schema/load-tables");
-        const { missingForeignKeyIndexes } = await import("./schema/push-index-prebuild");
+        const { missingIndexesOfLiveTables } = await import("./schema/push-index-prebuild");
         const tables = await loadTables(schemaDir);
-        missing = await withAppClient(databaseUrl, client => missingForeignKeyIndexes(
+        missing = await withAppClient(databaseUrl, client => missingIndexesOfLiveTables(
             { query: async (text) => ({ rows: (await client.query(text)).rows }) },
             tables
         ));
@@ -2146,9 +2174,10 @@ async function prebuildForeignKeyIndexes(databaseUrl: string, schemaDir: string,
     const names = missing.map(index => `${index.schema}.${index.indexName}`);
     if (missing.length === 0 || dryRun) return names;
 
-    out(chalk.gray(`  Building ${missing.length} foreign-key index(es) on existing tables first — CONCURRENTLY, so writes go on:`));
+    out(chalk.gray(`  Building ${missing.length} index(es) on existing tables first — CONCURRENTLY, so writes go on:`));
     try {
         const { buildDeferredIndexes } = await import("./schema/deferred-index-build");
+        const { dropInvalidIndex } = await import("./schema/push-index-prebuild");
         // This process's one connection, which is the dedicated session the
         // builder needs: it lifts `statement_timeout` and resets it, and takes
         // and releases its claims, on the same backend.
@@ -2163,10 +2192,14 @@ async function prebuildForeignKeyIndexes(databaseUrl: string, schemaDir: string,
         ));
         committedByPush.push(...outcome.built.map(index => `the index ${index}`));
         for (const failure of outcome.failed) {
+            // What a failed build leaves is there by name, so Atlas would plan
+            // nothing for it: an index no query uses, on a push that succeeded.
+            const husk = missing.find(index => `${index.schema}.${index.indexName}` === failure.index);
+            if (husk) await withAppClient(databaseUrl, client => dropInvalidIndex(client, husk));
             outWarn(chalk.yellow(`  ⚠️  ${failure.index} was not built ahead (${failure.error}); the push builds it inside its transaction instead.`));
         }
     } catch (err) {
-        outWarn(chalk.yellow(`  ⚠️  The foreign-key indexes were not built ahead (${err instanceof Error ? err.message : String(err)}); the push builds them inside its transaction instead.`));
+        outWarn(chalk.yellow(`  ⚠️  The indexes were not built ahead (${err instanceof Error ? err.message : String(err)}); the push builds them inside its transaction instead.`));
     }
     out("");
     return names;

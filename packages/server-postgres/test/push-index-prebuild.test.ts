@@ -1,7 +1,7 @@
 /**
- * Which foreign-key indexes `cora db push` builds before Atlas plans.
+ * Which indexes `cora db push` builds before Atlas plans.
  *
- * The derived index on an existing table was left to Atlas, which builds it
+ * An index missing on an existing table was left to Atlas, which builds it
  * with a plain `CREATE INDEX` inside the push's transaction — holding the
  * table's writes for the whole build. The push now builds those first,
  * CONCURRENTLY; these pin which ones it picks: a live table missing the index
@@ -10,7 +10,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { LegacyCollectionConfig, LegacyPostgresCollectionConfig } from "@corabase/common/migrate";
 import { ensureTables, type Queryable } from "../src/schema/ensure-tables";
-import { missingForeignKeyIndexes } from "../src/schema/push-index-prebuild";
+import { dropInvalidIndex, missingIndexesOfLiveTables } from "../src/schema/push-index-prebuild";
 import { compileSet } from "./helpers/plan-tables";
 
 const authors: LegacyCollectionConfig = {
@@ -45,7 +45,7 @@ async function derivedIndexOnPosts(db: PGlite): Promise<string> {
     return rows[0]?.name;
 }
 
-describe("missingForeignKeyIndexes", () => {
+describe("missingIndexesOfLiveTables", () => {
     it("names the derived index an existing table lacks", async () => {
         const { db, queryable } = await database();
         try {
@@ -55,7 +55,7 @@ describe("missingForeignKeyIndexes", () => {
             // A table from before the release that derived it.
             await db.exec(`DROP INDEX "public"."${name}"`);
 
-            const missing = await missingForeignKeyIndexes(queryable, compileSet([authors, posts]));
+            const missing = await missingIndexesOfLiveTables(queryable, compileSet([authors, posts]));
             expect(missing.map(m => [m.table, m.indexName])).toEqual([["posts", name]]);
             expect(missing[0].sql).toMatch(/^CREATE INDEX CONCURRENTLY IF NOT EXISTS/);
         } finally {
@@ -67,7 +67,7 @@ describe("missingForeignKeyIndexes", () => {
         const { db, queryable } = await database();
         try {
             await ensureTables(queryable, compileSet([authors, posts]));
-            expect(await missingForeignKeyIndexes(queryable, compileSet([authors, posts]))).toEqual([]);
+            expect(await missingIndexesOfLiveTables(queryable, compileSet([authors, posts]))).toEqual([]);
         } finally {
             await db.close();
         }
@@ -77,7 +77,7 @@ describe("missingForeignKeyIndexes", () => {
         const { db, queryable } = await database();
         try {
             await ensureTables(queryable, compileSet([authors]));
-            expect(await missingForeignKeyIndexes(queryable, compileSet([authors, posts]))).toEqual([]);
+            expect(await missingIndexesOfLiveTables(queryable, compileSet([authors, posts]))).toEqual([]);
         } finally {
             await db.close();
         }
@@ -89,22 +89,42 @@ describe("missingForeignKeyIndexes", () => {
             await ensureTables(queryable, compileSet([authors, posts]));
             const name = await derivedIndexOnPosts(db);
             await db.exec(`DROP INDEX "public"."${name}"; ALTER TABLE "public"."posts" DROP COLUMN "author_id";`);
-            expect(await missingForeignKeyIndexes(queryable, compileSet([authors, posts]))).toEqual([]);
+            expect(await missingIndexesOfLiveTables(queryable, compileSet([authors, posts]))).toEqual([]);
         } finally {
             await db.close();
         }
     }, 30_000);
 
-    it("leaves a declared index alone — only the derived ones are the push's to build ahead", async () => {
+    it("names a declared index an existing table lacks, but not a UNIQUE one", async () => {
         const { db, queryable } = await database();
         try {
-            const indexed: LegacyCollectionConfig = { ...posts, indexes: [{ on: ["title"], reason: "list by title" }] };
+            const indexed: LegacyCollectionConfig = { ...posts, indexes: [{ on: ["title"], reason: "list by title" }, { on: ["title", "id"], unique: true, reason: "one title" }] };
             await ensureTables(queryable, compileSet([authors, indexed]));
             const { rows } = await db.query<{ name: string }>(
-                "SELECT indexname AS name FROM pg_indexes WHERE tablename = 'posts' AND indexname LIKE 'posts_title_ix_%'"
+                "SELECT indexname AS name FROM pg_indexes WHERE tablename = 'posts' AND indexname LIKE 'posts_title_%' ORDER BY indexdef LIKE '%UNIQUE%'"
             );
-            await db.exec(`DROP INDEX "public"."${rows[0].name}"`);
-            expect(await missingForeignKeyIndexes(queryable, compileSet([authors, indexed]))).toEqual([]);
+            expect(rows).toHaveLength(2);
+            await db.exec(rows.map(({ name }) => `DROP INDEX "public"."${name}"`).join(";"));
+            const missing = await missingIndexesOfLiveTables(queryable, compileSet([authors, indexed]));
+            expect(missing.map(index => index.indexName)).toEqual([rows[0].name]);
+        } finally {
+            await db.close();
+        }
+    }, 30_000);
+});
+
+describe("dropInvalidIndex", () => {
+    it("drops what a failed build left behind, and no index that works", async () => {
+        const { db, queryable } = await database();
+        try {
+            await db.exec("CREATE TABLE t (a int); INSERT INTO t VALUES (1), (1); CREATE INDEX works ON t (a);");
+            await db.query("CREATE UNIQUE INDEX CONCURRENTLY husk ON t (a)").catch(() => undefined);
+            const names = async () => (await db.query<{ name: string }>("SELECT indexname AS name FROM pg_indexes WHERE tablename = 't' ORDER BY 1")).rows.map(row => row.name);
+            expect(await names()).toEqual(["husk", "works"]);
+            for (const indexName of ["husk", "works", "absent"]) {
+                await dropInvalidIndex(queryable, { schema: "public", table: "t", indexName, sql: "", invalid: false });
+            }
+            expect(await names()).toEqual(["works"]);
         } finally {
             await db.close();
         }
