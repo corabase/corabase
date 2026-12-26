@@ -225,7 +225,14 @@ export function KpiTile({ label, icon, className, href, onClick, ...figure }: Kp
             <div className={cls("flex flex-col min-w-0 h-full px-5 py-4 @max-[200px]:px-3.5 @max-[200px]:py-3", interactive && "pointer-events-none")}>
                 <div className="flex items-center gap-1.5 min-w-0 mb-2.5 @max-[200px]:mb-1">
                     <HeaderIcon icon={icon}/>
-                    <Typography id={`${id}-label`} variant="micro" color="secondary" className="truncate">{label}</Typography>
+                    {/* Two lines in a narrow tile, where "Peticiones (total)"
+                        and most German names do not fit one; a pointer gets
+                        the rest of a longer one from the title. */}
+                    <Typography id={`${id}-label`}
+                        variant="micro"
+                        color="secondary"
+                        title={typeof label === "string" ? label : undefined}
+                        className="truncate @max-[200px]:whitespace-normal @max-[200px]:line-clamp-2 @max-[200px]:break-words">{label}</Typography>
                 </div>
                 {/* The figure keeps its width and the trend takes what is left,
                     up to 80px; below 200px of tile there is no room for both,
