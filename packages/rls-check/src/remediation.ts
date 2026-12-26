@@ -21,8 +21,8 @@
  * 2. Applying `sql` clears the finding it is attached to. A fix that leaves the
  *    finding standing teaches the agent to stop trusting the tool.
  *
- * 3. The Corabase rules mean what the SQL means. `ownerField` compiles to
- *    `<column>::text = cora.uid()`; a raw rule carries the corrected
+ * 3. The Corabase rules mean what the SQL means. `ownerField` compares the
+ *    column with `cora.uid()` as the column's own type; a raw rule carries the corrected
  *    expression. Where a table's `rls` cannot express the fix at all — grants,
  *    views, functions, FORCE — `corabase.applicable` is false and the note says
  *    what Corabase does instead, rather than inventing a rule.
@@ -212,7 +212,7 @@ function ownerRule(snapshot: DbSnapshot, policy: DbPolicy | undefined, operation
 
 const OWNER_FIELD_NOTE =
     "Corabase enables row-level security on every table it declares and compiles each rule into a policy " +
-    "at boot and on `cora db push`; `ownerField` compiles to `<column>::text = cora.uid()`, so a row is " +
+    "at boot and on `cora db push`; `ownerField` compares the column with `cora.uid()` as the column's own type, so a row is " +
     "visible and writable only to the user whose id it holds.";
 
 const RAW_RULE_NOTE =
