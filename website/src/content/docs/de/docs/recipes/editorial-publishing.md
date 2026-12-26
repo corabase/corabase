@@ -1,5 +1,5 @@
 ---
-sourceHash: fa99b0e57ba026db
+sourceHash: 08a517bcf510d119
 title: "Rezept: Redaktionelles Publizieren"
 sidebar_label: Redaktionelles Publizieren
 description: "Betreiben Sie einen Blog oder Newsroom auf Corabase: Autoren und Redakteure, Review-Prozesse, geplante Veröffentlichungen, Entwürfe von Live-Beiträgen, Releases, Vorschauen, Übersetzungen, eine Medienbibliothek, Inhaltsblöcke, Feeds, redaktionelle Notizen und ein WordPress-Import."
@@ -349,10 +349,7 @@ export const releases = defineTable("releases", {
 Fügen Sie in `backend/schema/post_drafts.ts` das Release zu den Relationen hinzu:
 
 ```ts
-relations: {
-    hero: rel.belongsTo(() => media),
-    release: rel.belongsTo(() => releases),
-},
+relations: { hero: rel.belongsTo(() => media), release: rel.belongsTo(() => releases) },
 ```
 
 Das Formular des Entwurfs hat jetzt eine Auswahl für das Release, und die Zeilen tragen das Release als `releaseId`. Ein Redakteur füllt ein Release, indem er es bei jedem Entwurf auswählt, und setzt dann sein `publishAt` und seinen Status auf `scheduled`. Ein zweiter Cron-Job wendet jedes fällige Release an:

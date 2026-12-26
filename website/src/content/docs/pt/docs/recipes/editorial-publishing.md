@@ -1,5 +1,5 @@
 ---
-sourceHash: fa99b0e57ba026db
+sourceHash: 08a517bcf510d119
 title: "Receita: Publicação editorial"
 sidebar_label: Publicação editorial
 description: "Execute um blog ou redação no Corabase: redatores e editores, revisão, publicação agendada, rascunhos de posts ativos, lançamentos, pré-visualizações, traduções, biblioteca de mídia, blocos de conteúdo, feeds, notas editoriais e importação do WordPress."
@@ -349,10 +349,7 @@ export const releases = defineTable("releases", {
 Em `backend/schema/post_drafts.ts`, adicione o lançamento às relações:
 
 ```ts
-relations: {
-    hero: rel.belongsTo(() => media),
-    release: rel.belongsTo(() => releases),
-},
+relations: { hero: rel.belongsTo(() => media), release: rel.belongsTo(() => releases) },
 ```
 
 O formulário do rascunho agora tem um seletor de lançamento, e as linhas trazem o lançamento como `releaseId`. Um editor monta um lançamento escolhendo-o em cada rascunho, depois define seu `publishAt` e muda seu status para `scheduled`. Um segundo cron aplica cada lançamento vencido:

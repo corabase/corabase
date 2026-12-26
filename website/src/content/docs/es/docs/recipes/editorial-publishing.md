@@ -1,5 +1,5 @@
 ---
-sourceHash: fa99b0e57ba026db
+sourceHash: 08a517bcf510d119
 title: "Receta: Publicación editorial"
 sidebar_label: Publicación editorial
 description: "Gestione un blog o una sala de redacción en Corabase: redactores y editores, revisión, publicación programada, borradores de publicaciones activas, lanzamientos, vistas previas, traducciones, una biblioteca de medios, bloques de contenido, feeds, notas editoriales y una importación de WordPress."
@@ -349,10 +349,7 @@ export const releases = defineTable("releases", {
 En `backend/schema/post_drafts.ts`, añada el lanzamiento a las relaciones:
 
 ```ts
-relations: {
-    hero: rel.belongsTo(() => media),
-    release: rel.belongsTo(() => releases),
-},
+relations: { hero: rel.belongsTo(() => media), release: rel.belongsTo(() => releases) },
 ```
 
 El formulario del borrador tiene ahora un selector de lanzamiento, y las filas llevan el lanzamiento como `releaseId`. Un editor llena un lanzamiento eligiéndolo en cada borrador, y luego fija su `publishAt` y pone su estado en `scheduled`. Un segundo cron aplica cada lanzamiento que vence:

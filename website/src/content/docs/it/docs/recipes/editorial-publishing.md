@@ -1,5 +1,5 @@
 ---
-sourceHash: fa99b0e57ba026db
+sourceHash: 08a517bcf510d119
 title: "Ricetta: Pubblicazione editoriale"
 sidebar_label: Pubblicazione editoriale
 description: "Gestisci un blog o una redazione su Corabase: autori ed editor, revisione, pubblicazione programmata, bozze di post pubblicati, release, anteprime, traduzioni, libreria multimediale, blocchi di contenuto, feed, note editoriali e importazione da WordPress."
@@ -349,10 +349,7 @@ export const releases = defineTable("releases", {
 In `backend/schema/post_drafts.ts`, aggiungi la release alle relazioni:
 
 ```ts
-relations: {
-    hero: rel.belongsTo(() => media),
-    release: rel.belongsTo(() => releases),
-},
+relations: { hero: rel.belongsTo(() => media), release: rel.belongsTo(() => releases) },
 ```
 
 Il form della bozza ha ora un selettore della release, e le righe portano la release come `releaseId`. Un editor riempie una release scegliendola su ogni bozza, poi ne imposta `publishAt` e porta il suo stato a `scheduled`. Un secondo cron applica ogni release in scadenza:

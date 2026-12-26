@@ -1,5 +1,5 @@
 ---
-sourceHash: fa99b0e57ba026db
+sourceHash: 08a517bcf510d119
 title: "Recette : Publication éditoriale"
 sidebar_label: Publication éditoriale
 description: "Gérez un blog ou une salle de rédaction sur Corabase : rédacteurs et éditeurs, révision, publication planifiée, brouillons d'articles en ligne, lots de publication, prévisualisations, traductions, médiathèque, blocs de contenu, flux, notes éditoriales et import WordPress."
@@ -321,10 +321,7 @@ export const releases = defineTable("releases", {
 Dans `backend/schema/post_drafts.ts`, ajoutez le lot aux relations :
 
 ```ts
-relations: {
-    hero: rel.belongsTo(() => media),
-    release: rel.belongsTo(() => releases),
-},
+relations: { hero: rel.belongsTo(() => media), release: rel.belongsTo(() => releases) },
 ```
 
 Le formulaire du brouillon propose maintenant un sélecteur de lot, et les lignes portent le lot sous `releaseId`. Un éditeur remplit un lot en le choisissant sur chaque brouillon, puis fixe son `publishAt` et passe son statut à `scheduled`. Un second cron applique chaque lot arrivé à échéance :

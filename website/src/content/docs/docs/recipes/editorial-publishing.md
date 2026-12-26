@@ -350,10 +350,7 @@ export const releases = defineTable("releases", {
 In `backend/schema/post_drafts.ts`, add the release to the relations:
 
 ```ts
-relations: {
-    hero: rel.belongsTo(() => media),
-    release: rel.belongsTo(() => releases),
-},
+relations: { hero: rel.belongsTo(() => media), release: rel.belongsTo(() => releases) },
 ```
 
 The draft's form now has a release picker, and the rows carry the release as
