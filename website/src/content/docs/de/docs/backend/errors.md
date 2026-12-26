@@ -1,5 +1,5 @@
 ---
-sourceHash: afb8d5c48d743445
+sourceHash: a91fdbddc87992c8
 title: Fehlercodes
 sidebar_label: Fehlercodes
 description: Jeder Fehlercode, den ein Corabase-Backend zurückgeben kann, samt HTTP-Status, Bedeutung und Maßnahme – plus Response-Envelope, X-Request-ID und Details-Regeln.
@@ -492,7 +492,7 @@ Eine Route verwendet einen dieser Codes, wenn kein spezifischerer zutrifft.
 | `CONFLICT` | 409 | Ein Konflikt mit dem bestehenden Zustand. | Siehe Meldung. |
 | `INTERNAL_ERROR` | 500 | Auf dem Server ist ein Fehler aufgetreten. Die Meldung ist bewusst generisch gehalten. | Geben Sie die `requestId` an; die Ursache findet sich in den Logs. |
 | `NOT_CONFIGURED` | 503 | Eine Abhängigkeit, die diese Route benötigt, ist auf diesem Server nicht konfiguriert. | Siehe Meldung. |
-| `SERVICE_UNAVAILABLE` | 503 | Ein Dienst, von dem die Anfrage abhängt, konnte nicht erreicht werden: ein S3- oder MinIO-Bucket oder ein Host, den eine Funktion per `fetch()` aufruft und der die Verbindung verweigert oder nicht aufgelöst werden kann. Das Server-Log nennt den Host; die Antwort tut dies nicht. Eine nicht erreichbare Datenbank meldet `DATABASE_UNAVAILABLE`. Schlägt eine Verbindung zu einem solchen Dienst fehl, wird dieser Code zurückgegeben. | Wiederholen Sie den Vorgang; überprüfen Sie die Logs. |
+| `SERVICE_UNAVAILABLE` | 503 | Ein Dienst, von dem die Anfrage abhängt, konnte nicht erreicht werden: ein S3- oder MinIO-Bucket oder ein Host, den eine Funktion per `fetch()` aufruft und der die Verbindung verweigert oder nicht aufgelöst werden kann. Das Server-Log nennt den Host; die Antwort tut dies nicht. Eine nicht erreichbare Datenbank meldet `DATABASE_UNAVAILABLE`. Schlägt eine Verbindung zu einem solchen Dienst fehl, wird dieser Code zurückgegeben. Auch eine Suche in einer Tabelle, deren [Suchspalte der Start ausgelassen hat](/docs/backend/search#adding-the-block-to-a-live-table), antwortet mit diesem Code; die Meldung nennt den auszuführenden Befehl. | Wiederholen Sie den Vorgang; überprüfen Sie die Logs. |
 
 ## Diese Seite aktuell halten
 

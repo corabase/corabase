@@ -1,5 +1,5 @@
 ---
-sourceHash: 0f586148ebcffd67
+sourceHash: 81f17efa64c47c99
 title: Row-Level-Security
 sidebar_label: Row-Level-Security
 description: "Jede Tabelle deklariert ihre RLS-Grundhaltung – admin-only, inherit oder eine Liste von Regeln – und Corabase kompiliert sie zu Postgres-Row-Level-Security-Policies. Regelformen, Kurzschreibweisen für Bedingungen, defaultRls und was fail-closed ist."
@@ -130,8 +130,16 @@ export const notes = defineTable("notes", {
 });
 ```
 
-Dies generiert `USING ((owner_id)::text = (SELECT cora.uid()))`.
+<span class="since-badge" data-since="0.44">Seit 0.44</span> Für eine uuid- oder Integer-Spalte generiert dies `USING (owner_id = (SELECT …))`; die Unterabfrage ist die ID des Aufrufers als Wert dieses Typs und liefert keinen Wert, wenn die ID keiner ist. Für eine Textspalte, und für eine uuid- oder Integer-Spalte, die Ihre Datenbank mit einem anderen Typ führt, lautet die Regel `(owner_id)::text = (SELECT cora.uid())`.
 `ownerField` benennt einen Spaltenschlüssel, eine SQL-Spalte oder eine `belongsTo`-Relation (deren Fremdschlüsselspalte). Es vergleicht die Spalte mit der ID des Aufrufers; es befüllt sie nicht. `.onCreateUser()` veranlasst den Server, beim Erstellen die ID des Aufrufers zu schreiben – unabhängig davon, was im Request gesendet wurde –, was dem Vergleich überhaupt erst Bedeutung verleiht.
+
+Indizieren Sie die Owner-Spalte. Postgres fügt die Regel jeder Abfrage der Tabelle hinzu; ohne Index liest daher jede Seite und jede Zählung alle Zeilen, um die des Aufrufers zu finden:
+
+```ts
+indexes: [{ columns: ["ownerId"], reason: "the owner rule, on every query" }]
+```
+
+Eine `belongsTo`-Relation braucht keine eigene Zeile: [Ihr Schlüssel wird für Sie indiziert](/docs/backend/indexes#foreign-keys-are-indexed-for-you).
 
 ### Öffentlicher Zugriff
 
@@ -259,14 +267,14 @@ umgeschrieben, und eine auf 0.40 umgezogene Datenbank behält `rebase` als
 Kompatibilitätsschema mit Wrappern, für SQL, das außerhalb Ihrer Tabellen steht. Siehe
 [Upgrade von 0.39 auf 0.40](/docs/upgrading/0-39-to-0-40/).
 
-`cora.uid()` ist Text. Eine Kurzform oder eine strukturierte Bedingung castet die Spalte, mit der verglichen wird;
+`cora.uid()` ist Text. Eine Kurzform oder eine strukturierte Bedingung gleicht die Typen an;
 schreiben Sie den Cast für eine uuid- oder Integer-Spalte in rohem SQL selbst, wie oben `m.user_id::text`.
 
 Reines SQL wird allein von Postgres durchgesetzt: Das CMS kann es nicht auswerten. Bevorzugen Sie die Kurzschreibweise oder eine strukturierte Bedingung, wo immer sich dasselbe ausdrücken lässt.
 
 ## Einmal pro Anweisung ausgewertet
 
-Jeder Teil einer Regel, der die Zeile nicht liest – die ID des Aufrufers, eine Rollenprüfung, ein Claim, `serverContext()` –, wird innerhalb einer skalaren Unterabfrage kompiliert. Eine Owner-Regel wird zu `(user_id)::text = (SELECT cora.uid())`. Postgres berechnet eine solche Unterabfrage einmal pro Anweisung statt einmal pro Zeile und plant so, als ob die Prüfung die Hälfte der Tabelle statt 1,5 % davon passiert, wodurch auch tiefe Seiten einer großen Tabelle auf ihrem Index bleiben. Wer was lesen oder schreiben darf, bleibt unverändert, mit einer Ausnahme (siehe unten).
+Jeder Teil einer Regel, der die Zeile nicht liest – die ID des Aufrufers, eine Rollenprüfung, ein Claim, `serverContext()` –, wird innerhalb einer skalaren Unterabfrage kompiliert. Eine Owner-Regel auf einer Textspalte wird zu `(user_id)::text = (SELECT cora.uid())`. Postgres berechnet eine solche Unterabfrage einmal pro Anweisung statt einmal pro Zeile und plant so, als ob die Prüfung die Hälfte der Tabelle statt 1,5 % davon passiert, wodurch auch tiefe Seiten einer großen Tabelle auf ihrem Index bleiben. Wer was lesen oder schreiben darf, bleibt unverändert, mit einer Ausnahme (siehe unten).
 
 Reines SQL wird genauso behandelt, wenn Corabase seine Struktur lesen kann (`owner_id = cora.uid()` tut dies). Alles andere wird unverändert eingefügt; kapseln Sie die Aufrufe daher selbst: `(SELECT cora.uid())`.
 

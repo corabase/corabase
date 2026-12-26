@@ -563,7 +563,7 @@ A route uses one of these when nothing more specific applies.
 | `CONFLICT` | 409 | A conflict with existing state. | See the message. |
 | `INTERNAL_ERROR` | 500 | Something on the server failed. The message is generic on purpose. | Quote the `requestId`; the reason is in the logs. |
 | `NOT_CONFIGURED` | 503 | A dependency this route needs is not configured on this server. | See the message. |
-| `SERVICE_UNAVAILABLE` | 503 | A service the request depends on could not be reached: an S3 or MinIO bucket, or a host a function `fetch()`es that refuses the connection or does not resolve. The server log names the host; the response does not. An unreachable database is `DATABASE_UNAVAILABLE`. A connection to such a service that fails answers this. | Retry; check the logs. |
+| `SERVICE_UNAVAILABLE` | 503 | A service the request depends on could not be reached: an S3 or MinIO bucket, or a host a function `fetch()`es that refuses the connection or does not resolve. The server log names the host; the response does not. An unreachable database is `DATABASE_UNAVAILABLE`. A connection to such a service that fails answers this. A search of a table whose [search column the start left out](/docs/backend/search#adding-the-block-to-a-live-table) answers this too, and its message names the command to run. | Retry; check the logs. |
 
 ## Keeping this page true
 

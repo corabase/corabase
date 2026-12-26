@@ -1,5 +1,5 @@
 ---
-sourceHash: a6732905e4831965
+sourceHash: 649fef7d5cc8cdf8
 title: Ricerca
 sidebar_label: Ricerca
 description: Come si comporta .search() per impostazione predefinita e come una tabella può abilitare la ricerca full-text con ranking sulle colonne specificate — inclusi contenuti JSONB e array.
@@ -329,9 +329,22 @@ La colonna generata viene aggiunta dalla procedura di verifica dello schema all'
 colonna. Il relativo indice viene creato in background, dopo che il server ha iniziato a servire il traffico, mediante
 `CREATE INDEX CONCURRENTLY` in modo da non bloccare le operazioni di scrittura (consulta
 [Indici](/docs/backend/indexes#when-they-are-created)). Fino al completamento della creazione dell'indice,
-la ricerca funziona ma richiede la lettura dell'intera tabella. L'aggiunta di una colonna generata di tipo *stored*
-comporta la riscrittura della tabella; pertanto, in presenza di un volume elevato di dati, pianifica l'operazione come faresti per qualsiasi altra
-riscrittura.
+la ricerca funziona ma richiede la lettura dell'intera tabella.
+
+<span class="since-badge" data-since="0.44">Dalla 0.44</span> L'aggiunta di una colonna generata di tipo *stored* riscrive la tabella, e nel frattempo nessuno può leggerla
+o scriverci. La connessione dell'avvio concede 30 s a un'istruzione, quindi l'avvio misura prima, senza lock,
+il tempo richiesto dai valori di 1.000 righe:
+
+- **La tabella rientra nel limite.** L'avvio aggiunge la colonna. Su una tabella di circa 100.000 righe o più,
+  avvisa prima di farlo.
+- **La tabella non rientra nel limite.** Il server si avvia senza la colonna e lo segnala. Tutto il resto
+  funziona. Una ricerca in quella tabella risponde `503` `SERVICE_UNAVAILABLE` e indica il comando da eseguire.
+- **Manca solo la colonna `fuzzy`.** La ricerca funziona senza, finché non viene aggiunta.
+- **Con `CORABASE_PROVISION_ONLY`** l'esecuzione invece fallisce, prima di acquisire il lock.
+
+`cora db push` non ha questo limite: eseguilo quando la tabella può restare bloccata, poi riavvia il server. Prima della 0.44 un avvio che esauriva il tempo falliva a ogni tentativo.
+`cora db push --dry-run` elenca le colonne e gli indici di ricerca che un push aggiungerebbe, e avvisa quando la
+loro tabella è grande.
 
 ## Correlati
 

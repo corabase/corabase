@@ -1,5 +1,5 @@
 ---
-sourceHash: a6732905e4831965
+sourceHash: 649fef7d5cc8cdf8
 title: Suche
 sidebar_label: Suche
 description: Wie sich .search() standardmäßig verhält und wie eine Tabelle die gerankte Volltextsuche über von Ihnen benannte Spalten aktiviert – einschließlich JSONB- und Array-Inhalten.
@@ -331,8 +331,22 @@ Die generierte Spalte wird wie jede andere Spalte durch die Schema-Prüfung beim
 Ihr Index wird im Hintergrund aufgebaut, nachdem der Server bereits Anfragen bedient – mit
 `CREATE INDEX CONCURRENTLY`, sodass Schreibvorgänge nicht blockiert werden (siehe
 [Indexes](/docs/backend/indexes#when-they-are-created)). Bis der Index aufgebaut ist, funktioniert eine
-Suche zwar, liest aber die gesamte Tabelle. Das Hinzufügen einer *stored* generierten Spalte
-schreibt die Tabelle jedoch neu um; planen Sie dies bei einer großen Tabelle daher wie jeden anderen Rewrite.
+Suche zwar, liest aber die gesamte Tabelle.
+
+<span class="since-badge" data-since="0.44">Seit 0.44</span> Das Hinzufügen einer *stored* generierten Spalte schreibt die Tabelle neu, und währenddessen kann niemand sie
+lesen oder beschreiben. Die Verbindung des Starts erlaubt einer Anweisung 30 s. Der Start misst deshalb
+zuerst, ohne Sperre, die Zeit für die Werte von 1.000 Zeilen:
+
+- **Die Tabelle passt.** Der Start fügt die Spalte hinzu. Bei einer Tabelle ab etwa 100.000 Zeilen warnt er
+  vorher.
+- **Die Tabelle passt nicht.** Der Server startet ohne die Spalte und meldet das. Alles andere wird bedient.
+  Eine Suche in dieser Tabelle antwortet mit `503` `SERVICE_UNAVAILABLE` und nennt den auszuführenden Befehl.
+- **Nur die `fuzzy`-Spalte fehlt.** Die Suche funktioniert ohne sie, bis sie hinzugefügt ist.
+- **Unter `CORABASE_PROVISION_ONLY`** schlägt der Lauf stattdessen fehl, bevor er die Sperre nimmt.
+
+`cora db push` hat keine solche Grenze: Führen Sie es aus, wenn die Tabelle gesperrt sein darf, und starten Sie
+danach den Server neu. Vor 0.44 schlug ein Start, dem die Zeit ausging, bei jedem Versuch fehl. `cora db push --dry-run` listet die Suchspalten und Suchindizes auf, die ein Push
+hinzufügen würde, und warnt, wenn ihre Tabelle groß ist.
 
 ## Verwandte Themen
 

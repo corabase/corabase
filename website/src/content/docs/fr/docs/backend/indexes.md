@@ -1,5 +1,5 @@
 ---
-sourceHash: b628d9ed1ccdb689
+sourceHash: 385359af68cfd0cc
 title: Index
 sidebar_label: Index
 description: Déclarez des index Postgres ordinaires sur une table — btree, GIN et BRIN, partiels, composites, couvrants et uniques — et découvrez pourquoi un index écrit à la main avait tendance à disparaître.
@@ -77,6 +77,19 @@ indexes: [{ columns: [{ column: "createdAt", direction: "desc", nulls: "last" }]
 
 Écrire explicitement la valeur par défaut de Postgres ne coûte rien : le nom dérivé hache l'ordre *effectif*, donc ajouter `direction: "asc"` à une colonne qui était déjà ascendante n'est pas une redéfinition et ne reconstruit rien.
 
+Chaque tri envoyé par Corabase se termine par la clé primaire, en ordre décroissant, afin que les pages ne répètent ni n'omettent des lignes qui partagent une valeur. Lorsque de nombreuses lignes en partagent une (un statut, une catégorie, un jour), un index sur cette seule colonne oblige Postgres à lire et à trier toutes les lignes de la première valeur pour une seule page. Ajoutez aussi la clé à l'index :
+
+```ts
+indexes: [
+    // Décroissant : lues à rebours, les deux colonnes vont dans le bon sens.
+    { columns: ["status", "id"], reason: "sort by status, descending" },
+    // Croissant : la clé reste décroissante.
+    { columns: ["status", { column: "id", direction: "desc" }], reason: "sort by status, ascending" },
+]
+```
+
+Sur 300 000 lignes et quatre valeurs, la première page de 25 a lu 75 001 lignes (46 ms) avec un index sur la colonne, et 25 lignes (moins de 0,1 ms) avec la clé dans l'index. Une colonne dont les valeurs ne se répètent guère, comme une date de création, n'en a pas besoin.
+
 La limite est fixée à cinq clés. Postgres en autorise trente-deux ; au-delà de quatre, les colonnes suivantes constituent un poids mort à chaque écriture, et la déclaration traduit généralement l'espoir d'accélérer une requête par accumulation. Les colonnes de charge utile qui ne sont pas interrogées doivent être placées dans `include`, qui ne compte pas dans cette limite.
 
 ### `where` est structuré, pas en SQL
@@ -152,7 +165,7 @@ Le hash joue un rôle déterminant. `CREATE INDEX IF NOT EXISTS` effectue la cor
 
 Deux conséquences méritent d'être soulignées :
 
-- **Modifier une déclaration équivaut à un DROP et un CREATE**, émis de manière brute — sans `CONCURRENTLY`, et avec une période intermédiaire sans index. Cela convient parfaitement sur une base de données de développement ; sur une grande table en production, appliquez-le au moment de votre choix.
+- **Modifier une déclaration construit un index et en supprime un autre.** `cora db push` construit d'abord le nouveau, avec `CONCURRENTLY`, puis supprime l'ancien. Un index `unique` est construit dans la transaction du push, et une migration issue de `cora db generate` contient les deux instructions sans `CONCURRENTLY` ; les écritures sur la table attendent alors la fin de la construction : sur une grande table en production, appliquez-les au moment de votre choix.
 - Le nom est [un nom dérivé figé](/docs/architecture/schema-as-code). Il est consigné dans `contracts/derived-names.txt` et ne peut pas changer d'une version à l'autre.
 
 ## À qui appartient un index
@@ -231,6 +244,7 @@ Les index sont de nouveaux objets sur des tables qui contiennent déjà des donn
 
 - **Le démarrage ne les attend pas.** Sur une table existante, l'assurance de schéma exclut du démarrage les index de clé étrangère manquants et les construit une fois que le serveur est prêt à traiter les requêtes, un par un, avec `CREATE INDEX CONCURRENTLY` sur sa propre connexion (le `statement_timeout` de 30 s du pool ne s'applique pas à celle-ci). Cela ne prend aucun verrou qui ferait patienter les lectures ou les écritures. Une table détenue par une autre session — le build d'une autre instance, un `ALTER TABLE` — est abandonnée dans la limite du budget de verrouillage du démarrage et réessayée au démarrage suivant. Un index qu'un build interrompu a laissé `INVALID` (un déploiement qui a remplacé le processus en cours de build, deux instances en concurrence sur le même nom) est supprimé puis reconstruit. Chacun est consigné dans les logs au début et à la fin de l'opération ; un échec génère un avertissement, jamais un échec de démarrage. Une table créée par ce démarrage reçoit ses index en même temps que la table, avant que quoi que ce soit ne puisse y écrire. Sous `CORABASE_PROVISION_ONLY`, les builds s'exécutent avant l'arrêt du processus, puisque rien après lui ne les exécuterait.
 - **`cora db push` les construit avant de planifier**, avec le même constructeur et selon les mêmes modalités que le démarrage : `CREATE INDEX CONCURRENTLY`, un à la fois, afin que les lectures et écritures se poursuivent pendant son exécution (environ 0,4 s pour 1M de lignes et 6 s pour 10M pour un build standard sur un SSD d'ordinateur portable, `maintenance_work_mem` à 64 Mo ; une version concurrente prend plus de temps et ne bloque rien). Atlas constate ensuite que chaque index est en place et ne planifie rien pour lui. Un index qu'il n'a pas pu construire au préalable — une table retenue par une autre session pendant toute la durée du budget de verrouillage — est confié à Atlas, qui le construit dans la transaction du push et bloque ainsi les écritures sur cette table pendant le build ; le push précise de laquelle il s'agit. Une colonne de clé étrangère que le push lui-même ajoute reçoit son index via Atlas en même temps que la colonne, avant qu'aucune donnée n'y soit présente. `--dry-run` ne construit rien : il liste les index qu'un push réel construirait en premier, et le plan qu'il affiche les mentionne, puisqu'ils n'existent pas encore.
+  <span class="since-badge" data-since="0.44">Depuis 0.44</span> Un index que vous [déclarez](#la-structure) sur une table qui contient déjà des lignes est construit à l'avance de la même façon, sauf s'il est `unique` : celui-là est construit par Atlas, afin que des valeurs répétées annulent tout le push. Un index qu'une construction échouée a laissé `INVALID` est supprimé et reconstruit, et `--dry-run` le nomme.
 
 ## Ce qui est refusé, et quand
 

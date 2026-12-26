@@ -1,5 +1,5 @@
 ---
-sourceHash: afb8d5c48d743445
+sourceHash: a91fdbddc87992c8
 title: Códigos de error
 sidebar_label: Códigos de error
 description: Todos los códigos de error que un backend de Corabase puede devolver, con su estado HTTP, qué significan y qué hacer al respecto — además del envelope de respuesta, X-Request-ID y las reglas de details.
@@ -492,7 +492,7 @@ Las rutas recurren a estos códigos cuando no aplica ninguno más específico.
 | `CONFLICT` | 409 | Conflicto con el estado actual del recurso. | Consulte el mensaje. |
 | `INTERNAL_ERROR` | 500 | Se produjo un error en el servidor. El mensaje es genérico de forma intencionada. | Proporcione el `requestId`; la causa detallada se encuentra en los registros. |
 | `NOT_CONFIGURED` | 503 | Una dependencia necesaria para esta ruta no está configurada en este servidor. | Consulte el mensaje. |
-| `SERVICE_UNAVAILABLE` | 503 | Un servicio externo del cual depende la solicitud no pudo ser contactado: un bucket de S3 o MinIO, o un host al que una función hace `fetch()` que rechaza la conexión o no se resuelve. El registro del servidor especifica el host; la respuesta HTTP no lo incluye. Si la base de datos es inaccesible, el código devuelto es `DATABASE_UNAVAILABLE`. Una conexión fallida hacia cualquiera de estos servicios responde con este código. | Reintente; revise los registros. |
+| `SERVICE_UNAVAILABLE` | 503 | Un servicio externo del cual depende la solicitud no pudo ser contactado: un bucket de S3 o MinIO, o un host al que una función hace `fetch()` que rechaza la conexión o no se resuelve. El registro del servidor especifica el host; la respuesta HTTP no lo incluye. Si la base de datos es inaccesible, el código devuelto es `DATABASE_UNAVAILABLE`. Una conexión fallida hacia cualquiera de estos servicios responde con este código. Una búsqueda en una tabla cuya [columna de búsqueda omitió el arranque](/docs/backend/search#adding-the-block-to-a-live-table) también responde con este código, y su mensaje nombra el comando que hay que ejecutar. | Reintente; revise los registros. |
 
 ## Mantener la precisión de esta página
 

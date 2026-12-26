@@ -1,5 +1,5 @@
 ---
-sourceHash: a6732905e4831965
+sourceHash: 649fef7d5cc8cdf8
 title: Búsqueda
 sidebar_label: Búsqueda
 description: Cómo se comporta .search() por defecto y cómo una tabla se habilita para la búsqueda de texto completo con clasificación sobre las columnas especificadas — incluyendo contenido JSONB y arrays.
@@ -330,9 +330,22 @@ La columna generada se añade mediante la verificación del esquema en el moment
 cualquier otra columna. Su índice se construye una vez que el servidor está prestando servicio, en segundo plano, con
 `CREATE INDEX CONCURRENTLY` para que no se bloqueen las escrituras (consulta
 [Indexes](/docs/backend/indexes#when-they-are-created)). Hasta que el índice se
-construya, la búsqueda funciona pero lee la tabla completa. Añadir una columna generada de tipo *stored*
-reescribe la tabla, por lo que en una tabla grande, planifícalo como cualquier otra
-reescritura.
+construya, la búsqueda funciona pero lee la tabla completa.
+
+<span class="since-badge" data-since="0.44">Desde 0.44</span> Añadir una columna generada de tipo *stored* reescribe la tabla, y mientras tanto nadie puede leerla
+ni escribir en ella. La conexión del arranque permite 30 s a cada sentencia, así que el arranque
+mide primero, sin bloqueo, el tiempo que requieren los valores de 1.000 filas:
+
+- **La tabla cabe.** El arranque añade la columna. En una tabla de unas 100.000 filas o más, avisa
+  antes de hacerlo.
+- **La tabla no cabe.** El servidor arranca sin la columna y lo indica. Todo lo demás funciona. Una
+  búsqueda en esa tabla responde `503` `SERVICE_UNAVAILABLE` y nombra el comando que hay que ejecutar.
+- **Solo falta la columna `fuzzy`.** La búsqueda funciona sin ella hasta que se añada.
+- **Con `CORABASE_PROVISION_ONLY`** la ejecución falla en su lugar, antes de tomar el bloqueo.
+
+`cora db push` no tiene ese límite: ejecútalo cuando la tabla pueda estar bloqueada y reinicia
+después el servidor. Antes de la 0.44, un arranque al que se le agotaba el tiempo fallaba en cada intento. `cora db push --dry-run` enumera las columnas y los índices de búsqueda que
+añadiría un push, y avisa cuando su tabla es grande.
 
 ## Relacionado
 

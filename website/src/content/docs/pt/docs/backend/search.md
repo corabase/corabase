@@ -1,5 +1,5 @@
 ---
-sourceHash: a6732905e4831965
+sourceHash: 649fef7d5cc8cdf8
 title: Busca
 sidebar_label: Busca
 description: Como o .search() se comporta por padrão e como uma tabela adota a busca de texto completo ranqueada sobre as colunas que você especificar — incluindo conteúdo JSONB e de arrays.
@@ -331,9 +331,22 @@ A coluna gerada é adicionada pela verificação de esquema na inicialização, 
 coluna. Seu índice é construído em segundo plano após o servidor já estar em execução, usando
 `CREATE INDEX CONCURRENTLY` para que as gravações não sejam bloqueadas (consulte
 [Indexes](/docs/backend/indexes#when-they-are-created)). Até que o índice seja
-construído, a busca funciona, mas lê a tabela inteira. Adicionar uma coluna gerada *armazenada* (stored)
-de fato reescreve a tabela, portanto, em tabelas grandes, planeje isso como qualquer outra
-reescrita.
+construído, a busca funciona, mas lê a tabela inteira.
+
+<span class="since-badge" data-since="0.44">Desde 0.44</span> Adicionar uma coluna gerada *armazenada* (stored) reescreve a tabela, e enquanto isso ninguém pode ler
+nem gravar nela. A conexão da inicialização permite 30 s por instrução, então a inicialização mede
+primeiro, sem bloqueio, o tempo que os valores de 1.000 linhas exigem:
+
+- **A tabela cabe no limite.** A inicialização adiciona a coluna. Em uma tabela de cerca de 100.000 linhas
+  ou mais, ela avisa antes de fazer isso.
+- **A tabela não cabe no limite.** O servidor inicia sem a coluna e informa isso. Todo o resto funciona.
+  Uma busca nessa tabela responde `503` `SERVICE_UNAVAILABLE` e informa o comando a executar.
+- **Falta apenas a coluna `fuzzy`.** A busca funciona sem ela até que seja adicionada.
+- **Com `CORABASE_PROVISION_ONLY`**, a execução falha em vez disso, antes de obter o bloqueio.
+
+O `cora db push` não tem esse limite: execute-o quando a tabela puder ficar bloqueada e depois reinicie o
+servidor. Antes da 0.44, uma inicialização que ficava sem tempo falhava em todas as tentativas. O `cora db push --dry-run` lista as colunas e os índices de busca que um push adicionaria, e avisa
+quando a tabela é grande.
 
 ## Relacionados
 

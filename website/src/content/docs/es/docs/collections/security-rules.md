@@ -1,5 +1,5 @@
 ---
-sourceHash: 0f586148ebcffd67
+sourceHash: 81f17efa64c47c99
 title: Seguridad a nivel de fila
 sidebar_label: Seguridad a nivel de fila
 description: "Cada tabla declara su postura de rls — admin-only, inherit o una lista de reglas — y Corabase la compila en políticas de seguridad a nivel de fila de Postgres. Formas de reglas, condiciones abreviadas, defaultRls y qué falla de forma cerrada."
@@ -173,11 +173,23 @@ export const notes = defineTable("notes", {
 });
 ```
 
-Esto genera `USING ((owner_id)::text = (SELECT cora.uid()))`.
+<span class="since-badge" data-since="0.44">Desde 0.44</span> En una columna uuid o entera esto genera `USING (owner_id = (SELECT …))`, donde la
+subconsulta es el id del llamador como valor de ese tipo, y ningún valor si el id no lo es.
+En una columna de texto, y en una columna uuid o entera que tu base de datos guarda con
+otro tipo, es `(owner_id)::text = (SELECT cora.uid())`.
 `ownerField` nombra una clave de columna, una columna SQL o una relación `belongsTo` (su
 columna de clave foránea). Compara la columna con el id del llamador; no la
 rellena. `.onCreateUser()` hace que el servidor escriba el id del llamador al crear,
 independientemente de lo que haya enviado la solicitud, que es lo que le da sentido a la comparación.
+
+Indexa la columna del propietario. Postgres añade la regla a cada consulta de la tabla, así
+que sin un índice cada página y cada recuento lee todas las filas para encontrar las del llamador:
+
+```ts
+indexes: [{ columns: ["ownerId"], reason: "the owner rule, on every query" }]
+```
+
+Una relación `belongsTo` no necesita una línea propia: [su clave se indexa por ti](/docs/backend/indexes#foreign-keys-are-indexed-for-you).
 
 ### Acceso público
 
@@ -328,7 +340,7 @@ base de datos mudada a 0.40 conserva `rebase` como esquema de compatibilidad con
 envoltorios, para el SQL escrito fuera de tus tablas. Consulta
 [Actualizar de 0.39 a 0.40](/docs/upgrading/0-39-to-0-40/).
 
-`cora.uid()` es texto. Una forma abreviada o una condición estructurada convierte la columna con la que se compara;
+`cora.uid()` es texto. Una forma abreviada o una condición estructurada hace que los tipos coincidan;
 en SQL directo, escribe tú la conversión para una columna uuid o entera, como `m.user_id::text` arriba.
 
 El SQL sin formato es aplicado únicamente por Postgres: el CMS no puede evaluarlo. Prefiere una
@@ -338,7 +350,7 @@ condición abreviada o estructurada siempre que sea posible expresar lo mismo.
 
 Cada parte de una regla que no lea la fila —el id del llamador, una comprobación
 de roles, un claim, `serverContext()`— se compila dentro de una subconsulta escalar. Una regla de
-propietario se convierte en `(user_id)::text = (SELECT cora.uid())`. Postgres calcula dicha
+propietario sobre una columna de texto se convierte en `(user_id)::text = (SELECT cora.uid())`. Postgres calcula dicha
 subconsulta una vez por sentencia en lugar de una vez por fila, y planifica como si la
 comprobación pasara la mitad de la tabla en lugar del 1.5% de ella, lo que mantiene las páginas profundas de una
 tabla grande en su índice. Quién puede leer o escribir qué permanece sin cambios, con una excepción que se explica abajo.

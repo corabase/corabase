@@ -1,5 +1,5 @@
 ---
-sourceHash: 0f586148ebcffd67
+sourceHash: 81f17efa64c47c99
 title: Sécurité au niveau des lignes
 sidebar_label: Sécurité au niveau des lignes
 description: "Chaque table déclare sa posture rls — admin-only, inherit ou une liste de règles — et Corabase la compile en politiques de sécurité au niveau des lignes Postgres. Formes de règles, conditions raccourcies, defaultRls et verrouillage par défaut."
@@ -188,12 +188,26 @@ export const notes = defineTable("notes", {
 });
 ```
 
-Cela génère `USING ((owner_id)::text = (SELECT cora.uid()))`.
+<span class="since-badge" data-since="0.44">Depuis 0.44</span> Sur une colonne uuid ou entière, cela génère `USING (owner_id = (SELECT …))`, où la
+sous-requête est l'id de l'appelant en tant que valeur de ce type, et aucune valeur si
+l'id n'en est pas une. Sur une colonne de texte, et sur une colonne uuid ou entière que
+votre base de données conserve sous un autre type, c'est
+`(owner_id)::text = (SELECT cora.uid())`.
 `ownerField` désigne une clé de colonne, une colonne SQL ou une relation
 `belongsTo` (sa colonne de clé étrangère). Il compare la colonne avec l'id de
 l'appelant ; il ne la remplit pas. `.onCreateUser()` indique au serveur d'écrire
 l'id de l'appelant à la création, peu importe ce que la requête a envoyé, ce qui
 donne tout son sens à la comparaison.
+
+Indexez la colonne du propriétaire. Postgres ajoute la règle à chaque requête sur la
+table : sans index, chaque page et chaque comptage lit donc toutes les lignes pour
+trouver celles de l'appelant :
+
+```ts
+indexes: [{ columns: ["ownerId"], reason: "the owner rule, on every query" }]
+```
+
+Une relation `belongsTo` n'a pas besoin de sa propre ligne : [sa clé est indexée pour vous](/docs/backend/indexes#foreign-keys-are-indexed-for-you).
 
 ### Accès public
 
@@ -351,7 +365,7 @@ compilation, et une base passée à la 0.40 garde `rebase` comme schéma de comp
 fait d'enveloppes, pour le SQL écrit en dehors de vos tables. Voir
 [Passer de la 0.39 à la 0.40](/docs/upgrading/0-39-to-0-40/).
 
-`cora.uid()` est du texte. Un raccourci ou une condition structurée convertit la colonne à laquelle il est comparé ;
+`cora.uid()` est du texte. Un raccourci ou une condition structurée fait concorder les types ;
 en SQL brut, écrivez vous-même la conversion pour une colonne uuid ou entière, comme `m.user_id::text` ci-dessus.
 
 Le SQL brut est appliqué uniquement par Postgres : le CMS ne peut pas l'évaluer.
@@ -362,7 +376,7 @@ permettent d'exprimer la même chose.
 
 Chaque partie d'une règle qui ne lit pas la ligne — l'id de l'appelant, une
 vérification de rôles, un claim, `serverContext()` — est compilée au sein d'une
-sous-requête scalaire. Une règle de propriétaire devient
+sous-requête scalaire. Une règle de propriétaire sur une colonne de texte devient
 `(user_id)::text = (SELECT cora.uid())`. Postgres calcule cette sous-requête
 une seule fois par instruction plutôt qu'une fois par ligne, et planifie comme
 si la vérification correspondait à la moitié de la table plutôt qu'à 1,5 %, ce

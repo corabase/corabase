@@ -1,5 +1,5 @@
 ---
-sourceHash: afb8d5c48d743445
+sourceHash: a91fdbddc87992c8
 title: Codici di errore
 sidebar_label: Codici di errore
 description: Tutti i codici di errore che un backend Corabase può restituire, con il rispettivo stato HTTP, il loro significato e cosa fare al riguardo — oltre all'envelope di risposta, X-Request-ID e le regole per details.
@@ -533,7 +533,7 @@ Una route ricorre a uno di questi codici quando non è applicabile un errore pi�
 | `CONFLICT` | 409 | Conflitto con lo stato attuale delle risorse. | Consulta il messaggio. |
 | `INTERNAL_ERROR` | 500 | Errore interno del server. Il messaggio è volutamente generico. | Riporta il `requestId`; i dettagli sono riportati nei log del server. |
 | `NOT_CONFIGURED` | 503 | Una dipendenza necessaria a questa route non è configurata su questo server. | Consulta il messaggio. |
-| `SERVICE_UNAVAILABLE` | 503 | Impossibile raggiungere un servizio esterno da cui dipende la richiesta: un bucket S3 o MinIO, o un host chiamato tramite `fetch()` da una funzione che rifiuta la connessione o non viene risolto. Il log del server indica l'host; la risposta al client lo omette. Un database non raggiungibile risponde con `DATABASE_UNAVAILABLE`. Una connessione interrotta verso tali servizi restituisce questo errore. | Riprova; consulta i log. |
+| `SERVICE_UNAVAILABLE` | 503 | Impossibile raggiungere un servizio esterno da cui dipende la richiesta: un bucket S3 o MinIO, o un host chiamato tramite `fetch()` da una funzione che rifiuta la connessione o non viene risolto. Il log del server indica l'host; la risposta al client lo omette. Un database non raggiungibile risponde con `DATABASE_UNAVAILABLE`. Una connessione interrotta verso tali servizi restituisce questo errore. Anche una ricerca in una tabella la cui [colonna di ricerca è stata omessa all'avvio](/docs/backend/search#adding-the-block-to-a-live-table) restituisce questo errore, e il messaggio indica il comando da eseguire. | Riprova; consulta i log. |
 
 ## Mantenere questa documentazione aggiornata
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: a6732905e4831965
+sourceHash: 649fef7d5cc8cdf8
 title: Recherche
 sidebar_label: Recherche
 description: Comment .search() se comporte par défaut, et comment une table active la recherche plein texte classée sur les colonnes spécifiées — y compris le contenu JSONB et de tableaux.
@@ -331,9 +331,22 @@ La colonne générée est ajoutée lors de la vérification du schéma au démar
 autre colonne. Son index est construit en arrière-plan une fois que le serveur répond aux requêtes, avec
 `CREATE INDEX CONCURRENTLY` afin de ne pas bloquer les écritures (voir
 [Indexes](/docs/backend/indexes#when-they-are-created)). Jusqu'à ce que l'index soit
-construit, la recherche fonctionne mais parcourt toute la table. L'ajout d'une colonne générée *stockée*
-(stored) réécrit la table ; sur une table volumineuse, planifiez donc cette opération comme n'importe quelle
-réécriture.
+construit, la recherche fonctionne mais parcourt toute la table.
+
+<span class="since-badge" data-since="0.44">Depuis 0.44</span> L'ajout d'une colonne générée *stockée* (stored) réécrit la table, et pendant ce temps personne ne peut
+la lire ni y écrire. La connexion du démarrage accorde 30 s à une instruction ; le démarrage mesure donc
+d'abord, sans verrou, le temps que demandent les valeurs de 1 000 lignes :
+
+- **La table tient dans ce délai.** Le démarrage ajoute la colonne. Sur une table d'environ 100 000 lignes
+  ou plus, il avertit avant de le faire.
+- **La table ne tient pas dans ce délai.** Le serveur démarre sans la colonne et le signale. Tout le reste
+  fonctionne. Une recherche dans cette table répond `503` `SERVICE_UNAVAILABLE` et nomme la commande à exécuter.
+- **Seule la colonne `fuzzy` manque.** La recherche fonctionne sans elle jusqu'à son ajout.
+- **Avec `CORABASE_PROVISION_ONLY`**, l'exécution échoue à la place, avant de prendre le verrou.
+
+`cora db push` n'a pas cette limite : exécutez-le à un moment où la table peut être verrouillée, puis
+redémarrez le serveur. Avant la 0.44, un démarrage qui manquait de temps échouait à chaque tentative. `cora db push --dry-run` liste les colonnes et les index de recherche qu'un push
+ajouterait, et avertit lorsque leur table est volumineuse.
 
 ## Voir aussi
 

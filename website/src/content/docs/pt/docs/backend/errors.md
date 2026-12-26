@@ -1,5 +1,5 @@
 ---
-sourceHash: afb8d5c48d743445
+sourceHash: a91fdbddc87992c8
 title: Códigos de erro
 sidebar_label: Códigos de erro
 description: Todos os códigos de erro que um backend Corabase pode retornar, com seu status HTTP, o que significa e o que fazer a respeito — além do envelope de resposta, X-Request-ID e as regras de details.
@@ -533,7 +533,7 @@ Uma rota utiliza um destes códigos quando nenhum outro mais específico se apli
 | `CONFLICT` | 409 | Conflito com o estado atual dos dados. | Veja a mensagem. |
 | `INTERNAL_ERROR` | 500 | Falha interna no servidor. A mensagem é intencionalmente genérica. | Forneça o `requestId`; o detalhamento consta nos logs. |
 | `NOT_CONFIGURED` | 503 | Uma dependência exigida por esta rota não se encontra configurada neste servidor. | Veja a mensagem. |
-| `SERVICE_UNAVAILABLE` | 503 | Um serviço essencial para a requisição está inacessível: bucket S3/MinIO ou host consultado via `fetch()` por função que recusa a conexão ou falha no DNS. O log do servidor aponta o host; a resposta HTTP não. Se o banco de dados for o serviço inacessível, o erro é `DATABASE_UNAVAILABLE`. Falhas de conexão com esses serviços respondem com este código. | Tente novamente; consulte os logs do servidor. |
+| `SERVICE_UNAVAILABLE` | 503 | Um serviço essencial para a requisição está inacessível: bucket S3/MinIO ou host consultado via `fetch()` por função que recusa a conexão ou falha no DNS. O log do servidor aponta o host; a resposta HTTP não. Se o banco de dados for o serviço inacessível, o erro é `DATABASE_UNAVAILABLE`. Falhas de conexão com esses serviços respondem com este código. Uma busca em uma tabela cuja [coluna de busca a inicialização deixou de fora](/docs/backend/search#adding-the-block-to-a-live-table) também responde com este código, e a mensagem informa o comando a executar. | Tente novamente; consulte os logs do servidor. |
 
 ## Mantendo esta página fiel
 

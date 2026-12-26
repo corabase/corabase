@@ -175,11 +175,23 @@ export const notes = defineTable("notes", {
 });
 ```
 
-This generates `USING ((owner_id)::text = (SELECT cora.uid()))`.
+<span class="since-badge" data-since="0.44">Since 0.44</span> On a uuid or integer column this generates `USING (owner_id = (SELECT …))`,
+where the subquery is the caller's id as a value of that type, and no value for
+an id that is none. On a text column, and on a uuid or integer column your
+database holds as another type, it is `(owner_id)::text = (SELECT cora.uid())`.
 `ownerField` names a column key, a SQL column, or a `belongsTo` relation (its
 foreign-key column). It compares the column with the caller's id; it does not
 fill it. `.onCreateUser()` makes the server write the caller's id on create,
 whatever the request sent, which is what makes the comparison mean something.
+
+Index the owner column. Postgres adds the rule to every query of the table, so
+without an index each page and each count reads every row to find the caller's:
+
+```ts
+indexes: [{ columns: ["ownerId"], reason: "the owner rule, on every query" }]
+```
+
+A `belongsTo` relation needs no line of its own: [its key is indexed for you](/docs/backend/indexes#foreign-keys-are-indexed-for-you).
 
 ### Public access
 
@@ -329,8 +341,8 @@ work: raw SQL in a rule is rewritten to `cora.*` when it compiles, and a databas
 to 0.40 keeps `rebase` as a compatibility schema of wrappers, for SQL written outside your
 tables. See [Upgrading 0.39 → 0.40](/docs/upgrading/0-39-to-0-40/).
 
-`cora.uid()` is text. A shorthand or a structured condition casts the column it is
-compared with; in raw SQL, write the cast for a uuid or integer column yourself, as
+`cora.uid()` is text. A shorthand or a structured condition makes the types
+agree; in raw SQL, write the cast for a uuid or integer column yourself, as
 `m.user_id::text` above.
 
 Raw SQL is enforced by Postgres alone: the CMS cannot evaluate it. Prefer a
@@ -340,7 +352,7 @@ shorthand or a structured condition wherever one can say the same thing.
 
 Every part of a rule that does not read the row — the caller's id, a roles
 check, a claim, `serverContext()` — compiles inside a scalar subquery. An owner
-rule becomes `(user_id)::text = (SELECT cora.uid())`. Postgres computes such a
+rule on a text column becomes `(user_id)::text = (SELECT cora.uid())`. Postgres computes such a
 subquery once per statement rather than once per row, and plans as though the
 check passes half the table rather than 1.5% of it, which keeps deep pages of a
 large table on their index. Who may read or write what is unchanged, with one exception below.

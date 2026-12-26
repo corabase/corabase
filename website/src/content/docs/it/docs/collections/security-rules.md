@@ -1,5 +1,5 @@
 ---
-sourceHash: 0f586148ebcffd67
+sourceHash: 81f17efa64c47c99
 title: Row-level security
 sidebar_label: Row-level security
 description: "Ogni tabella dichiara la propria postura rls — admin-only, inherit o un elenco di regole — e Corabase la compila in policy di row-level security di Postgres. Formati delle regole, condizioni sintetiche, defaultRls e cosa fallisce in sicurezza."
@@ -130,8 +130,16 @@ export const notes = defineTable("notes", {
 });
 ```
 
-Questo genera `USING ((owner_id)::text = (SELECT cora.uid()))`.
+<span class="since-badge" data-since="0.44">Dalla 0.44</span> Su una colonna uuid o intera questo genera `USING (owner_id = (SELECT …))`, dove la sottoquery è l'id del chiamante come valore di quel tipo, e nessun valore se l'id non lo è. Su una colonna di testo, e su una colonna uuid o intera che il tuo database conserva con un altro tipo, è `(owner_id)::text = (SELECT cora.uid())`.
 `ownerField` indica il nome di una chiave di colonna, una colonna SQL o una relazione `belongsTo` (la relativa colonna di chiave esterna). Confronta la colonna con l'id del chiamante; non la compila. `.onCreateUser()` fa sì che il server scriva l'id del chiamante al momento della creazione, indipendentemente da cosa sia stato inviato nella richiesta, conferendo reale efficacia al confronto.
+
+Indicizza la colonna del proprietario. Postgres aggiunge la regola a ogni query sulla tabella, quindi senza un indice ogni pagina e ogni conteggio leggono tutte le righe per trovare quelle del chiamante:
+
+```ts
+indexes: [{ columns: ["ownerId"], reason: "the owner rule, on every query" }]
+```
+
+Una relazione `belongsTo` non richiede una riga propria: [la sua chiave viene indicizzata per te](/docs/backend/indexes#foreign-keys-are-indexed-for-you).
 
 ### Accesso pubblico
 
@@ -259,14 +267,14 @@ database spostato alla 0.40 conserva `rebase` come schema di compatibilità fatt
 per l'SQL scritto fuori dalle tue tabelle. Vedi
 [Aggiornare dalla 0.39 alla 0.40](/docs/upgrading/0-39-to-0-40/).
 
-`cora.uid()` è testo. Una forma abbreviata o una condizione strutturata converte la colonna con cui viene confrontato;
+`cora.uid()` è testo. Una forma abbreviata o una condizione strutturata fa concordare i tipi;
 in SQL grezzo, scrivi tu la conversione per una colonna uuid o intera, come `m.user_id::text` qui sopra.
 
 L'SQL grezzo viene applicato esclusivamente da Postgres: il CMS non è in grado di valutarlo. È consigliabile preferire una condizione shorthand o strutturata ovunque consenta di ottenere lo stesso risultato.
 
 ## Valutazione una volta per istruzione
 
-Ogni elemento di una regola che non legge la riga — l'id del chiamante, un controllo sui ruoli, un claim, `serverContext()` — viene compilato all'interno di una sottoquery scalare. Una regola owner diventa `(user_id)::text = (SELECT cora.uid())`. Postgres calcola questa sottoquery una sola volta per istruzione anziché una volta per riga, pianificando l'esecuzione come se il controllo superasse la metà della tabella invece dell'1,5%, garantendo che le pagine profonde di tabelle di grandi dimensioni continuino a utilizzare i relativi indici. Chi può leggere o scrivere cosa rimane invariato, con un'eccezione descritta più sotto.
+Ogni elemento di una regola che non legge la riga — l'id del chiamante, un controllo sui ruoli, un claim, `serverContext()` — viene compilato all'interno di una sottoquery scalare. Una regola owner su una colonna di testo diventa `(user_id)::text = (SELECT cora.uid())`. Postgres calcola questa sottoquery una sola volta per istruzione anziché una volta per riga, pianificando l'esecuzione come se il controllo superasse la metà della tabella invece dell'1,5%, garantendo che le pagine profonde di tabelle di grandi dimensioni continuino a utilizzare i relativi indici. Chi può leggere o scrivere cosa rimane invariato, con un'eccezione descritta più sotto.
 
 L'SQL grezzo riceve lo stesso trattamento quando Corabase è in grado di analizzarne la struttura (come accade per `owner_id = cora.uid()`). Qualsiasi altra espressione viene inserita così come scritta; è quindi opportuno incapsulare autonomamente le chiamate: `(SELECT cora.uid())`.
 

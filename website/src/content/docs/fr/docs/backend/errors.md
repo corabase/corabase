@@ -1,5 +1,5 @@
 ---
-sourceHash: afb8d5c48d743445
+sourceHash: a91fdbddc87992c8
 title: Codes d'erreur
 sidebar_label: Codes d'erreur
 description: Chaque code d'erreur qu'un backend Corabase peut renvoyer, avec son statut HTTP, sa signification et la marche à suivre — ainsi que l'enveloppe de réponse, X-Request-ID et les règles applicables aux détails.
@@ -492,7 +492,7 @@ Une route utilise l'un de ces codes lorsqu'aucun autre plus spécifique ne s'app
 | `CONFLICT` | 409 | Conflit avec l'état existant. | Consultez le message d'erreur. |
 | `INTERNAL_ERROR` | 500 | Un problème est survenu sur le serveur. Le message est délibérément générique. | Citez le `requestId` ; la cause détaillée se trouve dans les logs. |
 | `NOT_CONFIGURED` | 503 | Une dépendance nécessaire à cette route n'est pas configurée sur ce serveur. | Consultez le message d'erreur. |
-| `SERVICE_UNAVAILABLE` | 503 | Un service dont dépend la requête est inaccessible : bucket S3 ou MinIO, ou hôte contacté par `fetch()` depuis une fonction qui refuse la connexion ou ne résout pas. Le journal du serveur nomme l'hôte ; la réponse ne le mentionne pas. Une base de données inaccessible renvoie `DATABASE_UNAVAILABLE`. Tout échec de connexion vers un tel service renvoie cette erreur. | Réessayez ; vérifiez les logs. |
+| `SERVICE_UNAVAILABLE` | 503 | Un service dont dépend la requête est inaccessible : bucket S3 ou MinIO, ou hôte contacté par `fetch()` depuis une fonction qui refuse la connexion ou ne résout pas. Le journal du serveur nomme l'hôte ; la réponse ne le mentionne pas. Une base de données inaccessible renvoie `DATABASE_UNAVAILABLE`. Tout échec de connexion vers un tel service renvoie cette erreur. Une recherche dans une table dont le démarrage a [laissé de côté la colonne de recherche](/docs/backend/search#adding-the-block-to-a-live-table) renvoie aussi cette erreur, et son message nomme la commande à exécuter. | Réessayez ; vérifiez les logs. |
 
 ## Garantir l'exactitude de cette page
 
