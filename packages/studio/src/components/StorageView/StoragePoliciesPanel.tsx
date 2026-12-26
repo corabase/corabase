@@ -94,6 +94,17 @@ function describeRule(rule: Record<string, unknown>, none: string): string {
     return kind;
 }
 
+/** A rule as the dialog's fields show it. */
+function ruleFields(rule: Record<string, unknown>) {
+    return {
+        kind: asString(rule.kind, "authenticated"),
+        roles: asStringArray(rule.roles).join(", "),
+        ownerParam: asString(rule.param, "uid"),
+        claim: asString(rule.claim, "org_id"),
+        claimValue: String(rule.equals ?? "")
+    };
+}
+
 export function StoragePoliciesPanel() {
     const { requestJson } = useAdminFetch();
     const snackbar = useSnackbarController();
@@ -162,12 +173,12 @@ export function StoragePoliciesPanel() {
         setBucket(p.bucket);
         setPathPattern(p.pathPattern);
         setOperations([...p.operations]);
-        const kind = asString(p.rule.kind, "authenticated");
-        setRuleKind(kind);
-        setRuleRoles(asStringArray(p.rule.roles).join(", "));
-        setRuleOwnerParam(asString(p.rule.param, "uid"));
-        setRuleClaim(asString(p.rule.claim, "org_id"));
-        setRuleClaimValue(String(p.rule.equals ?? ""));
+        const shown = ruleFields(p.rule);
+        setRuleKind(shown.kind);
+        setRuleRoles(shown.roles);
+        setRuleOwnerParam(shown.ownerParam);
+        setRuleClaim(shown.claim);
+        setRuleClaimValue(shown.claimValue);
         setPriority(String(p.priority));
         setEnabled(p.enabled);
         setDialogOpen(true);
@@ -178,18 +189,20 @@ export function StoragePoliciesPanel() {
     };
 
     const buildRule = (): Record<string, unknown> => {
+        // A field that was not touched says what the stored rule does, which can
+        // be more than the field shows: a role with a comma in its name, a
+        // claim compared with a segment of the path.
+        const stored = editing?.rule.kind === ruleKind ? editing.rule : undefined;
+        const shown = stored && ruleFields(stored);
         if (ruleKind === "roles") {
+            if (stored && ruleRoles === shown?.roles) return stored;
             return { kind: "roles", roles: ruleRoles.split(",").map((s) => s.trim()).filter(Boolean) };
         }
         if (ruleKind === "owner") {
             return { kind: "owner", param: ruleOwnerParam.trim() || "uid" };
         }
         if (ruleKind === "claim") {
-            // Compared with a segment of the path, which this form has no field for.
-            const param = asString(editing?.rule.param, "");
-            if (param && ruleClaimValue === "" && editing?.rule.kind === "claim") {
-                return { kind: "claim", claim: ruleClaim.trim(), param };
-            }
+            if (stored && ruleClaimValue === shown?.claimValue) return { ...stored, claim: ruleClaim.trim() };
             return { kind: "claim", claim: ruleClaim.trim(), equals: ruleClaimValue };
         }
         return { kind: ruleKind };

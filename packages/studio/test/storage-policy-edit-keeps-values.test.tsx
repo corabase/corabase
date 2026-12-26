@@ -79,3 +79,34 @@ it("keeps the path segment a claim is compared with", async () => {
     await act(async () => { fireEvent.click(save()); });
     expect(patched).toEqual([expect.objectContaining({ rule: { kind: "claim", claim: "org_id", param: "org" } })]);
 });
+
+/** Every shape the server stores; see `validateDeclarativeStorageRule`. */
+it.each([
+    { kind: "public" },
+    { kind: "authenticated" },
+    { kind: "roles", roles: ["editor", "support"] },
+    { kind: "roles", roles: ["Sales, EMEA"] },
+    { kind: "owner", param: "org" },
+    { kind: "claim", claim: "org_id", equals: "acme" },
+    { kind: "claim", claim: "org_id", equals: " acme " },
+    { kind: "claim", claim: "org_id", equals: "" },
+    { kind: "claim", claim: "org_id", param: "org" },
+    // The segment decides. Without it, whoever has the value reads every org's files.
+    { kind: "claim", claim: "org_id", param: "org", equals: "acme" }
+])("keeps the rule %j over a rename", async (rule) => {
+    await edit({ priority: 5, rule });
+    await act(async () => { fireEvent.click(save()); });
+    expect(patched).toEqual([expect.objectContaining({ name: "Renamed", rule })]);
+});
+
+it("keeps the path segment when only the claim is renamed, and drops it for a value typed instead", async () => {
+    await edit({ priority: 5, rule: { kind: "claim", claim: "org_id", param: "org", equals: "acme" } });
+    fireEvent.change(field("Claim key"), { target: { value: "tenant" } });
+    await act(async () => { fireEvent.click(save()); });
+    expect(patched.at(-1)?.rule).toEqual({ kind: "claim", claim: "tenant", param: "org", equals: "acme" });
+    // Saved, the dialog closed. Opened again, on a value of its own:
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /edit/i })); });
+    fireEvent.change(field("Expected value"), { target: { value: "globex" } });
+    await act(async () => { fireEvent.click(save()); });
+    expect(patched.at(-1)?.rule).toEqual({ kind: "claim", claim: "org_id", equals: "globex" });
+});
