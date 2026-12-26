@@ -1,8 +1,8 @@
-import React, { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef } from "react";
+import React, { createContext, PropsWithChildren, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import i18next, { BackendModule, i18n } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { loadChunk, UiLabelsProvider, type UiLabelsProviderProps } from "@corabase/ui";
-import { en } from "../locales/en";
+import { enStart } from "../locales/en_start";
 import { CorabaseTranslations } from "@corabase/cms-types";
 import { readStoredString, writeStoredString } from "../util/local_storage";
 import { useTranslation } from "../hooks/useTranslation";
@@ -14,7 +14,8 @@ const CORABASE_NS = "corabase_core";
  * The translations Corabase ships besides English, each its own chunk.
  *
  * English is bundled: it is the fallback for every key, so it is needed
- * whatever the language. The other six used to be bundled too, and every
+ * whatever the language (the words of Studio's tools aside, see
+ * {@link loadStudioTexts}). The other six used to be bundled too, and every
  * admin downloaded, parsed and merged ~616 kB of languages it never showed
  * before its login screen could paint. Now one is fetched the first time its
  * language is asked for — on mount, for a stored preference or a `locale`
@@ -38,7 +39,35 @@ const LOCALE_LOADERS: Partial<Record<string, () => Promise<CorabaseTranslations>
  * a new page load). Lets a remount, or a second `<Corabase>`, resolve
  * synchronously instead of awaiting the chunk again.
  */
-const loadedTables: Record<string, CorabaseTranslations> = { en };
+const loadedTables: Record<string, TranslationTable> = { en: enStart };
+
+/** What each mounted provider does when Studio's texts arrive. */
+const studioTextsListeners = new Set<() => void>();
+let studioTexts: Promise<void> | undefined;
+let studioTextsLoaded = false;
+
+/**
+ * The English texts of Studio's tools: more than half of the catalogue, which
+ * every sign-in page used to download. `CorabaseStudio` waits for them beside
+ * a tool's own code, so a tool has them on its first render.
+ *
+ * @internal
+ */
+export function loadStudioTexts(): Promise<void> {
+    studioTexts ??= import("../locales/en_studio").then(({ enStudio }) => {
+        loadedTables.en = {
+            ...enStart,
+            ...enStudio
+        };
+        studioTextsLoaded = true;
+        studioTextsListeners.forEach(listener => listener());
+    }).catch((error: unknown) => {
+        // Not kept: whoever asks next (`lazyChunk` does, once) tries again.
+        studioTexts = undefined;
+        throw error;
+    });
+    return studioTexts;
+}
 
 export const CORABASE_LOCALE_STORAGE_KEY = "corabase_locale";
 
@@ -190,6 +219,26 @@ export function CorabaseI18nProvider({
         }
     }, [locale]);
 
+    // Studio's texts, for a tool opened later. Without an event (`silent`):
+    // nothing on screen shows one yet, and a new `t` would have Studio
+    // register its tools again and take down the one being opened.
+    useLayoutEffect(() => {
+        const instance = i18nRef.current;
+        if (!instance) return undefined;
+        const add = () => {
+            instance.addResourceBundle("en", CORABASE_NS, {
+                ...loadedTables.en,
+                ...overridesNow(translationsRef.current, "en")
+            }, true, true, { silent: true });
+        };
+        // They may have come between this instance's first render and now.
+        if (studioTextsLoaded) add();
+        studioTextsListeners.add(add);
+        return () => {
+            studioTextsListeners.delete(add);
+        };
+    }, []);
+
     // When consumer translations prop changes, update the resource bundles.
     // Keyed on the content, not the object: an inline `translations={{…}}`
     // is a new object on every render of the app.
@@ -215,7 +264,7 @@ export function CorabaseI18nProvider({
             const apply = (overrides: TranslationTable | undefined) => instance.addResourceBundle(
                 lang,
                 CORABASE_NS,
-                { ...(table ?? en), ...overrides },
+                { ...(table ?? loadedTables.en), ...overrides },
                 true, // deep merge
                 true // overwrite existing keys
             );
@@ -326,13 +375,13 @@ function overridesNow(translations: TranslationOverrides | undefined, language: 
  */
 function buildInitialResources(translations?: TranslationOverrides): Record<string, Record<string, object>> {
     const resources: Record<string, Record<string, object>> = {
-        en: { [CORABASE_NS]: { ...en, ...overridesNow(translations, "en") } }
+        en: { [CORABASE_NS]: { ...loadedTables.en, ...overridesNow(translations, "en") } }
     };
     for (const [lang, overrides] of Object.entries(translations ?? {})) {
         if (lang === "en" || LOCALE_LOADERS[lang]) continue;
         // A loader is the backend's to call, when the language is shown.
         if (typeof overrides === "function") continue;
-        resources[lang] = { [CORABASE_NS]: { ...en, ...overrides } };
+        resources[lang] = { [CORABASE_NS]: { ...loadedTables.en, ...overrides } };
     }
     return resources;
 }
@@ -362,7 +411,7 @@ function createLocaleBackend(getOverrides: () => TranslationOverrides | undefine
             const loader = LOCALE_LOADERS[language];
             // Corabase's table: in hand, to fetch, or none (a language only the
             // app has, which falls back to English key by key).
-            const table: CorabaseTranslations | Record<string, never> | undefined = loadedTables[language] ?? (loader ? undefined : {});
+            const table: TranslationTable | undefined = loadedTables[language] ?? (loader ? undefined : {});
             const overrides = overridesFor(getOverrides(), language);
             // Both in hand: answer synchronously, so the language switches on
             // the same pass.

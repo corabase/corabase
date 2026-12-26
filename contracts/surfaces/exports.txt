@@ -123,6 +123,7 @@ function isPropertyFilterable
 function isReadOnly
 function LanguageToggle
 function loadGoogleIdentityServices
+function loadStudioTexts
 function LoginView
 function looksLikeIdentifierValue
 function McpConnectButton

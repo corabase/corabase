@@ -31,12 +31,13 @@ import fs from "fs";
 import path from "path";
 
 const ROOT = path.resolve(__dirname, "../../..");
-const EN = path.join(ROOT, "packages/app/src/locales/en.ts");
+/** English is two files: the first load's, and the words of Studio's tools. */
+const EN = ["en_start.ts", "en_studio.ts"].map(name => path.join(ROOT, "packages/app/src/locales", name));
 const SOURCE_ROOTS = ["packages/app/src", "packages/cms/src", "packages/studio/src"];
 
 /** Top-level keys of the `en` catalogue, which is a flat object literal. */
 function declaredKeys(): Set<string> {
-    const source = fs.readFileSync(EN, "utf8");
+    const source = EN.map(file => fs.readFileSync(file, "utf8")).join("\n");
     return new Set([...source.matchAll(/^ {4}([A-Za-z_][A-Za-z0-9_]*)\s*:/gm)].map(m => m[1]));
 }
 
@@ -85,7 +86,7 @@ describe("translation keys", () => {
             .sort();
 
         // The remedy rides along in the expected value, so a failure reads as
-        // "add these to en.ts" rather than as a bare diff.
+        // "add these to en_start.ts (or en_studio.ts)" rather than as a bare diff.
         expect({ addToEnTs: missing }).toEqual({ addToEnTs: [] });
     });
 
@@ -108,7 +109,7 @@ describe("translation keys", () => {
         // which that script does not read.
         const localesDir = path.join(ROOT, "packages/app/src/locales");
         const others = fs.readdirSync(localesDir)
-            .filter(f => f.endsWith(".ts") && f !== "en.ts" && !f.endsWith(".test.ts"));
+            .filter(f => f.endsWith(".ts") && !/^en(_\w+)?\.ts$/.test(f) && !f.endsWith(".test.ts"));
         expect(others.length).toBeGreaterThan(0);
 
         const referenced = [...used.keys()].filter(key => declared.has(key));

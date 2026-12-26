@@ -2,7 +2,7 @@
 /**
  * A ratchet for user-facing English that already has a translation.
  *
- * The admin ships seven non-English locales. `packages/app/src/locales/en.ts`
+ * The admin ships seven non-English locales. `packages/app/src/locales/en_start.ts`
  * declares 818 keys, every one of them present in `de`, `es`, `fr`, `it`, `hi`
  * and `pt` — and 200-odd of those strings are *also* written out as English
  * literals in the admin's source, where no translation can reach them. A
@@ -43,10 +43,11 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BASELINE = path.join(ROOT, "tooling", "scripts", "untranslated-baseline.json");
-const EN = path.join(ROOT, "packages/app/src/locales/en.ts");
+/** English is two files: the first load's, and the words of Studio's tools. */
+const EN = ["en_studio.ts", "en_start.ts"].map(name => path.join(ROOT, "packages/app/src/locales", name));
 /**
  * Studio is in here because it is the other half of the admin a user reads.
- * `packages/app/src/locales/en.ts` already declares ~60 `studio_*` keys and
+ * `packages/app/src/locales/en_studio.ts` declares its `studio_*` keys and
  * every locale carries them, so a Studio string written out in English is
  * exactly the same defect as one in the panel — it was simply out of scope.
  */
@@ -61,7 +62,7 @@ const dim = (s) => `\x1b[2m${s}\x1b[0m`;
 const bold = (s) => `\x1b[1m${s}\x1b[0m`;
 
 /** Declared keys whose English value is long enough to be worth matching. */
-export function translatedStrings(source = fs.readFileSync(EN, "utf8")) {
+export function translatedStrings(source = EN.map(file => fs.readFileSync(file, "utf8")).join("\n")) {
     return [...source.matchAll(/^\s{4}([a-z0-9_]+):\s*"((?:[^"\\]|\\.){8,80})",?\s*$/gm)]
         .map(m => ({ key: m[1], value: m[2] }))
         // Interpolated strings are templates, not literals anyone types out.

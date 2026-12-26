@@ -2,19 +2,19 @@
     "targets": {
         "app/frontend/dist": {
             "chunks": {
-                "corabase-core": 608610,
-                "corabase-ui": 326970,
-                "index": 246683,
+                "corabase-core": 519803,
+                "corabase-ui": 328107,
+                "index": 242532,
                 "vendor-react-dom": 206315,
-                "corabase-client": 126000,
+                "corabase-client": 128149,
                 "vendor-dnd": 49822,
                 "vendor-lucide": 19427,
                 "corabase-common": 2563,
                 "rolldown-runtime": 1169,
                 "vendor-react-router": 363
             },
-            "totalBytes": 1587922,
-            "totalGzipBytes": 497110
+            "totalBytes": 1498250,
+            "totalGzipBytes": 473366
         },
         "sdk-minimal": {
             "chunks": {
@@ -32,10 +32,10 @@
         },
         "scaffold": {
             "chunks": {
-                "scaffold": 1201012
+                "scaffold": 1105152
             },
-            "totalBytes": 1201012,
-            "totalGzipBytes": 381765
+            "totalBytes": 1105152,
+            "totalGzipBytes": 356934
         }
     }
 }

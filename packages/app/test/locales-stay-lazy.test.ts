@@ -70,6 +70,9 @@ function staticGraph(): Set<string> {
     return seen;
 }
 
+/** English: the first load's texts, Studio's tools' (a chunk too), and `en`, both for the package's readers. */
+const isEnglish = (file: string) => /^en(_\w+)?\.ts$/.test(path.basename(file));
+
 const shippedLocales = fs.readdirSync(LOCALES)
     .filter(name => name.endsWith(".ts"))
     .map(name => path.join(LOCALES, name));
@@ -78,12 +81,12 @@ describe("translations other than English stay out of the static graph", () => {
     const graph = staticGraph();
 
     it("English is static — it is the fallback for every key", () => {
-        expect(graph.has(path.join(LOCALES, "en.ts"))).toBe(true);
+        expect(graph.has(path.join(LOCALES, "en_start.ts"))).toBe(true);
     });
 
     it("no other locale is reachable from the package entry by a static import or re-export", () => {
         const eager = shippedLocales
-            .filter(file => !file.endsWith(`${path.sep}en.ts`) && graph.has(file))
+            .filter(file => !isEnglish(file) && graph.has(file))
             .map(file => path.relative(SRC, file));
         expect(eager).toEqual([]);
     });
@@ -91,8 +94,8 @@ describe("translations other than English stay out of the static graph", () => {
     it("the provider can load every other locale on demand", () => {
         const loaded = refsOf(PROVIDER).dynamic
             .map(spec => resolveRelative(PROVIDER, spec))
-            .filter((file): file is string => Boolean(file));
-        const others = shippedLocales.filter(file => !file.endsWith(`${path.sep}en.ts`));
+            .filter((file): file is string => Boolean(file) && !isEnglish(file ?? ""));
+        const others = shippedLocales.filter(file => !isEnglish(file));
         expect(others.length).toBeGreaterThan(0);
         expect(loaded.sort()).toEqual(others.sort());
     });

@@ -240,12 +240,14 @@ export { UnsavedChangesDialog } from "./components/UnsavedChangesDialog";
 export { setCorabaseEmbedHost, useCorabaseEmbedHost } from "./core/embed_host";
 export type { CorabaseEmbedHost } from "./core/embed_host";
 export {
-    CorabaseI18nProvider
+    CorabaseI18nProvider,
+    loadStudioTexts
 } from "./i18n/CorabaseI18nProvider";
 export type {
     CorabaseI18nProviderProps
 } from "./i18n/CorabaseI18nProvider";
-// English only: it is the fallback table and the reference for every key. The
+// English only: it is the reference for every key. Nothing in the panel reads
+// this whole table (`en_start.ts` is what the first load carries). The
 // other languages are chunks `CorabaseI18nProvider` fetches on demand; a static
 // re-export here would put one back on every login screen.
 export {

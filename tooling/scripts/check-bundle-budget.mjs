@@ -186,9 +186,10 @@ export function eagerChunks(distDir) {
  */
 export const FORBIDDEN_IN_EAGER = [
     {
-        test: /packages\/app\/src\/locales\/(?!en\.ts)[^/]+$/,
-        label: "a translation other than English",
-        why: "CorabaseI18nProvider fetches the other six when their language is picked"
+        test: /packages\/app\/src\/locales\/(?!en_start\.ts|en\.ts)[^/]+$/,
+        label: "a translation other than English, or the words of Studio's tools",
+        why: "CorabaseI18nProvider fetches the other six when their language is picked, and CorabaseStudio en_studio.ts " +
+            "beside the first tool opened"
     },
     {
         test: /packages\/client\/src\/offline(-store)?\.ts$/,
@@ -378,6 +379,12 @@ export const PROBES = {
                 label: "fuse.js",
                 why: "only the icon search and a table's search use it; the app dist must stay one file per module " +
                     "(preserveModules), or `util/icon_list` brings it to the sign-in page"
+            },
+            {
+                test: /packages\/app\/dist\/locales\/(?!en_start\.)/,
+                label: "a translation other than English, or the words of Studio's tools",
+                why: "CorabaseI18nProvider fetches the other six when their language is picked, and CorabaseStudio " +
+                    "en_studio beside the first tool opened"
             }
         ]
     }

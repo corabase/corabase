@@ -78,16 +78,21 @@ function literal(text) {
     return JSON.parse(`"${text.slice(1, -1).replace(/\\'/g, "'").replace(/"/g, "\\\"")}"`);
 }
 
+/** English is two files: what the first load carries, and the words of Studio's tools. */
+const filesOf = (lang) => (lang === SOURCE ? ["en_start.ts", "en_studio.ts"] : [`${lang}.ts`]);
+
 function readLocale(lang) {
-    const file = path.join(DIR, `${lang}.ts`);
-    if (!fs.existsSync(file)) {
-        console.error(red(`No locale file at ${path.relative(ROOT, file)}.`));
-        process.exit(1);
-    }
     const out = new Map();
-    for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-        const m = KEY_LINE.exec(line);
-        if (m) out.set(m[1], literal(m[2]));
+    for (const name of filesOf(lang)) {
+        const file = path.join(DIR, name);
+        if (!fs.existsSync(file)) {
+            console.error(red(`No locale file at ${path.relative(ROOT, file)}.`));
+            process.exit(1);
+        }
+        for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+            const m = KEY_LINE.exec(line);
+            if (m) out.set(m[1], literal(m[2]));
+        }
     }
     return out;
 }
