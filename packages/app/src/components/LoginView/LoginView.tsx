@@ -563,7 +563,7 @@ export function LoginView({
         <>
                 {notAllowedMessage && (
                     <div className="p-4 w-full">
-                        <ErrorView error={notAllowedMessage}/>
+                        <SignInError error={notAllowedMessage}/>
                     </div>
                 )}
 
@@ -617,7 +617,7 @@ export function LoginView({
                                         refusal itself; only a failure it never
                                         sees is shown here when it is on screen. */}
                                     {buttonsScreenError && (
-                                        <ErrorView error={buttonsScreenError}/>
+                                        <SignInError error={buttonsScreenError}/>
                                     )}
                                     {(title || subtitle) && (
                                         <div className="text-center mb-2">
@@ -765,7 +765,7 @@ export function LoginView({
                                     )}
                                     {/* The form above shows the controller's refusal. */}
                                     {providerError && (
-                                        <ErrorView error={providerError}/>
+                                        <SignInError error={providerError}/>
                                     )}
                                     {providerCount > 0 && (
                                         <>
@@ -1335,7 +1335,7 @@ function LoginForm({
     if (confirmationSent) {
         return (
             <div className="flex flex-col w-full gap-4 mt-2">
-                <div className="flex flex-col items-center text-center rounded-xl p-6 bg-surface-raised">
+                <div role="status" className="flex flex-col items-center text-center rounded-xl p-6 bg-surface-raised">
                     <CheckCircle2Icon size={iconSize.large} className="mb-3 text-primary"/>
                     <Typography variant="subtitle1" className="mb-2">
                         {t("auth_confirm_email_sent_title")}
@@ -1367,7 +1367,7 @@ function LoginForm({
                 const msg = authErrorMessage(err, t);
                 return (
                     <div className="w-full mb-2">
-                        <ErrorView error={msg}/>
+                        <SignInError error={msg}/>
                     </div>
                 );
             })()}
@@ -1624,7 +1624,7 @@ function MfaChallengeForm({
 
             {error && (
                 <div className="w-full mb-3">
-                    <ErrorView error={error}/>
+                    <SignInError error={error}/>
                 </div>
             )}
 
@@ -1706,6 +1706,11 @@ function leaveEmailLink() {
     window.location.replace(appAddressOfEmailLink(window.location));
 }
 
+/** Why a sign-in step was refused, said aloud too: the focus stays in the field, away from it. */
+function SignInError({ error }: { error: Error | string }) {
+    return <div role="alert"><ErrorView error={error}/></div>;
+}
+
 /** What to say about a refused email-link token, or any other failure. */
 function emailLinkErrorMessage(error: unknown, t: (key: string) => string): string {
     if (error instanceof Error && "code" in error && error.code === "INVALID_TOKEN") {
@@ -1765,7 +1770,7 @@ function ResetPasswordForm({
     if (changed) {
         return (
             <div className="flex flex-col w-full gap-4 mt-2">
-                <div className="flex flex-col items-center text-center rounded-xl p-6 bg-surface-raised">
+                <div role="status" className="flex flex-col items-center text-center rounded-xl p-6 bg-surface-raised">
                     <CheckCircle2Icon size={iconSize.large} className="mb-3 text-primary"/>
                     <Typography variant="subtitle1" className="mb-2">
                         {t("auth_password_changed_title")}
@@ -1799,7 +1804,7 @@ function ResetPasswordForm({
 
             {error && (
                 <div className="w-full mb-3">
-                    <ErrorView error={error}/>
+                    <SignInError error={error}/>
                 </div>
             )}
 
@@ -1946,7 +1951,7 @@ function VerifyEmailView({
                 </Typography>
                 {error && (
                     <div className="w-full mb-3">
-                        <ErrorView error={error}/>
+                        <SignInError error={error}/>
                     </div>
                 )}
                 <div className="w-full mb-3">
@@ -1991,7 +1996,7 @@ function VerifyEmailView({
         <div className="flex flex-col w-full gap-4 mt-2">
             {status === "verified"
                 ? (
-                    <div className="flex flex-col items-center text-center rounded-xl p-6 bg-surface-raised">
+                    <div role="status" className="flex flex-col items-center text-center rounded-xl p-6 bg-surface-raised">
                         <CheckCircle2Icon size={iconSize.large} className="mb-3 text-primary"/>
                         <Typography variant="subtitle1" className="mb-2">
                             {t("auth_email_verified_title")}
@@ -2006,7 +2011,7 @@ function VerifyEmailView({
                         <Typography variant="h6" className="mb-0.5">
                             {t("auth_email_verification_failed_title")}
                         </Typography>
-                        {error && <ErrorView error={error}/>}
+                        {error && <SignInError error={error}/>}
                     </>
                 )}
 
@@ -2101,7 +2106,7 @@ function MagicLinkView({
             <Typography variant="h6" className="mb-0.5">
                 {t("auth_magic_link_failed_title")}
             </Typography>
-            <ErrorView error={error}/>
+            <SignInError error={error}/>
             <Button onClick={onDone} variant="filled" color="primary" size="large" className="w-full">
                 {t("auth_continue_to_sign_in")}
             </Button>
@@ -2163,7 +2168,7 @@ function ConfirmEmailChangeView({
         <div className="flex flex-col w-full gap-4 mt-2">
             {status === "confirmed" && result
                 ? (
-                    <div className="flex flex-col items-center text-center rounded-xl p-6 bg-surface-raised">
+                    <div role="status" className="flex flex-col items-center text-center rounded-xl p-6 bg-surface-raised">
                         <CheckCircle2Icon size={iconSize.large} className="mb-3 text-primary"/>
                         <Typography variant="subtitle1" className="mb-2">
                             {t("auth_email_change_confirmed_title")}
@@ -2183,7 +2188,7 @@ function ConfirmEmailChangeView({
                         <Typography variant="h6" className="mb-0.5">
                             {t("auth_email_change_failed_title")}
                         </Typography>
-                        {error && <ErrorView error={error}/>}
+                        {error && <SignInError error={error}/>}
                     </>
                 )}
 
@@ -2260,7 +2265,7 @@ function ForgotPasswordForm({
                     </IconButton>
                 </div>
 
-                <div className="text-center rounded-xl p-6 bg-surface-raised">
+                <div role="status" className="text-center rounded-xl p-6 bg-surface-raised">
                     <div className="text-3xl mb-3">📧</div>
                     <Typography variant="subtitle1" className="mb-2">
                         {t("auth_check_email")}
@@ -2294,7 +2299,7 @@ function ForgotPasswordForm({
 
             {error && (
                 <div className="w-full mb-3">
-                    <ErrorView error={error}/>
+                    <SignInError error={error}/>
                 </div>
             )}
 

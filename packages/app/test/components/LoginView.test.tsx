@@ -84,6 +84,26 @@ describe("LoginView Component", () => {
         };
     });
 
+    describe("what a screen reader is told", () => {
+        it("hears that a sign-in was refused", () => {
+            // The focus stays in the password, so nothing said the form was back with an error over it.
+            const refused = Object.assign(new Error("Invalid email or password"), { code: "INVALID_CREDENTIALS" });
+            const { rerender } = render(<LoginView authController={mockAuthController}/>);
+            expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+            rerender(<LoginView authController={{ ...mockAuthController, authProviderError: refused }}/>);
+            expect(screen.getByRole("alert")).toHaveTextContent(/password/i);
+        });
+
+        it("hears that the reset link was sent, whose form is gone with its focus", async () => {
+            render(<LoginView authController={mockAuthController}/>);
+            fireEvent.click(screen.getByText("Forgot password?"));
+            await screen.findByText("Reset password");
+            fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ada@example.com" } });
+            await act(async () => { fireEvent.submit(screen.getByLabelText("Email")); });
+            expect(screen.getByRole("status")).toHaveTextContent("Check your email");
+        });
+    });
+
     describe("email and password as the only way in", () => {
         // A self-hosted backend with no OAuth provider and no platform sign-in
         // showed one "Sign in with email" button that had to be clicked before
