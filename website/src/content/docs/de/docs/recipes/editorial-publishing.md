@@ -1,5 +1,5 @@
 ---
-sourceHash: 9acafa0b28b6dc92
+sourceHash: fa99b0e57ba026db
 title: "Rezept: Redaktionelles Publizieren"
 sidebar_label: Redaktionelles Publizieren
 description: "Betreiben Sie einen Blog oder Newsroom auf Corabase: Autoren und Redakteure, Review-Prozesse, geplante Veröffentlichungen, Entwürfe von Live-Beiträgen, Releases, Vorschauen, Übersetzungen, eine Medienbibliothek, Inhaltsblöcke, Feeds, redaktionelle Notizen und ein WordPress-Import."
@@ -27,8 +27,9 @@ ein dokumentierter Erweiterungspunkt, sodass Sie nur die Komponenten verwenden k
 | Zwei Publikationen in einer Installation | [Tenancy](/docs/collections/tenancy/) |
 
 Es erweitert das Rollenmodell aus dem [Blog-CMS-Rezept](/docs/recipes/blog-cms/):
-`writer` und `editor` sind Einträge in den `roles` eines Benutzers. Wenn Sie vom
-Scaffold-Projekt ausgegangen sind, fügen Sie `writer` zu den Rollenoptionen in `backend/schema/users.ts` hinzu.
+`writer` und `editor` sind Einträge in den `roles` eines Benutzers. Fügen Sie die Tabellen
+dem Projekt aus jenem Rezept hinzu: Das Standard-Template hat eine eigene Tabelle `posts`.
+Fügen Sie `writer` zu den Rollenoptionen in `backend/schema/users.ts` hinzu.
 
 Jede Tabelle ist eine Datei in `backend/schema/`, die aus ihrer `index.ts` exportiert wird; wie
 das Admin-Panel sie darstellt – das Board, die Buttons, die Vorschauen – ist ein
@@ -252,7 +253,8 @@ veröffentlichen, speichern Sie diese in einer zweiten Tabelle mit denselben Spa
 
 ```ts
 // backend/schema/post_drafts.ts
-import { defineTable, col } from "@corabase/server/schema";
+import { defineTable, col, rel } from "@corabase/server/schema";
+import { media } from "./media";
 import { posts } from "./posts";
 
 export const postDrafts = defineTable("post_drafts", {
@@ -260,6 +262,7 @@ export const postDrafts = defineTable("post_drafts", {
         ...posts.config.columns,
         postId: col.text().notNull(),
     },
+    relations: { hero: rel.belongsTo(() => media) },
     rls: [
         { operations: ["select", "insert", "update"], ownerField: "createdBy", roles: ["writer"] },
         { operations: ["select", "insert", "update", "delete"], roles: ["editor"] },
@@ -286,7 +289,8 @@ export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
             onClick: async ({ id, row, context }) => {
                 if (id === undefined || !row || !context) return;
                 // Copy everything except the draft's own bookkeeping onto the live post.
-                const { id: _draftId, postId, status: _status, createdBy: _createdBy, __order: _order, ...changes } = row;
+                const { id: _draftId, postId, status: _status, createdBy: _createdBy, __order: _order, ...rest } = row;
+                const { hero: _hero, release: _release, releaseId: _releaseId, ...changes } = rest;
                 await context.data.table("posts").update(String(postId), changes);
                 await context.data.table("post_drafts").delete(id);
                 context.snackbarController?.open({ type: "success", message: "The live post is updated." });
@@ -309,7 +313,8 @@ export const draftChanges: TableRowAction = {
     isEnabled: ({ row }) => row?.status === "published",
     onClick: async ({ id, row, context }) => {
         if (id === undefined || !row || !context) return;
-        const { id: _postId, __order: _order, ...fields } = row;
+        // `hero` is the loaded image; `heroId` is the column that is copied.
+        const { id: _postId, __order: _order, hero: _hero, ...fields } = row;
         await context.data.table("post_drafts").create({ ...fields, postId: String(id) });
         context.snackbarController?.open({ type: "success", message: "Draft created in Post drafts." });
     }
@@ -341,10 +346,11 @@ export const releases = defineTable("releases", {
 });
 ```
 
-Geben Sie den Entwürfen in `backend/schema/post_drafts.ts` die Relation (`rel` kommt aus demselben Import von `@corabase/server/schema`):
+Fügen Sie in `backend/schema/post_drafts.ts` das Release zu den Relationen hinzu:
 
 ```ts
 relations: {
+    hero: rel.belongsTo(() => media),
     release: rel.belongsTo(() => releases),
 },
 ```

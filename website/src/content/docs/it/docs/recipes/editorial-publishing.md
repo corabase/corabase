@@ -1,5 +1,5 @@
 ---
-sourceHash: 9acafa0b28b6dc92
+sourceHash: fa99b0e57ba026db
 title: "Ricetta: Pubblicazione editoriale"
 sidebar_label: Pubblicazione editoriale
 description: "Gestisci un blog o una redazione su Corabase: autori ed editor, revisione, pubblicazione programmata, bozze di post pubblicati, release, anteprime, traduzioni, libreria multimediale, blocchi di contenuto, feed, note editoriali e importazione da WordPress."
@@ -27,8 +27,9 @@ un punto di estensione documentato, consentendoti di utilizzare solo le parti di
 | Due pubblicazioni in una singola installazione | [Tenancy](/docs/collections/tenancy/) |
 
 Estende il modello di ruoli della [ricetta Blog CMS](/docs/recipes/blog-cms/):
-`writer` ed `editor` sono voci nei `roles` di un utente. Se sei partito
-dallo scaffold, aggiungi `writer` alle opzioni dei ruoli in `backend/schema/users.ts`.
+`writer` ed `editor` sono voci nei `roles` di un utente. Aggiungi le sue tabelle
+al progetto creato da quella ricetta: il template predefinito ha già una propria tabella `posts`.
+Aggiungi `writer` alle opzioni dei ruoli in `backend/schema/users.ts`.
 
 Ogni tabella è un file in `backend/schema/`, esportato dal relativo `index.ts`; il
 modo in cui il pannello di amministrazione la presenta — la bacheca, i pulsanti, le anteprime — è un
@@ -252,7 +253,8 @@ memorizzale in una seconda tabella con le stesse colonne:
 
 ```ts
 // backend/schema/post_drafts.ts
-import { defineTable, col } from "@corabase/server/schema";
+import { defineTable, col, rel } from "@corabase/server/schema";
+import { media } from "./media";
 import { posts } from "./posts";
 
 export const postDrafts = defineTable("post_drafts", {
@@ -260,6 +262,7 @@ export const postDrafts = defineTable("post_drafts", {
         ...posts.config.columns,
         postId: col.text().notNull(),
     },
+    relations: { hero: rel.belongsTo(() => media) },
     rls: [
         { operations: ["select", "insert", "update"], ownerField: "createdBy", roles: ["writer"] },
         { operations: ["select", "insert", "update", "delete"], roles: ["editor"] },
@@ -286,7 +289,8 @@ export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
             onClick: async ({ id, row, context }) => {
                 if (id === undefined || !row || !context) return;
                 // Copy everything except the draft's own bookkeeping onto the live post.
-                const { id: _draftId, postId, status: _status, createdBy: _createdBy, __order: _order, ...changes } = row;
+                const { id: _draftId, postId, status: _status, createdBy: _createdBy, __order: _order, ...rest } = row;
+                const { hero: _hero, release: _release, releaseId: _releaseId, ...changes } = rest;
                 await context.data.table("posts").update(String(postId), changes);
                 await context.data.table("post_drafts").delete(id);
                 context.snackbarController?.open({ type: "success", message: "The live post is updated." });
@@ -309,7 +313,8 @@ export const draftChanges: TableRowAction = {
     isEnabled: ({ row }) => row?.status === "published",
     onClick: async ({ id, row, context }) => {
         if (id === undefined || !row || !context) return;
-        const { id: _postId, __order: _order, ...fields } = row;
+        // `hero` is the loaded image; `heroId` is the column that is copied.
+        const { id: _postId, __order: _order, hero: _hero, ...fields } = row;
         await context.data.table("post_drafts").create({ ...fields, postId: String(id) });
         context.snackbarController?.open({ type: "success", message: "Draft created in Post drafts." });
     }
@@ -341,10 +346,11 @@ export const releases = defineTable("releases", {
 });
 ```
 
-In `backend/schema/post_drafts.ts`, aggiungi la relazione alle bozze (`rel` arriva dallo stesso import di `@corabase/server/schema`):
+In `backend/schema/post_drafts.ts`, aggiungi la release alle relazioni:
 
 ```ts
 relations: {
+    hero: rel.belongsTo(() => media),
     release: rel.belongsTo(() => releases),
 },
 ```
