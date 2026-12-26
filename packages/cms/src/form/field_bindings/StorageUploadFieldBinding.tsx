@@ -493,6 +493,15 @@ export function StorageUpload({
     }, [value, multipleFilesSupported, onChange, setInternalValue]);
 
     const { t } = useTranslation();
+    // Said aloud: on the page a preview takes the place of the shimmering box.
+    const [uploaded, setUploaded] = useState<string | undefined>(undefined);
+    const onUploaded: typeof onFileUploadComplete = async (uploadedPath, entry, fileMetadata) => {
+        await onFileUploadComplete(uploadedPath, entry, fileMetadata);
+        setUploaded(entry.fileName ?? entry.file?.name);
+    };
+    const uploadedStatus = <span role="status" className="sr-only">
+        {uploaded !== undefined && t("file_uploaded_named", { name: uploaded })}
+    </span>;
     const { dragInstructions } = useUiLabels();
     const helpText = multipleFilesSupported
         ? t("drag_drop_multiple")
@@ -513,7 +522,7 @@ export function StorageUpload({
         onClear,
         metadata,
         storagePathBuilder,
-        onFileUploadComplete,
+        onFileUploadComplete: onUploaded,
         name,
         helpText,
         ariaLabel,
@@ -533,10 +542,14 @@ export function StorageUpload({
                 <SortableContext items={(value ?? []).map(v => v.id)} strategy={horizontalListSortingStrategy}>
                     <FileDropComponent {...fileDropProps}/>
                 </SortableContext>
+                {uploadedStatus}
             </DndContext>
         );
     } else {
         // For single file, no D&D context is needed
-        return <FileDropComponent {...fileDropProps} isDndItemDragging={false}/>;
+        return <>
+            <FileDropComponent {...fileDropProps} isDndItemDragging={false}/>
+            {uploadedStatus}
+        </>;
     }
 }

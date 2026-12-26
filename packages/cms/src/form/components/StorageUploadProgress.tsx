@@ -118,6 +118,9 @@ export function StorageUploadProgress({
 
             {loading &&
                 <Skeleton className="w-full h-full"/>}
+            {loading && <span role="status" className="sr-only">
+                {t("uploading_file_named", { name: entry.fileName ?? entry.file?.name ?? "" })}
+            </span>}
 
             {error && <ErrorView title={t("error_uploading_file")}
                 error={error}/>}

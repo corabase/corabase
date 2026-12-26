@@ -1,3 +1,5 @@
+import { humanSize } from "../form/field_bindings/BinaryFieldBinding";
+
 type FileRejection = { errors: readonly { code: string }[] };
 
 /**
@@ -11,7 +13,8 @@ export function fileRejectionMessages(
 ): string[] {
     const codes = new Set(rejections.flatMap(rejection => rejection.errors.map(error => error.code)));
     const messages: string[] = [];
-    if (codes.has("file-too-large")) messages.push(t("error_uploading_file_size", { maxSize: String(maxSize) }));
+    // `maxSize`, in bytes, is for an app whose own words name it.
+    if (codes.has("file-too-large")) messages.push(t("error_uploading_file_size", { size: humanSize(maxSize ?? 0).replace(".0 ", " "), maxSize: String(maxSize) }));
     if (codes.has("file-invalid-type")) messages.push(t("error_uploading_file_type"));
     if (codes.has("too-many-files")) messages.push(t("error_uploading_one_file"));
     return messages;
