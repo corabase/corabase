@@ -9,6 +9,7 @@ import { col, defineTable, defineView } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 
 import { ensureTables } from "../src/schema/ensure-tables";
+import { viewFailure } from "../src/schema/view-failure";
 
 const songs = defineTable("songs", { columns: { id: col.integer().primaryKey(), title: col.text() }, rls: "admin-only" });
 const view = (name: string, query: string, materialized = false) =>
@@ -35,5 +36,20 @@ describe("a view whose query is wrong", () => {
         await expect(boot(good, view("artist_stats", "SELECT s.idd AS id FROM songs s", true))).rejects.toThrow(
             /^The view "public\.artist_stats" could not be created: column s\.idd does not exist \(Perhaps you meant .*"s\.id"/
         );
+    });
+
+    // A materialized view runs its query as it is made. Postgres then sends the
+    // statement in the error's context, not beside the message.
+    it("is named when it is the data its query fails on", async () => {
+        await expect(boot(good, view("artist_stats", "SELECT 1 / (count(*) - count(*))::int AS id FROM songs", true))).rejects.toThrow(
+            'The view "public.artist_stats" could not be created: division by zero. Correct the `query`'
+        );
+    });
+
+    it("is not told to correct its query for a failure that is not the query's", () => {
+        const where = 'SQL statement "CREATE MATERIALIZED VIEW "public"."stats_rebase_rows" AS SELECT 1"\nPL/pgSQL function inline_code_block line 9 at EXECUTE';
+        const cancelled = Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014", where });
+        expect(viewFailure(cancelled).message)
+            .toBe('The view "public.stats" could not be created: canceling statement due to statement timeout.');
     });
 });
