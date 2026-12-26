@@ -25,13 +25,17 @@ const PAGES: AdminRow<Row>[][] = [0, 1, 2].map(page => [0, 1].map(i => ({
     values: { id: `p${page}r${i}`, name: `Row ${page}.${i}`, tags: page === 2 && i === 1 ? ["a", "b", "c"] : ["x"] }
 })));
 
+// Set, a page waits for it before it is answered.
+let mockHeld: Promise<void> | undefined;
+
 const mockAccessor = {
-    find: jest.fn(async (params?: { after?: string }) => {
+    find: jest.fn(async (params?: { after?: string, count?: string }) => {
         const index = params?.after ? Number(params.after) : 0;
         mockEvents.push(`find ${index}`);
+        await mockHeld;
         return {
             data: PAGES[index],
-            meta: { total: 6, hasMore: index < PAGES.length - 1, nextCursor: String(index + 1) }
+            meta: { ...(params?.count !== "none" && { total: 6 }), hasMore: index < PAGES.length - 1, nextCursor: String(index + 1) }
         };
     })
 };
@@ -85,7 +89,7 @@ function readBlob(blob: Blob): Promise<string> {
     });
 }
 
-async function exportAs(format: "CSV" | "JSON"): Promise<string> {
+function openExportAs(format: "CSV" | "JSON"): void {
     render(<CorabaseI18nProvider locale="en">
         <ExportCollectionAction
             collection={collection}
@@ -101,6 +105,10 @@ async function exportAs(format: "CSV" | "JSON"): Promise<string> {
     </CorabaseI18nProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     if (format === "JSON") fireEvent.click(screen.getByRole("radio", { name: /json/i }));
+}
+
+async function exportAs(format: "CSV" | "JSON"): Promise<string> {
+    openExportAs(format);
     await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: /download/i }));
         await new Promise(r => setTimeout(r, 0));
@@ -159,6 +167,35 @@ describe("the collection export", () => {
         expect(csv).toBe(await readBlob(expected!));
         expect(csv.split("\r\n")[0]).toBe("\"id\",\"name\",\"tags[0]\",\"tags[1]\",\"tags[2]\",\"shout\"");
         expect(csv).toContain("\"p0r0\",\"Row 0.0\",\"x\",,,\"ROW 0.0\"\r\n");
+    });
+
+    it("counts the rows with the first page only", async () => {
+        mockAccessor.find.mockClear();
+        await exportAs("CSV");
+        expect(mockAccessor.find.mock.calls.map(([params]) => params?.count)).toEqual([undefined, "none", "none"]);
+    });
+
+    it.each(["CSV", "JSON"] as const)("cancelled, a %s export reads no further page and saves no file", async (format) => {
+        let answer = () => undefined as void;
+        mockHeld = new Promise<void>(resolve => { answer = resolve; });
+        openExportAs(format);
+        fireEvent.click(screen.getByRole("button", { name: /download/i }));
+        fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+        mockHeld = undefined;
+        await act(async () => {
+            answer();
+            await new Promise(r => setTimeout(r, 0));
+        });
+        expect(mockEvents.filter(event => event.startsWith("find"))).toEqual(["find 0"]);
+        expect(blobs).toEqual([]);
+
+        // The next export is a new one.
+        fireEvent.click(await screen.findByRole("button", { name: "Export" }));
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: /download/i }));
+            await new Promise(r => setTimeout(r, 0));
+        });
+        expect(blobs).toHaveLength(1);
     });
 
     it("still builds JSON in one piece", async () => {

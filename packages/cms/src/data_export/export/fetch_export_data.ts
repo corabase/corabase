@@ -30,6 +30,8 @@ export interface FetchAllForExportParams<M extends Record<string, unknown>> {
     maxRows?: number;
     /** Called after every page with the rows so far, and the total when the server reports one. */
     onProgress?: (loaded: number, total: number | undefined) => void;
+    /** Checked between pages. When it aborts, no further page is read. */
+    signal?: { aborted: boolean };
 }
 
 /**
@@ -48,7 +50,8 @@ export async function fetchAllRowsForExport<M extends Record<string, unknown>>({
     params,
     pageSize = EXPORT_PAGE_SIZE,
     maxRows = MAX_EXPORT_ROWS,
-    onProgress
+    onProgress,
+    signal
 }: FetchAllForExportParams<M>): Promise<AdminRow<M>[]> {
     return walkEntityPages<M>({
         accessor,
@@ -56,6 +59,7 @@ export async function fetchAllRowsForExport<M extends Record<string, unknown>>({
         pageSize,
         maxRows,
         onProgress,
+        signal,
         onCeiling: exportCeilingMessage
     });
 }
@@ -74,6 +78,7 @@ export async function forEachEntityPageForExport<M extends Record<string, unknow
     pageSize = EXPORT_PAGE_SIZE,
     maxRows = MAX_EXPORT_ROWS,
     onProgress,
+    signal,
     onPage
 }: FetchAllForExportParams<M> & {
     onPage: (page: AdminRow<M>[]) => void | Promise<void>;
@@ -84,6 +89,7 @@ export async function forEachEntityPageForExport<M extends Record<string, unknow
         pageSize,
         maxRows,
         onProgress,
+        signal,
         onPage,
         onCeiling: exportCeilingMessage
     });

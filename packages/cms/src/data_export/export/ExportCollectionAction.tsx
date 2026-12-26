@@ -115,6 +115,18 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
         setOpen(false);
     }, [setOpen]);
 
+    // The export running now. Cancelled, it reads no further page and saves no
+    // file: closing the dialog alone left it reading the table to the end.
+    const running = React.useRef<{ aborted: boolean } | undefined>(undefined);
+    const handleCancel = useCallback(() => {
+        if (running.current) {
+            running.current.aborted = true;
+            running.current = undefined;
+            setDataLoading(false);
+        }
+        handleClose();
+    }, [handleClose]);
+
     const fetchAdditionalFields = useCallback((entities: AdminRow<M>[]) => resolveAdditionalExportValues({
         entities,
         collection,
@@ -132,8 +144,12 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
         setDataLoading(true);
         setDataLoadingError(undefined);
         setProgress({ loaded: 0 });
+        const signal = { aborted: false };
+        running.current = signal;
         try {
-            const onProgress = (loaded: number, total: number | undefined) => setProgress({ loaded, total });
+            const onProgress = (loaded: number, total: number | undefined) => {
+                if (!signal.aborted) setProgress({ loaded, total });
+            };
             const accessor = dataClient.table(path) as { find: (params?: any) => Promise<any> };
 
             const additionalHeaders = [
@@ -163,7 +179,8 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
                 selection,
                 accessor,
                 maxRows: MAX_EXPORT_ROWS,
-                onProgress
+                onProgress,
+                signal
             });
 
             if (exportType === "csv") {
@@ -184,16 +201,19 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
                 if (exportSelection) {
                     await writePage(await resolveSelected(exportSelection));
                 } else {
-                    await forEachEntityPageForExport<M>({ accessor, params: findParams, onProgress, onPage: writePage });
+                    await forEachEntityPageForExport<M>({ accessor, params: findParams, onProgress, signal, onPage: writePage });
                 }
+                if (signal.aborted) return false;
                 downloadBlob(writer.finish(), `${collection.name}.csv`, "text/csv");
             } else {
                 const data = exportSelection
                     ? await resolveSelected(exportSelection)
-                    : await fetchAllRowsForExport<M>({ accessor, params: findParams, onProgress });
+                    : await fetchAllRowsForExport<M>({ accessor, params: findParams, onProgress, signal });
+                const additionalData = signal.aborted ? undefined : await fetchAdditionalFields(data);
+                if (signal.aborted || !additionalData) return false;
                 downloadRowsExport({
                     data: withDefaults(data),
-                    additionalData: await fetchAdditionalFields(data),
+                    additionalData,
                     properties: collection.properties,
                     propertiesOrder: collection.propertiesOrder,
                     name: collection.name,
@@ -208,11 +228,15 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
             });
             return true;
         } catch (e) {
+            if (signal.aborted) return false;
             console.error("Error loading export data", e);
             setDataLoadingError(e as Error);
             return false;
         } finally {
-            setDataLoading(false);
+            if (running.current === signal) {
+                running.current = undefined;
+                setDataLoading(false);
+            }
         }
 
     }, [onAnalyticsEvent, dataClient, path, exportSelection, liveQuery, fetchAdditionalFields, includeUndefinedValues, flattenArrays, exportType, dateExportType]);
@@ -335,7 +359,7 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
                         : `${progress.loaded}`}
                 </Label>}
 
-                <Button onClick={handleClose}
+                <Button onClick={handleCancel}
                     variant={"text"}>
                     {t("cancel")}
                 </Button>
