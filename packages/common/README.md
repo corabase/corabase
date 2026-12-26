@@ -126,7 +126,7 @@ const { data: filtered } = await data.products
 ## Related Packages
 
 - [`@corabase/types`](../types) — `DataDriver`, `SDKTableClient`, `FindResult`, etc.
-- [`@corabase/cms-types`](../cms-types) — the admin panel's accessor and view model: `buildCorabaseData`, `QueryBuilder`, `Entity`, `TableAccessor`, `CorabaseData` (moved here in 0.31)
+- [`@corabase/cms-types`](../cms-types) — the admin panel's accessor and view model: `buildCorabaseData`, `QueryBuilder`, `AdminRow`, `TableAccessor`, `CorabaseData` (moved here in 0.31)
 - [`@corabase/utils`](../utils) — Low-level utilities (`toSnakeCase`, etc.)
 - [`@corabase/app`](../app) — Runtime layer that consumes `@corabase/common`
 - [`@corabase/client`](../client) — the HTTP client: the same SDK surface over REST

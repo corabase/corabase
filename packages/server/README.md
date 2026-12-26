@@ -22,7 +22,7 @@ This is the central orchestrator for any Corabase backend. It provides the frame
 |--------|-------------|
 | `initializeCorabaseBackend(config)` | The one-call boot: `createCorabaseBackend`, then `mount`, `attachRealtime` and `start`. Returns the backend, already serving. |
 | `createCorabaseBackend(options)` | Builds the backend (drivers, auth, storage, route groups, the in-process client) and mounts, starts and listens to nothing. `provision` (`true`, `false` or `{ collections, realtime }`) decides what it may change in the database. The tables come from `tables` + `defaultRls`, or `schemaDir`; `hooks` are the global table hooks. New in 0.25. |
-| `CorabaseBackend` | What both return: `routes.auth/data/storage/functions/admin/cron/meta/schema()` (each a mountable Hono sub-app), `mount(app, { basePath })`, `attachRealtime(server, { path })`, `start()`, `shutdown()`, `fetch(request)`, `rebase`, `setTableHooks(slug, hooks)`, `getTableDescriptors()`, and the services (`driver`, `cronScheduler`, `jobQueue`, …). |
+| `CorabaseBackend` | What both return: `routes.auth/data/storage/functions/admin/cron/meta/schema()` (each a mountable Hono sub-app), `mount(app, { basePath })`, `attachRealtime(server, { path })`, `start()`, `shutdown()`, `fetch(request)`, `corabase`, `setTableHooks(slug, hooks)`, `getTableDescriptors()`, and the services (`driver`, `cronScheduler`, `jobQueue`, …). |
 | `corabase` | Server-side singleton — a `CorabaseServerClient` (from `@corabase/types`): the client without `data`, plus `dataAsAdmin`. Available after init. Admin-scoped access to data (RLS is evaluated as the service identity, not skipped), auth, email, and storage. |
 | `loadEnv()` | Validates `process.env` against the Corabase env schema (Zod). Auto-generates dev secrets. Supports `extend` for custom vars. |
 | `serveSPA(app, config)` | Mounts SPA static-file serving + index.html fallback on a Hono app. |
@@ -34,7 +34,7 @@ This is the central orchestrator for any Corabase backend. It provides the frame
 | `createCallContext(partial)` | Builds the `context` a table hook receives, to call one from a test. New in 0.25. |
 | `CorabaseEnv` | Zod-inferred type of validated environment variables. |
 | `z` | The runtime's own Zod instance. Build `loadEnv({ extend })` schemas with this one — a schema from a second copy of zod is silently ignored. |
-| `_setCorabaseMock` / `_resetCorabaseMock` | Test helpers to mock the `corabase` singleton (NODE_ENV=test only). |
+| `_setCorabaseMock` / `_resetCorabaseMock` | Test helpers to mock the `corabase` singleton (NODE_ENV=test only). Import them from `@corabase/server/testing`. |
 
 Also exports `HonoEnv`, the auth, email, storage, history and cron modules, custom functions, logging utilities, and the driver registry. The abstract driver interfaces (`DatabaseAdapter`, `AuthAdapter`, `DataDriver`, …) are not re-exported: import them from `@corabase/types`.
 

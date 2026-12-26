@@ -72,7 +72,7 @@ cora cloud status                # project status at a glance
 | Deploy/observe | `deploy`, `logs [--runtime] [-f]`, `status`, `metrics` |
 | Organizations | `orgs list \| create \| members` |
 | Databases | `db list \| create \| test`, `db backup list \| create \| restore` |
-| Resources | `webhooks list \| create \| delete`, `storage`, `clusters`, `billing [checkout]` |
+| Resources | `storage`, `clusters`, `notifications add <url>`, `billing [checkout]` |
 
 Most commands act on the linked project unless you pass `--project <id>`.
 Run `cora cloud --help` for the full list.
