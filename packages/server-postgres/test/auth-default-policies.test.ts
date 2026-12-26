@@ -80,9 +80,9 @@ describe("auth collection default RLS policies", () => {
         expect(selfRead).toBeDefined();
         expect(selfRead?.operations).toEqual(["select"]);
 
-        // uuid id column must compare against text cora.uid() via a cast.
+        // cora.uid() is text: cast to the uuid column's type, behind a guard.
         const ddl = generatePostgresPoliciesDdl(compileSet([collection]));
-        expect(ddl).toContain("(id)::text = (SELECT cora.uid())");
+        expect(ddl).toMatch(/USING \(id = \(SELECT CASE WHEN cora\.uid\(\) ~ '[^']+' THEN cora\.uid\(\)::uuid END\)\)/);
     });
 
     /**

@@ -35,7 +35,7 @@ CREATE POLICY "accounts_default_admin_write_delete" ON "public"."accounts" AS PE
 -- Set `disableDefaultPolicies: true` on "accounts" to drop these and own its RLS outright.
 DROP POLICY IF EXISTS "accounts_default_self_read_ar_39a4fe89" ON "public"."accounts";
 DROP POLICY IF EXISTS "accounts_default_self_read" ON "public"."accounts";
-CREATE POLICY "accounts_default_self_read" ON "public"."accounts" AS PERMISSIVE FOR SELECT TO "public" USING ((id)::text = (SELECT cora.uid()));
+CREATE POLICY "accounts_default_self_read" ON "public"."accounts" AS PERMISSIVE FOR SELECT TO "public" USING (id = (SELECT CASE WHEN cora.uid() ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN cora.uid()::uuid END));
 -- Injected by Corabase (not from this collection's securityRules).
 -- Set `disableDefaultPolicies: true` on "accounts" to drop these and own its RLS outright.
 DROP POLICY IF EXISTS "accounts_require_admin_write_insert_ar_d417d4a1" ON "public"."accounts";

@@ -37,6 +37,11 @@ interface CompileScope {
      * whole body once per statement, so the helpers in it are emitted bare.
      */
     inInitPlan: boolean;
+    /**
+     * True under a `not`, where a part that is NULL admits other rows than one
+     * that is false. Not inside an `existsIn` there: a `WHERE` takes both alike.
+     */
+    negated: boolean;
 }
 
 /**
@@ -79,7 +84,8 @@ export function compilePolicyExpression(expr: PolicyExpression, table?: PolicyTa
         outerPrefix: "",
         resolveTable: options?.resolveTable,
         alias: { n: 0 },
-        inInitPlan: false
+        inInitPlan: false,
+        negated: false
     });
 }
 
@@ -173,12 +179,14 @@ function compile(expr: PolicyExpression, scope: CompileScope): string {
                 ? "false"
                 : expr.operands.map(o => `(${compile(o, scope)})`).join(" OR ");
         case "not":
-            return `NOT (${compile(expr.operand, scope)})`;
+            return `NOT (${compile(expr.operand, { ...scope, negated: true })})`;
         case "compare": {
             const nullTest = nullTestSql(expr, scope);
             if (nullTest) return nullTest;
-            // `cora.uid()` returns text; cast the column side so uuid / integer
-            // id columns compare cleanly instead of failing with
+            const ownerTest = ownerTestSql(expr, scope);
+            if (ownerTest) return ownerTest;
+            // `cora.uid()` returns text; cast the column side so every type of
+            // id column compares cleanly instead of failing with
             // "operator does not exist: uuid = text" at CREATE POLICY time.
             const castForAuthUid = (operand: PolicyOperand, sqlText: string, other: PolicyOperand): string =>
                 other.kind === "authUid" && (operand.kind === "field" || operand.kind === "outerField")
@@ -392,7 +400,8 @@ function compileExistsIn(expr: ExistsInPolicyExpression, scope: CompileScope): s
         outerPrefix,
         resolveTable: scope.resolveTable,
         alias: scope.alias,
-        inInitPlan: scope.inInitPlan
+        inInitPlan: scope.inInitPlan,
+        negated: false
     };
     return `EXISTS (SELECT 1 FROM "${joinSchema}"."${joinTable}" "${alias}" WHERE ${compile(expr.where, innerScope)})`;
 }
@@ -420,6 +429,36 @@ function nullTestSql(expr: Extract<PolicyExpression, { kind: "compare" }>, scope
     }
     return `${operandToSql(tested, scope)} IS ${expr.op === "eq" ? "" : "NOT "}NULL`;
 }
+
+/**
+ * `column = the caller's id` on a uuid or integer column, with the cast on the
+ * caller's side: `owner_id = (SELECT CASE WHEN cora.uid() ~ '…' THEN cora.uid()::uuid END)`.
+ *
+ * `(owner_id)::text = …` admits the same rows and takes every index off the
+ * column: a caller with 100 rows of 200,000 read all of them for each page, and
+ * again for its count. A text column has no cast to move.
+ *
+ * The same rows, exactly, which is what the guards are for. Only the spelling
+ * the column's own text has passes (an id in capitals equals no uuid as text,
+ * and must not start to), and an id that is no uuid, or no `bigint`, is NULL
+ * instead of an error that fails the statement. NULL admits what false does
+ * except under a `not`, where the column keeps the cast.
+ */
+function ownerTestSql(expr: Extract<PolicyExpression, { kind: "compare" }>, scope: CompileScope): string | undefined {
+    if (expr.op !== "eq" || scope.negated) return undefined;
+    const column = expr.right.kind === "authUid" ? expr.left : expr.left.kind === "authUid" ? expr.right : undefined;
+    if (!column || !readsRow(column)) return undefined;
+    const cast = claimCastType(column, scope);
+    if (cast !== "uuid" && cast !== "bigint") return undefined;
+    return `${operandToSql(column, scope)} = ${helperSql(UID_CASTS[cast], scope)}`;
+}
+
+/** The caller's id as a uuid or a `bigint` when it is spelled as Postgres prints one, else NULL. */
+const UID_CASTS = {
+    uuid: `CASE WHEN ${RLS_UID_SQL} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ${RLS_UID_SQL}::uuid END`,
+    bigint: `CASE WHEN ${RLS_UID_SQL} ~ '^(0|-?[1-9][0-9]{0,18})$' THEN `
+        + `CASE WHEN ${RLS_UID_SQL}::numeric BETWEEN -9223372036854775808 AND 9223372036854775807 THEN ${RLS_UID_SQL}::bigint END END`
+} as const;
 
 const COMPARE_SQL: Record<PolicyCompareOperator, string> = {
     eq: "=",

@@ -1136,7 +1136,7 @@
           "roles": [
             "public"
           ],
-          "using": "(id)::text = (SELECT cora.uid())",
+          "using": "id = (SELECT CASE WHEN cora.uid() ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN cora.uid()::uuid END)",
           "withCheck": null,
           "ruleKey": "users_default_self_read",
           "injected": true

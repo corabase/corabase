@@ -303,7 +303,7 @@ DROP POLICY IF EXISTS "accounts_default_admin_write_delete" ON "public"."account
 CREATE POLICY "accounts_default_admin_write_delete" ON "public"."accounts" AS PERMISSIVE FOR DELETE TO "public" USING ((SELECT (cora.uid() IS NULL) OR (string_to_array(cora.roles(), ',') && ARRAY['admin'])));
 DROP POLICY IF EXISTS "accounts_default_self_read_ar_39a4fe89" ON "public"."accounts";
 DROP POLICY IF EXISTS "accounts_default_self_read" ON "public"."accounts";
-CREATE POLICY "accounts_default_self_read" ON "public"."accounts" AS PERMISSIVE FOR SELECT TO "public" USING ((id)::text = (SELECT cora.uid()));
+CREATE POLICY "accounts_default_self_read" ON "public"."accounts" AS PERMISSIVE FOR SELECT TO "public" USING (id = (SELECT CASE WHEN cora.uid() ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN cora.uid()::uuid END));
 DROP POLICY IF EXISTS "accounts_require_admin_write_insert_ar_d417d4a1" ON "public"."accounts";
 DROP POLICY IF EXISTS "accounts_require_admin_write_insert" ON "public"."accounts";
 CREATE POLICY "accounts_require_admin_write_insert" ON "public"."accounts" AS RESTRICTIVE FOR INSERT TO "public" WITH CHECK ((SELECT (cora.uid() IS NULL) OR (string_to_array(cora.roles(), ',') && ARRAY['admin'])));

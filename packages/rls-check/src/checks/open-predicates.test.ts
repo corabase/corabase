@@ -176,6 +176,7 @@ const CORABASE = {
     scoped: [
         ...SCOPED,
         "user_id::text = cora.uid()",
+        "user_id = (SELECT CASE WHEN cora.uid() ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN cora.uid()::uuid END)",
         "cora.uid() IS NULL OR string_to_array(cora.roles(), ',') && ARRAY['admin']",
         "string_to_array(cora.roles(), ',') && ARRAY['admin']",
         "'admin' = ANY (string_to_array(cora.roles(), ','))",

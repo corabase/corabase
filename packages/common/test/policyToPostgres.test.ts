@@ -1,5 +1,7 @@
 import { describe, it, expect } from "@jest/globals";
 import { policyToPostgres } from "./helpers/legacy-policies";
+import { compilePolicyExpression } from "../src/util/policy/policyToPostgres";
+import type { PolicyTable } from "../src/util/policy/policy-table";
 import { evaluatePolicy } from "../src/util/policy/evaluatePolicy";
 import { findAnonymousGrants, sqlToPolicy } from "../src/util/policy/sqlToPolicy";
 import { ANONYMOUS_USER_ID, policy } from "@corabase/types";
@@ -344,6 +346,21 @@ describe("policyToPostgres — row-independent parts become initPlans", () => {
             .toBe("(owner_id)::text = (SELECT cora.uid())");
         expect(policyToPostgres(policy.compare(policy.field("ownerId"), "eq", policy.authClaim("sub")), owned))
             .toBe("owner_id = (SELECT NULLIF(cora.jwt() ->> 'sub', ''))");
+    });
+
+    // `owner-rule-index.test.ts` in server-postgres runs both spellings against Postgres.
+    it("casts the caller's id, not a uuid or integer column, except where NULL and false differ", () => {
+        const table: PolicyTable = {
+            slug: "docs", table: "docs", idKey: "id", auth: false, rules: [], links: {},
+            columns: { by: { column: "by_id", claimCast: "uuid" }, n: { column: "n", claimCast: "bigint" } }
+        };
+        const asUuid = "(SELECT CASE WHEN cora.uid() ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN cora.uid()::uuid END)";
+        const own = policy.compare(policy.field("by"), "eq", policy.authUid());
+        expect(compilePolicyExpression(own, table)).toBe(`by_id = ${asUuid}`);
+        expect(compilePolicyExpression(policy.compare(policy.authUid(), "eq", policy.field("by")), table)).toBe(`by_id = ${asUuid}`);
+        expect(compilePolicyExpression(policy.compare(policy.field("n"), "eq", policy.authUid()), table)).toMatch(/^n = \(SELECT CASE WHEN .* THEN cora\.uid\(\)::bigint END END\)$/);
+        expect(compilePolicyExpression(policy.compare(policy.field("by"), "neq", policy.authUid()), table)).toBe("(by_id)::text != (SELECT cora.uid())");
+        expect(compilePolicyExpression(policy.not(own), table)).toBe("NOT ((by_id)::text = (SELECT cora.uid()))");
     });
 
     it("wraps each row-independent operand of a mixed OR, and leaves the row's own", () => {
