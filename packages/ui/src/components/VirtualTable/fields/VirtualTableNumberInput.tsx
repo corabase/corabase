@@ -5,8 +5,8 @@ import { focusedDisabled } from "../../../styles";
 
 /**
  * The number a text stands for: `null` when it is empty, `NaN` when it is not a
- * number yet (`-`), and the digits themselves for an integer past 2^53, which a
- * number would round to its neighbour.
+ * number yet (`-`), `Infinity` past the largest one (`1e999`), and the digits
+ * themselves for an integer past 2^53, which a number would round to its neighbour.
  */
 function parseText(text: string | null): number | string | null {
     if (!text) return null;
@@ -78,7 +78,7 @@ export function VirtualTableNumberInput(props: {
         // the number again: one click on the cell stored the rounded value.
         if ((internalValue ?? "") === (known?.toString() ?? "")) return;
         const typed = parseText(internalValue);
-        if (Number.isNaN(typed) || typed === known) return;
+        if (typed === known || (typeof typed === "number" && !Number.isFinite(typed))) return;
         // The value coming back is this one: more may have been typed by then.
         prevValue.current = typed;
         reported.current.push(typed);

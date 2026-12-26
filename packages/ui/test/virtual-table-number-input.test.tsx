@@ -250,3 +250,12 @@ test("a point with no digit yet saves nothing", () => {
     expect(input().value).toBe(".");
     expect(saved).toEqual([]);
 });
+
+test("a number past what a number can hold saves nothing", () => {
+    // It read as Infinity, which goes out as null: the stored number was erased.
+    const saved: (number | null)[] = [];
+    render(<Cell initial={2} saved={saved}/>);
+    fireEvent.change(input(), { target: { value: "1e999" } });
+    pause();
+    expect(saved).toEqual([]);
+});
