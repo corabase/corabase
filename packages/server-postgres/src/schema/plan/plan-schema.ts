@@ -600,6 +600,18 @@ function planDescribedColumn(described: ColumnDescriptor, ctx: DescribedColumnCo
 
 // ── Policies ─────────────────────────────────────────────────────────────────
 
+/** `resolve`, with the columns of `asText` (`PlanOptions.comparedAsText`) as text is compared. */
+function comparingAsText(resolve: ResolvePolicyTable, asText: ReadonlySet<string> | undefined): ResolvePolicyTable {
+    if (!asText || asText.size === 0) return resolve;
+    const adjusted = (table: PolicyTable, keyed: PolicyTable["columns"]): PolicyTable["columns"] =>
+        Object.fromEntries(Object.entries(keyed).map(([key, column]) => [key,
+            asText.has(`${table.schema ?? "public"}.${table.table}.${column.column}`) ? { ...column, claimCast: "text" } : column]));
+    return slug => {
+        const table = resolve(slug);
+        return table && { ...table, columns: adjusted(table, table.columns), links: adjusted(table, table.links) };
+    };
+}
+
 /**
  * One security rule of a table, compiled to its policies — what
  * the legacy `compileSecurityRule` does for a collection, read from the table's
@@ -812,7 +824,7 @@ export function planSchema(compiledTables: readonly CompiledTable[], options: Pl
     // against their committed copies, so this order is the file's.
     // Every descriptor: a view declares no junction, but one may be a target.
     const tableJunctions = resolveTableJunctions(descriptors);
-    const resolvePolicyTable = policyTableResolver(descriptors);
+    const resolvePolicyTable = comparingAsText(policyTableResolver(descriptors), options.comparedAsText);
     // By `schema.table`: two tables may share a SQL name in different schemas,
     // and each is created and secured.
     const tableEntries = new Map<string, TableEntry>();

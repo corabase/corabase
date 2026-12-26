@@ -58,8 +58,9 @@
  */
 import { createHash } from "node:crypto";
 import { CORABASE_ADMIN_ROLE, type CompiledTable } from "@corabase/types";
+import { policyTableFromDescriptor } from "@corabase/common";
 import { toPostgresIdentifier } from "@corabase/utils";
-import { planTablePolicies, type TablePolicyPlan } from "./generate-postgres-ddl-logic";
+import { planTablePolicies, type PolicyPlanOptions, type TablePolicyPlan } from "./generate-postgres-ddl-logic";
 import { isGeneratedPolicyName, isPolicyStamp, isWrittenByCorabase, POLICY_STAMP_PREFIX } from "../security/policy-drift";
 import { describeDriverError, type Queryable } from "./ensure-tables";
 import { extractPgError } from "../utils/pg-error-utils";
@@ -587,17 +588,51 @@ export async function probePolicies(
  * declared table the request role reaches and this login does not was reported
  * as absent, not as open.
  */
-async function readTableSecurity(client: Queryable, schemas: string[]): Promise<Map<string, { rls: boolean }>> {
-    const tables = new Map<string, { rls: boolean }>();
+async function readTableSecurity(client: Queryable, schemas: string[]): Promise<Map<string, TableSecurity>> {
+    const tables = new Map<string, TableSecurity>();
     if (schemas.length === 0) return tables;
     const inList = schemas.map(schema => `'${assertSafeIdentifier(schema, "schema name")}'`).join(", ");
-    const { rows } = await client.query<{ table_schema: string; table_name: string; rls: boolean | null }>(
-        `SELECT n.nspname AS table_schema, c.relname AS table_name, c.relrowsecurity AS rls
+    const { rows } = await client.query<{ table_schema: string; table_name: string; rls: boolean | null; ids?: Record<string, string> | null }>(
+        `SELECT n.nspname AS table_schema, c.relname AS table_name, c.relrowsecurity AS rls,
+                (SELECT json_object_agg(a.attname, CASE t.typname WHEN 'uuid' THEN 'uuid' ELSE 'bigint' END)
+                 FROM pg_attribute a JOIN pg_type d ON d.oid = a.atttypid JOIN pg_type t ON t.oid = coalesce(nullif(d.typbasetype, 0), d.oid)
+                 WHERE a.attrelid = c.oid AND a.attnum > 0 AND t.typname IN ('uuid', 'int2', 'int4', 'int8')) AS ids
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE c.relkind IN ('r', 'p', 'v', 'f') AND n.nspname IN (${inList})`
     );
-    for (const row of rows) tables.set(`${row.table_schema}.${row.table_name}`, { rls: row.rls === true });
+    for (const row of rows) {
+        tables.set(`${row.table_schema}.${row.table_name}`, { rls: row.rls === true, ...(row.ids === undefined ? {} : { ids: row.ids ?? {} }) });
+    }
     return tables;
+}
+
+/** What {@link readTableSecurity} says of one table. */
+interface TableSecurity {
+    rls: boolean;
+    /** Its uuid columns and its integer ones, a domain by what it is over. */
+    ids?: Record<string, string>;
+}
+
+/**
+ * The columns declared `uuid` or an integer that the database holds as
+ * another type, as `PlanOptions.comparedAsText` names them.
+ *
+ * A boot never changes a column's type; it warns (`column-type-drift`) and
+ * serves the table. An owner rule compares such a column with the caller's id
+ * cast to the declared type, and `text = uuid` is no operator: the policy was
+ * refused after the one before it had been dropped, and nobody but an
+ * administrator reached a row. As text it compares with every type.
+ */
+function heldAsAnotherType(compiledTables: readonly CompiledTable[], tables: ReadonlyMap<string, TableSecurity>): Set<string> {
+    const held = new Set<string>();
+    for (const { descriptor } of compiledTables) {
+        const ids = tables.get(`${descriptor.schema}.${descriptor.table}`)?.ids;
+        if (!ids) continue;
+        for (const { column, claimCast } of Object.values(policyTableFromDescriptor(descriptor).columns)) {
+            if ((claimCast === "uuid" || claimCast === "bigint") && ids[column] !== claimCast) held.add(`${descriptor.schema}.${descriptor.table}.${column}`);
+        }
+    }
+    return held;
 }
 
 /**
@@ -837,7 +872,8 @@ export async function ensureTablePolicies(
         orphansDropped: 0, deferred: [], rulesDropped: [], namedDropped: [], rlsEnabled: [], repaired: []
     };
 
-    let plans = planTablePolicies(compiledTables, { adminRequestRoleAvailable: options.adminRequestRoleAvailable });
+    let written: PolicyPlanOptions = { adminRequestRoleAvailable: options.adminRequestRoleAvailable };
+    let plans = planTablePolicies(compiledTables, written);
     if (plans.length === 0) return result;
     // The server-or-admin policies are written `TO cora_admin`
     // (`rls.adminPolicies: "adminRole"`), and CREATE POLICY refuses a role that
@@ -850,7 +886,8 @@ export async function ensureTablePolicies(
     // (`adminRoleAvailable: false`), and gets the same: an existing
     // `cora_admin` — another project's, a privileged push's — is not enough.
     if (options.adminRoleAvailable === false) {
-        plans = planTablePolicies(compiledTables, { adminRoleAvailable: false });
+        written = { adminRoleAvailable: false };
+        plans = planTablePolicies(compiledTables, written);
     } else if (plans.some(plan => plan.policies.some(policy => policy.adminTarget))) {
         const run = async (text: string) => (await client.query<Record<string, unknown>>(text)).rows;
         const available = await ensureAdminPolicyRole(run).then(() => true, (err: unknown) => {
@@ -858,12 +895,17 @@ export async function ensureTablePolicies(
                 "the server-or-admin policies stay TO public, and signed-in users' owner-scoped reads keep scanning");
             return false;
         });
-        if (!available) plans = planTablePolicies(compiledTables, { adminRoleAvailable: false });
+        if (!available) {
+            written = { adminRoleAvailable: false };
+            plans = planTablePolicies(compiledTables, written);
+        }
     }
     const lock = resolveBootLockOptions(options);
 
     const schemas = Array.from(new Set(plans.map(p => p.schema)));
     const tables = await readTableSecurity(client, schemas);
+    const comparedAsText = heldAsAnotherType(compiledTables, tables);
+    if (comparedAsText.size > 0) plans = planTablePolicies(compiledTables, { ...written, comparedAsText });
     const livePolicies = await readLivePolicies(client, schemas);
 
     const work: TableWork[] = [];
