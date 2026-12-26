@@ -46,7 +46,7 @@ export const tasks = defineTable("tasks", {
         title: col.text().notNull().validate({ min: 3, max: 200 }),
         status: col.enum(["todo", "doing", "done"]).notNull().default("todo"),
         dueDate: col.date(),
-        ownerId: col.uuid().notNull().onCreateUser(),
+        ownerId: col.text().notNull().onCreateUser(), // user ids are text
         createdAt: col.timestamp({ withTimezone: true }).onCreateNow(),
         updatedAt: col.timestamp({ withTimezone: true }).onUpdateNow(),
         __order: col.text().describe("Fractional index maintained by the Kanban board")

@@ -265,13 +265,15 @@ for `psql`:
 
 ```typescript
 // backend/scripts/x.ts: the backend workspace is the one that can import the driver.
+// Add `@corabase/common` to backend/package.json first; a new project does not have it.
 import { openCorabase } from "@corabase/server-postgres";
 import { compileSchema } from "@corabase/common";
 import { users, posts, defaultRls } from "../schema";
 import { hooks } from "../hooks";
 
 // The tables compiled (hooks included), and the global hooks backend/hooks.ts
-// exports, so a script write runs what a server write runs.
+// exports, so a script write runs what a server write runs. No backend/hooks.ts:
+// leave `hooks` out.
 // `cora console` loads both for you.
 const tables = compileSchema([users, posts], { defaultRls });
 

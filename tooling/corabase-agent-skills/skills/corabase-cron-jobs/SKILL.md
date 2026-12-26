@@ -153,7 +153,7 @@ const job: CronJobDefinition = {
 
     async handler(ctx) {
         const res = await fetch("https://api.exchangerate.host/latest");
-        const data = await res.json();
+        const data = (await res.json()) as { rates: Record<string, number> };
 
         ctx.log("Fetched rates for", Object.keys(data.rates).length, "currencies");
 
@@ -168,13 +168,13 @@ const job: CronJobDefinition = {
 
             if (existing.data.length > 0) {
                 await ctx.corabase.dataAsAdmin.table("exchange_rates").update(String(existing.data[0].id), {
-                    rate: rate as number,
+                    rate,
                     updatedAt: new Date().toISOString(),
                 });
             } else {
                 await ctx.corabase.dataAsAdmin.table("exchange_rates").create({
                     currency,
-                    rate: rate as number,
+                    rate,
                 });
             }
         }

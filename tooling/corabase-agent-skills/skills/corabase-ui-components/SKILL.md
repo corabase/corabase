@@ -222,7 +222,7 @@ import { Paper } from "@corabase/ui";
 Centers content vertically and horizontally within a full-height container.
 
 ```tsx
-import { CenteredView } from "@corabase/ui";
+import { CenteredView, Typography } from "@corabase/ui";
 <CenteredView>
     <Typography>Centered content</Typography>
 </CenteredView>
@@ -346,9 +346,13 @@ Modal dialog built on Radix Dialog.
 | `translucent` | `boolean` | `true` | Backdrop blur effect |
 
 ```tsx
-import { Dialog, DialogTitle, DialogContent, DialogActions, Button } from "@corabase/ui";
+import { Dialog, DialogTitle, DialogContent, DialogActions, Button, Typography } from "@corabase/ui";
 
-function ConfirmDialog({ open, onClose, onConfirm }) {
+function ConfirmDialog({ open, onClose, onConfirm }: {
+    open: boolean;
+    onClose: () => void;
+    onConfirm: () => void;
+}) {
     return (
         <Dialog open={open} onOpenChange={onClose} maxWidth="sm">
             <DialogTitle>Confirm Action</DialogTitle>
@@ -895,7 +899,12 @@ import {
     VirtualTableInput 
 } from "@corabase/ui";
 
-function EditableCell({ rowId, columnKey, value, onUpdate }) {
+function EditableCell({ rowId, columnKey, value, onUpdate }: {
+    rowId: string;
+    columnKey: string;
+    value: string;
+    onUpdate: (value: string | null) => void;
+}) {
     const { selectionStore } = useVirtualTableSelection();
     const selected = useVirtualTableCellSelected(selectionStore, columnKey, rowId);
 

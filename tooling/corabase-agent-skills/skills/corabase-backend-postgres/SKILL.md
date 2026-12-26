@@ -383,7 +383,7 @@ import {
     openCorabase,
     postgresDriverConfigFromEnv
 } from "@corabase/server-postgres";
-import { compileSchema } from "@corabase/common";
+import { compileSchema } from "@corabase/common"; // add it to backend/package.json
 import { users, posts, defaultRls } from "../schema";
 
 // `openCorabase` and `openPostgresDriver` take the tables compiled: each

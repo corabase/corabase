@@ -1031,6 +1031,7 @@ export const corabase = createCorabaseClient<Database>({ baseUrl: API_URL, table
 import { useState, useEffect } from 'react';
 import type { FindParams } from '@corabase/client';
 import { corabase } from '../client';
+import type { Database } from '../generated/sdk/database.types';
 
 export function useTable<T extends keyof Database>(
     slug: T,
@@ -1058,16 +1059,17 @@ export function useTable<T extends keyof Database>(
 ```typescript
 // src/hooks/useAuth.ts
 import { useState, useEffect } from 'react';
+import type { User } from '@corabase/client';
 import { corabase } from '../client';
 
 export function useAuth() {
-    const [user, setUser] = useState(null);
+    const [user, setUser] = useState<User | null>(null);
 
     useEffect(() => {
         const unsubscribe = corabase.auth.onAuthStateChange((event, session) => {
             setUser(session?.user ?? null);
         });
-        return unsubscribe;
+        return () => { unsubscribe(); };
     }, []);
 
     return {
