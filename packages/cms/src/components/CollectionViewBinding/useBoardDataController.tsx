@@ -583,7 +583,7 @@ values: { ...e.values,
         collectionWindow.start();
         // One read, not a subscription: its count need not wait for its rows.
         if (!accessor.listen) countSeparately();
-    }, []); // No dependencies - uses refs for all values
+    }, [isColumnExcludedByFilter, showLiveTotals]); // Neither ever changes: refs for all other values
 
     // Main effect for all column subscriptions - runs when subscriptionVersion changes (i.e., key params change)
     useEffect(() => {
@@ -631,6 +631,7 @@ values: { ...e.values,
             });
         };
 
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- other columns come with a new subscriptionVersion, and more rows of one are the next effect's: here they would end every subscription
     }, [subscriptionVersion, subscribeToColumn, pageSize]);
 
     // Track which subscription version last updated the counts
@@ -823,7 +824,7 @@ values: { ...e.values,
         delete pendingItemsRef.current[itemId];
         showLiveTotals();
         if (pending.elsewhere) Object.values(repaintRef.current).forEach(paint => paint());
-    }, []);
+    }, [showLiveTotals]);
 
     // Optimistic update for column counts when deleting items
     const decrementColumnCounts = useCallback((columnDeltas: Record<COLUMN, number>) => {

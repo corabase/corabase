@@ -4,7 +4,7 @@ import fs from "fs";
 import type { Plugin, ResolvedConfig } from "vite";
 export { BACKEND_GUARD_PLUGIN_NAME, corabaseBackendGuard } from "./backend_guard";
 export type { CorabaseBackendGuardOptions } from "./backend_guard";
-export { corabaseManualChunks } from "./chunk_groups.ts";
+export { corabaseManualChunks } from "./chunk_groups";
 export { corabasePrecompress } from "./precompress_plugin";
 export { corabasePreloadFonts } from "./preload_fonts_plugin";
 import { MCP_VIEW_BUILD, MCP_VIEW_UTILITIES, mcpViewBoot, mcpViewDocument, mcpViewInlineIntoHtml, mcpViewOneChunk, mcpViewWithoutLazyExtras } from "./mcp_view_build.ts";

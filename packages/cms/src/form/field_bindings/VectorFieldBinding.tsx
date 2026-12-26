@@ -90,6 +90,7 @@ export function VectorFieldBinding({
         if (saves === 0) return;
         const saved: unknown = getIn(context.formex.initialValues, propertyKey);
         valueBeforeEdit.current = isVectorObject(saved) ? new Vector(saved.value) : null;
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- only at a save: the initial values also change under an edit, when the row does
     }, [saves]);
 
     // The text once it was refused; not said of one still being typed.

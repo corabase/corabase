@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, it } from "@jest/globals";
 import type { PGlite } from "@electric-sql/pglite";
-import { col, defineTable, policy, rel, type AnyTableDef, type ColumnBuilder } from "@corabase/types";
+import { col, defineTable, policy, rel, type AnyTableDef } from "@corabase/types";
 
 import { ensureTablePolicies } from "../src/schema/ensure-policies";
 import { policyStand, runAs } from "./helpers/policy-stand";
@@ -20,7 +20,7 @@ let db: PGlite | undefined;
 afterEach(async () => { await db?.close(); db = undefined; });
 
 const labels = defineTable("labels", { columns: { id: col.integer().primaryKey() }, rls: [{ operation: "select", access: "public" }] });
-const tables = (owner: () => ColumnBuilder): AnyTableDef[] => [
+const tables = (owner: () => ReturnType<typeof col.uuid> | ReturnType<typeof col.text> | ReturnType<typeof col.integer>): AnyTableDef[] => [
     labels,
     defineTable("docs", {
         columns: { id: col.integer().primaryKey(), ownerId: owner() },

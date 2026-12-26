@@ -522,7 +522,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
             collectionWindow.dispose();
             if (windowRef.current === collectionWindow) windowRef.current = undefined;
         };
-    }, [dataClient, path, pageSize, sortKey, filterValues, searchString, oneShotReadKey, enabled]);
+    }, [dataClient, path, pageSize, sortKey, filterValues, searchString, countedQuery, oneShotReadKey, enabled]);
 
     // Scrolling asks for more rows of the same query: only the rows past the
     // ones held are read.

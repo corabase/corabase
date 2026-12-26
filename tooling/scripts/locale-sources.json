@@ -475,6 +475,7 @@
     "error_saving_data": ["fbb75349","af6fe3bf","8e9f4bfc","a2ce0aa6","5aaa4bea","f411f2eb","5c776cfb"],
     "error_saving_entity": ["1e54c866","4ec4fd88","e3077621","5cf1425d","f074fd35","0792ea5d","273541d3"],
     "error_saving_role": ["769bd75a","c4a346f6","b2584b3c","a8434cce","603e2ef7","5e2b082d","1e7ee868"],
+    "error_server_unreachable": ["2d0bff21","38905320","ad5292b7","7d4df8e0","859d2485","a2a7f722","ff089726"],
     "error_setting_up_collections": ["1124fe07","6ec84bb4","9afaf5a4","69e64294","3b3d6363","1780f996","1c40eddd"],
     "error_technical_details": ["890ab358","7a7bda88","7bfbb7cf","a4676b7e","3256c599","cd4db569","cfb0eb6a"],
     "error_updating_asset": ["a4721bf2","79a7a52a","f3cc22b1","93929536","d2db54eb","bade4526","e3286813"],

@@ -4,7 +4,7 @@
  * closes in the middle of its work would hold its lock for ever. A test that
  * wants locks brings its own, so the suite says the same on every Node.
  */
-const { navigator } = globalThis as { navigator?: object };
-if (navigator && "locks" in navigator) {
-    Object.defineProperty(navigator, "locks", { value: undefined, configurable: true, writable: true });
+const node = (globalThis as { navigator?: object }).navigator;
+if (node && "locks" in node) {
+    Object.defineProperty(node, "locks", { value: undefined, configurable: true, writable: true });
 }

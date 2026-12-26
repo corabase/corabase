@@ -7,13 +7,13 @@
  */
 import { afterEach, describe, expect, it } from "@jest/globals";
 import type { PGlite } from "@electric-sql/pglite";
-import { col, defineTable, rel, type AnyTableDef } from "@corabase/types";
+import { col, defineTable, rel, type AnyTableDef, type RlsPosture } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 
 import { ensureTablePolicies } from "../src/schema/ensure-policies";
 import { policyStand } from "./helpers/policy-stand";
 
-const owned = [{ operation: "all" as const, ownerField: "ownerId" }];
+const owned: RlsPosture = [{ operation: "all", ownerField: "ownerId" }];
 const tags: AnyTableDef = defineTable("tags", {
     columns: { id: col.integer().primaryKey(), ownerId: col.text() },
     relations: { posts: rel.manyToMany((): AnyTableDef => posts, { through: "posts_tags", sourceKey: "tag_id", targetKey: "post_id" }) },

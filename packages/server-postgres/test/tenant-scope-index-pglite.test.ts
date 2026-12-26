@@ -4,14 +4,14 @@
  * policy alone lets the caller read, for every kind of caller.
  */
 import { col, defineTable } from "@corabase/types";
-import type { User } from "@corabase/types";
+import type { RlsPosture, User } from "@corabase/types";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { authContextStatement, CORABASE_USER_ROLE } from "../src/security/rls-enforcement";
 import { tenantScopeCondition, type ReadCaller } from "../src/services/tenant-scope";
 import { pgliteStand } from "./helpers/pglite-tables-stand";
 import { testUser } from "./helpers/spg-b-fixtures";
 
-const open = [{ operation: "all" as const, access: "public" as const }];
+const open: RlsPosture = [{ operation: "all", access: "public" }];
 const members = defineTable("members", {
     columns: { id: col.integer().primaryKey(), userId: col.text(), userUuid: col.uuid(), org: col.text(), team: col.uuid(), hidden: col.boolean().default(false) },
     // The policy's own read of the memberships is under their rules too.

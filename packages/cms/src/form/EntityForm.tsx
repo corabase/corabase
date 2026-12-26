@@ -531,7 +531,7 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
 
-    }, [formex]);
+    }, [formex, disabledProp]);
 
     /** The record a caller handed in when the save under way began. */
     const writtenOver = useRef<AdminRow<M> | undefined>(undefined);

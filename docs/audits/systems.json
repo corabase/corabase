@@ -412,6 +412,7 @@
         "packages/app/src/index.ts",
         "packages/app/src/vitePlugin.ts",
         "packages/app/src/backend_guard.ts",
+        "packages/app/src/chunk_groups.ts",
         "packages/app/src/precompress_plugin.ts",
         "packages/app/src/preload_fonts_plugin.ts"
       ],

@@ -14,7 +14,6 @@
   "packages/cms/src/components/CollectionViewBinding/SplitListView.tsx::selectionEnabled": 1,
   "packages/cms/src/components/CollectionViewBinding/SplitListView.tsx::showDetail": 1,
   "packages/cms/src/components/CollectionViewBinding/SplitListView.tsx::size": 1,
-  "packages/cms/src/components/CollectionViewBinding/useBoardDataController.tsx::currentCollection": 1,
   "packages/cms/src/components/DefaultAppBar.tsx::adminModeController": 1,
   "packages/cms/src/components/DefaultDrawer.tsx::isFloating": 1,
   "packages/cms/src/components/DetailViewBinding.tsx::collectionRegistryController": 1,

@@ -60,6 +60,7 @@ export function useFocusOverCreate(
         const form = formRef.current;
         return () => {
             // It can be left with the save still under way, and an app's own field disabled by it.
+            // eslint-disable-next-line react-hooks/exhaustive-deps -- what the ref holds then is the one asked for: a save sets it later than this effect runs
             const focused = isFocusLost(form) ? heldFocus.current : document.activeElement;
             if (!created.current || !(focused instanceof HTMLElement) || !form?.contains(focused)) return;
             const field = focused.closest<HTMLElement>("[data-form-field]");

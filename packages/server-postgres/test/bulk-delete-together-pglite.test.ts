@@ -4,7 +4,7 @@
  * thousand round trips.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { col, defineTable, rel, type AnyTable, type TableHookContext } from "@corabase/types";
+import { col, defineTable, rel, type AnyTableDef, type TableHookContext } from "@corabase/types";
 import { ADMIN, PLAIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 
 const key = () => col.integer().primaryKey();
@@ -14,9 +14,9 @@ const books = defineTable("books", {
     columns: { id: key(), authorId: col.integer() },
     relations: { author: rel.belongsTo(() => authors, { localKey: "author_id", onDelete: "restrict" }) }, rls: everyone
 });
-const folders: AnyTable = defineTable("folders", {
+const folders: AnyTableDef = defineTable("folders", {
     columns: { id: key(), parentId: col.integer() },
-    relations: { parent: rel.belongsTo((): AnyTable => folders, { localKey: "parent_id", onDelete: "no action" }) }, rls: everyone
+    relations: { parent: rel.belongsTo((): AnyTableDef => folders, { localKey: "parent_id", onDelete: "no action" }) }, rls: everyone
 });
 const logged = defineTable("logged", { columns: { id: key() }, history: true, rls: everyone });
 const trash = defineTable("trash", { columns: { id: key(), deletedAt: col.timestamp({ withTimezone: true }) }, softDelete: true, rls: everyone });
