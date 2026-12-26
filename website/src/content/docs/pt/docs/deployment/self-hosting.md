@@ -1,5 +1,5 @@
 ---
-sourceHash: 9b690d5c1a795cca
+sourceHash: c9c345fdef1a531f
 title: Auto-hospedagem
 sidebar_label: Auto-hospedagem
 description: Execute o Corabase em qualquer lugar com a imagem oficial de runtime e o bundle do seu projeto — Docker Compose, Fly, Railway ou uma VPS comum.
@@ -108,6 +108,21 @@ em vez de iniciar algo configurado pela metade — e o autorregistro vem desativ
 
 Faça login com essas credenciais e altere a senha: elas estão expostas em um
 arquivo no host.
+
+### E-mail, um proxy e as demais configurações
+
+O mesmo `.env` guarda as opcionais, e o arquivo compose as passa para o servidor:
+`SMTP_*` e `FRONTEND_URL` para e-mail, `STORAGE_TYPE` e `S3_*` para um bucket,
+`BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` e o restante do seu bloco
+`environment:`. Uma variável que esse bloco não nomeia nunca chega ao servidor,
+diga o que disser o `.env`, então adicione as suas ali.
+
+- **Atrás de um proxy reverso**, defina `TRUSTED_PROXY_HOPS` com o número de proxies, 1
+  para Caddy ou nginx. Sem valor, todos atrás do proxy compartilham um só limite de
+  taxa, inclusive o do login.
+- **O e-mail precisa de `FRONTEND_URL`**, o endereço que os links dele abrem. No arquivo
+  que o `cora init` escreveu, descomente-a no bloco `environment:`: ali ela não é lida
+  do `.env`, que contém a do seu servidor de desenvolvimento.
 
 ## Dependências
 
@@ -251,6 +266,19 @@ Linhas gravadas durante a execução não estão nele. Revise-o e, em seguida, a
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f out/corabase.sql
 ```
 
+O primeiro administrador também é uma linha, então um banco de dados criado a partir do
+script não tem nenhum, e os processos de atendimento não o criam. Quando eles estiverem
+no ar, crie-o com a chave de serviço:
+
+```bash
+curl -X POST https://app.example.com/api/admin/users \
+  -H "Authorization: Bearer $CORABASE_SERVICE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"<at least 12 characters>","roles":["admin"]}'
+```
+
+Para uma conta que já existe, use `PUT /api/admin/users/:uid` com `{"roles":["admin"]}`.
+
 Faça isso novamente a cada atualização do Corabase, antes da rotação dos processos de atendimento. Uma
 nova versão pode adicionar uma tabela ou coluna, e um processo sem permissão para criá-la
 informará sua ausência em vez de gerá-la.
@@ -266,8 +294,8 @@ alternativa padrão seria o sistema de arquivos do contêiner, que perderia sile
 arquivos enviados na próxima reinicialização. Os uploads são recusados com
 `501 STORAGE_NOT_CONFIGURED` até que você configure um.
 
-Para um bucket, defina `STORAGE_TYPE=s3` (ou `gcs`) mais o seu bucket e credenciais —
-o arquivo compose lista as variáveis comentadas. `gcs` carrega
+Para um bucket, defina `STORAGE_TYPE=s3` (ou `gcs`) mais o seu bucket e credenciais
+no `.env`: o arquivo compose as repassa. `gcs` carrega
 `@google-cloud/storage`, pacote que não vem na imagem oficial; portanto, nessa imagem,
 acesse o Google Cloud Storage por meio do endpoint compatível com S3
 (`STORAGE_TYPE=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, chaves HMAC).
@@ -276,7 +304,7 @@ Para disco local, o que só é apropriado quando o caminho for um volume real qu
 sobreviva ao ciclo de vida do contêiner:
 
 ```yaml
-      STORAGE_TYPE: local
+      STORAGE_TYPE: local   # in place of the file's empty `STORAGE_TYPE:`
       # Each declared bucket gets a directory beside this one, bucket("media")
       # /storage/uploads__media, so the volume goes on their parent.
       STORAGE_PATH: /storage/uploads

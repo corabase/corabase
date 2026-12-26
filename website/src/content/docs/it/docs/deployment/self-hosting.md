@@ -1,5 +1,5 @@
 ---
-sourceHash: 9b690d5c1a795cca
+sourceHash: c9c345fdef1a531f
 title: Self-Hosting
 sidebar_label: Self-Hosting
 description: Esegui Corabase ovunque con l'immagine di runtime ufficiale e il bundle del tuo progetto — Docker Compose, Fly, Railway o un semplice VPS.
@@ -66,6 +66,13 @@ Tre secret, un dato di fatto e l'account con cui accedi:
 `JWT_SECRET` e `CORABASE_SERVICE_KEY` devono contenere ciascuno almeno 32 caratteri, e la password di admin almeno 12. Usa un indirizzo con un punto nel dominio: `POST /auth/login` analizza il body con `z.string().email()`, quindi il runtime si rifiuta di creare `admin@localhost` — un account con cui nessuno potrebbe effettuare l'accesso — registrando invece il motivo nel log. Il file compose dichiara tutti e sei i parametri con `${VAR:?…}`, quindi l'assenza di uno di essi arresta lo stack con un messaggio indicante il valore mancante invece di avviare qualcosa di configurato a metà — e l'auto-registrazione è disattivata per impostazione predefinita (`DISABLE_SELF_REGISTRATION`, default `true`), quindi non rimane nulla da riscattare.
 
 Accedi con queste credenziali e modifica la password: sono memorizzate in chiaro in un file sull'host.
+
+### Email, un proxy e le altre impostazioni
+
+Lo stesso `.env` contiene quelle facoltative, e il file compose le passa al server: `SMTP_*` e `FRONTEND_URL` per le email, `STORAGE_TYPE` e `S3_*` per un bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` e il resto del suo blocco `environment:`. Una variabile che quel blocco non nomina non arriva mai al server, qualunque cosa dica `.env`: aggiungi lì le tue.
+
+- **Dietro un reverse proxy**, imposta `TRUSTED_PROXY_HOPS` sul numero di proxy, 1 per Caddy o nginx. Se non è impostata, tutti quelli dietro il proxy condividono un solo rate limit, compreso quello dell'accesso.
+- **Le email hanno bisogno di `FRONTEND_URL`**, l'indirizzo aperto dai loro link. Nel file scritto da `cora init`, togli il commento nel blocco `environment:`: lì non viene presa da `.env`, che contiene quella del tuo server di sviluppo.
 
 ## Dipendenze
 
@@ -149,6 +156,17 @@ Lo script è una registrazione, non un piano: ogni istruzione in esso contenuta 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f out/corabase.sql
 ```
 
+Anche il primo amministratore è una riga, quindi un database creato dallo script non ne ha nessuno, e i processi di servizio non lo creano. Quando sono attivi, crealo con la service key:
+
+```bash
+curl -X POST https://app.example.com/api/admin/users \
+  -H "Authorization: Bearer $CORABASE_SERVICE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"<at least 12 characters>","roles":["admin"]}'
+```
+
+Per un account che esiste già, usa `PUT /api/admin/users/:uid` con `{"roles":["admin"]}`.
+
 Ripeti la procedura per ogni aggiornamento di Corabase, prima del rolling update dei processi di servizio. Una nuova release può aggiungere una tabella o una colonna, e un processo che non ha i permessi per crearla ne segnalerà l'assenza anziché crearla.
 
 Un server creato da te segue la stessa regola: `initializeCorabaseBackend` legge `CORABASE_PROVISION` e `createCorabaseBackend` accetta [`provision: false`](/docs/backend/custom-server#what-creating-a-backend-may-change-provision).
@@ -157,12 +175,12 @@ Un server creato da te segue la stessa regola: `initializeCorabaseBackend` legge
 
 Lo storage è **disattivato** a meno che non sia configurato un bucket, e questo è intenzionale: l'alternativa predefinita sarebbe il filesystem del container, che perderebbe silenziosamente ogni file caricato al riavvio successivo. I caricamenti vengono rifiutati con `501 STORAGE_NOT_CONFIGURED` finché non ne configuri uno.
 
-Per un bucket, imposta `STORAGE_TYPE=s3` (oppure `gcs`), oltre al relativo bucket e alle credenziali — il file compose elenca le variabili, commentate. `gcs` carica `@google-cloud/storage`, che non è incluso nell'immagine ufficiale; pertanto, su tale immagine, accedi a Google Cloud Storage tramite il suo endpoint compatibile con S3 (`STORAGE_TYPE=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, chiavi HMAC).
+Per un bucket, imposta `STORAGE_TYPE=s3` (oppure `gcs`), oltre al relativo bucket e alle credenziali, in `.env`: il file compose le passa al server. `gcs` carica `@google-cloud/storage`, che non è incluso nell'immagine ufficiale; pertanto, su tale immagine, accedi a Google Cloud Storage tramite il suo endpoint compatibile con S3 (`STORAGE_TYPE=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, chiavi HMAC).
 
 Per il disco locale, opzione adatta solo se il percorso corrisponde a un volume reale che sopravvive al container:
 
 ```yaml
-      STORAGE_TYPE: local
+      STORAGE_TYPE: local   # in place of the file's empty `STORAGE_TYPE:`
       # Each declared bucket gets a directory beside this one, bucket("media")
       # /storage/uploads__media, so the volume goes on their parent.
       STORAGE_PATH: /storage/uploads

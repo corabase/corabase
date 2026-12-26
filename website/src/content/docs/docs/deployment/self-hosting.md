@@ -109,6 +109,21 @@ than starting something half-configured — and self-registration ships off
 Sign in with those credentials and change the password: they are sitting in a
 file on the host.
 
+### Email, a proxy and the other settings
+
+The same `.env` holds the optional ones, and the compose file passes them to the
+server: `SMTP_*` and `FRONTEND_URL` for email, `STORAGE_TYPE` and `S3_*` for a
+bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` and the rest of its
+`environment:` block. A variable that block does not name never reaches the
+server, whatever `.env` says, so add your own there.
+
+- **Behind a reverse proxy**, set `TRUSTED_PROXY_HOPS` to how many there are, 1 for
+  Caddy or nginx. Unset, everyone behind the proxy shares one rate limit, the one
+  on sign-in included.
+- **Email needs `FRONTEND_URL`**, the address the links in it open. In the file
+  `cora init` wrote, uncomment it in the `environment:` block: there it is not
+  taken from `.env`, which holds your development server's.
+
 ## Dependencies
 
 `cora build` **installs your project's dependencies into the bundle** by
@@ -253,6 +268,20 @@ Rows the run wrote are not in it. Review it, then apply it to the real database:
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f out/corabase.sql
 ```
 
+The first administrator is a row too, so a database made from the script has
+none, and the serving processes do not create one. Once they are up, create it
+with the service key:
+
+```bash
+curl -X POST https://app.example.com/api/admin/users \
+  -H "Authorization: Bearer $CORABASE_SERVICE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"<at least 12 characters>","roles":["admin"]}'
+```
+
+For an account that is already there, `PUT /api/admin/users/:uid` with
+`{"roles":["admin"]}` does it.
+
 Do it again for every Corabase upgrade, before the serving processes roll. A
 release can add a table or a column, and a process that may not create one
 reports it missing rather than making it.
@@ -268,8 +297,8 @@ alternative default is the container filesystem, which silently loses every
 uploaded file on the next restart. Uploads are refused with
 `501 STORAGE_NOT_CONFIGURED` until you set one up.
 
-For a bucket, set `STORAGE_TYPE=s3` (or `gcs`) plus its bucket and credentials —
-the compose file lists the variables, commented out. `gcs` loads
+For a bucket, set `STORAGE_TYPE=s3` (or `gcs`) plus its bucket and credentials in
+`.env`: the compose file passes them on. `gcs` loads
 `@google-cloud/storage`, which the official image does not ship, so on that image
 reach Google Cloud Storage through its S3-compatible endpoint instead
 (`STORAGE_TYPE=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, HMAC keys).
@@ -278,7 +307,7 @@ For local disk, which is only appropriate when the path is a real volume that
 outlives the container:
 
 ```yaml
-      STORAGE_TYPE: local
+      STORAGE_TYPE: local   # in place of the file's empty `STORAGE_TYPE:`
       # Each declared bucket gets a directory beside this one, bucket("media")
       # /storage/uploads__media, so the volume goes on their parent.
       STORAGE_PATH: /storage/uploads
