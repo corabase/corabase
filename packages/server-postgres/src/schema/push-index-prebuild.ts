@@ -22,6 +22,7 @@
 import { declaredDatabaseExtensions, type CompiledTable } from "@corabase/types";
 import { planSchema, quoteSqlLiteral } from "./plan/plan-schema";
 import { diffPlanAgainstCatalogue, type DeferredIndexBuild } from "./plan/diff-plan";
+import type { ResolvedPredicate } from "./table-index";
 import { readExistingSchema, type Queryable } from "./ensure-tables";
 
 /** Every index the tables plan, against what the database holds. */
@@ -34,6 +35,9 @@ async function planLiveIndexes(client: Queryable, tables: readonly CompiledTable
     const plan = diffPlanAgainstCatalogue(schema, existing, { deferLiveIndexes: true });
     return { schema, existing, plan };
 }
+
+const predicateColumns = (predicate: ResolvedPredicate | null): string[] =>
+    !predicate ? [] : "and" in predicate ? predicate.and.flatMap(predicateColumns) : [predicate.column];
 
 /** The derived and declared indexes a live table lacks (or holds INVALID) whose columns it already has. */
 export async function missingIndexesOfLiveTables(
@@ -51,7 +55,7 @@ export async function missingIndexesOfLiveTables(
         if (!spec || spec.unique) return false;
         const columns = existing.tables.get(`${build.schema}.${build.table}`);
         if (!columns) return false;
-        return [...spec.keys.map(key => key.column), ...spec.include].every(column => columns.has(column));
+        return [...spec.keys.map(key => key.column), ...spec.include, ...predicateColumns(spec.predicate)].every(column => columns.has(column));
     });
 }
 

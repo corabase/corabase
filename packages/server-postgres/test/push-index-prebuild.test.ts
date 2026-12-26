@@ -95,6 +95,21 @@ describe("missingIndexesOfLiveTables", () => {
         }
     }, 30_000);
 
+    it("leaves an index whose condition reads a column the push adds", async () => {
+        const { db, queryable } = await database();
+        try {
+            await ensureTables(queryable, compileSet([authors, posts]));
+            const partial: LegacyCollectionConfig = {
+                ...posts,
+                properties: { ...posts.properties, body: { type: "string" } },
+                indexes: [{ on: ["title"], where: { and: [{ prop: "body", op: "is not null" }] }, reason: "titles of written posts" }]
+            };
+            expect(await missingIndexesOfLiveTables(queryable, compileSet([authors, partial]))).toEqual([]);
+        } finally {
+            await db.close();
+        }
+    }, 30_000);
+
     it("names a declared index an existing table lacks, but not a UNIQUE one", async () => {
         const { db, queryable } = await database();
         try {
