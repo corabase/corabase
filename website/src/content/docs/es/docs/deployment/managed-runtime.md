@@ -1,5 +1,5 @@
 ---
-sourceHash: 5104cbbdf0ac0205
+sourceHash: 7aded35ff46af09d
 title: Runtime gestionado de backend
 sidebar_label: Runtime gestionado
 description: Qué puede y qué no puede hacer un backend con runtime "managed" en Corabase Cloud — paquetes y binarios, memoria y CPU, tiempos de espera y tamaños de cuerpo, el sistema de archivos, estado en memoria, secretos, almacenamiento para archivos generados y red de salida.
@@ -238,7 +238,7 @@ export default defineFunction((app, { corabase }) => {
         });
         if (!response.ok) return c.json({ error: "Speech service failed" }, 502);
 
-        const file = new File([await response.arrayBuffer()], `${id}.mp3`, { type: "audio/mpeg" });
+        const file = new File([await response.blob()], `${id}.mp3`, { type: "audio/mpeg" });
         await storage.putObject({ file, key });
         known.set(key, true);
         return c.redirect(url);

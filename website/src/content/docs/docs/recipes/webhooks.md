@@ -25,6 +25,10 @@ immediately — the POST happens once the write commits, never for one that roll
 dispatcher validates the destination, signs the payload, bounds every attempt with a deadline and
 retries failures.
 
+The code below needs the backend that `initializeCorabaseBackend` returns. In a
+project from `cora init` the managed runtime makes that call, so run `cora eject`
+first, or make the webhook [in Studio](#webhooks-made-in-studio), which needs no code.
+
 Give it the backend's job queue and each delivery becomes a row in `cora.jobs`: it survives a
 deploy or a crash, it is retried for about a day by whichever instance's worker claims it, and a
 receiver that is down costs rows, not memory. Turn the queue on with

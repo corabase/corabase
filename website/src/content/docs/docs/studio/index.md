@@ -114,6 +114,8 @@ One component, anywhere inside `<Corabase>`. It renders nothing — it registers
 the tools, and `<CorabaseShell>` draws them:
 
 ```tsx
+import { Corabase } from "@corabase/app";
+import { CorabaseCMS, CorabaseShell } from "@corabase/cms";
 import { CorabaseStudio } from "@corabase/studio";
 
 export function App() {

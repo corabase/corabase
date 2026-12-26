@@ -1,5 +1,5 @@
 ---
-sourceHash: 0ee4712f099b8346
+sourceHash: 45e65296156dd337
 title: Strumenti Studio
 sidebar_label: Studio
 description: Corabase Studio fornisce strumenti per sviluppatori per query SQL, scripting JavaScript, gestione delle policy RLS, un diagramma dello schema e l'esplorazione dello storage.
@@ -121,6 +121,8 @@ Un unico componente, posizionato ovunque all'interno di `<Corabase>`. Non esegue
 gli strumenti, e `<CorabaseShell>` li disegna:
 
 ```tsx
+import { Corabase } from "@corabase/app";
+import { CorabaseCMS, CorabaseShell } from "@corabase/cms";
 import { CorabaseStudio } from "@corabase/studio";
 
 export function App() {

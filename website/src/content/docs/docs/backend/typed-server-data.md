@@ -163,6 +163,7 @@ over the registration. Use it to type a single file, or to try typed data before
 registering:
 
 ```ts
+import { defineFunction } from "@corabase/server/functions";
 import type { Database } from "../../generated/sdk/database.types";
 
 export default defineFunction<Database>((app, { corabase }) => {

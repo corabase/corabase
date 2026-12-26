@@ -1,5 +1,5 @@
 ---
-sourceHash: 1cfa45d7865730e5
+sourceHash: 28c6355849032948
 title: "Receta: Importar desde WordPress"
 sidebar_label: Importar desde WordPress
 description: "Mueve publicaciones de WordPress a Corabase con un script que lee la API REST de WordPress y realiza un upsert de cada publicación por slug, de modo que pueda ejecutarse nuevamente de forma segura."
@@ -40,8 +40,9 @@ for (let page = 1; ; page++) {
     const response = await fetch(`${WP}?per_page=100&page=${page}&status=publish,future,draft,pending`, {
         headers: { Authorization: `Basic ${process.env.WP_APP_PASSWORD}` }
     });
-    if (!response.ok) break; // past the last page
-    const batch: WpPost[] = await response.json();
+    if (response.status === 400) break; // past the last page
+    if (!response.ok) throw new Error(`WordPress answered ${response.status} for page ${page}`);
+    const batch = (await response.json()) as WpPost[];
     if (batch.length === 0) break;
     for (const wp of batch) {
         await posts.upsert({

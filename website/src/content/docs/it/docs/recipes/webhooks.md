@@ -1,5 +1,5 @@
 ---
-sourceHash: 1fc510e8ebd37944
+sourceHash: e2f5a289b90469ad
 title: "Ricetta: Integrazione webhook"
 sidebar_label: Webhooks
 description: Usa gli hook di tabella per inviare webhook a servizi esterni quando i dati cambiano, senza mantenere aperta la transazione di scrittura.
@@ -19,6 +19,8 @@ Quindi: non usare mai `await` per una richiesta HTTP in uscita all'interno di un
 ## Notifica Slack su nuovo ordine
 
 `WebhookDispatcher` viene esportato da `@corabase/server`. `enqueueEntityChange` ritorna immediatamente — la POST viene effettuata una volta eseguito il commit della scrittura, mai per una che subisce il rollback — e il dispatcher convalida la destinazione, firma il payload, delimita ogni tentativo con una scadenza e ritenta i fallimenti.
+
+Il codice qui sotto ha bisogno del backend restituito da `initializeCorabaseBackend`. In un progetto creato con `cora init` quella chiamata la fa il runtime gestito: esegui prima `cora eject`, oppure crea il webhook [in Studio](#webhook-creati-in-studio), che non richiede codice.
 
 Forniscigli la coda di job del backend e ogni consegna diventerà una riga in `cora.jobs`: sopravvive a un deploy o a un crash, viene ritentata per circa un giorno dal worker dell'istanza che la prende in carico, e un ricevitore non disponibile costa righe, non memoria. Attiva la coda con `jobs: { enabled: true }` in `initializeCorabaseBackend` e collega il dispatcher una volta completata l'inizializzazione:
 

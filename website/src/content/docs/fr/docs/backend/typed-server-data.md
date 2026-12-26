@@ -1,5 +1,5 @@
 ---
-sourceHash: fa8fff56493a8ab9
+sourceHash: 9cc4edd8314e7122
 title: Données côté serveur typées
 sidebar_label: Données côté serveur typées
 description: "Enregistrez votre type Database généré une seule fois, et context.data, corabase.dataAsAdmin ainsi que le corabase reçu par une fonction ou un cron sont typés à partir de celui-ci : lignes, filtres, tris, includes et entrées d'écriture."
@@ -164,6 +164,7 @@ sur l'enregistrement. Utilisez-le pour typer un seul fichier, ou pour tester les
 de procéder à l'enregistrement :
 
 ```ts
+import { defineFunction } from "@corabase/server/functions";
 import type { Database } from "../../generated/sdk/database.types";
 
 export default defineFunction<Database>((app, { corabase }) => {

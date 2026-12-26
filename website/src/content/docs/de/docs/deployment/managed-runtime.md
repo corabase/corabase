@@ -1,5 +1,5 @@
 ---
-sourceHash: 5104cbbdf0ac0205
+sourceHash: 7aded35ff46af09d
 title: Verwaltete Backend-Runtime
 sidebar_label: Managed Runtime
 description: Was ein Backend mit der Runtime "managed" auf Corabase Cloud tun kann und was nicht — Pakete und Binärdateien, Arbeitsspeicher und CPU, Timeouts und Body-Größen, das Dateisystem, Zustand im Speicher, Secrets, Speicher für generierte Dateien und ausgehender Netzwerkverkehr.
@@ -238,7 +238,7 @@ export default defineFunction((app, { corabase }) => {
         });
         if (!response.ok) return c.json({ error: "Speech service failed" }, 502);
 
-        const file = new File([await response.arrayBuffer()], `${id}.mp3`, { type: "audio/mpeg" });
+        const file = new File([await response.blob()], `${id}.mp3`, { type: "audio/mpeg" });
         await storage.putObject({ file, key });
         known.set(key, true);
         return c.redirect(url);

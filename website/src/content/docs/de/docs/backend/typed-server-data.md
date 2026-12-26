@@ -1,5 +1,5 @@
 ---
-sourceHash: fa8fff56493a8ab9
+sourceHash: 9cc4edd8314e7122
 title: Typisierte serverseitige Daten
 sidebar_label: Typisierte serverseitige Daten
 description: "Registrieren Sie Ihren generierten Database-Typ einmalig, und context.data, corabase.dataAsAdmin sowie das corabase, das eine Funktion oder ein Cron erhält, werden davon typisiert: Zeilen, Filter, Sortierungen, Includes und Schreib-Inputs."
@@ -164,6 +164,7 @@ vor der Registrierung hat. Verwenden Sie dies, um eine einzelne Datei zu typisie
 bevor Sie die Registrierung vornehmen:
 
 ```ts
+import { defineFunction } from "@corabase/server/functions";
 import type { Database } from "../../generated/sdk/database.types";
 
 export default defineFunction<Database>((app, { corabase }) => {
