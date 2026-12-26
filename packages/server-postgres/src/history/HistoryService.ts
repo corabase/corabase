@@ -459,7 +459,9 @@ export class HistoryService {
      * connection for minutes. `SKIP LOCKED`, so two instances sweeping at once
      * (or a sweep meeting an inline prune) split the work instead of waiting
      * on each other. Each batch reads `idx_history_updated_at`, built in the
-     * background at boot (`ensureHistoryIndexes`).
+     * background at boot (`ensureHistoryIndexes`), and deletes its rows where
+     * it found them: by `id`, Postgres read the whole table once per batch. The
+     * lock holds each row in its place until then.
      *
      * The oldest go first: an entry never outlives the later one that says its
      * row was deleted, so what is left of an earlier row is never taken for
@@ -475,13 +477,13 @@ export class HistoryService {
             if (options?.signal?.aborted) return total;
             const result = await this.db.execute(sql`
                 DELETE FROM cora.entity_history
-                WHERE id IN (
-                    SELECT id FROM cora.entity_history
+                WHERE ctid = ANY (ARRAY(
+                    SELECT ctid FROM cora.entity_history
                     WHERE updated_at < NOW() - MAKE_INTERVAL(days => ${this.retention.ttlDays})
                     ORDER BY updated_at
                     LIMIT ${PRUNE_BATCH_SIZE}
                     FOR UPDATE SKIP LOCKED
-                )
+                ))
             `);
             const deleted = result.rowCount ?? 0;
             total += deleted;
