@@ -5,7 +5,7 @@
  * search block said "No changes".
  */
 import { PGlite } from "@electric-sql/pglite";
-import { col, defineTable } from "@corabase/types";
+import { col, defineTable, sql } from "@corabase/types";
 import { logger } from "@corabase/server";
 import { compileSchema } from "@corabase/common";
 import { ensureTables, type Queryable } from "../src/schema/ensure-tables";
@@ -79,11 +79,11 @@ describe("on a database", () => {
         expect(await rows("SELECT indexname FROM pg_indexes WHERE indexname = 'notes_search_vector_gin'")).toHaveLength(1);
     });
 
-    it("a boot warns before it rewrites a large table, and says the way out of a time limit", async () => {
+    /** A boot whose rewrite of the table is stopped by the time limit, with what it said and did, in order. */
+    const bootOutOfTime = async (tables: ReturnType<typeof notes>) => {
         await db.exec(`INSERT INTO notes SELECT g FROM generate_series(1, ${LARGE_TABLE_ROWS}) g; ANALYZE;`);
-        const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
         const order: string[] = [];
-        warn.mockImplementation(message => { order.push(String(message)); });
+        const warn = jest.spyOn(logger, "warn").mockImplementation(message => { order.push(String(message)); });
         const timedOut: Queryable = {
             query: async <T>(text: string) => {
                 if (!text.includes("ADD COLUMN")) return client.query<T>(text);
@@ -91,8 +91,25 @@ describe("on a database", () => {
                 throw Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014", severity: "ERROR" });
             }
         };
-        await expect(ensureTables(timedOut, notes(true))).rejects.toThrow(/statement timeout[\s\S]*Run `cora db push`/);
-        expect(order).toEqual([expect.stringMatching(/public\.notes \(about 100,000 rows\): "search_vector" is added/), "rewrite"]);
-        warn.mockRestore();
+        const outcome = await ensureTables(timedOut, tables).catch((error: Error) => error).finally(() => warn.mockRestore());
+        return { outcome, order };
+    };
+
+    it("a boot warns before it rewrites a large table, and says the way out of a time limit", async () => {
+        const { outcome, order } = await bootOutOfTime(compileSchema([defineTable("notes", {
+            columns: { id: col.integer().primaryKey(), body: col.text(), size: col.integer().generatedAlwaysAs(sql`length(body)`) }, rls: "admin-only"
+        })]));
+        expect(outcome).toHaveProperty("message", expect.stringMatching(/statement timeout[\s\S]*Run `cora db push`/));
+        expect(order).toEqual([expect.stringMatching(/public\.notes \(about 100,000 rows\): "size" is added/), "rewrite"]);
+    });
+
+    it("a boot starts without a search block it had no time for, and says what adds it", async () => {
+        const { outcome, order } = await bootOutOfTime(notes(true));
+        expect(outcome).toHaveProperty("withheldSearch", [expect.objectContaining({ table: "public.notes", columns: ["search_vector"], refused: true })]);
+        expect(order).toEqual([
+            expect.stringMatching(/public\.notes \(about 100,000 rows\): "search_vector" is added/),
+            "rewrite",
+            expect.stringMatching(/`search` block of public\.notes is not applied[\s\S]*Run `cora db push`/)
+        ]);
     });
 });
