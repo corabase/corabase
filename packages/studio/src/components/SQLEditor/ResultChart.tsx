@@ -22,6 +22,12 @@ function asNumber(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** A point's label, cut between characters: an emoji is more than one unit of a string. */
+function shortLabel(label: string): string {
+    const characters = Array.from(label);
+    return characters.length > 10 ? `${characters.slice(0, 9).join("")}…` : label;
+}
+
 /**
  * The columns a y axis can take: numeric by the type the database said, or,
  * when it said none, every non-empty value of the first rows reads as a number.
@@ -186,7 +192,7 @@ export const ResultChart: React.FC<ResultChartProps> = ({ rows, columns, provena
                                 textAnchor="middle"
                                 className="fill-text-secondary dark:fill-text-secondary-dark text-[11px]"
                             >
-                                {point.label.length > 10 ? `${point.label.slice(0, 9)}…` : point.label}
+                                {shortLabel(point.label)}
                             </text>
                         ))}
                         <text x={MARGIN.left + plotWidth / 2} y={height - 8} textAnchor="middle" className="fill-text-disabled dark:fill-text-disabled-dark text-[11px] font-mono">{xColumn}</text>

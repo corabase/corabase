@@ -534,7 +534,8 @@ function RowValues({ sample }: { sample: BranchRowChange }) {
 
 function display(value: string | null | undefined): string {
     if (value === null || value === undefined) return "NULL";
-    return value.length > 80 ? `${value.slice(0, 80)}…` : value;
+    const characters = Array.from(value);
+    return characters.length > 80 ? `${characters.slice(0, 80).join("")}…` : value;
 }
 
 function EmptyState({ text }: { text: string }) {

@@ -56,6 +56,13 @@ describe("the app bar's user menu", () => {
         expect(screen.getByRole("menuitem", { name: "log_out" })).toBeTruthy();
     });
 
+    it("has a whole first character for its initial, an emoji included", () => {
+        mockAuth.user = { uid: "u1", displayName: "🦊 Ada" };
+        renderBar();
+        // Half of one is drawn as a box or a question mark.
+        expect(screen.getByRole("button", { name: "user_menu" }).textContent).toBe("🦊");
+    });
+
     it("is not there for nobody: it would be a stop with nothing to see", () => {
         mockAuth.user = null;
         renderBar();

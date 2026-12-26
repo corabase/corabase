@@ -540,8 +540,8 @@ export function DrawerFooterActions({
     let avatarComponent: React.ReactElement | null;
     if (user) {
         const initial = user?.displayName
-            ? user.displayName[0].toUpperCase()
-            : (user?.email ? user.email[0].toUpperCase() : "A");
+            ? Array.from(user.displayName)[0].toUpperCase()
+            : (user?.email ? Array.from(user.email)[0].toUpperCase() : "A");
         avatarComponent = <Avatar src={user.photoURL ?? undefined} className="w-8 h-8 text-xs">
             {initial}
         </Avatar>;

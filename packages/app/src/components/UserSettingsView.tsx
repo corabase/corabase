@@ -261,7 +261,7 @@ export function UserSettingsView() {
                 <div className="flex flex-col gap-5 max-w-xl">
                     <div className="flex items-center gap-4 mb-1">
                         <Avatar src={photoURL || undefined} className="w-16 h-16 text-xl">
-                            {displayName ? displayName[0].toUpperCase() : (user.email ? user.email[0].toUpperCase() : "A")}
+                            {displayName ? Array.from(displayName)[0].toUpperCase() : (user.email ? Array.from(user.email)[0].toUpperCase() : "A")}
                         </Avatar>
                         <div className="min-w-0">
                             {displayName && <Typography variant="subtitle1" className="font-medium truncate">{displayName}</Typography>}

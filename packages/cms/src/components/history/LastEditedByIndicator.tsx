@@ -90,7 +90,7 @@ export function LastEditedByIndicator({
                 />
             ) : (
                 <div className="rounded-full bg-primary/10 dark:bg-primary-dark/20 flex items-center justify-center text-primary dark:text-primary-dark font-medium w-6 h-6 text-xs">
-                    {(displayName ?? "?").charAt(0).toUpperCase()}
+                    {(Array.from(displayName ?? "")[0] ?? "?").toUpperCase()}
                 </div>
             )}
             <span>

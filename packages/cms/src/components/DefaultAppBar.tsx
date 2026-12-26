@@ -139,8 +139,8 @@ export const DefaultAppBar = function DefaultAppBar({
 
     if (user) {
         const initial = user?.displayName
-            ? user.displayName[0].toUpperCase()
-            : (user?.email ? user.email[0].toUpperCase() : "A");
+            ? Array.from(user.displayName)[0].toUpperCase()
+            : (user?.email ? Array.from(user.email)[0].toUpperCase() : "A");
         avatarComponent = <Avatar src={user.photoURL ?? undefined}>
             {initial}
         </Avatar>;
