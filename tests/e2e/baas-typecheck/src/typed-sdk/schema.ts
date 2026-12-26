@@ -65,7 +65,16 @@ export const posts = defineTable("posts", {
     relations: {
         author: rel.belongsTo(() => authors, { localKey: "author_id" }),
         tags: rel.manyToMany(() => tags, { pivot: { position: col.integer().default(0) } }),
-        // A single-hop to-many `via`: one junction table holds the links.
+        topics: rel.manyToMany(() => tags, { through: "posts_topics", sourceKey: "post_id", targetKey: "tag_id" }),
+        // A single-hop to-many `via`: one junction table holds the links and nothing else, so it is writable.
+        topicsVia: rel.via(() => tags, {
+            cardinality: "many",
+            steps: [
+                { table: "posts_topics", on: { from: "id", to: "post_id" } },
+                { table: "tags", on: { from: "tag_id", to: "id" } }
+            ]
+        }),
+        // Through the junction that also holds each link's position: read-only, since writing it would lose them.
         tagsVia: rel.via(() => tags, {
             cardinality: "many",
             steps: [

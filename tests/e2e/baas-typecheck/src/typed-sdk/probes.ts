@@ -241,15 +241,20 @@ export async function hasOneWriteProbes(): Promise<void> {
 /**
  * A single-hop `via` is written as the server writes it — to-one by naming the
  * target (the target holds the key), to-many as a list of ids through its one
- * junction — and a multi-hop one is read-only (RELATION_NOT_WRITABLE).
+ * junction — and one through a table that holds more than the links, or a
+ * multi-hop one, is read-only (RELATION_NOT_WRITABLE).
  */
 export async function viaWriteProbes(): Promise<void> {
     await client.data.authors.update(1, { profileVia: 9 });
     await client.data.authors.update(1, { profileVia: null });
-    await posts.update("p1", { tagsVia: ["tag-uuid"] });
-    await posts.create({ title: "t", tagsVia: [{ id: "tag-uuid" }] });
+    await posts.update("p1", { topicsVia: ["tag-uuid"] });
+    await posts.create({ title: "t", topicsVia: [{ id: "tag-uuid" }] });
     // @ts-expect-error — a via declares no junction payload
-    await posts.update("p1", { tagsVia: [{ id: "tag-uuid", _pivot: { position: 1 } }] });
+    await posts.update("p1", { topicsVia: [{ id: "tag-uuid", _pivot: { position: 1 } }] });
+    // @ts-expect-error — a via whose junction also holds a position is not writable
+    await posts.update("p1", { tagsVia: ["tag-uuid"] });
+    // @ts-expect-error — nor on a create
+    await posts.create({ title: "t", tagsVia: ["tag-uuid"] });
     // @ts-expect-error — a multi-hop via is not writable
     await client.data.comments.update(1, { postTags: ["t"] });
     // @ts-expect-error — nor on a create

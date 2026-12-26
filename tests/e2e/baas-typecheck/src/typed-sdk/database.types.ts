@@ -113,6 +113,8 @@ export interface Database {
       authorId?: number | null;
       author?: Database["authors"]["Row"] | null;
       tags?: Array<Database["tags"]["Row"] & { _pivot?: { position?: number | null; } }>;
+      topics?: Array<Database["tags"]["Row"]>;
+      topicsVia?: Array<Database["tags"]["Row"]>;
       tagsVia?: Array<Database["tags"]["Row"]>;
     };
     Insert: {
@@ -127,7 +129,8 @@ export interface Database {
       authorId?: number | null;
       author?: number | null;
       tags?: Array<string | { id: string; _pivot?: { position?: number | null; } }>;
-      tagsVia?: Array<string | { id: string }>;
+      topics?: Array<string | { id: string }>;
+      topicsVia?: Array<string | { id: string }>;
     };
     Update: {
       title?: string;
@@ -140,11 +143,14 @@ export interface Database {
       authorId?: number | null;
       author?: number | null;
       tags?: Array<string | { id: string; _pivot?: { position?: number | null; } }>;
-      tagsVia?: Array<string | { id: string }>;
+      topics?: Array<string | { id: string }>;
+      topicsVia?: Array<string | { id: string }>;
     };
     Relations: {
       author: "authors";
       tags: "tags";
+      topics: "tags";
+      topicsVia: "tags";
       tagsVia: "tags";
     };
     Slug: "posts";
