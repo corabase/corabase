@@ -1,5 +1,5 @@
 ---
-sourceHash: 320e902410f3e236
+sourceHash: 07d1b3b939596e86
 title: Sauvegardes et restauration
 sidebar_label: Sauvegardes
 description: Effectuez, planifiez, listez et restaurez des sauvegardes de base de données avec pg_dump — ce qu'une sauvegarde contient, le fichier de rôles associé, et le seul élément non couvert, vos fichiers téléversés.
@@ -42,6 +42,9 @@ dans le même ordre : `--database-url`, `DATABASE_URL` dans le shell, la
 [branche](/docs/backend/branching/) active du checkout, `DATABASE_URL`
 dans `.env`, Postgres dans Docker (`--docker`, ou le dernier `cora dev --docker`),
 puis la base de données de développement managée, que `restore` refuse.
+
+Un `--database-url` ou un `--target-db` vide, ce que laisse une variable de shell non
+définie, est refusé avant toute exécution.
 
 Un chemin relatif pour
 `--out`, la valeur par défaut `./backups` et un chemin de dump fourni à `cora db restore`
@@ -86,8 +89,10 @@ premier `GRANT` vers ce rôle échoue et la restauration s'interrompt.
 
 Conservez ces deux fichiers ensemble. La CLI les téléverse et les restaure par paire, une
 sauvegarde planifiée les purge ensemble, et `cora db restore` cherche le fichier `.globals.sql` dans le même
-répertoire ou préfixe que le `.dump`. Les rôles sont recréés **sans mot de passe** ;
-redéfinissez-les après une restauration dans un nouveau cluster. `PG_DUMPALL_PATH` pointe vers un
+répertoire ou préfixe que le `.dump`. Les rôles sont recréés **sans mot de passe**.
+Après une restauration dans un nouveau cluster, redéfinissez celui de l'application avant de la démarrer,
+en tant qu'administrateur : `ALTER ROLE cora_app PASSWORD '…'`, avec le rôle et le
+mot de passe de votre `DATABASE_URL`. `PG_DUMPALL_PATH` pointe vers un
 binaire `pg_dumpall` spécifique.
 
 ### Ce qu'elle contient
@@ -261,7 +266,7 @@ que des rôles pourraient manquer.
 | Option | Description |
 | --- | --- |
 | `--target-db <name>` | Restaurer dans cette base de données au lieu de celle définie par `DATABASE_URL`. |
-| `--create-db` | Créer d'abord la base de données cible si elle n'existe pas. |
+| `--create-db` | Créer d'abord la base de données cible si elle n'existe pas. Elle appartient ensuite au rôle qui possédait la base sauvegardée, quel que soit celui qui lance la restauration. Si la connexion n'a pas le droit de la céder, la restauration affiche le `ALTER DATABASE … OWNER TO …` qu'un administrateur doit exécuter : d'ici là, le rôle de l'application ne peut pas créer ses schémas et le serveur ne démarre pas. |
 | `--clean` | Remplacer ce que contient la sauvegarde, dans une seule transaction avec la restauration : ses schémas en totalité, et ses tables ailleurs. Précise d'abord ce qui sera supprimé au-delà de la sauvegarde. |
 | `--no-owner` | Ignorer les informations de propriété enregistrées dans le dump. |
 | `--continue-on-error` | Journaliser et poursuivre malgré les erreurs. **Peut laisser la sécurité RLS non appliquée** ; ne l'utilisez qu'en connaissance de cause. |

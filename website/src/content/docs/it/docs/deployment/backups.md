@@ -1,5 +1,5 @@
 ---
-sourceHash: 320e902410f3e236
+sourceHash: 07d1b3b939596e86
 title: Backup e ripristino
 sidebar_label: Backup
 description: Esegui, pianifica, elenca e ripristina i backup del database con pg_dump — cosa contiene un backup, il file dei ruoli associato e l'unico elemento non coperto, ovvero i file caricati.
@@ -42,6 +42,9 @@ nello stesso ordine: `--database-url`, `DATABASE_URL` nella shell, il
 [branch](/docs/backend/branching/) attualmente selezionato nel checkout, `DATABASE_URL`
 in `.env`, Postgres su Docker (`--docker`, o l'ultimo `cora dev --docker`),
 e infine il database di sviluppo gestito, che `restore` rifiuta.
+
+Un `--database-url` o un `--target-db` vuoto, cioè quello che lascia una variabile di shell
+non impostata, viene rifiutato prima di eseguire qualsiasi operazione.
 
 Un'opzione `--out`
 relativa, il valore predefinito `./backups` e il percorso di un dump passato a `cora db restore`
@@ -86,8 +89,10 @@ il primo comando `GRANT` verso tale ruolo fallirà e il ripristino si bloccherà
 
 Conserva i due file insieme. La CLI li carica e li ripristina in coppia, un
 backup pianificato li elimina congiuntamente e `cora db restore` cerca il file `.globals.sql` nella stessa
-directory o prefisso del file `.dump`. I ruoli vengono ricreati **senza password**;
-impostale nuovamente dopo un ripristino in un nuovo cluster. `PG_DUMPALL_PATH` consente di puntare a un
+directory o prefisso del file `.dump`. I ruoli vengono ricreati **senza password**.
+Dopo un ripristino in un nuovo cluster, imposta di nuovo quella dell'app prima di avviarla,
+come amministratore: `ALTER ROLE cora_app PASSWORD '…'`, con il ruolo e la
+password del tuo `DATABASE_URL`. `PG_DUMPALL_PATH` consente di puntare a un
 binario specifico di `pg_dumpall`.
 
 ### Cosa contiene
@@ -261,7 +266,7 @@ che segnala la possibile mancanza di ruoli.
 | Opzione | Descrizione |
 | --- | --- |
 | `--target-db <name>` | Esegue il ripristino in questo database invece di quello configurato in `DATABASE_URL`. |
-| `--create-db` | Crea prima il database di destinazione se non esiste. |
+| `--create-db` | Crea prima il database di destinazione se non esiste. Alla fine appartiene al ruolo che possedeva il database del backup, chiunque esegua il ripristino. Se la connessione non può cederlo, il ripristino stampa l'`ALTER DATABASE … OWNER TO …` che un amministratore deve eseguire: fino ad allora il ruolo dell'app non può creare i suoi schemi e il server non si avvia. |
 | `--clean` | Sostituisce il contenuto del backup in un'unica transazione con il ripristino: i suoi schemi per intero e le sue tabelle altrove. Mostra prima cosa verrà eliminato oltre al contenuto del backup. |
 | `--no-owner` | Ignora le informazioni di proprietà registrate nel dump. |
 | `--continue-on-error` | Registra gli errori e prosegue. **Può lasciare la RLS non applicata**; usalo solo se sei pienamente consapevole del motivo. |
