@@ -1194,14 +1194,31 @@ async function createProject(options: InitOptions) {
         console.log("");
         console.log(chalk.gray(`  Installing dependencies with ${pm}...`));
         console.log("");
+        // Ctrl-C reaches this process too, and would end it before it could say
+        // that the project is complete but for this.
+        let interrupted = false;
+        const onInterrupt = () => { interrupted = true; };
+        process.on("SIGINT", onInterrupt);
         try {
             await execa(installCmd[0], installCmd.slice(1), {
                 cwd: options.targetDirectory,
                 stdio: "inherit"
             });
             installed = true;
-        } catch {
-            console.warn(chalk.yellow(`  Warning: Failed to install dependencies. You may need to run \`${installCmd.join(" ")}\` manually.`));
+        } catch (error) {
+            interrupted ||= childInterrupted(error);
+            if (!interrupted) {
+                console.warn(chalk.yellow(`  Warning: Failed to install dependencies. You may need to run \`${installCmd.join(" ")}\` manually.`));
+            }
+        } finally {
+            process.off("SIGINT", onInterrupt);
+        }
+        if (interrupted) {
+            const tables = options.introspect ? `, then \`${execCmd.join(" ")}\` and \`${generateCmd.join(" ")}\`` : "";
+            console.warn("");
+            console.warn(chalk.yellow(`  Stopped. The project is in ${formatCdTarget(process.cwd(), options.targetDirectory) || "this folder"}, and its install did not finish.`));
+            console.warn(chalk.yellow(`  Run \`${installCmd.join(" ")}\`${tables} there to finish it.`));
+            process.exit(ExitCode.Interrupted);
         }
     }
 
