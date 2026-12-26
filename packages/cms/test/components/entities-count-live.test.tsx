@@ -92,4 +92,23 @@ describe("EntitiesCount, live", () => {
         expect(count).toHaveBeenCalledTimes(1);
         expect(onCountChange).toHaveBeenLastCalledWith(3);
     });
+
+    it("counts nothing where the rows come with their count, and reports that one", () => {
+        const onCountChange = jest.fn();
+        const props = { path: "products", collection, searchString: undefined, onCountChange };
+        const reported = () => onCountChange.mock.calls.map(([total]) => total);
+        const { rerender } = render(<EntitiesCount {...props} countedWithRows={null}/>);
+        rerender(<EntitiesCount {...props} countedWithRows={40}/>);
+        rerender(<EntitiesCount {...props} countedWithRows={41}/>);
+        expect(reported()).toEqual([40, 41]);
+        rerender(<EntitiesCount {...props} filter={{ status: ["==", "draft"] }} countedWithRows={null}/>);
+        rerender(<EntitiesCount {...props} filter={{ status: ["==", "draft"] }} countedWithRows={41}/>);
+        expect(reported()).toEqual([40, 41, null, 41]);
+        expect(listenCount).not.toHaveBeenCalled();
+        expect(count).not.toHaveBeenCalled();
+
+        // The rows came without one after all, or the board took over.
+        rerender(<EntitiesCount {...props} filter={{ status: ["==", "draft"] }}/>);
+        expect(listenCount).toHaveBeenCalledTimes(1);
+    });
 });

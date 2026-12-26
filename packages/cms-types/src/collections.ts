@@ -589,6 +589,12 @@ export type AdminTableController<M extends Record<string, unknown> = Record<stri
     dataLoading: boolean;
     noMoreToLoad: boolean;
     dataLoadingError?: Error;
+    /**
+     * How many rows the filters and the search match, where the live rows come
+     * with their count: `null` until they do. Absent where they do not, and a
+     * view that shows the number counts the rows itself.
+     */
+    totalCount?: number | null;
     filterValues?: FilterValues<Extract<keyof M, string> | (string & {})>;
     setFilterValues?: (filterValues?: FilterValues<Extract<keyof M, string> | (string & {})>) => void;
     /**

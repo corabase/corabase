@@ -84,4 +84,29 @@ describe("useDataTableController — enabled", () => {
         renderHook(() => useDataTableController<Customer>({ path: "customers", collection }));
         await waitFor(() => expect(mockListen).toHaveBeenCalledTimes(1));
     });
+
+    it("hands on the count the live rows came with, for the query it counts only", async () => {
+        const { result, rerender } = renderHook(
+            ({ enabled }) => useDataTableController<Customer>({ path: "customers", collection, enabled }),
+            { initialProps: { enabled: true } }
+        );
+        const answer = (total: number | undefined) => act(async () => mockListen.mock.calls[mockListen.mock.calls.length - 1][1]({
+            data: [], meta: { total, limit: 50, offset: 0, hasMore: false }
+        }));
+        expect(result.current.totalCount).toBeNull();
+        await answer(40);
+        expect(result.current.totalCount).toBe(40);
+
+        act(() => result.current.setSortBy?.([["name", "asc"]]));
+        expect(result.current.totalCount).toBe(40);
+        act(() => result.current.setSearchString?.("ann"));
+        expect(result.current.totalCount).toBeNull();
+        await answer(undefined);
+        expect(result.current.totalCount).toBeUndefined();
+
+        rerender({ enabled: false });
+        expect(result.current.totalCount).toBeUndefined();
+        rerender({ enabled: true });
+        expect(result.current.totalCount).toBeNull();
+    });
 });

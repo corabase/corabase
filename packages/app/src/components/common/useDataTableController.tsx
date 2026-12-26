@@ -351,6 +351,10 @@ export function useDataTableController<M extends Record<string, any> = any, USER
     const [dataLoading, setDataLoading] = useState<boolean>(false);
     const [dataLoadingError, setDataLoadingError] = useState<Error | undefined>();
     const [noMoreToLoad, setNoMoreToLoad] = useState<boolean>(false);
+    // The count the live rows came with, and the query it counts: a total is
+    // never shown for another one. The order is no part of it.
+    const countedQuery = useMemo(() => JSON.stringify([path, filterValues ?? null, searchString ?? ""]), [path, filterValues, searchString]);
+    const [counted, setCounted] = useState<{ query: string; total?: number } | undefined>();
 
     /**
      * Clear the user's filters. `fixedFilter` survives — it is the collection
@@ -389,6 +393,8 @@ export function useDataTableController<M extends Record<string, any> = any, USER
     // delivers the change, so it is left alone.
     const canListen = Boolean(dataClient.table(path).listen);
     const changeVersion = useDataChangeVersion(path, !canListen && enabled);
+    const totalCount = !canListen || !enabled ? undefined
+        : counted?.query === countedQuery ? counted.total : null;
     const oneShotReadKey = canListen ? undefined : `${lastDeleteTimestamp ?? 0}:${changeVersion}`;
 
     // How many rows the view wants held. Pagination off is a request for all
@@ -419,6 +425,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
 
         if (!enabled) {
             setDataLoading(false);
+            setCounted(undefined);
             return;
         }
 
@@ -498,6 +505,12 @@ export function useDataTableController<M extends Record<string, any> = any, USER
                 setDataLoading(state.loading);
                 setDataLoadingError(state.error);
                 setNoMoreToLoad(state.complete);
+                // Answered without a count, or not at all: the rows bring none.
+                if (state.total !== undefined || state.rows || state.error) {
+                    setCounted(current => current?.query === countedQuery && current.total === state.total
+                        ? current
+                        : { query: countedQuery, total: state.total });
+                }
             }
         });
         windowRef.current = collectionWindow;
@@ -538,6 +551,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
         dataLoading,
         noMoreToLoad,
         dataLoadingError,
+        ...(totalCount !== undefined && { totalCount }),
         filterValues,
         setFilterValues: updateFilterValues,
         sortBy,
@@ -561,6 +575,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
         dataLoading,
         noMoreToLoad,
         dataLoadingError,
+        totalCount,
         filterValues,
         updateFilterValues,
         sortBy,

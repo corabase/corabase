@@ -228,7 +228,8 @@ const CollectionViewBindingInner = React.memo(
             <CollectionViewScopeContext.Provider value={state}>
             <CollectionViewFrame className={props.className} containerRef={containerRef}>
 
-                {/* Fetches the count and reports it — the toolbar renders it. */}
+                {/* Reports the count — the toolbar renders it. The live rows
+                    come with it; it is asked for where they do not. */}
                 <EntitiesCount
                     path={path}
                     collection={collection}
@@ -237,6 +238,7 @@ const CollectionViewBindingInner = React.memo(
                     searchString={tableController.searchString}
                     onCountChange={setDocsCount}
                     refreshKey={lastDeleteTimestamp}
+                    countedWithRows={tableController.totalCount}
                 />
 
                 {/* A plugin's error view takes priority over the built-in
