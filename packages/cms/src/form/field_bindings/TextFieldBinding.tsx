@@ -106,6 +106,9 @@ export function TextFieldBinding<T extends string | number>({
 
     const isMultiline = Boolean(multiline);
 
+    // The star is not part of the field's name: a screen reader has this instead.
+    const required = asksForInput(property) || property.isId === true;
+
     let inputType: "number" | "email" | "url" | undefined = undefined;
     if (property.type === "number") {
         inputType = "number";
@@ -122,7 +125,7 @@ export function TextFieldBinding<T extends string | number>({
         : (
             <LabelWithIcon
                 icon={getIconForProperty(property, "small")}
-                required={asksForInput(property) || property.isId === true}
+                required={required}
                 title={property.name ?? propertyKey}/>
         );
 
@@ -176,6 +179,7 @@ export function TextFieldBinding<T extends string | number>({
                         autoFocus={autoFocus}
                         disabled={disabled}
                         aria-label={accessibleName}
+                        aria-required={required || undefined}
                         aria-invalid={describedBy ? true : undefined}
                         aria-describedby={describedBy}
                         className={cls(
@@ -203,6 +207,7 @@ export function TextFieldBinding<T extends string | number>({
                     autoFocus={autoFocus}
                     label={label}
                     aria-label={label ? undefined : accessibleName}
+                    aria-required={required || undefined}
                     aria-describedby={describedBy}
                     type={inputType}
                     onInput={inputType === "number" ? onNumberInput : undefined}
