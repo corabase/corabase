@@ -596,7 +596,7 @@ function sourceLines(source: SourceRewrite, dryRun: boolean): string[] {
     const files = (names: readonly string[]): string => `${names.length} file${names.length === 1 ? "" : "s"}`;
     return [
         ...(source.removedNames.length > 0 ? [`  ${dryRun ? "Would rename" : "Renamed"} what 0.43 removed and what was renamed since (the Rebase names, moved and renamed exports and props, positional arguments) in ${files(source.removedNames)}.`] : []),
-        ...(source.rowNames.length > 0 ? [`  ${dryRun ? "Would rename" : "Renamed"} the admin's Entity and Record names to their 1.0 Row names in ${files(source.rowNames)}.`] : []),
+        ...(source.rowNames.length > 0 ? [`  ${dryRun ? "Would rename" : "Renamed"} the admin's Entity and Record names to their Row names in ${files(source.rowNames)}.`] : []),
         ...(source.slots.length > 0 ? [`  ${dryRun ? "Would write" : "Wrote"} the overrides and element props as slots in ${files(source.slots)}.`] : [])
     ];
 }

@@ -1,5 +1,5 @@
 /**
- * The calls 1.0 answers differently under the name they had: `cora upgrade`
+ * The calls 0.44 answers differently under the name they had: `cora upgrade`
  * cannot rewrite them, and a compiler passes over most, since a password is an
  * optional argument. Listed for the project, with what each now needs.
  *
@@ -33,7 +33,7 @@ const ASKS_FOR_PASSWORD: Readonly<Record<string, Demand>> = {
     approveDeviceLogin: { on: AUTH, at: 1, takes: ["password"], section: 203 }
 };
 
-/** The calls of `files` (path → text) that 1.0 answers differently, by file. */
+/** The calls of `files` (path → text) that 0.44 answers differently, by file. */
 export function findChangedCalls(files: ReadonlyMap<string, string>, tsm: TsMorph): Map<string, NameLeftover[]> {
     const names = [...Object.keys(ASKS_FOR_PASSWORD), "linkAnonymous"];
     const found = new Map<string, NameLeftover[]>();

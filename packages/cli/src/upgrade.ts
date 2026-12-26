@@ -1553,7 +1553,7 @@ const TYPED_FIELD_COMMAND = /(?:(?<![\w/.-])(?:cora|corabase|rebase)|@(?:corabas
 const SHELL_SCRIPT = /(?:\.(?:sh|bash|zsh)|^(?:Makefile|makefile|GNUmakefile|[Jj]ustfile))$/;
 
 /**
- * The command lines that pass `--field` or `--raw-field`, whose meanings 1.0
+ * The command lines that pass `--field` or `--raw-field`, whose meanings 0.44
  * swapped: a `package.json` script, a CI step, a Dockerfile, a shell script, a
  * Makefile. Reported by the line the command starts on, never rewritten: once
  * written the new way, such a line looks the same as before.
@@ -1588,7 +1588,7 @@ export function findSwappedFieldFlags(projectRoot: string, git: GitRunner = runG
 }
 
 /**
- * The places that meet what 1.0 answers differently under the same name: the
+ * The places that meet what 0.44 answers differently under the same name: the
  * calls ({@link findChangedCalls}) and the command lines
  * ({@link findSwappedFieldFlags}). Nothing in the project says whether one was
  * seen to already, so this is asked once, on the move to that release.

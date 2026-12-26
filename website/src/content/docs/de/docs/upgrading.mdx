@@ -1,5 +1,5 @@
 ---
-sourceHash: cdc25313bd420b21
+sourceHash: bc986d6d1670245c
 slug: de/docs/upgrading
 title: Upgrade
 description: Was kaputtgeht, wenn Sie eine bestehende App auf das aktuelle Release migrieren, und was jeweils dagegen zu tun ist.
@@ -11,7 +11,7 @@ Zwanzig Schritte, die neuesten zuerst. Suchen Sie die Zeile Ihrer aktuellen Vers
 
 | Aktuelle Version | Lesen | Was sich für Sie ändert |
 |---|---|---|
-| **0.43** | [Bevor Sie upgraden](/docs/upgrading/0-43-to-1-0-before/), dann [0.43 → 1.0](/docs/upgrading/0-43-to-1-0/) | Jeder Import funktioniert weiter, und keine Route zieht um. Ein Server mit `CORABASE_PROVISION=false` startet möglicherweise nicht, bis `cora db push` mit der neuen CLI gelaufen ist, und einer, dessen Captcha nicht funktionieren kann, startet nicht. Ein Proxy, der Cookies nach Namen weiterleitet, muss zuerst ein neues durchlassen. Webhooks auf „All tables“ beginnen zu senden. Das Ändern einer E-Mail-Adresse, das Aktivieren der Zwei-Faktor-Authentifizierung, das Verknüpfen eines Providers und das Erstellen eines API-Keys verlangen das aktuelle Passwort. Eine Many-to-Many-Verknüpfung ist ein Update der Zeile, der sie gehört. |
+| **0.43** | [Bevor Sie upgraden](/docs/upgrading/0-43-to-0-44-before/), dann [0.43 → 0.44](/docs/upgrading/0-43-to-0-44/) | Jeder Import funktioniert weiter, und keine Route zieht um. Ein Server mit `CORABASE_PROVISION=false` startet möglicherweise nicht, bis `cora db push` mit der neuen CLI gelaufen ist, und einer, dessen Captcha nicht funktionieren kann, startet nicht. Ein Proxy, der Cookies nach Namen weiterleitet, muss zuerst ein neues durchlassen. Webhooks auf „All tables“ beginnen zu senden. Das Ändern einer E-Mail-Adresse, das Aktivieren der Zwei-Faktor-Authentifizierung, das Verknüpfen eines Providers und das Erstellen eines API-Keys verlangen das aktuelle Passwort. Eine Many-to-Many-Verknüpfung ist ein Update der Zeile, der sie gehört. |
 | **0.42** | [0.42 → 0.43](/docs/upgrading/0-42-to-0-43/) | Der größte Schritt für Ihren Code seit 0.31. Jeder veraltete Name ist entfernt, auch alle `Rebase*`-Namen; die Entity- und Record-Namen des Admin-Panels heißen jetzt Row; Overrides und Element-Props sind Slots; die Postgres-Factories nehmen ein einziges Options-Objekt. `cora upgrade` schreibt das um und listet nach Datei und Zeile auf, was Ihnen bleibt. Die CLI gibt JSON nur noch auf Wunsch aus, jede `?or=`-, `?and=`- und `?not=`-Gruppe einer Anfrage gilt, und `trim`, `lowercase` und `uppercase` gelten auch für Schreibvorgänge über die API. |
 | **0.41** | [0.41 → 0.42](/docs/upgrading/0-41-to-0-42/) | Weitere Namen heißen jetzt `corabase`: die Metriken, die MCP-Tools, das JSON von rls-check, die OpenAPI-Erweiterungen und der Dienstbenutzer `service@corabase.internal`. Ein Dashboard, eine Allowlist oder ein E-Mail-Vergleich mit dem alten Namen trifft ohne Fehlermeldung nicht mehr zu. Das Runtime-Image ist `corabase/server`; `rebasepro/server` lässt sich nicht mehr herunterladen. |
 | **0.40** | [0.40 → 0.41](/docs/upgrading/0-40-to-0-41/) | Die Nummer des Runtime-Vertrags beginnt wieder bei 1: Ein selbst gehostetes Runtime-Image und das mit demselben Release gebaute Bundle werden gemeinsam aktualisiert, und ein Bundle von 0.40.0 startet weiterhin auf dem neuen Image. Auf Corabase Cloud ist nichts zu tun. |
@@ -125,7 +125,7 @@ Danach, unabhängig davon, welchen Schritt Sie gemacht haben:
 [ ] pass --json to every cora command a script parses
 [ ] grep for two of ?or= ?and= ?not= in one request — all of them filter now
 
---- 0.43 → 1.0 ---
+--- 0.43 → 0.44 ---
 [ ] cora upgrade; finish every file:line it lists at the end
 [ ] with CORABASE_PROVISION=false, cora db push with the new CLI before you deploy
 [ ] a proxy that forwards cookies by name: let __Host-corabase_refresh and

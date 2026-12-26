@@ -1,21 +1,21 @@
 ---
-sourceHash: 98234f1da9bcc4bf
-slug: fr/docs/upgrading/0-43-to-1-0
-title: Passer de la 0.43 à la 1.0
-sidebar_label: 0.43 → 1.0
-description: Les changements cassants qu'apporte la 1.0 à une application en 0.43 — un serveur qui ne provisionne rien peut refuser sa base de données, un captcha qui ne peut pas fonctionner arrête le démarrage, les webhooks sur toutes les tables se mettent à envoyer, les changements de compte redemandent le mot de passe, et un lien many-to-many est un changement de la ligne qui le possède.
+sourceHash: 530061f6316aff53
+slug: fr/docs/upgrading/0-43-to-0-44
+title: Passer de la 0.43 à la 0.44
+sidebar_label: 0.43 → 0.44
+description: Les changements cassants qu'apporte la 0.44 à une application en 0.43 — un serveur qui ne provisionne rien peut refuser sa base de données, un captcha qui ne peut pas fonctionner arrête le démarrage, les webhooks sur toutes les tables se mettent à envoyer, les changements de compte redemandent le mot de passe, et un lien many-to-many est un changement de la ligne qui le possède.
 ---
 
-# Passer de la 0.43 → 1.0
+# Passer de la 0.43 → 0.44
 
-Lisez d'abord [Avant de passer à la 1.0](/docs/upgrading/0-43-to-1-0-before/). La page est
+Lisez d'abord [Avant de passer à la 0.44](/docs/upgrading/0-43-to-0-44-before/). La page est
 courte et dit ce qu'il faut vérifier avant de déployer. Celle-ci donne les détails : ce qui a
 changé, comment vous le remarqueriez, et ce qu'il faut faire.
 
 Aucun import ne cesse de fonctionner et aucune route ne change de place. Ce qui change, c'est
 le comportement, surtout celui des comptes et des hooks. Les sections numérotées vous
 demandent quelque chose, ou changent ce que fait votre application. Le reste est plus petit et a
-[sa propre page](/docs/upgrading/0-43-to-1-0-smaller/).
+[sa propre page](/docs/upgrading/0-43-to-0-44-smaller/).
 
 Mettez à jour les serveurs avant les applications. Le nouveau SDK ne perd rien avec un serveur
 0.43, mais une écriture qu'il renvoie peut encore y être faite deux fois. Le serveur contient aussi
@@ -369,4 +369,4 @@ change à l'exécution : sur une telle ligne, ce code échouait déjà.
 
 ---
 
-Le reste est plus petit : [les changements plus petits de la 1.0](/docs/upgrading/0-43-to-1-0-smaller/).
+Le reste est plus petit : [les changements plus petits de la 0.44](/docs/upgrading/0-43-to-0-44-smaller/).

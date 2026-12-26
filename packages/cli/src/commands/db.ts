@@ -1826,7 +1826,7 @@ const DB_ACTION_HELP: Record<string, { usage: string; summary: string; notes?: s
             "Declared validation that Postgres can enforce exactly becomes CHECK constraints, added NOT VALID so rows "
                 + "already stored never block the push. --validate-checks then validates them, naming any rule an existing row breaks.",
             "--yes is accepted and approves nothing: a push that destroys no data asks for nothing, and one that does needs "
-                + "--allow-destructive. Until 1.0 --yes approved those too.",
+                + "--allow-destructive. Until 0.44 --yes approved those too.",
             `--schema-dir <dir>: ${SCHEMA_DIR_FLAG_HELP}.`,
             DATABASE_TARGET_HELP,
             DATABASE_FLAGS_HELP

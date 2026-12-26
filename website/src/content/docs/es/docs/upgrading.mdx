@@ -1,5 +1,5 @@
 ---
-sourceHash: cdc25313bd420b21
+sourceHash: bc986d6d1670245c
 slug: es/docs/upgrading
 title: Actualización
 description: Qué deja de funcionar al trasladar una aplicación existente a la versión actual y qué hacer en cada caso.
@@ -11,7 +11,7 @@ Veinte saltos, los más recientes primero. Busca la fila de la versión en la qu
 
 | Estás en | Lee | Qué impacto tiene |
 |---|---|---|
-| **0.43** | [Antes de actualizar](/docs/upgrading/0-43-to-1-0-before/), después [0.43 → 1.0](/docs/upgrading/0-43-to-1-0/) | Ningún import deja de funcionar y ninguna ruta se mueve. Un servidor con `CORABASE_PROVISION=false` puede no arrancar hasta que se haya ejecutado `cora db push` con la nueva CLI, y uno cuyo captcha no puede funcionar no arranca. Un proxy que reenvía las cookies por nombre tiene que dejar pasar antes una nueva. Los webhooks de "All tables" empiezan a enviar. Cambiar una dirección de correo, activar la autenticación en dos pasos, vincular un proveedor y crear una clave de API piden la contraseña actual. Un enlace muchos a muchos es una actualización de la fila a la que pertenece. |
+| **0.43** | [Antes de actualizar](/docs/upgrading/0-43-to-0-44-before/), después [0.43 → 0.44](/docs/upgrading/0-43-to-0-44/) | Ningún import deja de funcionar y ninguna ruta se mueve. Un servidor con `CORABASE_PROVISION=false` puede no arrancar hasta que se haya ejecutado `cora db push` con la nueva CLI, y uno cuyo captcha no puede funcionar no arranca. Un proxy que reenvía las cookies por nombre tiene que dejar pasar antes una nueva. Los webhooks de "All tables" empiezan a enviar. Cambiar una dirección de correo, activar la autenticación en dos pasos, vincular un proveedor y crear una clave de API piden la contraseña actual. Un enlace muchos a muchos es una actualización de la fila a la que pertenece. |
 | **0.42** | [0.42 → 0.43](/docs/upgrading/0-42-to-0-43/) | El salto más grande para tu código desde la 0.31. Desaparecen todos los nombres obsoletos, incluidos todos los `Rebase*`; los nombres Entity y Record del panel de administración pasan a ser nombres Row; las sobrescrituras y las props de elementos son slots; las factorías de Postgres reciben un único objeto de opciones. `cora upgrade` los reescribe y enumera por archivo y línea lo que te deja a ti. La CLI solo imprime JSON cuando se lo pides, se aplican todos los grupos `?or=`, `?and=` y `?not=` de una solicitud, y `trim`, `lowercase` y `uppercase` se aplican a las escrituras por la API. |
 | **0.41** | [0.41 → 0.42](/docs/upgrading/0-41-to-0-42/) | Más nombres dicen `corabase`: las métricas, las herramientas MCP, el JSON de rls-check, las extensiones de OpenAPI y el usuario de servicio, `service@corabase.internal`. Un panel de métricas, una lista de permitidos o una comparación de correo con el nombre antiguo deja de coincidir sin dar error. La imagen del runtime es `corabase/server`; `rebasepro/server` ya no se puede descargar. |
 | **0.40** | [0.40 → 0.41](/docs/upgrading/0-40-to-0-41/) | El número del contrato del runtime vuelve a empezar en 1: una imagen del runtime autoalojada y el bundle generado con la misma versión se actualizan juntos, y un bundle de la 0.40.0 sigue arrancando en la imagen nueva. En Corabase Cloud no hay nada que hacer. |
@@ -125,7 +125,7 @@ Después, independientemente del salto realizado:
 [ ] pass --json to every cora command a script parses
 [ ] grep for two of ?or= ?and= ?not= in one request — all of them filter now
 
---- 0.43 → 1.0 ---
+--- 0.43 → 0.44 ---
 [ ] cora upgrade; finish every file:line it lists at the end
 [ ] with CORABASE_PROVISION=false, cora db push with the new CLI before you deploy
 [ ] a proxy that forwards cookies by name: let __Host-corabase_refresh and

@@ -11,7 +11,7 @@ the one above it, and so on up to the top.
 
 | You are on | Read | What it does to you |
 |---|---|---|
-| **0.43** | [Before you upgrade](/docs/upgrading/0-43-to-1-0-before/), then [0.43 → 1.0](/docs/upgrading/0-43-to-1-0/) | No import stops working and no route moves. A server with `CORABASE_PROVISION=false` may not start until `cora db push` has run with the new CLI, and one whose captcha cannot work does not start. A proxy that forwards cookies by name has to let a new one through first. Webhooks on "All tables" start to send. Changing an email address, turning on two-factor authentication, linking a provider and creating an API key ask for the current password. A many-to-many link is an update of the row that owns it. |
+| **0.43** | [Before you upgrade](/docs/upgrading/0-43-to-0-44-before/), then [0.43 → 0.44](/docs/upgrading/0-43-to-0-44/) | No import stops working and no route moves. A server with `CORABASE_PROVISION=false` may not start until `cora db push` has run with the new CLI, and one whose captcha cannot work does not start. A proxy that forwards cookies by name has to let a new one through first. Webhooks on "All tables" start to send. Changing an email address, turning on two-factor authentication, linking a provider and creating an API key ask for the current password. A many-to-many link is an update of the row that owns it. |
 | **0.42** | [0.42 → 0.43](/docs/upgrading/0-42-to-0-43/) | The largest hop for your code since 0.31. Every deprecated name is gone, all the `Rebase*` ones included; the admin panel's Entity and Record names are Row names; overrides and element props are slots; the Postgres factories take one options object. `cora upgrade` rewrites these and lists by file and line what it leaves to you. The CLI prints JSON only when asked, every `?or=`, `?and=` and `?not=` group in a request applies, and `trim`, `lowercase` and `uppercase` apply to API writes. |
 | **0.41** | [0.41 → 0.42](/docs/upgrading/0-41-to-0-42/) | More names say `corabase`: the metrics, the MCP tools, rls-check's JSON, the OpenAPI extensions and the service user, `service@corabase.internal`. A dashboard, an allowlist or an email comparison that has the old name stops matching without an error. The runtime image is `corabase/server`; `rebasepro/server` can no longer be pulled. |
 | **0.40** | [0.40 → 0.41](/docs/upgrading/0-40-to-0-41/) | The runtime contract number restarts at 1: a self-hosted runtime image and the bundle built with the same release move together, and a 0.40.0 bundle still boots on the new image. Nothing to do on Corabase Cloud. |
@@ -127,7 +127,7 @@ Then, whichever hop you made:
 [ ] pass --json to every cora command a script parses
 [ ] grep for two of ?or= ?and= ?not= in one request — all of them filter now
 
---- 0.43 → 1.0 ---
+--- 0.43 → 0.44 ---
 [ ] cora upgrade; finish every file:line it lists at the end
 [ ] with CORABASE_PROVISION=false, cora db push with the new CLI before you deploy
 [ ] a proxy that forwards cookies by name: let __Host-corabase_refresh and

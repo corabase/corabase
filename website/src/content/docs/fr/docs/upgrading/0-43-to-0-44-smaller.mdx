@@ -1,14 +1,14 @@
 ---
-sourceHash: 9bc0364bc182df1e
-slug: fr/docs/upgrading/0-43-to-1-0-smaller
-title: "Passer de la 0.43 à la 1.0 : les changements plus petits"
-sidebar_label: "1.0 : petits changements"
-description: "Ce qui est encore différent dans la 1.0 pour une application en 0.43, à côté des sections numérotées du guide de mise à niveau : sessions et comptes, la base de données et ses commandes, le hors ligne, les hooks, les types et les noms qui ont un successeur."
+sourceHash: 4c7822794716ff3c
+slug: fr/docs/upgrading/0-43-to-0-44-smaller
+title: "Passer de la 0.43 à la 0.44 : les changements plus petits"
+sidebar_label: "0.44 : petits changements"
+description: "Ce qui est encore différent dans la 0.44 pour une application en 0.43, à côté des sections numérotées du guide de mise à niveau : sessions et comptes, la base de données et ses commandes, le hors ligne, les hooks, les types et les noms qui ont un successeur."
 ---
 
-# Les changements plus petits de la 1.0
+# Les changements plus petits de la 0.44
 
-Ils s'ajoutent aux [sections numérotées](/docs/upgrading/0-43-to-1-0/) du guide de mise à niveau, qui vous
+Ils s'ajoutent aux [sections numérotées](/docs/upgrading/0-43-to-0-44/) du guide de mise à niveau, qui vous
 demandent davantage. Lisez les titres et arrêtez-vous là où l'un d'eux vous concerne.
 
 ## La connexion pose un second cookie
@@ -303,7 +303,7 @@ instructions ne sont pas couvertes.
 ## `/health` reste à 200 quand une version plus récente a migré le schéma d'authentification
 
 Un serveur en marche répond 200 avec `"notices": ["auth_schema_newer"]`, là où il répondait 503 et
-quittait le répartiteur de charge. La 1.0 a le même schéma d'authentification que les versions
+quittait le répartiteur de charge. La 0.44 a le même schéma d'authentification que les versions
 0.40 à 0.43, donc ces instances restent à 200 pendant la mise à niveau. Seules la 0.39 et les
 versions antérieures répondent 503. Si votre déploiement attend un 503, arrêtez vous-même les
 anciennes instances une fois que les nouvelles répondent 200.
@@ -349,7 +349,7 @@ donc d'abord la file se vider.
 **Qui est concerné :** un déploiement qui les exécute avec un rôle qui ne possède pas les tables.
 
 - **Les appelants peuvent encore atteindre les tables propres à Corabase**, comme dans la
-  [section 198](/docs/upgrading/0-43-to-1-0/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), et le rôle n'a pas le droit de les fermer. Tout est appliqué, et la commande se termine avec
+  [section 198](/docs/upgrading/0-43-to-0-44/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), et le rôle n'a pas le droit de les fermer. Tout est appliqué, et la commande se termine avec
   le code de sortie 1. Exécutez une fois le SQL de ses dernières lignes, en tant que propriétaire.
 - **La politique d'une règle que vous avez modifiée, renommée ou retirée ne peut pas être
   supprimée.** `cora db push` n'applique aucune politique et se termine avec le code 1, là où il

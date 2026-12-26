@@ -1,20 +1,20 @@
 ---
-slug: docs/upgrading/0-43-to-1-0
-title: Upgrading 0.43 to 1.0
-sidebar_label: 0.43 → 1.0
-description: The breaking changes 1.0 carries for an app on 0.43 — a server that provisions nothing may refuse its database, a captcha that cannot work stops the boot, webhooks on all tables start to deliver, account changes ask for the password again, and a many-to-many link is a change of the row that owns it.
+slug: docs/upgrading/0-43-to-0-44
+title: Upgrading 0.43 to 0.44
+sidebar_label: 0.43 → 0.44
+description: The breaking changes 0.44 carries for an app on 0.43 — a server that provisions nothing may refuse its database, a captcha that cannot work stops the boot, webhooks on all tables start to deliver, account changes ask for the password again, and a many-to-many link is a change of the row that owns it.
 ---
 
-# Upgrading 0.43 → 1.0
+# Upgrading 0.43 → 0.44
 
-Read [Before you upgrade to 1.0](/docs/upgrading/0-43-to-1-0-before/) first. It is short,
+Read [Before you upgrade to 0.44](/docs/upgrading/0-43-to-0-44-before/) first. It is short,
 and says what to check before you deploy. This page has the details: what changed, how you
 would notice, and what to do.
 
 No import stops working and no route moves. What changes is behaviour, most of it about
 accounts and hooks. The numbered sections ask something of you, or change what your app
 does. The rest is smaller, and has
-[a page of its own](/docs/upgrading/0-43-to-1-0-smaller/).
+[a page of its own](/docs/upgrading/0-43-to-0-44-smaller/).
 
 Upgrade the servers before the apps. The new SDK loses nothing with a 0.43 server, but a write
 that it sends again can still be made twice there. The server also has the fix for filters that lost a condition, which could make a `deleteWhere` or `updateWhere` reach other rows.
@@ -356,4 +356,4 @@ compiles. Nothing changes at runtime: on such a row that code already failed.
 
 ---
 
-The rest is smaller: [the smaller changes of 1.0](/docs/upgrading/0-43-to-1-0-smaller/).
+The rest is smaller: [the smaller changes of 0.44](/docs/upgrading/0-43-to-0-44-smaller/).

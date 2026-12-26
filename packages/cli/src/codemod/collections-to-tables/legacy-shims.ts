@@ -156,7 +156,7 @@ type Importer = (file: string) => Promise<Record<string, unknown>>;
 /**
  * Shims for the names a 0.30 `config/` imports from a package that 0.31 moved
  * elsewhere — `import { EntityRelation } from "@corabase/types"`, now in
- * `@corabase/cms-types` (as `RowRelation` since 1.0) — so the collection files load with 0.31's packages
+ * `@corabase/cms-types` (as `RowRelation` since 0.44) — so the collection files load with 0.31's packages
  * installed. A name is re-exported from its new package only when the package
  * as installed no longer exports it and the new one does: a project still on
  * 0.30 packages loads exactly as before.

@@ -1,21 +1,21 @@
 ---
-sourceHash: 98234f1da9bcc4bf
-slug: it/docs/upgrading/0-43-to-1-0
-title: Aggiornare dalla 0.43 alla 1.0
-sidebar_label: 0.43 → 1.0
-description: I breaking change che la 1.0 porta a un'app sulla 0.43 — un server che non fa provisioning può rifiutare il suo database, un captcha che non può funzionare ferma l'avvio, i webhook su tutte le tabelle iniziano a consegnare, le modifiche dell'account chiedono di nuovo la password, e un collegamento many-to-many è una modifica della riga che lo possiede.
+sourceHash: 530061f6316aff53
+slug: it/docs/upgrading/0-43-to-0-44
+title: Aggiornare dalla 0.43 alla 0.44
+sidebar_label: 0.43 → 0.44
+description: I breaking change che la 0.44 porta a un'app sulla 0.43 — un server che non fa provisioning può rifiutare il suo database, un captcha che non può funzionare ferma l'avvio, i webhook su tutte le tabelle iniziano a consegnare, le modifiche dell'account chiedono di nuovo la password, e un collegamento many-to-many è una modifica della riga che lo possiede.
 ---
 
-# Aggiornare dalla 0.43 → 1.0
+# Aggiornare dalla 0.43 → 0.44
 
-Leggi prima [Prima di passare alla 1.0](/docs/upgrading/0-43-to-1-0-before/). È breve, e dice
+Leggi prima [Prima di passare alla 0.44](/docs/upgrading/0-43-to-0-44-before/). È breve, e dice
 cosa controllare prima del deploy. Questa pagina contiene i dettagli: cosa è cambiato, come te ne
 accorgeresti e cosa fare.
 
 Nessun import smette di funzionare e nessuna route si sposta. A cambiare è il comportamento, per
 lo più quello di account e hook. Le sezioni numerate ti chiedono qualcosa, o cambiano ciò che fa
 la tua app. Il resto è più piccolo e ha
-[una pagina propria](/docs/upgrading/0-43-to-1-0-smaller/).
+[una pagina propria](/docs/upgrading/0-43-to-0-44-smaller/).
 
 Aggiorna i server prima delle app. Il nuovo SDK non perde nulla con un server 0.43, ma lì una
 scrittura che invia di nuovo può ancora essere eseguita due volte. Il server contiene anche
@@ -361,4 +361,4 @@ cambia nulla: su una riga simile quel codice falliva già.
 
 ---
 
-Il resto è più piccolo: [le modifiche più piccole della 1.0](/docs/upgrading/0-43-to-1-0-smaller/).
+Il resto è più piccolo: [le modifiche più piccole della 0.44](/docs/upgrading/0-43-to-0-44-smaller/).

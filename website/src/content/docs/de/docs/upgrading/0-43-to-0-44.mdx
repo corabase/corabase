@@ -1,21 +1,21 @@
 ---
-sourceHash: 98234f1da9bcc4bf
-slug: de/docs/upgrading/0-43-to-1-0
-title: Upgrade von 0.43 auf 1.0
-sidebar_label: 0.43 → 1.0
-description: Die Breaking Changes, die 1.0 für eine App auf 0.43 mit sich bringt – ein Server, der nichts provisioniert, lehnt möglicherweise seine Datenbank ab, ein Captcha, das nicht funktionieren kann, verhindert den Boot, Webhooks auf alle Tabellen beginnen zuzustellen, Kontoänderungen fragen erneut nach dem Passwort, und eine Many-to-Many-Verknüpfung ist eine Änderung der Zeile, der sie gehört.
+sourceHash: 530061f6316aff53
+slug: de/docs/upgrading/0-43-to-0-44
+title: Upgrade von 0.43 auf 0.44
+sidebar_label: 0.43 → 0.44
+description: Die Breaking Changes, die 0.44 für eine App auf 0.43 mit sich bringt – ein Server, der nichts provisioniert, lehnt möglicherweise seine Datenbank ab, ein Captcha, das nicht funktionieren kann, verhindert den Boot, Webhooks auf alle Tabellen beginnen zuzustellen, Kontoänderungen fragen erneut nach dem Passwort, und eine Many-to-Many-Verknüpfung ist eine Änderung der Zeile, der sie gehört.
 ---
 
-# Upgrade von 0.43 → 1.0
+# Upgrade von 0.43 → 0.44
 
-Lesen Sie zuerst [Bevor Sie auf 1.0 upgraden](/docs/upgrading/0-43-to-1-0-before/). Die Seite ist kurz
+Lesen Sie zuerst [Bevor Sie auf 0.44 upgraden](/docs/upgrading/0-43-to-0-44-before/). Die Seite ist kurz
 und sagt, was Sie vor dem Deployment prüfen sollten. Diese Seite enthält die Einzelheiten: was sich geändert hat, woran Sie
 es bemerken würden und was zu tun ist.
 
 Jeder Import funktioniert weiter, und keine Route zieht um. Was sich ändert, ist Verhalten, das meiste davon bei
 Konten und Hooks. Die nummerierten Abschnitte verlangen etwas von Ihnen oder ändern, was Ihre App
 tut. Der Rest ist kleiner und hat
-[eine eigene Seite](/docs/upgrading/0-43-to-1-0-smaller/).
+[eine eigene Seite](/docs/upgrading/0-43-to-0-44-smaller/).
 
 Aktualisieren Sie die Server vor den Apps. Das neue SDK verliert mit einem 0.43-Server nichts, aber ein
 Schreibvorgang, den es erneut sendet, kann dort noch zweimal ausgeführt werden. Im Server steckt auch die
@@ -359,4 +359,4 @@ Laufzeit ändert sich nichts: Bei einer solchen Zeile schlug dieser Code bereits
 
 ---
 
-Der Rest ist kleiner: [die kleineren Änderungen von 1.0](/docs/upgrading/0-43-to-1-0-smaller/).
+Der Rest ist kleiner: [die kleineren Änderungen von 0.44](/docs/upgrading/0-43-to-0-44-smaller/).

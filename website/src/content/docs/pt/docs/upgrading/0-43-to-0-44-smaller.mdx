@@ -1,14 +1,14 @@
 ---
-sourceHash: 9bc0364bc182df1e
-slug: pt/docs/upgrading/0-43-to-1-0-smaller
-title: "Atualizando da 0.43 para a 1.0: as mudanças menores"
-sidebar_label: "1.0: mudanças menores"
-description: "O que mais é diferente na 1.0 para um aplicativo na 0.43, além das seções numeradas do guia de atualização: sessões e contas, o banco de dados e os seus comandos, offline, hooks, tipos e nomes com um sucessor."
+sourceHash: 4c7822794716ff3c
+slug: pt/docs/upgrading/0-43-to-0-44-smaller
+title: "Atualizando da 0.43 para a 0.44: as mudanças menores"
+sidebar_label: "0.44: mudanças menores"
+description: "O que mais é diferente na 0.44 para um aplicativo na 0.43, além das seções numeradas do guia de atualização: sessões e contas, o banco de dados e os seus comandos, offline, hooks, tipos e nomes com um sucessor."
 ---
 
-# As mudanças menores da 1.0
+# As mudanças menores da 0.44
 
-Elas se somam às [seções numeradas](/docs/upgrading/0-43-to-1-0/) do guia de atualização, que pedem mais
+Elas se somam às [seções numeradas](/docs/upgrading/0-43-to-0-44/) do guia de atualização, que pedem mais
 de você. Leia os títulos e pare onde algum falar de você.
 
 ## O login grava um segundo cookie
@@ -297,7 +297,7 @@ cobertas.
 ## `/health` continua em 200 quando uma versão mais nova moveu o schema de autenticação
 
 Um servidor em execução responde 200 com `"notices": ["auth_schema_newer"]`, onde respondia 503
-e saía do balanceador de carga. A 1.0 tem o mesmo schema de autenticação das versões
+e saía do balanceador de carga. A 0.44 tem o mesmo schema de autenticação das versões
 0.40 a 0.43, então essas instâncias continuam em 200 enquanto você atualiza. Só a 0.39 e as anteriores
 respondem 503. Se o seu deploy espera por um 503, pare você mesmo as instâncias antigas assim que as
 novas responderem 200.
@@ -341,7 +341,7 @@ esvaziar antes.
 **Quem é afetado:** um deploy que os executa com uma role que não é dona das tabelas.
 
 - **Os chamadores ainda conseguem alcançar as tabelas do próprio Corabase**, como na
-  [seção 198](/docs/upgrading/0-43-to-1-0/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), e a
+  [seção 198](/docs/upgrading/0-43-to-0-44/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), e a
   role não pode fechá-las. Tudo é aplicado, e o comando termina com o código de saída 1. Execute uma
   vez o SQL das últimas linhas dele, como dono.
 - **A política de uma regra que você editou, renomeou ou removeu não pode ser excluída.** `cora db push`

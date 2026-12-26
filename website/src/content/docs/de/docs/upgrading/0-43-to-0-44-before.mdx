@@ -1,15 +1,15 @@
 ---
-sourceHash: 92a2087957f2ab4e
-slug: de/docs/upgrading/0-43-to-1-0-before
-title: Bevor Sie auf 1.0 upgraden
-sidebar_label: Vor 1.0
-description: Was Sie prüfen sollten, bevor Sie eine App von 0.43 auf 1.0 bringen – der eine Befehl, den Sie ausführen, was einen Server am Start hindert, was Nutzer abmeldet, was ein Deployment scheitern lässt und was von selbst anläuft.
+sourceHash: 1920922e5e2fa128
+slug: de/docs/upgrading/0-43-to-0-44-before
+title: Bevor Sie auf 0.44 upgraden
+sidebar_label: Vor 0.44
+description: Was Sie prüfen sollten, bevor Sie eine App von 0.43 auf 0.44 bringen – der eine Befehl, den Sie ausführen, was einen Server am Start hindert, was Nutzer abmeldet, was ein Deployment scheitern lässt und was von selbst anläuft.
 ---
 
-# Bevor Sie auf 1.0 upgraden
+# Bevor Sie auf 0.44 upgraden
 
 Diese Seite dauert drei Minuten. Die Einzelheiten zu jedem Punkt stehen in
-[Upgrade von 0.43 → 1.0](/docs/upgrading/0-43-to-1-0/).
+[Upgrade von 0.43 → 0.44](/docs/upgrading/0-43-to-0-44/).
 
 ## Der eine Befehl
 
@@ -34,7 +34,7 @@ Die folgenden Punkte kann er Ihnen nicht abnehmen. Gehen Sie sie durch, bevor Si
 - **Sie betreiben ihn mit `CORABASE_PROVISION=false`.** Der neue Server verweigert möglicherweise den Start, bis
   Sie `cora db push` mit der neuen CLI ausgeführt haben, als die Rolle, der die Tabellen im
   Schema `cora` gehören. Tun Sie das, bevor Sie deployen
-  ([Abschnitt 198](/docs/upgrading/0-43-to-1-0/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push)).
+  ([Abschnitt 198](/docs/upgrading/0-43-to-0-44/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push)).
   Mit eingeschaltetem Provisioning, dem Standard, ist nichts zu tun.
 - **Sie verwenden ein Captcha.** Prüfen Sie, dass `CAPTCHA_SECRET` gesetzt ist und dass `CAPTCHA_ROUTES`
   nur `register`, `login`, `forgotPassword`, `magicLink` und `emailOtp` enthält. Alles andere
@@ -49,9 +49,9 @@ Die folgenden Punkte kann er Ihnen nicht abnehmen. Gehen Sie sie durch, bevor Si
   `cookieAuth.path` ändert, meldet Browser einmal ab.
 - **`SHOW timezone` in Ihrer Datenbank sagt nicht `UTC`.** Melden Sie nach dem Upgrade alle einmal
   absichtlich ab: Die Startzeiten der offenen Sitzungen sind falsch
-  ([so geht es](/docs/upgrading/0-43-to-1-0-smaller/#a-database-whose-time-zone-is-not-utc)).
+  ([so geht es](/docs/upgrading/0-43-to-0-44-smaller/#a-database-whose-time-zone-is-not-utc)).
 - **Ein Konto hat die ID `service`, `default`, `anonymous` oder `anon`.** Es kann sich nicht mehr
-  anmelden ([so finden und verschieben Sie es](/docs/upgrading/0-43-to-1-0-smaller/#a-user-id-that-is-reserved)).
+  anmelden ([so finden und verschieben Sie es](/docs/upgrading/0-43-to-0-44-smaller/#a-user-id-that-is-reserved)).
 
 Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
 
@@ -62,25 +62,25 @@ Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
   sind SQL. Führen Sie das einmal als Eigentümer aus, und spätere Deployments laufen durch.
 - **Ein Reporting-Login oder ein BI-Tool liest eigene Tabellen von Corabase in `cora` ohne eigenes
   Recht.** Beim ersten Push, Migrate oder Start verliert es das. Geben Sie der Rolle namentlich das Recht
-  ([so geht es](/docs/upgrading/0-43-to-1-0-smaller/#a-role-that-reads-corabases-own-tables)).
+  ([so geht es](/docs/upgrading/0-43-to-0-44-smaller/#a-role-that-reads-corabases-own-tables)).
 - **Die CI führt `cora doctor --policies` oder `rls-check --fail-on` aus.** Beide finden mehr als
   bisher. Führen Sie sie zuerst auf Ihrem Branch aus.
 - **Ihr eigener Auth-Adapter antwortet für ein eigenes Secret mit der uid `service`.** Jeder solche
   Aufruf bekommt nach dem Upgrade einen 401. Übergeben Sie das Secret als `serviceKey`
-  ([so geht es](/docs/upgrading/0-43-to-1-0-smaller/#the-service-key-of-your-own-auth-adapter)).
+  ([so geht es](/docs/upgrading/0-43-to-0-44-smaller/#the-service-key-of-your-own-auth-adapter)).
 - **Ein Skript ruft `cora api` oder `cora functions invoke` mit `--field` oder `--raw-field` auf.**
   Die beiden Namen haben ihre Bedeutung getauscht, und `cora upgrade` listet die auf, die es in Skripten,
   CI-Dateien und `package.json` findet. Tauschen Sie sie dort
-  ([Beispiel](/docs/upgrading/0-43-to-1-0/#208---field-is-typed-and---raw-field-is-a-string)).
+  ([Beispiel](/docs/upgrading/0-43-to-0-44/#208---field-is-typed-and---raw-field-is-a-string)).
 - **CI oder ein Skript führt `cora db push --yes` aus.** Das genehmigt keine Änderung mehr, die Daten
   zerstört, und endet mit Exit-Code 1. Übergeben Sie `--allow-destructive`, wo ein Löschen gewollt ist
-  ([Beispiel](/docs/upgrading/0-43-to-1-0/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
+  ([Beispiel](/docs/upgrading/0-43-to-0-44/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
 - **Ihr Code schreibt ein `rel.via` über eine Tabelle, die mehr als die Verknüpfungen enthält.** Der
   Schreibvorgang antwortet mit 400, und die Typprüfung schlägt fehl, sobald das SDK neu generiert ist
-  ([was Sie schreiben](/docs/upgrading/0-43-to-1-0/#210-a-via-relation-is-written-only-through-a-table-that-holds-links)).
+  ([was Sie schreiben](/docs/upgrading/0-43-to-0-44/#210-a-via-relation-is-written-only-through-a-table-that-holds-links)).
 - **Ihr Code liest ein eingebundenes `belongsTo` oder `hasOne` ohne `?.`.** Die Typprüfung schlägt dort
   fehl, sobald das SDK neu generiert ist: Die Zeile kann `null` sein
-  ([warum](/docs/upgrading/0-43-to-1-0/#212-an-included-relation-to-one-row-may-be-null-in-the-types)).
+  ([warum](/docs/upgrading/0-43-to-0-44/#212-an-included-relation-to-one-row-may-be-null-in-the-types)).
 - **Sie haben einen `defineView`, der nicht materialisiert ist, auf PostgreSQL 14 oder älter.** Er benötigt
   PostgreSQL 15. Corabase selbst wird auf 18 getestet.
 - **Ihre Tests bauen ein `corabase`-Objekt von Hand.** Der Typ verlangt jetzt jedes Member, das ein
@@ -98,7 +98,7 @@ Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
   sehen Nutzer dort einen Fehler. Die Anmeldung ist unverändert, ebenso die eigenen Ansichten des Panels.
 - **Eine Spalte, die nur die Datenbank hat, wird nicht mehr bereitgestellt,** und ein `bytea` kommt als
   Base64-Text an. Deklarieren Sie die Spalte
-  ([so geht es](/docs/upgrading/0-43-to-1-0-smaller/#a-table-serves-only-the-columns-it-declares)), und
+  ([so geht es](/docs/upgrading/0-43-to-0-44-smaller/#a-table-serves-only-the-columns-it-declares)), und
   lesen Sie die Bytes mit `Buffer.from(value, "base64")`.
 - **Eine Many-to-Many-Verknüpfung ist eine Änderung der Zeile, der sie gehört.** Reagiert ein Hook auf der verknüpften Tabelle
   auf Verknüpfungen, verschieben Sie ihn auf die Tabelle, der die Verknüpfungen gehören.

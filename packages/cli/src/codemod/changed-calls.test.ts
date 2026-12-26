@@ -1,5 +1,5 @@
 /**
- * What a project must be told of on the way to 1.0 because no compiler says
+ * What a project must be told of on the way to 0.44 because no compiler says
  * it: a call that now asks for a password, and an answer that can hold no user.
  */
 import { describe, expect, it } from "vitest";

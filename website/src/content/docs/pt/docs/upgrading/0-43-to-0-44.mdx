@@ -1,21 +1,21 @@
 ---
-sourceHash: 98234f1da9bcc4bf
-slug: pt/docs/upgrading/0-43-to-1-0
-title: Atualizando da 0.43 para a 1.0
-sidebar_label: 0.43 → 1.0
-description: As mudanças incompatíveis que a 1.0 traz para um aplicativo na 0.43 — um servidor que não provisiona nada pode recusar o seu banco de dados, um captcha que não pode funcionar impede a inicialização, webhooks em todas as tabelas começam a entregar, mudanças na conta pedem a senha de novo, e um vínculo muitos-para-muitos é uma alteração da linha à qual ele pertence.
+sourceHash: 530061f6316aff53
+slug: pt/docs/upgrading/0-43-to-0-44
+title: Atualizando da 0.43 para a 0.44
+sidebar_label: 0.43 → 0.44
+description: As mudanças incompatíveis que a 0.44 traz para um aplicativo na 0.43 — um servidor que não provisiona nada pode recusar o seu banco de dados, um captcha que não pode funcionar impede a inicialização, webhooks em todas as tabelas começam a entregar, mudanças na conta pedem a senha de novo, e um vínculo muitos-para-muitos é uma alteração da linha à qual ele pertence.
 ---
 
-# Atualizando da 0.43 → 1.0
+# Atualizando da 0.43 → 0.44
 
-Leia primeiro [Antes de atualizar para a 1.0](/docs/upgrading/0-43-to-1-0-before/). É curta
+Leia primeiro [Antes de atualizar para a 0.44](/docs/upgrading/0-43-to-0-44-before/). É curta
 e diz o que verificar antes do deploy. Esta página tem os detalhes: o que mudou, como você
 perceberia e o que fazer.
 
 Nenhum import deixa de funcionar e nenhuma rota muda de lugar. O que muda é o comportamento, em
 grande parte o de contas e hooks. As seções numeradas pedem algo de você, ou mudam o que o seu
 aplicativo faz. O restante é menor e tem
-[uma página própria](/docs/upgrading/0-43-to-1-0-smaller/).
+[uma página própria](/docs/upgrading/0-43-to-0-44-smaller/).
 
 Atualize os servidores antes dos aplicativos. O SDK novo não perde nada com um servidor 0.43, mas uma
 escrita que ele envia de novo ainda pode ser feita duas vezes lá. O servidor também
@@ -361,4 +361,4 @@ nada muda: em uma linha dessas, esse código já falhava.
 
 ---
 
-O restante é menor: [as mudanças menores da 1.0](/docs/upgrading/0-43-to-1-0-smaller/).
+O restante é menor: [as mudanças menores da 0.44](/docs/upgrading/0-43-to-0-44-smaller/).

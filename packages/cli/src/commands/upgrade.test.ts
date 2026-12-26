@@ -1072,7 +1072,7 @@ describe("the names 0.43 removed", () => {
         expect(read("backend/functions/hello.ts")).toContain("status: RowStatus");
     });
 
-    /** A project on 0.43 that meets each change 1.0 makes under the same name. */
+    /** A project on 0.43 that meets each change 0.44 makes under the same name. */
     function onTheOldAnswers(): void {
         project();
         write("package.json", JSON.stringify({ scripts: { order: "cora functions invoke order --field sku=7", ls: "cora api /x -F a=1" }, devDependencies: { "@corabase/cli": "0.43.0" } }, null, 2) + "\n");
@@ -1096,7 +1096,7 @@ describe("the names 0.43 removed", () => {
         ].join("\n"));
     }
 
-    it("are followed, on the move to 1.0, by what keeps its name and does something else", async () => {
+    it("are followed, on the move to 0.44, by what keeps its name and does something else", async () => {
         onTheOldAnswers();
         expect(await run(["--to", "1.0.0"], io())).toBe(0);
         expect(read("frontend/src/Account.tsx")).toContain("({ parentRowIds, path }: CollectionToolbarProps) => <i>{parentRowIds.at(-1)}");

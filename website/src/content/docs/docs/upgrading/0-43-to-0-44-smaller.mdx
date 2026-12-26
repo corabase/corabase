@@ -1,13 +1,13 @@
 ---
-slug: docs/upgrading/0-43-to-1-0-smaller
-title: "Upgrading 0.43 to 1.0: the smaller changes"
-sidebar_label: "1.0 smaller changes"
-description: "What else is different in 1.0 for an app on 0.43, beside the numbered sections of the upgrade guide: sessions and accounts, the database and its commands, offline, hooks, types and names with a successor."
+slug: docs/upgrading/0-43-to-0-44-smaller
+title: "Upgrading 0.43 to 0.44: the smaller changes"
+sidebar_label: "0.44 smaller changes"
+description: "What else is different in 0.44 for an app on 0.43, beside the numbered sections of the upgrade guide: sessions and accounts, the database and its commands, offline, hooks, types and names with a successor."
 ---
 
-# The smaller changes of 1.0
+# The smaller changes of 0.44
 
-These come beside [the numbered sections](/docs/upgrading/0-43-to-1-0/) of the upgrade guide, which ask
+These come beside [the numbered sections](/docs/upgrading/0-43-to-0-44/) of the upgrade guide, which ask
 more of you. Read the headings and stop where one is about you.
 
 ## Sign-in sets a second cookie
@@ -296,7 +296,7 @@ not covered.
 ## `/health` stays 200 when a newer release has moved the auth schema
 
 A running server answers 200 with `"notices": ["auth_schema_newer"]`, where it answered 503
-and left the load balancer. 1.0 has the auth schema of 0.40 to 0.43, so those instances stay at
+and left the load balancer. 0.44 has the auth schema of 0.40 to 0.43, so those instances stay at
 200 while you upgrade. Only 0.39 and older answer 503. If your deploy waits for a 503, stop the
 old instances yourself once the new ones answer 200.
 
@@ -339,7 +339,7 @@ empty first.
 **Who this hits:** a deploy that runs them as a role that does not own the tables.
 
 - **Callers can still reach Corabase's own tables**, as in
-  [section 198](/docs/upgrading/0-43-to-1-0/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), and the role may not
+  [section 198](/docs/upgrading/0-43-to-0-44/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), and the role may not
   close them. Everything is applied, and the command ends with exit code 1. Run the SQL of
   its last lines once, as the owner.
 - **The policy of a rule you edited, renamed or removed cannot be dropped.** `cora db push`

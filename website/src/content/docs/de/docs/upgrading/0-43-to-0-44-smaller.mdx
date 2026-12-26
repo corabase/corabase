@@ -1,14 +1,14 @@
 ---
-sourceHash: 9bc0364bc182df1e
-slug: de/docs/upgrading/0-43-to-1-0-smaller
-title: "Upgrade von 0.43 auf 1.0: die kleineren Änderungen"
-sidebar_label: "1.0: kleinere Änderungen"
-description: "Was in 1.0 für eine App auf 0.43 außerdem anders ist, neben den nummerierten Abschnitten des Upgrade-Leitfadens: Sitzungen und Konten, die Datenbank und ihre Befehle, Offline, Hooks, Typen und Namen mit einem Nachfolger."
+sourceHash: 4c7822794716ff3c
+slug: de/docs/upgrading/0-43-to-0-44-smaller
+title: "Upgrade von 0.43 auf 0.44: die kleineren Änderungen"
+sidebar_label: "0.44: kleinere Änderungen"
+description: "Was in 0.44 für eine App auf 0.43 außerdem anders ist, neben den nummerierten Abschnitten des Upgrade-Leitfadens: Sitzungen und Konten, die Datenbank und ihre Befehle, Offline, Hooks, Typen und Namen mit einem Nachfolger."
 ---
 
-# Die kleineren Änderungen von 1.0
+# Die kleineren Änderungen von 0.44
 
-Sie kommen zu [den nummerierten Abschnitten](/docs/upgrading/0-43-to-1-0/) des Upgrade-Leitfadens hinzu, die
+Sie kommen zu [den nummerierten Abschnitten](/docs/upgrading/0-43-to-0-44/) des Upgrade-Leitfadens hinzu, die
 mehr von Ihnen verlangen. Lesen Sie die Überschriften und halten Sie dort an, wo eine Sie betrifft.
 
 ## Die Anmeldung setzt ein zweites Cookie
@@ -299,7 +299,7 @@ davon nicht erfasst sind.
 ## `/health` bleibt bei 200, wenn ein neueres Release das Auth-Schema umgestellt hat
 
 Ein laufender Server antwortet mit 200 und `"notices": ["auth_schema_newer"]`, wo er mit 503 antwortete
-und aus dem Load Balancer fiel. 1.0 hat dasselbe Auth-Schema wie 0.40 bis 0.43,
+und aus dem Load Balancer fiel. 0.44 hat dasselbe Auth-Schema wie 0.40 bis 0.43,
 deshalb bleiben diese Instanzen während des Upgrades bei 200. Nur 0.39 und älter antworten mit 503.
 Wartet Ihr Deployment auf einen 503, stoppen Sie die alten Instanzen selbst, sobald die neuen mit
 200 antworten.
@@ -343,7 +343,7 @@ neuen Zeilen verloren; lassen Sie die Warteschlange also vorher leer werden.
 **Wen das betrifft:** ein Deployment, das sie als eine Rolle ausführt, der die Tabellen nicht gehören.
 
 - **Aufrufer können die eigenen Tabellen von Corabase noch erreichen**, wie in
-  [Abschnitt 198](/docs/upgrading/0-43-to-1-0/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), und die Rolle darf sie nicht
+  [Abschnitt 198](/docs/upgrading/0-43-to-0-44/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), und die Rolle darf sie nicht
   schließen. Alles wird angewendet, und der Befehl endet mit Exit-Code 1. Führen Sie das SQL seiner
   letzten Zeilen einmal als Eigentümer aus.
 - **Die Policy einer Regel, die Sie bearbeitet, umbenannt oder entfernt haben, lässt sich nicht löschen.** `cora db push`

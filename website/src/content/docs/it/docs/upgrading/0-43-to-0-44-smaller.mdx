@@ -1,14 +1,14 @@
 ---
-sourceHash: 9bc0364bc182df1e
-slug: it/docs/upgrading/0-43-to-1-0-smaller
-title: "Aggiornare dalla 0.43 alla 1.0: le modifiche più piccole"
-sidebar_label: "1.0: modifiche più piccole"
-description: "Cos'altro è diverso nella 1.0 per un'app sulla 0.43, oltre alle sezioni numerate della guida all'aggiornamento: sessioni e account, il database e i suoi comandi, l'offline, gli hook, i tipi e i nomi con un successore."
+sourceHash: 4c7822794716ff3c
+slug: it/docs/upgrading/0-43-to-0-44-smaller
+title: "Aggiornare dalla 0.43 alla 0.44: le modifiche più piccole"
+sidebar_label: "0.44: modifiche più piccole"
+description: "Cos'altro è diverso nella 0.44 per un'app sulla 0.43, oltre alle sezioni numerate della guida all'aggiornamento: sessioni e account, il database e i suoi comandi, l'offline, gli hook, i tipi e i nomi con un successore."
 ---
 
-# Le modifiche più piccole della 1.0
+# Le modifiche più piccole della 0.44
 
-Si aggiungono alle [sezioni numerate](/docs/upgrading/0-43-to-1-0/) della guida all'aggiornamento, che ti
+Si aggiungono alle [sezioni numerate](/docs/upgrading/0-43-to-0-44/) della guida all'aggiornamento, che ti
 chiedono di più. Leggi i titoli e fermati dove uno riguarda te.
 
 ## L'accesso imposta un secondo cookie
@@ -295,7 +295,7 @@ il tuo database usa un altro `DateStyle`, il log di avvio dice quali tue istruzi
 ## `/health` resta a 200 quando una release più recente ha migrato lo schema di autenticazione
 
 Un server in esecuzione risponde 200 con `"notices": ["auth_schema_newer"]`, dove rispondeva 503 e
-usciva dal load balancer. La 1.0 ha lo stesso schema di autenticazione delle versioni dalla
+usciva dal load balancer. La 0.44 ha lo stesso schema di autenticazione delle versioni dalla
 0.40 alla 0.43, quindi quelle istanze restano a 200 mentre aggiorni. Solo la 0.39 e le precedenti
 rispondono 503. Se il tuo deploy aspetta un 503, ferma tu le vecchie istanze quando quelle nuove
 rispondono 200.
@@ -339,7 +339,7 @@ che la coda si svuoti.
 **Chi riguarda:** un deploy che li esegue con un ruolo che non è proprietario delle tabelle.
 
 - **I chiamanti possono ancora raggiungere le tabelle proprie di Corabase**, come nella
-  [sezione 198](/docs/upgrading/0-43-to-1-0/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), e
+  [sezione 198](/docs/upgrading/0-43-to-0-44/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push), e
   il ruolo non può chiuderle. Viene applicato tutto, e il comando finisce con codice di uscita 1.
   Esegui una volta l'SQL delle sue ultime righe, come proprietario.
 - **La policy di una regola che hai modificato, rinominato o rimosso non si può eliminare.**

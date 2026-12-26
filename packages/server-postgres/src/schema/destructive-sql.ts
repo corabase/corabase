@@ -730,12 +730,12 @@ function renamedEnum(found: readonly DestructiveStatement[], statement: string, 
 export type PushDecision = "apply" | "confirm" | "refuse";
 
 /**
- * What a refused push says to whoever passed `--yes`. Until 1.0 it was an
+ * What a refused push says to whoever passed `--yes`. Until 0.44 it was an
  * alias of `--allow-destructive`; it means "take the defaults" everywhere
  * else, and agents pass it by reflex, so one habitual flag dropped a column.
  */
 export const YES_DOES_NOT_APPROVE_DESTRUCTIVE =
-    "--yes does not approve a change that destroys data (until 1.0 it did). Read the plan, then pass --allow-destructive.";
+    "--yes does not approve a change that destroys data (until 0.44 it did). Read the plan, then pass --allow-destructive.";
 
 /**
  * Decide how `db push` should proceed given the plan's destructiveness and

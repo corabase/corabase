@@ -1,21 +1,21 @@
 ---
-sourceHash: 98234f1da9bcc4bf
-slug: es/docs/upgrading/0-43-to-1-0
-title: Actualizar de 0.43 a 1.0
-sidebar_label: 0.43 → 1.0
-description: Los cambios incompatibles que trae la 1.0 para una aplicación en la 0.43 — un servidor que no aprovisiona nada puede rechazar su base de datos, un captcha que no puede funcionar impide el arranque, los webhooks de todas las tablas empiezan a entregar, los cambios de cuenta vuelven a pedir la contraseña y un enlace muchos a muchos es un cambio de la fila a la que pertenece.
+sourceHash: 530061f6316aff53
+slug: es/docs/upgrading/0-43-to-0-44
+title: Actualizar de 0.43 a 0.44
+sidebar_label: 0.43 → 0.44
+description: Los cambios incompatibles que trae la 0.44 para una aplicación en la 0.43 — un servidor que no aprovisiona nada puede rechazar su base de datos, un captcha que no puede funcionar impide el arranque, los webhooks de todas las tablas empiezan a entregar, los cambios de cuenta vuelven a pedir la contraseña y un enlace muchos a muchos es un cambio de la fila a la que pertenece.
 ---
 
-# Actualizar de 0.43 → 1.0
+# Actualizar de 0.43 → 0.44
 
-Lee primero [Antes de actualizar a la 1.0](/docs/upgrading/0-43-to-1-0-before/). Es corta
+Lee primero [Antes de actualizar a la 0.44](/docs/upgrading/0-43-to-0-44-before/). Es corta
 y dice qué comprobar antes de desplegar. Esta página tiene los detalles: qué cambió, cómo lo
 notarías y qué hacer.
 
 Ningún import deja de funcionar y ninguna ruta se mueve. Lo que cambia es el comportamiento, sobre
 todo el de las cuentas y los hooks. Las secciones numeradas te piden algo, o cambian lo que hace tu
 aplicación. El resto es más pequeño y tiene
-[su propia página](/docs/upgrading/0-43-to-1-0-smaller/).
+[su propia página](/docs/upgrading/0-43-to-0-44-smaller/).
 
 Actualiza los servidores antes que las aplicaciones. El SDK nuevo no pierde nada con un servidor
 0.43, pero una escritura que envía de nuevo todavía puede hacerse dos veces ahí. El servidor
@@ -362,4 +362,4 @@ cambia nada: con una fila así ese código ya fallaba.
 
 ---
 
-El resto es más pequeño: [los cambios menores de la 1.0](/docs/upgrading/0-43-to-1-0-smaller/).
+El resto es más pequeño: [los cambios menores de la 0.44](/docs/upgrading/0-43-to-0-44-smaller/).
