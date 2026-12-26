@@ -77,6 +77,17 @@ describe("the texts of Studio's tools", () => {
         expect(view.getByTestId("tool").textContent).toBe(shipped);
     });
 
+    it("leave the words of an English table given as a loader in place", async () => {
+        // Written inline, as the docs show it: a new function on every render of the app.
+        const words = () => ({ en: () => Promise.resolve({ studio_sql_run: "Go", save: "Publish" }) });
+        const view = render(<App translations={words()} open={false}/>);
+        await act(async () => undefined);
+        view.rerender(<App translations={words()} open={false}/>);
+        await act(loadStudioTexts);
+        view.rerender(<App translations={words()} open/>);
+        expect(view.getByTestId("tool").textContent).toBe(`Go / ${enStudio.studio_sql_explain} / Publish`);
+    });
+
     it("fill in for a language only the app has", async () => {
         const translations = { ca: { save: "Desa" } };
         const view = render(<App translations={translations} locale="ca" open={false}/>);

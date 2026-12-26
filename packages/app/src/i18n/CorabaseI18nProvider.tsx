@@ -226,10 +226,14 @@ export function CorabaseI18nProvider({
         const instance = i18nRef.current;
         if (!instance) return undefined;
         const add = () => {
+            // The app's words come out of its table again. Those of a loader
+            // are in the bundle already, or about to be: written inline it is
+            // a new function by now, with nothing resolved under its name.
+            const fromLoader = typeof translationsRef.current?.en === "function";
             instance.addResourceBundle("en", CORABASE_NS, {
                 ...loadedTables.en,
-                ...overridesNow(translationsRef.current, "en")
-            }, true, true, { silent: true });
+                ...(fromLoader ? undefined : overridesNow(translationsRef.current, "en"))
+            }, true, !fromLoader, { silent: true });
         };
         // They may have come between this instance's first render and now.
         if (studioTextsLoaded) add();
