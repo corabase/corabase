@@ -56,11 +56,16 @@ On the server, edit `/opt/my-app/.env`. `cora init` filled it in for your laptop
 ```env
 CORS_ORIGINS=https://app.example.com
 CORABASE_ADMIN_EMAIL=you@example.com
+TRUSTED_PROXY_HOPS=1
 ```
+
+`TRUSTED_PROXY_HOPS=1` says that one proxy, Caddy, is in front. Without it the server takes everyone behind Caddy for one visitor, and they share one rate limit, the one on sign-in included.
 
 Keep the generated `DATABASE_PASSWORD`, `JWT_SECRET`, `CORABASE_SERVICE_KEY` and `CORABASE_ADMIN_PASSWORD`, or replace them with fresh values from `openssl rand -hex 32`. The Compose file reads them from here and stops with a message naming any that is missing.
 
-The file passes the `api` service only the variables it names, so the rest of `.env` — `NODE_ENV=development` among them — does not reach the runtime. The service runs with `NODE_ENV=production`. A variable the file does not list goes in the service's `environment:` block.
+The file passes the `api` service only the variables it names. Those are the ones above, and the SMTP, S3, backup, sign-up and logging settings when `.env` sets them. The rest of `.env`, `NODE_ENV=development` among them, does not reach the runtime, which runs with `NODE_ENV=production`. A variable of your own goes in the service's `environment:` block. A Compose file from 0.43 or earlier does not name `TRUSTED_PROXY_HOPS`, `SMTP_*` or `S3_*`: add those you use there too.
+
+To send email, set the `SMTP_*` values in `.env`, and in the `api` service uncomment `FRONTEND_URL` with `https://app.example.com`, the address the links in those emails open. It is not taken from `.env`, where it is your development server's.
 
 `CORABASE_ADMIN_EMAIL` and `CORABASE_ADMIN_PASSWORD` are the first administrator. In production the first account to register is not promoted, so the runtime creates this one at first start, while the user table is empty. Sign in with it and change the password. See [Your first admin](/docs/getting-started/deployment/#your-first-admin).
 
@@ -153,18 +158,18 @@ The module's [README](https://github.com/corabase/corabase/tree/main/infra/terra
 
 Without that setting, the runtime refuses local storage in production. On most container platforms the filesystem is replaced on every deploy, so a local backend there is silent data loss. Uploads then answer `501 STORAGE_NOT_CONFIGURED` until a bucket is configured.
 
-When you outgrow one disk, or run a second server, move uploads to Hetzner Object Storage. It is S3-compatible and sits in the same data centers. In the `api` service's `environment:` block, replace `STORAGE_PATH` and `FORCE_LOCAL_STORAGE` with:
+When you outgrow one disk, or run a second server, move uploads to Hetzner Object Storage. It is S3-compatible and sits in the same data centers. In the `api` service's `environment:` block, delete `STORAGE_PATH` and `FORCE_LOCAL_STORAGE`, and set the bucket in `.env`:
 
-```yaml
-      STORAGE_TYPE: s3
-      S3_BUCKET: my-uploads
-      S3_ENDPOINT: https://fsn1.your-objectstorage.com
-      S3_REGION: fsn1
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+```env
+STORAGE_TYPE=s3
+S3_BUCKET=my-uploads
+S3_ENDPOINT=https://fsn1.your-objectstorage.com
+S3_REGION=fsn1
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
 ```
 
-with the two keys in `.env`. Files already on the volume do not move by themselves: copy them to the bucket, keeping their keys.
+Files already on the volume do not move by themselves: copy them to the bucket, keeping their keys.
 
 The Terraform module takes the same choice as variables: an S3 bucket, or `force_local_storage = true`, which keeps uploads on its data volume. See [Storage](/docs/backend/storage) for the full picture.
 

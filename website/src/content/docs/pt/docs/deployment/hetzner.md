@@ -1,5 +1,5 @@
 ---
-sourceHash: 49315d2aad37be26
+sourceHash: 5b34e85b506ebc70
 title: Fazendo deploy do Corabase na Hetzner Cloud
 description: Faça o deploy de um projeto Corabase em um servidor Hetzner Cloud com seu próprio arquivo Docker Compose e Caddy para HTTPS, ou provisione-o com Terraform, para hospedagem baseada na UE.
 sidebar_label: Hetzner Cloud
@@ -57,11 +57,16 @@ No servidor, edite `/opt/my-app/.env`. O `cora init` preencheu esse arquivo para
 ```env
 CORS_ORIGINS=https://app.example.com
 CORABASE_ADMIN_EMAIL=you@example.com
+TRUSTED_PROXY_HOPS=1
 ```
+
+`TRUSTED_PROXY_HOPS=1` informa que há um proxy na frente, o Caddy. Sem isso, o servidor considera todos que chegam pelo Caddy um único visitante, e eles compartilham um só limite de taxa, inclusive o do login.
 
 Mantenha os valores gerados de `DATABASE_PASSWORD`, `JWT_SECRET`, `CORABASE_SERVICE_KEY` e `CORABASE_ADMIN_PASSWORD`, ou substitua-os por novos valores gerados com `openssl rand -hex 32`. O arquivo do Compose lê essas variáveis daqui e é interrompido com uma mensagem informando caso alguma esteja faltando.
 
-O arquivo passa para o serviço `api` apenas as variáveis nomeadas por ele, de modo que o restante do `.env` — incluindo `NODE_ENV=development` — não chega ao runtime. O serviço roda com `NODE_ENV=production`. Qualquer variável não listada no arquivo deve ser colocada no bloco `environment:` do serviço.
+O arquivo passa para o serviço `api` apenas as variáveis que ele nomeia. São as acima e as configurações de SMTP, S3, backup, cadastro e logs, quando o `.env` as define. O restante do `.env`, incluindo `NODE_ENV=development`, não chega ao runtime, que roda com `NODE_ENV=production`. Uma variável sua vai no bloco `environment:` do serviço. Um arquivo Compose da versão 0.43 ou anterior não nomeia `TRUSTED_PROXY_HOPS`, `SMTP_*` nem `S3_*`: adicione ali também as que você usar.
+
+Para enviar e-mails, defina os valores `SMTP_*` no `.env` e, no serviço `api`, descomente `FRONTEND_URL` com `https://app.example.com`, o endereço que os links desses e-mails abrem. Ele não é lido do `.env`, onde está o do seu servidor de desenvolvimento.
 
 `CORABASE_ADMIN_EMAIL` e `CORABASE_ADMIN_PASSWORD` definem o primeiro administrador. Em produção, a primeira conta a se registrar não é promovida automaticamente, portanto o runtime cria esta na primeira inicialização, enquanto a tabela de usuários ainda está vazia. Faça login com ela e altere a senha. Veja [Seu primeiro administrador](/docs/getting-started/deployment/#your-first-admin).
 
@@ -154,18 +159,18 @@ O [README](https://github.com/corabase/corabase/tree/main/infra/terraform-hcloud
 
 Sem essa configuração, o runtime recusa o armazenamento local em produção. Na maioria das plataformas de contêineres, o sistema de arquivos é substituído a cada deploy, portanto um backend local causaria perda silenciosa de dados. Os uploads responderão então com `501 STORAGE_NOT_CONFIGURED` até que um bucket seja configurado.
 
-Quando um único disco não for mais suficiente, ou ao executar um segundo servidor, migre os uploads para o Hetzner Object Storage. Ele é compatível com S3 e fica localizado nos mesmos data centers. No bloco `environment:` do serviço `api`, substitua `STORAGE_PATH` e `FORCE_LOCAL_STORAGE` por:
+Quando um único disco não for mais suficiente, ou ao executar um segundo servidor, migre os uploads para o Hetzner Object Storage. Ele é compatível com S3 e fica localizado nos mesmos data centers. No bloco `environment:` do serviço `api`, apague `STORAGE_PATH` e `FORCE_LOCAL_STORAGE`, e defina o bucket no `.env`:
 
-```yaml
-      STORAGE_TYPE: s3
-      S3_BUCKET: my-uploads
-      S3_ENDPOINT: https://fsn1.your-objectstorage.com
-      S3_REGION: fsn1
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+```env
+STORAGE_TYPE=s3
+S3_BUCKET=my-uploads
+S3_ENDPOINT=https://fsn1.your-objectstorage.com
+S3_REGION=fsn1
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
 ```
 
-com as duas chaves no `.env`. Arquivos já presentes no volume não são movidos automaticamente: copie-os para o bucket, mantendo suas chaves.
+Arquivos já presentes no volume não são movidos automaticamente: copie-os para o bucket, mantendo suas chaves.
 
 O módulo Terraform aceita a mesma escolha por meio de variáveis: um bucket S3 ou `force_local_storage = true`, que mantém os uploads em seu volume de dados. Veja [Armazenamento](/docs/backend/storage) para mais detalhes.
 
