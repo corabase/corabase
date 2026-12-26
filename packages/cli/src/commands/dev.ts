@@ -580,7 +580,12 @@ export function resolveStartPort(
     explicitPort?: number
 ): { port: number; source: StartPortSource } {
     // 1. Explicit flag
-    if (explicitPort) return { port: explicitPort, source: "--port" };
+    if (explicitPort !== undefined) {
+        if (!Number.isInteger(explicitPort) || explicitPort < 1 || explicitPort > 65535) {
+            throw new UsageError("--port takes a port between 1 and 65535.");
+        }
+        return { port: explicitPort, source: "--port" };
+    }
 
     // 2. PORT env var. `process.env` only: the CLI does not load `.env` before
     // resolving the port, so a `PORT=` line in that file never reaches here —
