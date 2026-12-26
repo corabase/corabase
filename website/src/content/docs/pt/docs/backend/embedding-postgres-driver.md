@@ -1,5 +1,5 @@
 ---
-sourceHash: 1903745d97882acb
+sourceHash: 323fb78aec56ee82
 title: Embutindo o Driver Postgres
 sidebar_label: Embutindo o Driver Postgres
 description: Abra o driver de dados e o socket em tempo real do @corabase/server-postgres dentro do Express, Fastify ou Node puro, sem o servidor Corabase — réplicas de leitura, Drizzle e draining incluídos.
@@ -35,7 +35,10 @@ async function startServer() {
     // The socket needs the raw http.Server, so listen on it, not on app.listen.
     // 64 KB of headers, as the Corabase runtime takes: a vector search in the URL
     // outgrows Node's 16 KB.
-    const server = createServer({ maxHeaderSize: 64 * 1024 }, app);
+    // Idle connections outlive the proxy's own (nginx: one minute, Caddy: two), or a
+    // request it sends as this side closes one is lost. Raise it for a proxy that keeps
+    // them longer: Google Cloud's load balancer does so for ten minutes.
+    const server = createServer({ maxHeaderSize: 64 * 1024, keepAliveTimeout: 130_000 }, app);
 
     const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: process.env.DATABASE_URL! });
 
