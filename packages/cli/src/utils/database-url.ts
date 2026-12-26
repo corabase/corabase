@@ -12,7 +12,11 @@ export function databaseUrlProblem(input: string): string | null {
     try {
         parsed = new URL(input.trim());
     } catch {
-        return `not a PostgreSQL connection string ${expected}`;
+        // The usual one: a generated password pasted as it is.
+        const password = /^postgres(ql)?:\/\//i.test(input.trim())
+            ? "; in the password, write @ # / : as %40 %23 %2F %3A"
+            : "";
+        return `not a PostgreSQL connection string ${expected}${password}`;
     }
     if (parsed.protocol !== "postgresql:" && parsed.protocol !== "postgres:") {
         return `not a PostgreSQL connection string: it starts with ${parsed.protocol}// ${expected}`;

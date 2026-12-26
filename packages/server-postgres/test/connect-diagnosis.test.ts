@@ -135,6 +135,11 @@ describe("a host that is not found", () => {
         expect(banner).not.toContain("secret");
     });
 
+    // `postgresql://app:p@ss#1@db.internal/x` asks for the host "ss".
+    it("says how to write a password that cut the host short", () => {
+        expect(diagnoseDbError(notFound(), URL_)).toContain("Write @ # / : in the password as %40 %23 %2F %3A");
+    });
+
     it("prints that banner at boot, not the error object", async () => {
         const error = jest.spyOn(logger, "error").mockImplementation(() => undefined);
         const bootstrapper = createPostgresBootstrapper({
