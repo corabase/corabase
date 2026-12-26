@@ -21,7 +21,7 @@ export const users = defineAuthTable("users", {
         {
             name: "users_read_policy",
             operation: "select",
-            using: "cora.uid() IS NULL OR id = cora.uid()::uuid OR string_to_array(cora.roles(), ',') && ARRAY['admin']"
+            using: "cora.uid() IS NULL OR id::text = cora.uid() OR string_to_array(cora.roles(), ',') && ARRAY['admin']"
         },
         {
             name: "users_write_policy",

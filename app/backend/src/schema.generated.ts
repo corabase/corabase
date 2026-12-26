@@ -303,7 +303,7 @@ export const users = coraSchema.table("users", {
     createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).default(sql`now()`)
 }, (table) => ([
-    pgPolicy("users_read_policy", { as: "permissive", for: "select", to: ["public"], using: sql`(cora.uid() IS NULL) OR (id = cora.uid()::uuid) OR ((SELECT string_to_array(cora.roles(), ',') && ARRAY['admin']))` }),
+    pgPolicy("users_read_policy", { as: "permissive", for: "select", to: ["public"], using: sql`(cora.uid() IS NULL) OR (id::text = cora.uid()) OR ((SELECT string_to_array(cora.roles(), ',') && ARRAY['admin']))` }),
     pgPolicy("users_write_policy_insert", { as: "permissive", for: "insert", to: ["public"], withCheck: sql`(cora.uid() IS NULL) OR ((SELECT string_to_array(cora.roles(), ',') && ARRAY['admin']))` }),
     pgPolicy("users_write_policy_update", { as: "permissive", for: "update", to: ["public"], using: sql`(cora.uid() IS NULL) OR ((SELECT string_to_array(cora.roles(), ',') && ARRAY['admin']))`, withCheck: sql`(cora.uid() IS NULL) OR ((SELECT string_to_array(cora.roles(), ',') && ARRAY['admin']))` }),
     pgPolicy("users_write_policy_delete", { as: "permissive", for: "delete", to: ["public"], using: sql`(cora.uid() IS NULL) OR ((SELECT string_to_array(cora.roles(), ',') && ARRAY['admin']))` }),
