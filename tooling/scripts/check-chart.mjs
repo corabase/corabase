@@ -902,6 +902,11 @@ for (const { label, args, operators = [] } of hookCases) {
     const url = ["--set", "bundle.mode=url", "--set", "bundle.url=https://example.com/b.tgz", "--set", "image.repository=corabase/server"];
     const latest = render([...url, "--set", "image.tag=latest"]);
     check("values", latest.ok, `image.tag=latest does not render:\n${latest.out}`);
+    // A version pinned by its digest, as Renovate writes it, is still a version.
+    const digest = `@sha256:${"a".repeat(64)}`;
+    const pinned = render([...url, "--set", `image.tag=0.43.1${digest}`]);
+    check("values", pinned.ok, `a tag pinned by digest does not render:\n${pinned.out}`);
+    check("values", !render([...url, "--set", `image.tag=0.16.0${digest}`]).ok, "0.16.0 pinned by digest renders with bundle.mode=url, which it cannot serve");
     // The Job unpacks and installs the same bundle the units do.
     const fetched = render(url);
     const job = fetched.out.split(/^---$/m).find(d => /^kind:\s*Job\s*$/m.test(d)) ?? "";

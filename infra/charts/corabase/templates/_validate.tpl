@@ -88,8 +88,10 @@ failed `helm install` and has one screen to work from.
 {{- $stockImage := has .Values.image.repository (list "rebasepro/server" "corabase/server") }}
 {{- if eq .Values.bundle.mode "url" }}
   {{- $tag := default .Chart.AppVersion .Values.image.tag }}
-  {{- /* A tag that is no version (`latest`, a branch, a digest) cannot be compared, and is not an old release. */ -}}
-  {{- if and $stockImage (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" (toString $tag)) (semverCompare "<=0.16.0" $tag) }}
+  {{- /* A tag that is no version (`latest`, a branch) cannot be compared, and is not an old release. Only the
+         version is: what may follow it, a digest (`0.43.1@sha256:…`), is no part of one. */ -}}
+  {{- $version := regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" (toString $tag) }}
+  {{- if and $stockImage $version (semverCompare "<=0.16.0" $version) }}
     {{- fail (printf "bundle.mode=url needs a runtime that fetches its own bundle, and %s:%s cannot — it looks only for a bundle already on disk and exits with `No bundle found at /bundle.`. Pin image.tag to a release above 0.16.0, or use bundle.mode=image with a bundle baked into your own image." .Values.image.repository $tag) }}
   {{- end }}
 {{- end }}
