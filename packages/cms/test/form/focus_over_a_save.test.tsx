@@ -66,6 +66,7 @@ function open() {
     render(<CorabaseI18nProvider locale="en">
         <AuthControllerContext.Provider value={fakeAuthController()}>
         <CustomizationControllerContext.Provider value={fakeCustomization()}>
+        <div role="dialog" tabIndex={-1}>
         <input aria-label="Elsewhere"/>
         <AdminRowForm<Values>
             path="products"
@@ -80,6 +81,7 @@ function open() {
                     : reject(new Error("The server said no"));
             }))}
             computedInitialValues={stored.values}/>
+        </div>
         </CustomizationControllerContext.Provider>
         </AuthControllerContext.Provider>
     </CorabaseI18nProvider>);
@@ -104,6 +106,15 @@ describe("the focus over a save", () => {
         open();
         await typeAndSave();
         await act(async () => { finish(outcome); });
+        await waitFor(() => expect(title().disabled).toBe(false));
+        expect(document.activeElement).toBe(title());
+    });
+
+    it("goes back to the field from the panel around the form, which takes a lost focus", async () => {
+        open();
+        await typeAndSave();
+        screen.getByRole("dialog").focus();
+        await act(async () => { finish("saved"); });
         await waitFor(() => expect(title().disabled).toBe(false));
         expect(document.activeElement).toBe(title());
     });

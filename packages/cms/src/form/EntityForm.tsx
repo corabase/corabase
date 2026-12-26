@@ -38,6 +38,7 @@ import { ownsKeystroke, registerKeyboardScope } from "./form_keyboard_scope";
 import { createFormUploadTracker, FormUploadsContext } from "./form_uploads";
 import { createFormPendingEdits, FormPendingEditsContext } from "./form_pending_edits";
 import { useFocusOverSave } from "./useFocusOverSave";
+import { useFocusOverCreate } from "./useFocusOverCreate";
 import { adminRowOfRow, idOfRow, rowOfAdminRow } from "@corabase/app";
 
 import {
@@ -501,6 +502,8 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
     };
 
     const reportSaved = (savedEntity: AdminRow<M>, savedStatus: RowStatus) => {
+        // Its page may be another from here: `onSaved` is what goes there.
+        if (savedStatus !== "existing") keepFocusOverCreate(String(savedEntity.id));
         onSaved?.({
             row: rowOfAdminRow(savedEntity, collection),
             id: String(savedEntity.id),
@@ -870,7 +873,8 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
     }), [shownCollection, formFieldKeys.join(","), status]);
 
     const formElementRef = useRef<HTMLFormElement>(null);
-    useFocusOverSave(formElementRef, formex.isSubmitting);
+    const heldFocus = useFocusOverSave(formElementRef, formex.isSubmitting);
+    const keepFocusOverCreate = useFocusOverCreate(formElementRef, heldFocus, path, entityId);
     // Measured, not a breakpoint: the rail holds fields the resolver moved
     // out of the column, so when it cannot be shown they have to come back.
     const railVisible = useRailVisible(formElementRef);
