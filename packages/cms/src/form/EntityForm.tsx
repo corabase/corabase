@@ -37,6 +37,7 @@ import { useUndoableDiscard } from "./useUndoableDiscard";
 import { ownsKeystroke, registerKeyboardScope } from "./form_keyboard_scope";
 import { createFormUploadTracker, FormUploadsContext } from "./form_uploads";
 import { createFormPendingEdits, FormPendingEditsContext } from "./form_pending_edits";
+import { useFocusOverSave } from "./useFocusOverSave";
 import { adminRowOfRow, idOfRow, rowOfAdminRow } from "@corabase/app";
 
 import {
@@ -869,6 +870,7 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
     }), [shownCollection, formFieldKeys.join(","), status]);
 
     const formElementRef = useRef<HTMLFormElement>(null);
+    useFocusOverSave(formElementRef, formex.isSubmitting);
     // Measured, not a breakpoint: the rail holds fields the resolver moved
     // out of the column, so when it cannot be shown they have to come back.
     const railVisible = useRailVisible(formElementRef);
