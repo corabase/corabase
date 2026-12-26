@@ -1319,6 +1319,11 @@ target });
      * descending. With one sort key that is the familiar
      * `k > v OR (k = v AND id < cursorId)`; with several it nests, each key's
      * tie handing the decision to the next.
+     *
+     * `beforeNulls` is the same comparison without the rows whose first key is
+     * NULL, given where those sort last. They keep Postgres from starting at the
+     * cursor (`k > v OR k IS NULL` is no index range), and they are on a page
+     * only once the other rows run out.
      */
     private buildCursorConditions(
         table: PgTable<any>,
@@ -1326,8 +1331,8 @@ target });
         options: { orderBy?: string | OrderByTuple[]; order?: "desc" | "asc"; startAfter?: Record<string, unknown> },
         collectionPath: string,
         relatedRows?: ReadonlyMap<string, SQL>
-    ): SQL[] {
-        if (!options.startAfter) return [];
+    ): { after: SQL; beforeNulls?: SQL } | undefined {
+        if (!options.startAfter) return undefined;
         const cursor = options.startAfter;
         const keys = normalizeDriverOrderBy(options.orderBy, options.order);
         const keyColumns = FetchService.keyColumns(table, idInfoArray, collectionPath);
@@ -1389,14 +1394,21 @@ target });
                 if (values.every((value, i) => resolved[i].cursorTarget || value !== undefined)) {
                     const seekValues = values.map((value, i) =>
                         this.preciseCursorValue(table, resolved[i].target, value, keyColumns, cursorKey));
-                    return [this.buildKeysetComparison(resolved, seekValues, keyColumns, cursorKey)];
+                    const after = this.buildKeysetComparison(resolved, seekValues, keyColumns, cursorKey);
+                    const [first, ...others] = resolved;
+                    if (first.neverNull || first.cursorTarget || values[0] === null || !FetchService.nullsLast(first)) return { after };
+                    return {
+                        after,
+                        beforeNulls: this.buildKeysetComparison(
+                            [{ ...first, neverNull: true }, ...others], seekValues, keyColumns, cursorKey)
+                    };
                 }
             }
         } else if (cursorKey) {
-            return [FetchService.keyAfter(keyColumns, cursorKey)];
+            return { after: FetchService.keyAfter(keyColumns, cursorKey) };
         }
 
-        return [];
+        return undefined;
     }
 
     /** The table's primary key columns, in key order. */
@@ -2813,6 +2825,11 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
             );
         if (orderExpressions.length > 0) query = query.orderBy(...orderExpressions);
 
+        const limitValue = FetchService.pageLimit(options);
+        // The page's full condition, where the query was first given a narrower
+        // one that answers any page but the last. See `buildCursorConditions`.
+        let wholeCondition: SQL | undefined;
+
         if (options.startAfter) {
             // Keyset seeking on the REST path. `startAfter` arrived on this
             // signature from the beginning and was never read here, so
@@ -2820,15 +2837,18 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
             // decoded, handed over, and dropped one function short of the
             // comparison built to consume it.
             await this.assertCursorRow(table, idInfoArray, options, collectionPath, scope);
-            const cursorConditions = this.buildCursorConditions(table, idInfoArray, options, collectionPath, context.relatedRows);
-            if (cursorConditions.length > 0) {
-                allConditions.push(...cursorConditions);
-                const finalCondition = DrizzleConditionBuilder.combineConditionsWithAnd(allConditions);
-                if (finalCondition) query = query.where(finalCondition);
+            const cursor = this.buildCursorConditions(table, idInfoArray, options, collectionPath, context.relatedRows);
+            if (cursor) {
+                const after = DrizzleConditionBuilder.combineConditionsWithAnd([...allConditions, cursor.after]);
+                if (cursor.beforeNulls && limitValue && !wantsDistinct) {
+                    query = query.where(DrizzleConditionBuilder.combineConditionsWithAnd([...allConditions, cursor.beforeNulls]));
+                    wholeCondition = after;
+                } else {
+                    query = query.where(after);
+                }
             }
         }
 
-        const limitValue = FetchService.pageLimit(options);
         if (limitValue) query = query.limit(limitValue);
 
         // Offset (numeric pagination)
@@ -2836,7 +2856,10 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
 
         if (iterative) await enableIterativeScan(this.db);
 
-        const rawResults = await query;
+        let rawResults = await query;
+        // Not filled by the rows that have a value: the ones with none are next.
+        // Read again whole, so the page is one statement's answer.
+        if (wholeCondition && limitValue && rawResults.length < limitValue) rawResults = await query.where(wholeCondition);
 
         if (vectorMeta) {
             const threshold = options.vectorSearch?.threshold;

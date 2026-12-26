@@ -110,7 +110,11 @@ describe("a page deep into a listing", () => {
         [[["rank", "desc"]]],
         [[["rank", "desc"], ["createdAt", "asc"]]],
         [[["id", "desc"]]],
-        [[["id", "asc"]]]
+        [[["id", "asc"]]],
+        // NULLs sort last: they are read once the rows with a value run out.
+        [[["createdAt", "asc"]]],
+        [[["rank", "asc"]]],
+        [[["createdAt", "asc"], ["rank", "desc"]]]
     ] as [OrderByTuple[]][])("sorted by %j, reads its own rows and not the pages before it", async (orderBy) => {
         const rest = driver.restFetchService!;
         const [middle] = (await rest.fetchCollectionForRest("events", { orderBy, limit: 1, offset: ROWS * 3 / 4 }));
@@ -122,6 +126,27 @@ describe("a page deep into a listing", () => {
         expect(page).toHaveLength(10);
         expect(statements).toHaveLength(1);
         expect(await rowsDropped(statements[0])).toBeLessThan(20);
+    });
+});
+
+describe("the page that reaches the rows with no value", () => {
+    it("is read once more, whole, and holds what the offset does", async () => {
+        const rest = driver.restFetchService!;
+        const orderBy: OrderByTuple[] = [["rank", "asc"]];
+        const ranked = ROWS * 9 / 10;
+        const [last] = await rest.fetchCollectionForRest("events", { orderBy, limit: 1, offset: ranked - 5 });
+        const expected = await rest.fetchCollectionForRest("events", { orderBy, limit: 10, offset: ranked - 4 });
+        expect(expected.map(row => row.rank === null)).toEqual([false, false, false, false, true, true, true, true, true, true]);
+
+        statements = [];
+        const page = await rest.fetchCollectionForRest("events", { orderBy, limit: 10, startAfter: after(rest, last, orderBy) });
+        expect(page).toEqual(expected);
+        expect(statements).toHaveLength(2);
+
+        statements = [];
+        const among = await rest.fetchCollectionForRest("events", { orderBy, limit: 10, startAfter: after(rest, page[9], orderBy) });
+        expect(among).toEqual(await rest.fetchCollectionForRest("events", { orderBy, limit: 10, offset: ranked + 6 }));
+        expect(among).toHaveLength(10);
     });
 });
 
