@@ -161,11 +161,15 @@ describe("groups that failed", () => {
  * again is read within the same time.
  */
 describe.each([5, 40, 400])("a healthy group beside %i that always fail", (broken) => {
-    /** `down`: the healthy one's reads fail as well. */
+    /** `down`: the healthy one's reads fail as well. `once`: only the next. */
     async function besideBroken() {
-        const fault = { down: false };
+        const fault = { down: false, once: false };
         const healthy = group("t", "healthy");
-        const { queue, reads } = stand(5, (g) => (g !== healthy || fault.down ? "failed" : "answered"));
+        const { queue, reads } = stand(5, (g) => {
+            const fails = g !== healthy || fault.down || fault.once;
+            if (g === healthy) fault.once = false;
+            return fails ? "failed" : "answered";
+        });
         const others = Array.from({ length: broken }, (_, i) => group("t", `broken-${i}`));
         // Their first reads failed; the healthy one's was answered.
         for (const other of others) {
@@ -190,9 +194,11 @@ describe.each([5, 40, 400])("a healthy group beside %i that always fail", (broke
 
     it("is current within seconds of one lost connection", async () => {
         const { fault, write, secondsToHeal } = await besideBroken();
-        fault.down = true;
+        // One read, not a moment: the table's next one can be due within any moment.
+        fault.once = true;
         write();
-        await jest.advanceTimersByTimeAsync(100);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(fault.once).toBe(false);
         expect(await secondsToHeal(Infinity)).toBeLessThanOrEqual(3);
     });
 
