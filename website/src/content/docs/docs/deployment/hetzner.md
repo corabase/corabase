@@ -177,7 +177,7 @@ The Terraform module takes the same choice as variables: an S3 bucket, or `force
 
 With `CORABASE_MIGRATE_ON_BOOT` at its default of `ensure`, the runtime provisions your tables **and their row-level security policies** at boot, additively. A new table is live on the next deploy, with no schema step to run first.
 
-What boot deliberately never does is anything destructive: it does not alter a column type, drop a column, or edit an existing enum label. A container restart must not be able to reshape a schema as a side effect.
+What boot deliberately never does is anything destructive: it does not alter a column type, drop a column, or rename or remove an enum label (a new label is added). A container restart must not be able to reshape a schema as a side effect.
 
 One thing therefore still needs [`cora db push`](/docs/architecture/schema-as-code): any change that is not purely additive — a narrowed type or a removed field. Run it from your checkout, through an SSH tunnel to the loopback port:
 
@@ -208,10 +208,17 @@ Your bundle is untouched.
 The exception is the Postgres major version: Postgres refuses to start against a data directory written by an older major, so that upgrade is a dump and restore, never in place.
 
 ```bash
-cora db backup --out ./backups
-# recreate the volume on the new major
-cora db restore ./backups/<file>.dump
+# from your project, with the SSH tunnel above open
+URL='postgresql://cora_app:<DATABASE_PASSWORD>@localhost:5490/corabase?sslmode=disable'
+
+# stop writes first, on the server: docker compose stop api
+cora db backup --out ./backups --database-url "$URL"
+# start only `db`, on a new volume and the new major; keep the old volume until the restore is checked
+cora db restore ./backups/<file>.dump --database-url "$URL"
+# then start the api again
 ```
+
+Without `--database-url` both commands use the database your checkout resolves, which is usually your development one.
 
 ## Next steps
 

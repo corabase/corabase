@@ -164,6 +164,12 @@ app's files.
 | `BACKUP_RETENTION_DAYS` | Delete backups older than this many days. Unset or `0` keeps everything. |
 | `BACKUP_KEEP_MINIMUM` | Always keep at least this many recent backups, however old — so a long outage does not prune everything. |
 
+The official image does not ship `@google-cloud/storage`, so a `gs://`
+destination fails there. Use the bucket's S3-compatible endpoint instead:
+`BACKUP_DESTINATION=s3://bucket/prefix`, `S3_ENDPOINT=https://storage.googleapis.com`
+and HMAC keys in `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. `gs://` works from
+the CLI, or on a server of your own, with that package installed.
+
 Each new dump is validated **before** anything is pruned, so a corrupt dump
 can never be the reason your last good backup was deleted. Pruning touches
 only files whose names match the backup pattern; anything else sharing the

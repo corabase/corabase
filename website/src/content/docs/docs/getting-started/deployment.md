@@ -127,7 +127,7 @@ schema and applies row-level security with it. A first `docker compose up`
 against an empty database comes up serving your tables.
 
 What boot never does is change something that already exists: it does not alter
-a column type, drop anything, or edit an existing enum's labels, because a
+a column type, drop anything, or rename or remove an enum's labels (a new label is added), because a
 container restart must not reshape a schema as a side effect of a deploy. Those
 go through the CLI, from a checkout or a CI job pointed at the production
 database:

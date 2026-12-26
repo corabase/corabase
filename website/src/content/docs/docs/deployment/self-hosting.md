@@ -115,7 +115,8 @@ The same `.env` holds the optional ones, and the compose file passes them to the
 server: `SMTP_*` and `FRONTEND_URL` for email, `STORAGE_TYPE` and `S3_*` for a
 bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` and the rest of its
 `environment:` block. A variable that block does not name never reaches the
-server, whatever `.env` says, so add your own there.
+server, whatever `.env` says, so add your own there. `BACKUP_*` also needs the
+[backup cron file](/docs/deployment/backups/#scheduled-backups) in your project.
 
 - **A value with a `$`** in it, such as a password, goes in single quotes:
   `SMTP_PASS='pa$word'`. Unquoted, Compose reads `$word` as a variable and leaves it out.
@@ -163,7 +164,7 @@ your tables, with no separate step.
 
 What `ensure` deliberately never does is change anything that already exists. It
 does not alter a column type, does not drop a table or a column, and does not
-edit an existing enum's labels — because a container restart must not be able to
+rename or remove an enum's labels (a new label is added) — because a container restart must not be able to
 reshape a schema as a side effect of a deploy.
 
 So `cora db push` is still worth running, for what boot leaves alone — any

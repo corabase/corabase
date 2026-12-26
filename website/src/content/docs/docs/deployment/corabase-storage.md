@@ -6,8 +6,8 @@ description: "S3-compatible object storage in Corabase Cloud: the endpoint, buck
 
 Corabase Storage is the object storage in Corabase Cloud. It speaks the S3 API, so
 any S3 client or SDK works with it once you give it the endpoint and a key. A
-Corabase app on Corabase Cloud uses it without any setup; anything else — a script,
-a backup job, another service — connects with a key you create.
+Corabase app on Corabase Cloud is given both once its project has a bucket; anything
+else — a script, a backup job, another service — connects with a key you create.
 
 ## Endpoint and region
 
@@ -51,8 +51,9 @@ rotated, and is stored encrypted. A revoked key stops working within seconds.
 
 ## Corabase apps on Corabase Cloud
 
-A Corabase app deployed to Corabase Cloud gets its bucket and a key automatically.
-The platform sets these environment variables on the app:
+A Corabase app has no bucket until you give it one
+([File storage](/docs/deployment/cloud/#file-storage)). After that, each deploy sets
+these environment variables on the app:
 
 | Variable | Value |
 |---|---|

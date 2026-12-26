@@ -128,7 +128,7 @@ On a server, uploads stay on its disk: the Compose file keeps them on a named vo
 
 **The runtime creates missing tables at boot, including the ones `backend/schema` declares.** `CORABASE_MIGRATE_ON_BOOT` defaults to `ensure`, which is additive across the whole schema. It creates missing tables, columns and enum types and applies their row-level security, so a new table is live on the next deploy.
 
-`ensure` never changes something that already exists. It does not alter a column type, drop anything, or edit an existing enum's labels, because a deploy must not reshape a schema as a side effect.
+`ensure` never changes something that already exists. It does not alter a column type, drop anything, or rename or remove an enum's labels (a new label is added), because a deploy must not reshape a schema as a side effect.
 
 Any change that is not purely additive — a narrowed type or a removed field — needs `cora db push`, run from a checkout:
 

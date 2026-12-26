@@ -361,8 +361,8 @@ no usable credential refuses to boot. See
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `BACKUP_SCHEDULE` | Cron expression for scheduled backups. Unset means scheduled backups are off. | — |
-| `BACKUP_DESTINATION` | Local path, or an `s3://bucket/prefix` / `gs://bucket/prefix` URL. Required with `BACKUP_SCHEDULE`, which refuses to run without it. `cora db backup` falls back to `./backups` where it was run. | — |
+| `BACKUP_SCHEDULE` | Cron expression for scheduled backups. It does nothing on its own: the project also needs the [backup cron file](/docs/deployment/backups/#scheduled-backups) in `backend/crons/`. Unset, that job is disabled. | — |
+| `BACKUP_DESTINATION` | Local path, or an `s3://bucket/prefix` / `gs://bucket/prefix` URL (`gs://` [not on the official image](/docs/deployment/backups/#scheduled-backups)). Required with `BACKUP_SCHEDULE`, which refuses to run without it. `cora db backup` falls back to `./backups` where it was run. | — |
 | `BACKUP_RETENTION_DAYS` | Delete backups older than N days. Unset or `0` keeps everything. | — |
 | `BACKUP_KEEP_MINIMUM` | Always retain at least N of the most recent backups, whatever retention says. | — |
 | `PG_DUMP_PATH` | Override the `pg_dump` binary — it must be the server's major version or newer. | — |
@@ -567,8 +567,8 @@ function Widget() {
 ### SQL Editor Permission Denied (`permission denied for table <name>`)
 
 * **Symptoms:** Custom queries executed in Corabase Studio's SQL editor fail with `cause: error: permission denied for table <name>`, even though the spreadsheet CMS view loads data successfully.
-* **Cause:** By default, Corabase attempts to execute SQL Editor queries by temporarily switching database roles to match the active user's application role (e.g., `SET LOCAL ROLE "admin"`). If you are using custom authentication where roles exist only in database tables rather than actual PostgreSQL roles, the role switch fails or database privileges are missing. The CMS spreadsheet view executes under the default connection owner user and bypasses this.
-* **Solution:** Add `DISABLE_DB_ROLE_SWITCHING=true` to your backend `.env` configuration. This forces Corabase to run SQL Editor queries using the connection owner's privileges (typically a superuser/owner). The SQL Editor then says, above the results, that they were read as the connection owner, and greys out its role picker.
+* **Cause:** The editor runs each statement as the database role chosen in its role picker, and that role has no privilege on the table. The CMS is a different path: its requests run as Corabase's request role, under row-level security.
+* **Solution:** Pick a role that may read the table, or grant it the privilege. To run every statement as the connection owner instead, which bypasses row-level security on the tables it owns, set `DISABLE_DB_ROLE_SWITCHING=true` in the backend's `.env`. The SQL Editor then says, above the results, that they were read as the connection owner, and greys out its role picker.
 
 ### SQL Editor Schema Fetch Failed (`Cross-database execution requires adminConnectionString`)
 

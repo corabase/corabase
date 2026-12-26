@@ -235,12 +235,15 @@ with the value to change:
 
 **Realtime broadcast and presence across replicas.** The runtime's default
 channel bus is in-memory. With more than one API replica, a subscriber on one
-pod will not see a broadcast published on another. The fix lives in your
-project's config, not here:
+pod will not see a broadcast published on another. Set the shared bus through the chart:
 
-```ts
-realtime: { bus: { type: "postgres" } }
+```yaml
+config:
+  env:
+    REALTIME_CHANNEL_BUS: postgres
 ```
+
+In a server you write, `realtime: { bus: { type: "postgres" } }` is the same setting.
 
 Set `sharedState.channelBusConfigured: true` to assert you have — the chart uses
 it only to decide whether to warn. Ordinary collection subscriptions are
