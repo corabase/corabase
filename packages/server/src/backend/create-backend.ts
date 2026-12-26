@@ -3938,7 +3938,8 @@ async function buildCorabaseBackend(
         sql = async (rawQuery, sqlOptions) => {
             const query = inCurrentSchema(rawQuery, message => logger.warn(message));
             // Application tables are collections: a table made here has no rules, callbacks or admin view (see warnOnTableDdl).
-            warnOnTableDdl(query, message => logger.warn(message));
+            // Not in a project that declares none, where the database is the schema.
+            if (!introspectCollections) warnOnTableDdl(query, message => logger.warn(message));
             const admin = sqlOptions?.database !== undefined ? sqlAdminFor(resourceKeyOf(sqlOptions.database)) : driverAdmin;
             return admin.executeSql(query, sqlOptions && { role: sqlOptions.role, params: sqlOptions.params });
         };

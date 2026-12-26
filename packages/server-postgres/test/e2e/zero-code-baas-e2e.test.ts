@@ -8,7 +8,7 @@
  * Requires Docker.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createServer } from "node:http";
 import { Hono } from "hono";
 import { isSQLAdmin, type TableDescriptor } from "@corabase/types";
@@ -16,7 +16,8 @@ import { isSQLAdmin, type TableDescriptor } from "@corabase/types";
 import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
 import { createPostgresAdapter } from "../../src/PostgresAdapter.js";
 import { createPostgresDatabaseConnection } from "../../src/connection.js";
-import { initializeCorabaseBackend, _resetCorabaseMock } from "../../../server/src/index.js";
+import { openCorabase } from "../../src/index.js";
+import { initializeCorabaseBackend, logger, _resetCorabaseMock } from "../../../server/src/index.js";
 import type { HonoEnv } from "../../../server/src/api/types.js";
 
 const JWT_SECRET = "zero-code-baas-real-pg-e2e-secret-at-least-32-chars!!";
@@ -215,5 +216,22 @@ describe("Zero-code BaaS over real PostgreSQL (E2E)", () => {
         expect(historyRes.status).toBe(200);
         const historyBody = await historyRes.json() as { data: Array<{ action: string }> };
         expect(historyBody.data.map((h) => h.action)).toEqual(expect.arrayContaining(["create", "update"]));
+    });
+
+    it("does not send DDL to a backend/schema the project does not have", async () => {
+        const warn = vi.spyOn(logger, "warn");
+        const script = await openCorabase({ databaseUrl: container.connectionString });
+        try {
+            // A table each: the warning is given once per table.
+            for (const [table, corabase] of [["gauges", replicaA.corabase], ["meters", script]] as const) {
+                await corabase.sql(`CREATE TABLE ${table} (id integer PRIMARY KEY)`);
+                await corabase.sql(`ALTER TABLE ${table} ADD COLUMN reading integer`);
+                await corabase.sql(`DROP TABLE ${table}`);
+            }
+            expect(warn.mock.calls.map(([message]) => message).filter(message => message.includes("backend/schema"))).toEqual([]);
+        } finally {
+            warn.mockRestore();
+            await script.close();
+        }
     });
 });

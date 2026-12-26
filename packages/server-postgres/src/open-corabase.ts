@@ -184,12 +184,14 @@ export async function openCorabase<DB = RegisteredDatabase>(options: OpenCorabas
     }
 
     const ownKey = options.dataSourceKey ?? DEFAULT_DATA_SOURCE_KEY;
+    // Nothing declared: the database is the schema, and no backend/schema to send DDL to.
+    const introspects = (options.tables ?? []).length === 0;
     let opened: Awaited<ReturnType<typeof openPostgresDriver>>;
     try {
         opened = await openPostgresDriver({ connection: db, connectionString }, {
             tables: options.tables,
             dataSourceKey: ownKey,
-            introspectCollections: (options.tables ?? []).length === 0,
+            introspectCollections: introspects,
             provision: false,
             realtime: false,
             schemaProvisioning: {
@@ -256,7 +258,7 @@ export async function openCorabase<DB = RegisteredDatabase>(options: OpenCorabas
             if (!isSQLAdmin(admin)) throw new Error("This driver cannot run raw SQL.");
             const query = inCurrentSchema(rawQuery, message => logger.warn(message));
             // Application tables are collections, here as in a function (see warnOnTableDdl).
-            warnOnTableDdl(query, message => logger.warn(message));
+            if (!introspects) warnOnTableDdl(query, message => logger.warn(message));
             // `{ database }` names a data source, as on the server. This opened
             // exactly one, so any other key is refused by name: it used to be
             // passed on as a Postgres database name, running the query on
