@@ -1,5 +1,5 @@
 /**
- * The indexes `cora db push` builds before Atlas plans.
+ * The indexes `cora db push` builds before it applies its plan.
  *
  * Corabase derives a btree for every `belongsTo` key and every junction's target
  * column (15b00afcd). On a table that already exists — every table of a
@@ -13,8 +13,9 @@
  * So the push builds those first, `CONCURRENTLY`, with the builder the boot
  * uses for the same indexes (`deferred-index-build.ts`: one at a time, a lock
  * budget for getting the table, an INVALID leftover dropped and rebuilt, a
- * claim shared with booting instances). Atlas then finds them and plans
- * nothing for them. One it could not build is still Atlas's, as before.
+ * claim shared with booting instances), after the plan was read and nothing
+ * refused it: a push that stops has built nothing. The statements of those that
+ * are there are then taken out of the plan. One it could not build stays in it.
  *
  * Only an index whose columns are already there: a column this push adds is
  * created by Atlas, and its index with it, on a column that holds no values.
@@ -71,6 +72,17 @@ export async function unfinishedIndexesOfLiveTables(
 ): Promise<DeferredIndexBuild[]> {
     const { plan } = await planLiveIndexes(client, tables);
     return plan.deferredIndexes.filter(build => build.invalid);
+}
+
+/** Which of `indexes` the database has, finished and in use (`schema.index`). */
+export async function existingIndexes(client: Queryable, indexes: readonly DeferredIndexBuild[]): Promise<string[]> {
+    if (indexes.length === 0) return [];
+    const { rows } = await client.query<{ name: string }>(
+        `SELECT n.nspname || '.' || c.relname AS name
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE i.indisvalid AND n.nspname || '.' || c.relname IN (${indexes.map(index => quoteSqlLiteral(`${index.schema}.${index.indexName}`)).join(", ")})`
+    );
+    return rows.map(({ name }) => name);
 }
 
 /** Drops an index a failed build left INVALID, and nothing else: not one another session is building. */

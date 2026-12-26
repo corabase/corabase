@@ -1348,11 +1348,6 @@ async function dbSchemaCommand(
                 await ensureAuthSchemaAndFunctions(databaseUrl);
             }
 
-            // Before Atlas plans: the indexes an existing table is
-            // missing, built CONCURRENTLY — so the plan finds them, and the
-            // push's one transaction never builds one while holding the
-            // table's writes. See `schema/push-index-prebuild.ts`. A dry-run
-            // only names them.
             // First of all: relation columns a pre-0.13 Corabase named the old
             // way (`categorie_id`) are renamed — the lossless, metadata-only
             // statement boot runs — so Atlas does not plan them as a drop and
@@ -1364,7 +1359,13 @@ async function dbSchemaCommand(
             // twin. See `schema/index-adoption.ts`.
             if (databaseUrl) await adoptIdenticalIndexes(databaseUrl, schemaDir, dryRun);
 
-            const prebuilt = databaseUrl ? await prebuildMissingIndexes(databaseUrl, schemaDir, dryRun) : [];
+            // The indexes an existing table is missing. The push builds them
+            // CONCURRENTLY, so that its one transaction never builds one while
+            // holding the table's writes (see `schema/push-index-prebuild.ts`),
+            // but only once nothing below has refused it: until then they are
+            // named, as a dry run names them.
+            const missingIndexes = databaseUrl ? await readMissingIndexes(databaseUrl, schemaDir) : [];
+            const prebuilt = missingIndexes.map(index => `${index.schema}.${index.indexName}`);
             const unfinished = databaseUrl ? await dropUnfinishedIndexes(databaseUrl, schemaDir, dryRun) : [];
 
             // A key's name, a domain, a COLLATE, a COMMENT: what the database
@@ -1471,7 +1472,7 @@ async function dbSchemaCommand(
                 : { columns: [], indexes: [] };
             const lockNotes = databaseUrl
                 ? await readPushLockNotes(databaseUrl, [
-                    ...dryRun ? planStatements.filter(statement => !prebuilt.some(name => createsIndex(statement, name))) : planStatements,
+                    ...planStatements.filter(statement => !prebuilt.some(name => createsIndex(statement, name))),
                     ...searchIndexes.map(({ sql }) => sql)
                 ], searchColumns)
                 : [];
@@ -1735,7 +1736,9 @@ async function dbSchemaCommand(
             // Without a database URL there is nothing to drop or rebuild: runAtlas
             // refuses to run without one anyway.
             const rebuildCount = databaseUrl ? rebuildable.length : 0;
-            await applyPushPlan({ dryRun: plan, rebuildable: rebuildCount }, {
+            const built = databaseUrl ? await buildIndexesAhead(databaseUrl, missingIndexes) : [];
+            const planLeft = amendPlan(plan, { without: planStatements.filter(statement => built.some(name => createsIndex(statement, name))) });
+            await applyPushPlan({ dryRun: planLeft, rebuildable: rebuildCount }, {
                 dropRebuildable: async () => {
                     if (!databaseUrl) return;
                     for (const conflict of rebuildable) {
@@ -1759,7 +1762,7 @@ async function dbSchemaCommand(
                             return;
                         }
                         for (const line of dependents.lines) out(chalk.gray(line));
-                        await applyPlan(databaseUrl, schemaDir, plan, planStatements);
+                        await applyPlan(databaseUrl, schemaDir, planLeft, extractPlanStatements(planLeft));
                     };
                     await (databaseUrl ? withCompatViewsLiftedAt(databaseUrl, apply) : apply());
                 },
@@ -2172,7 +2175,8 @@ async function reportKeptEnumLabels(databaseUrl: string, schemaDir: string): Pro
     }
 }
 
-async function prebuildMissingIndexes(databaseUrl: string, schemaDir: string, dryRun: boolean): Promise<string[]> {
+/** The indexes the push builds ahead of its plan. See `schema/push-index-prebuild.ts`. */
+async function readMissingIndexes(databaseUrl: string, schemaDir: string): Promise<DeferredIndexBuild[]> {
     let missing: DeferredIndexBuild[];
     try {
         const { loadTables } = await import("./schema/load-tables");
@@ -2187,10 +2191,12 @@ async function prebuildMissingIndexes(databaseUrl: string, schemaDir: string, dr
         return [];
     }
     const left = missing.length > 0 ? await readTablesAtlasLeaves(databaseUrl, schemaDir) : [];
-    missing = missing.filter(index => !left.some(table => table.name === `${index.schema}.${index.table}`));
-    const names = missing.map(index => `${index.schema}.${index.indexName}`);
-    if (missing.length === 0 || dryRun) return names;
+    return missing.filter(index => !left.some(table => table.name === `${index.schema}.${index.table}`));
+}
 
+/** Builds them, and returns the ones that are there now (`schema.index`), whoever built them: the plan still has the others. */
+async function buildIndexesAhead(databaseUrl: string, missing: DeferredIndexBuild[]): Promise<readonly string[]> {
+    if (missing.length === 0) return [];
     out(chalk.gray(`  Building ${missing.length} index(es) on existing tables first — CONCURRENTLY, so writes go on:`));
     try {
         const { buildDeferredIndexes } = await import("./schema/deferred-index-build");
@@ -2214,7 +2220,11 @@ async function prebuildMissingIndexes(databaseUrl: string, schemaDir: string, dr
         outWarn(chalk.yellow(`  ⚠️  The indexes were not built ahead (${err instanceof Error ? err.message : String(err)}); the push builds them inside its transaction instead.`));
     }
     out("");
-    return names;
+    const { existingIndexes } = await import("./schema/push-index-prebuild");
+    return withAppClient(databaseUrl, client => existingIndexes(
+        { query: async (text) => ({ rows: (await client.query(text)).rows }) },
+        missing
+    ));
 }
 
 /**

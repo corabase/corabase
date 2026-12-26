@@ -1,5 +1,5 @@
 ---
-sourceHash: e6c29faf29d2ac92
+sourceHash: 845744b2ab2164c1
 slug: es/docs/compatibility
 title: Compatibilidad
 description: Lo que Corabase promete entre versiones y lo que no — los seis contratos versionados, cómo falla cada uno y qué puede seguir cambiando en una versión menor.
@@ -280,7 +280,8 @@ cambiarlos:
   `poolManager`, que `openPostgresDriver()` te da junto a ellos, están dentro de la promesa.
 - `PostgresBackendDriver.source`, `PostgresTableRegistry.declaredTables`,
   `PostgresTableRegistry.refuseOpenTables`,
-  `PostgresTableRegistry.withholdAsIn`, `RealtimeService.listFilterFields`,
+  `PostgresTableRegistry.refuseWithheldSearch`,
+  `PostgresTableRegistry.withholdAsIn`, `PostgresTableRegistry.withholdSearch`, `RealtimeService.listFilterFields`,
   `RealtimeService.narrowsListsOn`, `RealtimeService.resyncSubscriptions`:
   cómo trabajan entre sí las partes del driver de Postgres.
 - `CallerSqlOptions.rowsOf`, `RowPrecondition.onlyPresence`: entre las

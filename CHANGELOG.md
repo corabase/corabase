@@ -125,7 +125,7 @@
 
 - **A cursor over a column that may be empty starts at the cursor**, oldest first too. After 900,000 rows it read all of them for each page.
 
-- **`cora db push` and the boot name the large tables that will wait, and why**, before they start. Push builds declared indexes without blocking writes.
+- **`cora db push` and the boot name the large tables that will wait, and why**, before they start. Push builds declared indexes without blocking writes, and only once it is confirmed: a push that was refused had already built the missing relation indexes.
 
 - **The history sweep no longer reads the whole table for each batch.** In the CMS, opening a table asks for its total once, not twice, and a board of four columns sends 7 counts in place of 11.
 
