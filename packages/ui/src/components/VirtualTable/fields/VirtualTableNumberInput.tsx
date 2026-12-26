@@ -103,7 +103,8 @@ export function VirtualTableNumberInput(props: {
         }
     }, [focused, inputRef]);
 
-    const regexp = /^-?[0-9]+[,.]?[0-9]*$/;
+    // A number as far as it is typed: `-`, `.`, `5.` and `1e` are on their way to one.
+    const regexp = /^-?([0-9]*\.?[0-9]*|([0-9]+\.?[0-9]*|\.[0-9]+)e[-+]?[0-9]*)$/i;
 
     // A bare input, not a `TextField`: the cell frames it, and a field's box
     // is taller than a row's line, so the value jumped as the cell was
@@ -126,7 +127,7 @@ export function VirtualTableNumberInput(props: {
                 cancelled.current = false;
                 const newValue = evt.target.value.replace(",", ".");
                 if (newValue.length === 0) setInternalValue(null);
-                if (regexp.test(newValue) || newValue.startsWith("-")) setInternalValue(newValue);
+                else if (regexp.test(newValue)) setInternalValue(newValue);
             }}
         />
     );

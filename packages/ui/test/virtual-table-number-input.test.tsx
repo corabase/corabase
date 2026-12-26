@@ -225,3 +225,28 @@ test("a number that may have come rounded is saved over only as the cell is left
     rerender(<Cell initial={123456789012345680000} saved={saved} focused={false}/>);
     expect(saved).toEqual([12]);
 });
+
+test.each([
+    [".5", ".5", 0.5],
+    [",5", ".5", 0.5],
+    ["-.5", "-.5", -0.5],
+    ["-5abc", "-5", -5]
+])("%s typed is %s, and saves %d", (typed, shown, expected) => {
+    // Without its point `.5` was the number 5, and after a minus the box took any text.
+    const saved: (number | null)[] = [];
+    render(<Cell initial={2} saved={saved}/>);
+    clear();
+    type(typed);
+    expect(input().value).toBe(shown);
+    pause();
+    expect(saved).toEqual([expected]);
+});
+
+test("a point with no digit yet saves nothing", () => {
+    const saved: (number | null)[] = [];
+    render(<Cell initial={2} saved={saved}/>);
+    fireEvent.change(input(), { target: { value: "." } });
+    pause();
+    expect(input().value).toBe(".");
+    expect(saved).toEqual([]);
+});
