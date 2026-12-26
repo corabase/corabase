@@ -1,4 +1,5 @@
 import { Server } from "http";
+import { Server as NetServer } from "net";
 import { RealtimeProvider } from "@corabase/types";
 import { logger } from "../utils/logger";
 import { drainBackgroundWork } from "../functions/wait-until";
@@ -176,6 +177,62 @@ function cleanupReserveMs(timeoutMs: number): number {
  */
 const WORK_DRAIN_SHARE = 2 / 3;
 
+/** How long the connections open when a server stops may take to send their next request. */
+const HAND_OVER_MS = 1_000;
+
+/**
+ * Stop accepting connections, and call back once the open ones have ended.
+ *
+ * `http.Server.close()` also ends every idle connection in the same instant,
+ * and a proxy keeps a set of them to send the next request on. One it was
+ * writing to was reset, and a proxy does not send a POST twice: the caller got
+ * a 502 on a deploy under load. A connection refused, it tries elsewhere.
+ */
+function stopListening(server: Pick<Server, "close">, closed: () => void): void {
+    const close = server instanceof Server ? NetServer.prototype.close : server.close;
+    close.call(server, closed);
+}
+
+/**
+ * Answer what the open connections still send, telling each `Connection: close`
+ * so the proxy ends it; what is open after that is idle, and safe to end here.
+ *
+ * Returns as soon as nothing is connected. In production only: elsewhere what
+ * is connected is a browser tab, and Ctrl-C should not wait for it.
+ */
+async function handOverConnections(server: Server, budgetMs: number): Promise<void> {
+    if (process.env.NODE_ENV !== "production") return;
+    server.prependListener("request", (_request, response) => {
+        if (!response.headersSent) response.setHeader("Connection", "close");
+    });
+    const connected = () => new Promise<number>(resolve => server.getConnections((err, count) => resolve(err ? 0 : count)));
+    for (const until = Date.now() + budgetMs; Date.now() < until && await connected() > 0;) {
+        await new Promise<void>(resolve => { setTimeout(resolve, 50); });
+    }
+}
+
+/**
+ * End every idle connection until the server has closed. One whose response
+ * finishes a moment from now — a stream just ended, a request in flight — is
+ * idle then, and would hold the server open for the whole keep-alive timeout.
+ * A connection still serving a request is never touched.
+ */
+async function endIdleUntil(server: Server, closed: Promise<void>): Promise<void> {
+    server.closeIdleConnections?.();
+    const sweep = setInterval(() => server.closeIdleConnections?.(), 100);
+    sweep.unref();
+    await closed;
+    clearInterval(sweep);
+}
+
+/** Close a server that has nothing behind it — the static runtime's — without cutting a request off. */
+export async function drainHttpServer(server: Server): Promise<void> {
+    if (!server.listening) return;
+    const closed = new Promise<void>(resolve => stopListening(server, resolve));
+    await handOverConnections(server, HAND_OVER_MS);
+    await endIdleUntil(server, closed);
+}
+
 export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => Promise<void> {
     /**
      * Close the email transport's pooled connections. Last, so a request still
@@ -304,6 +361,14 @@ export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => 
                 await sweepStopped;
                 await historySweepStopped;
 
+                // 1b'. Stop accepting connections, and let the open ones go.
+                // Before the realtime teardown: what they still send can write.
+                const server = config.server;
+                const serverClosed = server && new Promise<void>(closed => stopListening(server, closed));
+                if (server) {
+                    await handOverConnections(server, timeoutMs > 0 ? Math.min(HAND_OVER_MS, timeoutMs / 10) : HAND_OVER_MS);
+                }
+
                 // 1c. Wait for post-response work handed to `waitUntil()`.
                 //
                 // Before the pool closes and before realtime teardown, because
@@ -337,28 +402,18 @@ export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => 
                     }
                 }
 
-                // 3. Close the HTTP server (stop accepting, drain in-flight).
+                // 3. Wait for the HTTP server to close: it stopped accepting at 1b'.
                 //
                 // Streams first: an open SSE tail is a request that is never
-                // "in flight" towards an end, and `close()` would wait on it
+                // "in flight" towards an end, and the close would wait on it
                 // until the force timer — the WebSockets get the same treatment
                 // in the realtime teardown above.
                 config.closeLongLivedResponses?.();
-                // `close()` closes the connections that are idle when it is
-                // called, and only those. A keep-alive connection whose response
-                // finishes a moment later — a stream just ended above, a request
-                // that was in flight — then holds the server open for the whole
-                // keep-alive timeout. Sweep the idle ones until it has closed;
-                // a connection still serving a request is never touched.
-                const server = config.server;
-                if (!server) {
+                if (!server || !serverClosed) {
                     await finish();
                     return;
                 }
-                const sweepIdle = setInterval(() => server.closeIdleConnections?.(), 100);
-                sweepIdle.unref();
-                server.close(() => {
-                    clearInterval(sweepIdle);
+                void endIdleUntil(server, serverClosed).then(() => {
                     logger.info("HTTP server closed");
                     // 3b. Drain `waitUntil()` again. A request still in flight
                     // at step 1c had not handed over its work yet — the

@@ -58,9 +58,20 @@ function endWhenNobodyReads(response: ServerResponse, ms: number): void {
     });
 }
 
+/**
+ * How long a connection may stay idle between two requests.
+ *
+ * Node's default is five seconds, and the proxies in front keep theirs far
+ * longer: nginx and AWS's balancer a minute, Traefik a minute and a half, Caddy
+ * two. The side that closes first has to be the one that sends. When it is this
+ * one, a request sent as it closes is reset, and a proxy does not repeat a
+ * POST: now and then, on a quiet server, a caller got a 502.
+ */
+export const IDLE_CONNECTION_MS = 130 * 1000;
+
 /** The runtime's HTTP server, with the bounds above. */
 export function createRuntimeHttpServer(listener: RequestListener, stalledReaderMs = STALLED_READER_MS): Server {
-    return createServer({ maxHeaderSize: RUNTIME_MAX_HEADER_SIZE }, (request, response) => {
+    return createServer({ keepAliveTimeout: IDLE_CONNECTION_MS, maxHeaderSize: RUNTIME_MAX_HEADER_SIZE }, (request, response) => {
         endWhenNobodyReads(response, stalledReaderMs);
         listener(request, response);
     });

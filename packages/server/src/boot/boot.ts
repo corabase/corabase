@@ -29,7 +29,7 @@ import type { HonoEnv } from "../api/types";
 import { installRootErrorHandler } from "../api/root-error-handler";
 import { describeCauseChain, logger, type Logger } from "../utils/logger";
 import { serveSPA } from "../serve-spa";
-import { installShutdownHandlers } from "../init/shutdown";
+import { drainHttpServer, installShutdownHandlers } from "../init/shutdown";
 import { listenWithPortRetry, cleanupDevPortFile } from "../utils/dev-port";
 import { waitForPostgresSources } from "./database-wait";
 
@@ -1066,15 +1066,9 @@ async function bootStaticApp(
     // app dropped requests, and the only symptom was a connection reset on the
     // client, which reads as a network blip.
     const staticBackend = {
-        shutdown: async () => {
-            await new Promise<void>((resolve) => {
-                // `close` stops accepting and waits for in-flight responses.
-                // Errors are ignored deliberately: a server that was never
-                // listening (`listen: false`) rejects, and failing the shutdown
-                // over that would turn a clean exit into a force-kill.
-                server.close(() => resolve());
-            });
-        }
+        // Stops accepting and waits for in-flight responses. A server that was
+        // never listening (`listen: false`) has nothing to wait for.
+        shutdown: () => drainHttpServer(server)
     } as CorabaseBackendInstance;
 
     if (options.handleSignals !== false) {
@@ -1104,7 +1098,7 @@ async function bootStaticApp(
         port,
         dataSources: [],
         shutdown: async () => {
-            await new Promise<void>((resolve) => server.close(() => resolve()));
+            await drainHttpServer(server);
             if (!isProduction) cleanupDevPortFile(devRoot);
         }
     };

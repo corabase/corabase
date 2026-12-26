@@ -153,7 +153,10 @@ async function startServer() {
     // Node's 16 KB: a vector search's embedding travels in `?vector=`, and
     // 768 dimensions of it are already 17 KB of URL. (The SDK sends a vector
     // search in a POST body; this is for a URL built by hand.)
-    const server = createServer({ maxHeaderSize: 64 * 1024 }, getRequestListener(app.fetch));
+    // And idle connections kept for longer than the proxy in front keeps them
+    // (Caddy: two minutes), not Node's five seconds: a request sent on one as
+    // this side closes it is lost.
+    const server = createServer({ maxHeaderSize: 64 * 1024, keepAliveTimeout: 130_000 }, getRequestListener(app.fetch));
 
     // `backend/crons` holds the scheduled jobs — nightly backups among them.
     // Passed only when the directory exists, because a configured `cronsDir`
