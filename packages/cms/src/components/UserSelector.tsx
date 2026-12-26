@@ -25,6 +25,7 @@ import { apiBaseOf, useCorabaseClient, useAuthController, UserDisplay, useTransl
 import { EmptyValue } from "../preview";
 import { useResolvedUser } from "../hooks/useResolvedUsers";
 import { PickerTrigger } from "./PickerTrigger";
+import { useActiveOption } from "./useActiveOption";
 
 interface UserSelectorItem {
     uid: string;
@@ -256,6 +257,7 @@ export const UserSelector = React.forwardRef<
         // Open, and the first page not asked for yet: that is loading too, not
         // "no users".
         const isLoading = isLoadingList || (isPopoverOpen && !listRequested);
+        const activeOption = useActiveOption(availableItems.map(item => item.uid));
 
         const isPopoverOpenRef = useRef(false);
         const onOpenChangeRef = useRef(onOpenChange);
@@ -557,7 +559,7 @@ export const UserSelector = React.forwardRef<
                             }}
                             style={{ width: "var(--radix-popover-trigger-width)" }}
                         >
-                            <CommandPrimitive shouldFilter={false}>
+                            <CommandPrimitive shouldFilter={false} label={searchPlaceholder} {...activeOption}>
                                 <div className="flex flex-row items-center">
                                     <div className="relative flex-1">
                                         <SearchIcon

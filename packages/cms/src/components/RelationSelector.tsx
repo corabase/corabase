@@ -30,6 +30,7 @@ import { Relation, getCollectionDataPath, RowRelation, normalizeToRowRelation, A
 import { EntityPreviewBindingData } from "./EntityPreviewBinding";
 import { PropertyPreview } from "../preview";
 import { PickerTrigger } from "./PickerTrigger";
+import { useActiveOption } from "./useActiveOption";
 import { getRowImagePreviewPropertyKey, getTitlePropertyKey, useData, usePermissions, useRelationSelector, useTranslation } from "@corabase/app";
 import { getValueInPath, isObject } from "@corabase/utils";
 import { useSidePanel } from "../hooks/useSidePanel";
@@ -760,6 +761,14 @@ relation } as RelationItem;
         // scroll, because every wheel event over it is cancelled.
         const portalContainer = (contextPortalContainer ?? (typeof document !== "undefined" ? document.body : undefined)) ?? undefined;
 
+        // The items picked when the list opened come first, and stay there: they
+        // don't jump around as the user checks and unchecks.
+        const pinned = pinnedIdsRef.current;
+        const sortedItems = pinned && pinned.size > 0
+            ? [...availableItems].sort((a, b) => (pinned.has(String(a.id)) ? 0 : 1) - (pinned.has(String(b.id)) ? 0 : 1))
+            : availableItems;
+        const activeOption = useActiveOption(sortedItems.map(item => String(item.id)));
+
         return (
             <>
                 <PopoverPrimitive.Root open={isPopoverOpen} onOpenChange={handleRootOpenChange} modal={false}>
@@ -1010,7 +1019,7 @@ relation } as RelationItem;
                                 maxHeight: "var(--radix-popover-content-available-height)"
                             }}
                         >
-                            <CommandPrimitive shouldFilter={false} className="flex flex-col min-h-0">
+                            <CommandPrimitive shouldFilter={false} label={searchPlaceholder} {...activeOption} className="flex flex-col min-h-0">
                                 <div className="flex flex-row items-center">
                                     <div className="relative flex-1">
                                         <SearchIcon
@@ -1084,20 +1093,7 @@ relation } as RelationItem;
                                         </CommandPrimitive.Empty>
                                     )}
                                     <CommandPrimitive.Group className="p-1">
-                                        {(() => {
-                                            // Sort items so that initially-selected (pinned) items appear first.
-                                            // We use the entity taken when the popover opened so items don't
-                                            // jump around as the user checks/unchecks.
-                                            const pinned = pinnedIdsRef.current;
-                                            const sortedItems = pinned && pinned.size > 0
-                                                ? [...availableItems].sort((a, b) => {
-                                                    const aP = pinned.has(String(a.id)) ? 0 : 1;
-                                                    const bP = pinned.has(String(b.id)) ? 0 : 1;
-                                                    return aP - bP;
-                                                })
-                                                : availableItems;
-                                            return sortedItems;
-                                        })().map((item) => {
+                                        {sortedItems.map((item) => {
                                             const isSelected = heldItems.some(v => String(v.id) === String(item.id));
                                             return (
                                                 <CommandPrimitive.Item

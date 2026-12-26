@@ -166,3 +166,39 @@ describe("the list of a relation field", () => {
         await waitFor(() => expect(document.activeElement).toBe(trigger()));
     });
 });
+
+describe("the search box of the list", () => {
+    const box = () => screen.getByRole("combobox");
+    const active = () => document.querySelector("[role=option][aria-selected=true]")?.getAttribute("data-value");
+
+    it("has the first row found under Enter", async () => {
+        list.items = [option("1"), option("2")];
+        const picked = jest.fn();
+        const field = () => <RelationSelector relation={{ kind: "belongsTo", target: () => companies }} aria-label="Employer" onValueChange={picked}/>;
+        const { rerender } = render(field());
+        await act(async () => { fireEvent.click(trigger()); });
+        await waitFor(() => expect(active()).toBe("1"));
+
+        // The rows found arrive after the text, in place of the ones listed.
+        await act(async () => { fireEvent.change(box(), { target: { value: "nine" } }); });
+        list.items = [option("9"), option("90")];
+        await act(async () => { rerender(field()); });
+        await waitFor(() => expect(active()).toBe("9"));
+
+        // One reached with the arrows is kept while more are listed.
+        await act(async () => { fireEvent.keyDown(box(), { key: "ArrowDown" }); });
+        list.items = [option("9"), option("90"), option("91")];
+        await act(async () => { rerender(field()); });
+        expect(active()).toBe("90");
+
+        await act(async () => { fireEvent.keyDown(box(), { key: "Enter" }); });
+        expect(picked).toHaveBeenCalledWith(expect.objectContaining({ id: "90" }));
+    });
+
+    it("has a name", async () => {
+        list.items = [option("1")];
+        render(<RelationSelector relation={{ kind: "belongsTo", target: () => companies }}/>);
+        await act(async () => { fireEvent.click(trigger()); });
+        expect(screen.getByRole("combobox", { name: "search_ellipsis" })).toBeTruthy();
+    });
+});

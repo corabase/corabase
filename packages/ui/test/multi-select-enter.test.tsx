@@ -30,3 +30,8 @@ test("Enter picks an option of a MultiSelect and leaves the open list in its ord
     expect(options()).toEqual(before);
     expect(screen.getByLabelText("Letters").parentElement?.textContent).toBe("charliedelta");
 });
+
+test("the search box of a MultiSelect has a name", () => {
+    render(<MultiSelect aria-label="Letters" open={true} value={[]}><MultiSelectItem value="a">a</MultiSelectItem></MultiSelect>);
+    expect(screen.getByRole("combobox", { name: "Search..." })).toBeTruthy();
+});

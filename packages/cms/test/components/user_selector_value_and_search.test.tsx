@@ -147,6 +147,21 @@ describe("UserSelector type-ahead", () => {
         expect(listRequests(urls).length - before).toBe(1);
     });
 
+    it("has the first user found under Enter, in a box with a name", async () => {
+        mockFetch(async (url) => ({ users: url.includes("search=") ? [user("u-9", "Grace Hopper")] : [user("u-1", "Ada Lovelace")] }));
+        const picked = jest.fn();
+        render(<UserSelector onValueChange={picked}/>);
+        await act(async () => { fireEvent.click(screen.getByRole("button")); });
+        await waitFor(() => expect(screen.getByRole("option").textContent).toBe("Ada Lovelace"));
+
+        const box = screen.getByRole("combobox", { name: "Search users..." });
+        await act(async () => { fireEvent.change(box, { target: { value: "grace" } }); });
+        await act(async () => { jest.runOnlyPendingTimers(); });
+        await waitFor(() => expect(screen.getByRole("option").textContent).toBe("Grace Hopper"));
+        await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+        expect(picked).toHaveBeenCalledWith("u-9");
+    });
+
     it("ignores a response that a later search has superseded", async () => {
         const pending: Array<(body: unknown) => void> = [];
         mockFetch((url) => {

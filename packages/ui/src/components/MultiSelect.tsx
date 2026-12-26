@@ -516,7 +516,7 @@ export const MultiSelect = React.forwardRef<
                                 if (event.target instanceof Node && boxRef.current?.contains(event.target)) event.preventDefault();
                             }}
                         >
-                            <CommandPrimitive>
+                            <CommandPrimitive label={labels.searchPlaceholder}>
                                 <div className={"flex flex-row items-center"}>
                                     <CommandPrimitive.Input
                                         ref={searchInputRef}
