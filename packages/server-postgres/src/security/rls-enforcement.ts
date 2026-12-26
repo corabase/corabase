@@ -2269,7 +2269,7 @@ export function warnOnAnonymousGrants(tables: readonly TableRules[]): void {
  * depth under `and`, `or`, `not` and an `existsIn`'s `where`. A shorthand
  * object (`{ status: "published" }`) carries none.
  */
-function rawSqlIn(condition: PolicyCondition | undefined): string[] {
+export function rawSqlIn(condition: PolicyCondition | undefined): string[] {
     if (condition === undefined || isPolicyShorthand(condition)) return [];
     switch (condition.kind) {
         case "raw": return [condition.sql];

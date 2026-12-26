@@ -51,7 +51,8 @@ import {
     parseEnvBoolean,
     type BranchDiff,
     type BranchDiffOptions,
-    type BranchMergeOptions
+    type BranchMergeOptions,
+    type SecurityOperation
 } from "@corabase/types";
 import { sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -77,6 +78,7 @@ import { DEFAULT_DATA_SOURCE_KEY, inCurrentSchema, JUNCTION_PIVOT_KEY } from "@c
 import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenial, noteTransactionAccess, reachedDatabase } from "./utils/pg-error-utils";
 import { rowsOfResult, withInstantsAsRfc3339 } from "./utils/result-rows";
 import { applyAuthContext, authContextStatement } from "./security/rls-enforcement";
+import { rulesMayCountRows } from "./security/rules-that-call";
 import type { RequestIdentity } from "./security/rls-settings";
 import { assertCallerSql, maskSqlLiterals } from "./security/caller-sql";
 import { callerSqlTable, ColumnOrigins, fieldsOfResult, names, withoutUnreadableColumns, withServedColumnsOnly } from "./security/caller-sql-columns";
@@ -2463,7 +2465,7 @@ export class PostgresBackendDriver implements DataDriver {
         // the row that fails.
         const writeTogether = (unreadable: boolean) => this.inBatchTransaction(`saveMany "${path}"`, txDriver =>
             txDriver.saveRowsTogether<M>(path, rows, upsert === true, onConflict, rule, unreadable));
-        if (rows.length > 1 && this.writesRowsTogether(path)) {
+        if (rows.length > 1 && this.writesRowsTogether(path, upsert === true ? ["insert", "update"] : ["insert"])) {
             try {
                 const together = await writeTogether(false).catch((error: unknown) => {
                     // Refused by a policy, and the rows are not wanted back:
@@ -2528,12 +2530,14 @@ export class PostgresBackendDriver implements DataDriver {
      * Whether {@link saveMany} may write a collection's rows together
      * ({@link saveRowsTogether}): no `beforeSave`, `afterSave` or
      * `afterSaveError` hook, no history and no tenancy, at its own path. A
-     * hook runs once per row between that row's writes, and history and
-     * tenancy read per row, so those batches keep the row-by-row pipeline.
+     * hook runs once per row between that row's writes, history and tenancy
+     * read per row, and a rule may count them ({@link rulesMayCountRows}), so
+     * those batches keep the row-by-row pipeline.
      */
-    private writesRowsTogether(path: string): boolean {
+    private writesRowsTogether(path: string, operations: readonly SecurityOperation[]): boolean {
         const resolved = this.tableAt(path);
         if (!resolved || isNestedPath(path) || resolved.descriptor.history || tenantOf(resolved.descriptor)) return false;
+        if (rulesMayCountRows(resolved.descriptor.rls, operations)) return false;
         const hooks = this.hooksAt(path);
         return !hasBeforeSave(hooks) && !hasRowHook(hooks, "afterSave") && !hasRowHook(hooks, "afterSaveError")
             && !hasAfterCommit(hooks);
@@ -2737,7 +2741,7 @@ export class PostgresBackendDriver implements DataDriver {
         // Together first, as `saveMany` does: one statement per run of updates
         // that set the same columns. Refused or partly matched, the batch is
         // undone and replayed one by one below, which names the entry and why.
-        if (updates.length > 1 && this.writesRowsTogether(path)) {
+        if (updates.length > 1 && this.writesRowsTogether(path, ["update"])) {
             try {
                 const together = await this.inBatchTransaction(`updateMany "${path}"`, txDriver => txDriver.updateRowsTogether<M>(path, updates));
                 if (together) return together;
@@ -2850,11 +2854,13 @@ export class PostgresBackendDriver implements DataDriver {
      * statement: no hook, no history, no trash to move them to, at its own
      * path. Nor may the rows hang on each other: whether a parent goes before
      * its child is then the batch's order, which one statement does not keep.
+     * Nor may a rule count them; what an `"external"` table's do is not known.
      */
     private deletesRowsTogether(path: string, hard: boolean | undefined): boolean {
         const resolved = this.tableAt(path);
         if (!resolved || isNestedPath(path) || resolved.descriptor.history || declaresAnyHook(this.hooksAt(path))) return false;
         if (!hard && resolveSoftDelete(resolved)) return false;
+        if (resolved.descriptor.rls.posture === "external" || rulesMayCountRows(resolved.descriptor.rls, ["delete"])) return false;
         return !this.deleteReachesItsOwnTable(resolved)
             && ![...resolved.relations.values()].some(relation => relation.kind === "belongsTo" && relation.target === resolved.slug);
     }
@@ -2898,7 +2904,7 @@ export class PostgresBackendDriver implements DataDriver {
             );
         }
         const hooks = this.hooksAt(path);
-        if (!this.writeReadsStoredRow(resolved, path, hooks)) {
+        if (!this.writeReadsStoredRow(resolved, path, hooks) && !rulesMayCountRows(resolved.descriptor.rls, ["update"])) {
             const normalized = this.normalizeWrite(resolved, values, "existing");
             const stamped = this.stampWrite(resolved, normalized, "existing", path) as Record<string, unknown>;
             const replaced = this.replacedRows(resolved, path);
@@ -2930,7 +2936,7 @@ export class PostgresBackendDriver implements DataDriver {
         if (this.needsItsOwnTransaction(path)) return this.undoneWhole(`deleteWhere "${path}"`, driver => driver.deleteWhere(props));
         const resolved = this.assertFilteredWrite(this.tableAt(path), path, filter, logical);
         const softDeleting = !hard && resolveSoftDelete(resolved) !== undefined;
-        if (!softDeleting && !resolved.descriptor.history && !declaresAnyHook(this.hooksAt(path))) {
+        if (!softDeleting && !resolved.descriptor.history && !declaresAnyHook(this.hooksAt(path)) && !rulesMayCountRows(resolved.descriptor.rls, ["delete"])) {
             const replaced = this.deleteChangesOtherRows(resolved) ? undefined : this.replacedRows(resolved, path);
             const deleted = await this.dataService.getPersistService().deleteWhere(path, filter, logical, {
                 commitsTransaction: this.lastWriteCommits(resolved),

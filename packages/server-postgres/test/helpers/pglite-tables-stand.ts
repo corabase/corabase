@@ -46,8 +46,9 @@ export const ADMIN = testUser({ uid: "admin", roles: ["admin"] });
  * `beforeRead`: SQL run once the tables exist and before they are read back,
  * for a database that is not only what the definitions made of it.
  * `pgvector`: the extension, for tables with a vector column.
+ * `functions`: SQL run before the tables exist, for functions their rules call.
  */
-export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], seed: string, options: { policies?: boolean; beforeRead?: string; pgvector?: Extension } = {}) {
+export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], seed: string, options: { policies?: boolean; beforeRead?: string; pgvector?: Extension; functions?: string } = {}) {
     const compiled = compileSchema(defs);
     const db = new PGlite(options.pgvector ? { extensions: { vector: options.pgvector } } : {});
     if (options.pgvector) await db.exec("CREATE EXTENSION vector");
@@ -56,6 +57,7 @@ export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], see
         await db.exec(`CREATE ROLE ${CORABASE_USER_ROLE} NOLOGIN; CREATE ROLE cora_admin NOLOGIN;`);
         await db.exec(RLS_BOOTSTRAP_SQL);
     }
+    if (options.functions) await db.exec(options.functions);
     const plan = planSchema(compiled, { databaseExtensions: [] });
     await db.exec(renderPostgresDdl(plan, { includePolicies: options.policies === true, includeSearch: false, includeVector: options.pgvector !== undefined }));
     await db.exec(renderViewsDdl(plan));
