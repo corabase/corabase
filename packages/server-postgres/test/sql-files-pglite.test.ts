@@ -53,6 +53,30 @@ describe("backend/sql on PGlite", () => {
         expect((await pglite.query<{ n: number }>("SELECT count(*)::int AS n FROM public.runs")).rows[0].n).toBe(1);
     });
 
+    it("says that a failed file was rolled back only when it was", async () => {
+        const pglite = new PGlite();
+        open.push(pglite);
+        const failing = async (sql: string) => {
+            const adapter = createPostgresAdapter({ connection: drizzle(pglite), sqlDir: project({ "010_file.sql": sql }) });
+            return adapter.ensureSqlFiles!(undefined).then(() => "applied", (err: unknown) => String(err));
+        };
+        const present = async (table: string) =>
+            (await pglite.query<{ present: boolean }>("SELECT to_regclass($1) IS NOT NULL AS present", [table])).rows[0].present;
+
+        expect(await failing("CREATE TABLE public.undone (id int); SELECT 1/0;")).toMatch(/failed, and was rolled back: division by zero/);
+        expect(await present("public.undone")).toBe(false);
+
+        // A COMMIT of its own ends the transaction the file runs in: what came before it stays.
+        const ended = await failing("CREATE TABLE public.kept (id int); COMMIT; CREATE TABLE public.lost (id int); SELECT 1/0;");
+        expect(ended).toMatch(/may have stayed.*division by zero.*COMMIT or ROLLBACK of its own/);
+        expect(ended).not.toContain("was rolled back");
+        expect([await present("public.kept"), await present("public.lost")]).toEqual([true, false]);
+
+        // The same when it opens another one, which is the one that fails.
+        expect(await failing("CREATE TABLE public.kept_too (id int); COMMIT; BEGIN; SELECT 1/0;")).toContain("may have stayed");
+        expect(await present("public.kept_too")).toBe(true);
+    });
+
     it("runs a file that still says rebase. against cora, and keeps the file's own hash", async () => {
         // A helper file written before 0.40: on a database 0.40 creates there is
         // no `rebase` schema to create it in, and on a moved one `rebase` is the

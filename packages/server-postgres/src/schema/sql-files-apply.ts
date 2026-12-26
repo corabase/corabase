@@ -79,14 +79,44 @@ const recordSql = (file: SqlFile): string =>
     `VALUES (${quote(file.name)}, ${quote(file.hash)}, now()) ` +
     "ON CONFLICT (name) DO UPDATE SET hash = EXCLUDED.hash, applied_at = EXCLUDED.applied_at";
 
-/** Thrown for a file that failed. Its transaction was rolled back; the files before it stay applied. */
+/**
+ * Thrown for a file that failed. Its transaction was rolled back, unless the
+ * file ended that transaction itself (`endedItsTransaction`); the files before
+ * it stay applied.
+ */
 export class SqlFileError extends Error {
-    constructor(readonly file: string, cause: unknown) {
+    constructor(readonly file: string, cause: unknown, readonly endedItsTransaction = false) {
+        const reason = cause instanceof Error ? cause.message : String(cause);
         super(
-            `backend/sql/${file} failed, and was rolled back: ${cause instanceof Error ? cause.message : String(cause)}`,
+            endedItsTransaction
+                ? `backend/sql/${file} failed, and part of it may have stayed in the database: ${reason}. ` +
+                  "The file has a COMMIT or ROLLBACK of its own, which ended the transaction it runs in, so what it " +
+                  "committed before the failure was not undone. Take the BEGIN, COMMIT and ROLLBACK out of the file, " +
+                  "and undo what stayed or make its statements safe to run again."
+                : `backend/sql/${file} failed, and was rolled back: ${reason}`,
             { cause }
         );
         this.name = "SqlFileError";
+    }
+}
+
+/** Set before a file runs, so that its absence afterwards says the file ended the transaction. */
+const FILE_SAVEPOINT = "cora_sql_file";
+
+/**
+ * Whether the file that just failed had ended the transaction it was given.
+ * The savepoint is still there in a transaction that only failed. Without one,
+ * Postgres answers that there is no transaction (25P01) or, when the file
+ * began another, no such savepoint (3B001). Any other failure (a lost
+ * connection) says nothing about the file.
+ */
+async function endedItsTransaction(session: SqlFilesSession): Promise<boolean> {
+    try {
+        await session.query(`ROLLBACK TO SAVEPOINT ${FILE_SAVEPOINT}`);
+        return false;
+    } catch (err) {
+        const code = typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
+        return code === "25P01" || code === "3B001";
     }
 }
 
@@ -104,7 +134,8 @@ async function readLedger(session: SqlFilesSession): Promise<Map<string, string>
  * Apply `files` (already read and filtered, in order) through `session`: each
  * new or changed one in its own transaction, under {@link SQL_FILES_LOCK_KEY},
  * recorded in `cora.sql_files`. Throws a {@link SqlFileError} for the first
- * file that fails, which was rolled back; nothing after it runs.
+ * file that fails, which was rolled back unless it ended its transaction
+ * itself; nothing after it runs.
  *
  * Returns what THIS call did: `apply` lists the files it ran, and a file
  * another instance applied while this one waited for the lock is reported as
@@ -154,10 +185,11 @@ export async function applySqlFilesOn(
                 unchanged.push(file.name);
                 continue;
             }
+            await session.query(`SAVEPOINT ${FILE_SAVEPOINT}`);
             try {
                 await session.query(sqlToRun(file, options.warn ?? ((message) => console.warn(message))));
             } catch (err) {
-                throw new SqlFileError(file.name, err);
+                throw new SqlFileError(file.name, err, await endedItsTransaction(session));
             }
             await session.query(recordSql(file));
             await session.query("COMMIT");
