@@ -8,6 +8,7 @@ import { IconButton, Skeleton, Tooltip, XIcon } from "@corabase/ui";
 import { ClearFilterSortButton } from "../ClearFilterSortButton";
 import { FiltersButton } from "./FiltersButton";
 import { FilterPresetsButton } from "./FilterPresetsButton";
+import { ResultCountStatus } from "./ResultCountStatus";
 import { SortButton } from "./SortButton";
 import { toArray } from "@corabase/utils";
 import { useNavigate } from "react-router";
@@ -221,6 +222,9 @@ export function CollectionViewStartActions<M extends Record<string, unknown>>({
     return (
         <>
             {actions}
+            <ResultCountStatus
+                count={entitiesCount}
+                narrowed={Boolean(tableController.searchString) || Object.keys(tableController.filterValues ?? {}).length > 0}/>
             {pluginActionsStart}
         </>
     );
