@@ -107,6 +107,7 @@ export {
     requiresServerOrAdmin,
     sqlToPolicy,
     tableDdlMessage,
+    tenantBypassRoles,
     tenantPolicyName,
     tenantScopeExpression
 } from "./util";
@@ -221,8 +222,6 @@ export {
 } from "./data/paginate";
 /** Shared by the framework's own packages, so their types need it; not part of the public API. */
 export { uncodedConnectionFailure } from "./util/connection-failures";
-/** Shared by the framework's own packages, so their types need it; not part of the public API. */
-export { tenantBypassRoles } from "./util/tenant";
 export {
     CursorError,
     CursorMismatchError,

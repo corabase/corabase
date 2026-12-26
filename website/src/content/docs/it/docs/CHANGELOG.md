@@ -126,6 +126,20 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **Leaving a form with unsaved changes offers "Keep editing" and "Leave without saving",** where the buttons said Cancel and Ok.
 - **Atlas's own offers no longer appear under Corabase's commands, and its usage reporting is off.** A value you set yourself for `ATLAS_NO_ANON_TELEMETRY` is kept.
 
+- **An owner rule uses the column's index.** `ownerField`, or a `uuid` or integer column compared with `policy.authUid()`, cast the column to text, which takes every index off it: a page of my own contacts and its count read 318,000 rows, and reads 191. Who sees what is unchanged. The first start or `cora db push` rewrites those policies once and logs it. Index the owner column if it has none.
+
+- **A tenant's rows are found through the tenant index.** The rule a `tenant` declaration makes reads every row of every tenant: with 200 tenants of 1,000 rows, a count for one of them read 200,000 rows, and reads 1,500. Who sees what is unchanged. If a deploy narrows `tenant`, reads follow the new declaration at once, before a push updates the policy.
+
+- **Bulk deletes by id are one statement** on a table without hooks, history or trash. Bulk updates by somebody who owns most of a large table are much faster.
+
+- **A cursor over a column that may be empty starts at the cursor**, oldest first too. After 900,000 rows it read all of them for each page.
+
+- **`cora db push` and the boot name the large tables that will wait, and why**, before they start. Push builds declared indexes without blocking writes.
+
+- **The history sweep no longer reads the whole table for each batch.** In the CMS, opening a table asks for its total once, not twice, and a board of four columns sends 7 counts in place of 11.
+
+- **The panel's sign-in page loads 12 files in place of 68 and is 15 % smaller** in a project made by `cora init`. An existing project gets it with the upgrade, on rolldown 1.2.16 or later. The texts of Studio's tools load with the first tool you open.
+
 ### Deprecated
 
 - **`deleteAll` on a data driver.** Nothing in Corabase calls it. It empties a table in one statement, without hooks, soft delete or history, and a path through a relation empties the whole related table. Use `deleteWhere` with a filter every row matches, `{ id: ["is-not-null", null] }`. It logs one warning per process and goes in a later release.
@@ -457,6 +471,66 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **`cora db push --dry-run` names the grants a push takes back and the tables it cannot close.** It said "No changes".
 - **`cora upgrade` rewrites the old runtime image also when it is written `docker.io/rebasepro/server`,** and leaves comments that name it as they are.
 
+- **`rls.policyTarget: "requestRole"` works on a boot.** The policies call `cora.is_request_role`, which only `cora db push` created, so every table with rules of its own answered `503 TABLE_WITHHELD` until somebody ran it. The Supabase guide recommends this setting. A second database that declares it is covered too.
+
+- **An empty name is refused, not read as "the linked project".** `cora cloud projects delete "$NAME" --yes` with the variable unset deleted the project the folder is linked to, and `cora db restore --clean --database-url "$URL"` replaced the project's own database. `cora cloud`, `cora data`, `cora users`, `cora api`, `cora logs` and `cora db` refuse an empty project, server, organization, database, deployment or address.
+
+- **`cora eject`: the server it writes keeps the settings in the project's `.env`.** `CORABASE_PUSH`, every sign-in provider but Google, `CAPTCHA_*`, `AUTH_*`, `DISABLE_SELF_REGISTRATION`, `JWT_PRIVATE_KEY`, the storage switches and the body limit were dropped without a word. The few it cannot keep are named in a warning at boot. A project ejected earlier has to add them to `backend/src/env.ts` and `backend/src/index.ts` itself. Popup sign-in works on the ejected server, a frontend on another origin can load stored files from it, and the HTTPS header says `includeSubDomains` only with `CORABASE_HSTS_INCLUDE_SUBDOMAINS=true`.
+
+- **The stack `cora eject` writes runs the same Postgres image as the project's compose file.** The other sorts text differently and could miss rows through a text index.
+
+- **Rolling restarts behind a proxy lose no request.** A server that stops answers what the open connections still send, and lets a slow client finish the download it is reading. Idle connections are kept for 130 seconds, longer than common proxies keep theirs. A server of your own needs `keepAliveTimeout: 130_000`.
+
+- **A first `helm install` finishes.** The migration Job waited for a Secret and a ServiceAccount that Helm creates only after it. It has its own now, named `…-migrate`: a cloud role that trusts the release's exact ServiceAccount has to trust that one too.
+
+- **The Helm chart applies `ingress.trustedProxyHops` to the functions unit**, and respects an explicit `0`. Numbers in `config.env` reach the server as written. `image.tag=latest`, or a tag pinned by digest, works with `bundle.mode=url`.
+
+- **`docker compose up` in a project from `cora init` passes the server the settings `.env.example` documents**: SMTP, S3, backups, the proxy and sign-up. The empty ones are also empty for Docker Compose, which read the comment after them as their value.
+
+- **`cora db restore --create-db` gives the database to the role that owned the backed-up one**, with `--continue-on-error` too. Run by an administrator, it left a database the app could not start on.
+
+- **`cora db push` builds an index again when an earlier build failed and left it unusable**, instead of reporting the schema as synced. `--dry-run` lists new search columns and a search index that alone is missing, where it said "No changes".
+
+- **A server on Node 24 or newer refreshes the sessions of different people at the same time.** They waited for one another: twenty took 2 seconds in place of 0.1, and one refresh that never came back held up everybody for 5 seconds.
+
+- **A server starts when a new `search` block needs more than 30 seconds to add.** Every start locked the table for 30 seconds and failed. Now searching that table answers `503 SERVICE_UNAVAILABLE` until `cora db push` adds the block, and everything else works.
+
+- **`cora db push` and the boot no longer rewrite a link table's policies in turn** when `tables` is ordered by hand.
+
+- **A first import with history no longer reads all history for every row.** 20,000 rows took 20 seconds, and take 7.
+
+- **Cancel stops an export in the CMS.** It went on, and saved the file.
+
+- **Connection and schema errors say what is wrong.** A password with `#` or `/` in it, an expired, not yet valid or mismatched certificate, a role that may not connect, a view that cannot be created, a wrong `CORABASE_RATE_LIMIT_STORE`, and an import of a name that a schema file does not export are each named, with the fix.
+
+- **A port that is no port is refused by `cora dev`, and `cora console` no longer warns in a headless project** that `backend/schema` is missing. Ctrl+C while `cora init` installs or reads your database says the project is there and how to finish it.
+
+- **A webhook dispatcher of your own no longer logs that Studio's webhooks lost their handler.** The log says how to leave them delivered.
+
+- **The SQL and JS consoles no longer keep the rows of every query you ran**, and leaving one frees its editor.
+
+- **In new projects, the page no longer jumps, or shows a pale strip, while the first spinner turns.** In an existing one, add `w-full` to the classes of `<div id="root">` in `frontend/index.html`.
+
+- **What you type while a record is saving stays in the form,** counts as unsaved and is sent by the next save. It was lost. After a new record is saved, the focus and the caret stay in the field, and pressing Save again no longer opens the browser's own dialog.
+
+- **A number field refuses text that is no number** instead of saving it as empty, also in key-value fields, number filters and the defaults of an import, and `.5` in a table cell is a half, not 5. Phones show the number keyboard in cells that take no negative value.
+
+- **An upload or a save that cannot reach the server says so in words,** where it showed the server's address and "Failed to fetch". Upload limits are given in KB or MB.
+
+- **An app's own top bar or drawer is drawn around the page,** where it was inside it. A component in `shell.drawer` gets what the built-in drawer has: 72 px wide while it is collapsed, open on hover, and a menu button on phones. To start with it open, set `defaultDrawerOpen`.
+
+- **Arabic and Hebrew values are written from the right,** and long ones are cut at their end. Search marks the right letters in accented, Korean and Arabic text, and half an emoji is no longer shown as an initial.
+
+- **The page declares the language of the panel** in `<html lang>`, and a project's own plural wording is also used at a count of one.
+
+- **A field keeps the focus when the record is saved with ⌘S.** What you typed next was lost.
+
+- **Enter picks the first result in relation and user pickers.** Enter and Escape that belong to an input method, as in Japanese or Chinese, are no longer taken by the panel.
+
+- **The panel's translations address people one way and use one name per thing.** The built-in admin role is described in the panel's language, and counts of one are written in the singular.
+
+- **Accessibility.** Screen readers hear that a text or number field is required, and how many rows a search or filter found. A switch shows its state in forced-colours mode, and secondary text in Studio is readable in dark mode. A refused sign-in and the progress of an upload are read out, and Studio's lists and the collapsed menu stay readable at large browser text.
+
 ### Security
 
 - **A declared table serves only the columns it declares.** Taking a `.private()` or `.access()` column out of its file left the data in the database and served it to everybody who can read the table. If you read a column that only the database has, declare it. A start and `cora doctor` name each column that is left out.
@@ -518,6 +592,10 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **"Use another account" on the MCP consent page no longer submits the first account.** Disconnect, "sign out everywhere" and password changes also end an MCP sign-in or token refresh that is under way, and approving an application again with less access ends the wider access it had.
 - **Anonymous registrations can no longer block new MCP clients for good.** When the table of 5,000 clients is full, registrations over an hour old that nobody approved are removed.
 - **rls-check reports a policy that is true for everyone however it is written,** such as `auth.uid() IS NULL OR …` or `COALESCE(true, false)`, and judges a policy granted to a group role for every role in the group. An open policy is no longer lowered to medium because of a `RESTRICTIVE` policy that is itself always true.
+
+- **Editing a storage policy in Studio keeps all of it.** The path segment that a claim is compared with was dropped from a rule that also has a value: whoever held that value could then open every folder. A priority of 0 became 100, and a role with a comma in its name became two. If you edited such a policy in Studio, open it and check it.
+
+- **A rule that counts rows holds for bulk writes.** "Keep one owner" or "three at most", written with a function, was asked once for all the rows of a bulk create or update and of a delete by filter: any number came in, and the last owner could go. Under a rule that calls a function of yours, each row is asked after the one before it. Such batches are slower.
 
 ## [0.43.1] - 2026-12-23
 

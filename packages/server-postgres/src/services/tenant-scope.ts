@@ -16,8 +16,8 @@
  */
 import { getTableColumns, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { policyTableFromDescriptor, tenantBypassRoles, type PolicyColumn } from "@corabase/common";
-import { ANONYMOUS_USER_ID, isTenantClaimSource } from "@corabase/types";
+import { policyTableFromDescriptor, type PolicyColumn } from "@corabase/common";
+import { ANONYMOUS_USER_ID, DEFAULT_TENANT_BYPASS_ROLES, isTenantClaimSource } from "@corabase/types";
 import type { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
 
@@ -75,7 +75,7 @@ export function tenantScopeCondition(
     if (!runtime || !tenant || !caller) return undefined;
     // As the policy splits them: a name with a comma in it is two roles there.
     const roles = caller.roles.map(nameOf).join(",").split(",");
-    if (tenantBypassRoles(tenant).some(role => roles.includes(role))) return undefined;
+    if ((tenant.bypassRoles ?? DEFAULT_TENANT_BYPASS_ROLES).some(role => roles.includes(role))) return undefined;
 
     const field = comparedColumn(runtime, tenant.field, pg);
     if (!field) return undefined;

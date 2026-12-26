@@ -279,7 +279,8 @@ are tagged `@outsidePromise` in the types, and any release may change them:
   inside.
 - `PostgresBackendDriver.source`, `PostgresTableRegistry.declaredTables`,
   `PostgresTableRegistry.refuseOpenTables`,
-  `PostgresTableRegistry.withholdAsIn`, `RealtimeService.listFilterFields`,
+  `PostgresTableRegistry.refuseWithheldSearch`,
+  `PostgresTableRegistry.withholdAsIn`, `PostgresTableRegistry.withholdSearch`, `RealtimeService.listFilterFields`,
   `RealtimeService.narrowsListsOn`, `RealtimeService.resyncSubscriptions`: how the
   Postgres driver's own parts work together.
 - `CallerSqlOptions.rowsOf`, `RowPrecondition.onlyPresence`: between the
