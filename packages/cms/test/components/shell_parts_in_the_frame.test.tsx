@@ -69,6 +69,17 @@ describe("the shell's parts, from the app", () => {
         expect(screen.getByRole("button", { name: "open_menu" })).toBeTruthy();
     });
 
+    it("a top bar takes its own height above the page, beside the drawer and not in its row", () => {
+        // An ordinary <header>, with no position of its own, was one more
+        // column of the frame's row: narrow, at the left, as tall as the window.
+        layout.large = true;
+        renderWith([{ slot: "shell.app-bar", Component: () => <header>my bar</header> }]);
+        const box = screen.getByRole("banner").parentElement!;
+        expect(box.nextElementSibling).toBe(page());
+        expect(box.parentElement!.className).toMatch(/\bflex-col\b/);
+        expect(box.contains(screen.getByText("built-in drawer"))).toBe(false);
+    });
+
     it("the built-in drawer stays where it was", () => {
         layout.large = true;
         renderWith([]);

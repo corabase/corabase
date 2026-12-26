@@ -157,12 +157,14 @@ export const DefaultAppBar = function DefaultAppBar({
         <div
             style={style}
             role="banner"
-            className={cls("w-full h-12 transition-all ease-in duration-75 absolute top-0 max-w-full overflow-x-auto no-scrollbar",
+            className={cls("w-full h-12 transition-all ease-in duration-75 absolute top-0 left-0 max-w-full overflow-x-auto no-scrollbar",
                 "flex flex-row gap-2 px-4 items-center",
                 "backdrop-blur-sm bg-surface-frame/90",
                 {
-                    "pl-[19rem]": drawerOpen && largeLayout,
-                    "pl-24": hasDrawer && !(drawerOpen && largeLayout),
+                    // Beside the drawer on a large layout; on a small one the
+                    // menu button floats over its start.
+                    "pl-6": hasDrawer && largeLayout,
+                    "pl-24": hasDrawer && !largeLayout,
                     "z-10": largeLayout,
                     "duration-100": drawerOpen && largeLayout
                 },
