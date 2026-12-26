@@ -150,6 +150,10 @@ app.use("/*", cors({
 // overwrite the MCP consent page's own `no-referrer` and `X-Frame-Options: DENY`.
 // The runtime's defaults for those two leave a route's own alone.
 app.use("/*", secureHeaders({
+    // The defaults are `same-origin`: a frontend on another origin could not load
+    // a file from here, and a sign-in popup could not answer the page.
+    crossOriginResourcePolicy: "cross-origin",
+    crossOriginOpenerPolicy: "same-origin-allow-popups",
     // `includeSubDomains` makes browsers refuse plain HTTP on every subdomain of
     // this host for six months, so it is only sent when asked for.
     strictTransportSecurity: `max-age=15552000${env.CORABASE_HSTS_INCLUDE_SUBDOMAINS ? "; includeSubDomains" : ""}`,

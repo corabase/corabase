@@ -507,6 +507,21 @@ describe("the ejected payload", () => {
         expect(source).toMatch(/drivers\.map\(driver => driver\.connection\.pool\?\.end\(\)\)/);
     });
 
+    it("lets a sign-in popup answer the page, and a frontend elsewhere load files, as the managed runtime does", async () => {
+        // The defaults of `secureHeaders()` are `same-origin` for both: the first
+        // cuts `window.opener`, the second blocks an <img> on another origin.
+        manifestWith("managed");
+        await run();
+
+        const source = fs.readFileSync(path.join(scratch, "backend/src/index.ts"), "utf8");
+        const runtime = fs.readFileSync(path.join(cliRoot, "..", "server", "src", "boot", "security-headers.ts"), "utf8");
+        for (const name of ["crossOriginResourcePolicy", "crossOriginOpenerPolicy"]) {
+            const sent = new RegExp(`^ +${name}: "([^"]+)"`, "m");
+            expect(sent.exec(runtime)).not.toBeNull();
+            expect({ name, value: sent.exec(source)?.[1] }).toEqual({ name, value: sent.exec(runtime)![1] });
+        }
+    });
+
     it("reads every variable the managed runtime reads, or names it at boot", async () => {
         // CORABASE_PUSH=true turned push off on the day a project ejected, and
         // CAPTCHA_*, every OAuth pair past Google's id and
