@@ -95,8 +95,8 @@ GET /api/data/products?not=(discontinued.eq.true,stock.gt.0)
 `not(a,b)` is `NOT (a AND b)`. It compiles to a real SQL `NOT (...)` rather than
 to inverted operators — SQL is three-valued, so `NOT (a AND b)` and
 `(NOT a) OR (NOT b)` stop agreeing the moment a NULL is involved. A negation
-therefore **includes rows whose column is NULL**, which is what `NOT` means; AND
-a `notnull` alongside it if that is not what you want.
+therefore **leaves out rows whose column is NULL**; to keep them, OR in an
+`isnull` test on that column.
 
 **Every group you send applies**, joined with AND: `?or=(…)&not=(…)` keeps the rows
 that match the first and not the second. Send one parameter twice and both count.

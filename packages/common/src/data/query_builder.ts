@@ -41,8 +41,8 @@ conditions };
  * It compiles to a real SQL `NOT (...)` rather than to inverted operators,
  * which matters more than it looks: SQL is three-valued, so `NOT (a AND b)` and
  * `(NOT a) OR (NOT b)` stop agreeing the moment a NULL is involved, and only
- * one of them is the query the caller wrote. It also means a negation includes
- * rows whose column is NULL — which is what `NOT` means.
+ * one of them is the query the caller wrote. It also means a negation leaves
+ * out rows whose column is NULL.
  */
 export function not(): { type: "not"; conditions: AnyCondition[] };
 export function not<Cs extends AnyCondition[]>(...conditions: Cs): { type: "not"; conditions: Cs[number][] };

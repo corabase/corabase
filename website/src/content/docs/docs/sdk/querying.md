@@ -288,10 +288,10 @@ distinction is not cosmetic: SQL is three-valued, so `NOT (a AND b)` and
 `(NOT a) OR (NOT b)` stop agreeing the moment a `NULL` is involved, and only
 one of them is the query you wrote.
 
-It also means a negation **includes rows whose column is NULL** —
-`not(cond("status", "==", "draft"))` returns rows with no status at all. That
-is what `NOT` means, and usually what you want; if it is not, AND an
-`is-not-null` alongside it.
+It also means a negation **leaves out rows whose column is NULL**:
+`not(cond("status", "==", "draft"))` does not return rows with no status, because
+in SQL `NOT (NULL = 'draft')` is NULL, not true. To keep them, OR in a null test:
+`or(not(cond("status", "==", "draft")), cond("status", "is-null", null))`.
 
 ### How it composes with the rest of the query
 
