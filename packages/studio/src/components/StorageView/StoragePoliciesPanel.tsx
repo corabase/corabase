@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useId, useState } from "react";
 import {
     Alert,
     BooleanSwitch,
@@ -115,6 +115,7 @@ export function StoragePoliciesPanel() {
     const [ruleClaim, setRuleClaim] = useState("org_id");
     const [ruleClaimValue, setRuleClaimValue] = useState("");
     const [priority, setPriority] = useState("100");
+    const priorityErrorId = useId();
     const [enabled, setEnabled] = useState(true);
     const [saving, setSaving] = useState(false);
     /** The one waiting for "Delete" to be confirmed: the row as it was when asked, whatever the list says by then. */
@@ -184,10 +185,19 @@ export function StoragePoliciesPanel() {
             return { kind: "owner", param: ruleOwnerParam.trim() || "uid" };
         }
         if (ruleKind === "claim") {
+            // Compared with a segment of the path, which this form has no field for.
+            const param = asString(editing?.rule.param, "");
+            if (param && ruleClaimValue === "" && editing?.rule.kind === "claim") {
+                return { kind: "claim", claim: ruleClaim.trim(), param };
+            }
             return { kind: "claim", claim: ruleClaim.trim(), equals: ruleClaimValue };
         }
         return { kind: ruleKind };
     };
+
+    const priorityError = /^\s*(-?\d+)?\s*$/.test(priority)
+        ? undefined
+        : t("validation_integer", { field: t("studio_storage_policies_priority") });
 
     const handleSave = async () => {
         setSaving(true);
@@ -200,7 +210,7 @@ export function StoragePoliciesPanel() {
                 pathPattern: trimmedPattern,
                 operations,
                 rule: buildRule(),
-                priority: Number(priority) || 100,
+                priority: priority.trim() === "" ? 100 : Number(priority),
                 enabled
             };
             if (editing) {
@@ -350,7 +360,16 @@ export function StoragePoliciesPanel() {
                     />
                     <div className="grid grid-cols-2 gap-3">
                         <TextField label={t("studio_storage_policies_bucket")} value={bucket} onChange={(e) => setBucket(e.target.value)} placeholder="default" />
-                        <TextField label={t("studio_storage_policies_priority_label")} value={priority} onChange={(e) => setPriority(e.target.value)} />
+                        <div>
+                            <TextField
+                                label={t("studio_storage_policies_priority_label")}
+                                value={priority}
+                                onChange={(e) => setPriority(e.target.value)}
+                                error={priorityError !== undefined}
+                                aria-describedby={priorityError ? priorityErrorId : undefined}
+                            />
+                            {priorityError && <Typography id={priorityErrorId} variant="caption" color="error" component="div" role="alert">{priorityError}</Typography>}
+                        </div>
                     </div>
                     <TextField
                         label={t("studio_storage_policies_path_pattern")}
@@ -394,7 +413,7 @@ export function StoragePoliciesPanel() {
                 </DialogContent>
                 <DialogActions>
                     <Button variant="text" onClick={() => setDialogOpen(false)}>{t("cancel")}</Button>
-                    <Button variant="filled" disabled={saving || operations.length === 0 || !pathPattern.trim()} onClick={() => void handleSave()}>
+                    <Button variant="filled" disabled={saving || operations.length === 0 || !pathPattern.trim() || priorityError !== undefined} onClick={() => void handleSave()}>
                         {saving ? t("saving") : t("studio_policy_save")}
                     </Button>
                 </DialogActions>
