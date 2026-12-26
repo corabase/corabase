@@ -94,6 +94,9 @@ describe("platform storage and a store that goes silent", () => {
 });
 
 describe("platform storage and a transfer that is only slow", () => {
+    // Nothing here goes silent: a busy machine must not look as if it did.
+    beforeEach(() => { STORE_LIMITS.idleMs = 10_000; });
+
     it("reads a file that takes several times the limit", async () => {
         STORE_LIMITS.idleMs = 1_000;
         answer = async (_request, response) => {

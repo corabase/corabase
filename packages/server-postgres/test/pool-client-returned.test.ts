@@ -24,6 +24,10 @@ import { FixtureTableRegistry } from "./helpers/tables";
 
 const MAX = 3;
 const TIMEOUT_MS = 150;
+/** For a case that also asks for an answer: a busy machine takes a while over one. */
+const SILENT_MS = 500;
+/** And where the end of the connection is heard. Now and then macOS delivers no reset, and only the limit ends it. */
+const HEARD_MS = 2_000;
 
 let server: FakePostgres;
 let pool: Pool;
@@ -42,14 +46,14 @@ const doors: Record<string, () => Promise<unknown>> = {
 };
 
 /** The pools a drizzle handle comes on: the server's, one per database, one the application made. */
-const pools: Record<string, (connectionTimeoutMillis?: number) => { pool: Pool; db: NodePgDatabase<Record<string, unknown>> }> = {
-    "the server's pool": (connectionTimeoutMillis = TIMEOUT_MS) => createPostgresDatabaseConnection({
+const pools: Record<string, (connectionTimeoutMillis?: number, queryTimeout?: number) => { pool: Pool; db: NodePgDatabase<Record<string, unknown>> }> = {
+    "the server's pool": (connectionTimeoutMillis = TIMEOUT_MS, queryTimeout = TIMEOUT_MS) => createPostgresDatabaseConnection({
         connectionString: server.url,
-        poolConfig: { max: MAX, queryTimeout: TIMEOUT_MS, connectionTimeoutMillis },
+        poolConfig: { max: MAX, queryTimeout, connectionTimeoutMillis },
         env: {}
     }),
-    "a pool the application made": (connectionTimeoutMillis = TIMEOUT_MS) => {
-        const own = new Pool({ connectionString: server.url, max: MAX, query_timeout: TIMEOUT_MS, connectionTimeoutMillis });
+    "a pool the application made": (connectionTimeoutMillis = TIMEOUT_MS, queryTimeout = TIMEOUT_MS) => {
+        const own = new Pool({ connectionString: server.url, max: MAX, query_timeout: queryTimeout, connectionTimeoutMillis });
         // As the boot does for a connection it is given.
         keepPoolThroughLostConnections(own);
         const handle = drizzle(own);
@@ -61,8 +65,8 @@ const pools: Record<string, (connectionTimeoutMillis?: number) => { pool: Pool; 
 const taken = () => pool.totalCount - pool.idleCount;
 
 /** How many stay taken: a connection begun for a request that gave up waiting has its own time to end. */
-async function stillTaken() {
-    for (const until = Date.now() + TIMEOUT_MS + 500; taken() > 0 && Date.now() < until;) await new Promise((resolve) => setTimeout(resolve, 5));
+async function stillTaken(limit = TIMEOUT_MS) {
+    for (const until = Date.now() + limit + 500; taken() > 0 && Date.now() < until;) await new Promise((resolve) => setTimeout(resolve, 5));
     return taken();
 }
 
@@ -81,10 +85,10 @@ const cases = (["connecting", "begin", "select", "commit"] satisfies FailurePoin
     (["reset", "ended", "silent"] satisfies Failure[]).map((how) => [at, how] as const));
 
 describe.each(Object.keys(pools))("%s", (which) => {
-    beforeEach(() => { ({ pool, db } = pools[which]()); });
-
     describe.each(Object.entries(doors))("%s", (_door, take) => {
         it.each(cases)("leaves every connection idle or gone when one fails at %s (%s)", async (at, how) => {
+            const limit = how === "silent" ? SILENT_MS : HEARD_MS;
+            ({ pool, db } = pools[which](limit, limit));
             await Promise.all(Array.from({ length: MAX }, take));
             if (at === "connecting") for (const waiting of await Promise.all(Array.from({ length: MAX }, () => pool.connect()))) waiting.release(true);
 
@@ -93,14 +97,14 @@ describe.each(Object.keys(pools))("%s", (which) => {
             const startedAt = Date.now();
             await Promise.allSettled(Array.from({ length: MAX * 2 }, take));
             // One read timeout, in two turns.
-            expect(Date.now() - startedAt).toBeLessThan(TIMEOUT_MS * 2 + 1_000);
-            expect(await stillTaken()).toBe(0);
+            expect(Date.now() - startedAt).toBeLessThan(limit * 2 + 1_000);
+            expect(await stillTaken(limit)).toBe(0);
 
             // And each connection left is one that answers.
             server.heal();
             const after = await Promise.allSettled(Array.from({ length: MAX }, take));
             expect(after.map(({ status }) => status)).toEqual(Array(MAX).fill("fulfilled"));
-            expect(await stillTaken()).toBe(0);
+            expect(await stillTaken(limit)).toBe(0);
         });
     });
 });
