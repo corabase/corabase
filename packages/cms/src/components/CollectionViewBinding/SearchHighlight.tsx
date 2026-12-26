@@ -137,7 +137,7 @@ function foldWithPositions(text: string): { folded: string, positions: number[] 
     const positions: number[] = [];
     let at = 0;
     for (const character of text) {
-        const part = fold(character);
+        const part = character < "\u0080" ? character.toLowerCase() : fold(character);
         for (let i = 0; i < part.length; i++) positions.push(at);
         folded += part;
         at += character.length;
@@ -173,8 +173,10 @@ export function splitOnTerms(text: string, terms: string[]): Segment[] {
             if (!/[\p{L}\p{N}\p{M}]/u.test(before)) {
                 // Up to where the next character begins: an accent, or the rest
                 // of a syllable, belongs to the last one found.
-                const next = positions.find((position, i) => i >= end && position > positions[end - 1]);
-                bounds.push([positions[at], next ?? text.length]);
+                // Looked for from here: a long text holds a common word thousands of times.
+                let next = end;
+                while (next < positions.length - 1 && positions[next] === positions[end - 1]) next++;
+                bounds.push([positions[at], positions[next]]);
             }
             from = end;
         }
