@@ -27,6 +27,7 @@ import { getIconForProperty } from "../../util/property_utils";
 import { useCustomizationController, useTranslation } from "@corabase/app";
 import { getIn } from "@corabase/forms";
 import { useFormPendingEdits, useFormSettled } from "../form_pending_edits";
+import { useTextThatIsNoNumber } from "../useTextThatIsNoNumber";
 import { getDefaultValueFortype, DataType, GeoPoint } from "@corabase/cms-types";
 
 type MapEditViewRowState = [number, {
@@ -357,40 +358,32 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
     });
 
     function buildInput(entryValue: unknown, fieldKey: string, type: DataType) {
-        if (type === "string" || type === "number") {
+        if (type === "number") {
+            return <NumberEntryInput
+                propertyKey={propertyKey}
+                label={fieldKey ? `${t("value")}: ${fieldKey}` : t("value")}
+                value={entryValue}
+                disabled={valueDisabled}
+                setValue={(number) => {
+                    setValue({
+                        ...value,
+                        [fieldKey]: number
+                    });
+                }}/>;
+        } else if (type === "string") {
             return <TextField
                 key={type}
                 aria-label={fieldKey ? `${t("value")}: ${fieldKey}` : t("value")}
                 placeholder={t("value_placeholder")}
                 value={entryValue as string | number | undefined}
-                type={type === "number" ? "number" : "text"}
+                type="text"
                 size={"medium"}
                 disabled={valueDisabled}
                 onChange={(event) => {
-                    if (type === "number") {
-                        const numberValue = event.target.value ? parseFloat(event.target.value) : undefined;
-                        if (numberValue && isNaN(numberValue)) {
-                            setValue({
-                                ...value,
-                                [fieldKey]: null
-                            });
-                        } else if (numberValue !== undefined && numberValue !== null) {
-                            setValue({
-                                ...value,
-                                [fieldKey]: numberValue
-                            });
-                        } else {
-                            setValue({
-                                ...value,
-                                [fieldKey]: null
-                            });
-                        }
-                    } else {
-                        setValue({
-                            ...value,
-                            [fieldKey]: event.target.value
-                        });
-                    }
+                    setValue({
+                        ...value,
+                        [fieldKey]: event.target.value
+                    });
                 }}/>;
         } else if (type === "date") {
             return <DateTimeField value={entryValue as Date | null | undefined}
@@ -551,6 +544,39 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
     );
 }
 
+/** A number of a map or of a list in one. What is typed and is no number stays out of the value, and holds the save. */
+function NumberEntryInput({ propertyKey, label, value, disabled, setValue }: {
+    /** The form's field the number is in, however deep. */
+    propertyKey: string,
+    label: string,
+    value: unknown,
+    disabled?: boolean,
+    setValue: (value: number | null) => void
+}) {
+    const { t } = useTranslation();
+    const errorId = useId();
+    const { notANumber, onNumberInput, onNumberBlur } = useTextThatIsNoNumber(propertyKey, value, () => setValue(null));
+    return <>
+        <TextField
+            aria-label={label}
+            aria-describedby={notANumber.error ? errorId : undefined}
+            placeholder={t("value_placeholder")}
+            value={notANumber.held ? "" : value as string | number | undefined}
+            type="number"
+            size="medium"
+            disabled={disabled}
+            error={notANumber.error !== undefined}
+            onInput={onNumberInput}
+            onBlur={onNumberBlur}
+            onChange={(event) => {
+                if (event.target.validity.badInput) return;
+                const number = parseFloat(event.target.value);
+                setValue(Number.isNaN(number) ? null : number);
+            }}/>
+        {notANumber.error && <Typography id={errorId} variant="caption" color="error" component="div" role="alert">{notANumber.error}</Typography>}
+    </>;
+}
+
 function ArrayKeyValueRow<T>({
                                  id,
                                  index,
@@ -578,25 +604,21 @@ function ArrayKeyValueRow<T>({
     }
 
     function buildInput(entryValue: unknown, type: DataType) {
-        if (type === "string" || type === "number") {
+        if (type === "number") {
+            return <NumberEntryInput
+                propertyKey={propertyKey}
+                label={`${t("value")} ${index + 1}`}
+                value={entryValue}
+                disabled={disabled}
+                setValue={(number) => setValue(number as T | null)}/>;
+        } else if (type === "string") {
             return <TextField value={entryValue as string | number | undefined}
                               aria-label={`${t("value")} ${index + 1}`}
-                              type={type === "number" ? "number" : "text"}
+                              type="text"
                               size={"medium"}
                               disabled={disabled}
                               onChange={(event) => {
-                                  if (type === "number") {
-                                      const numberValue = event.target.value ? parseFloat(event.target.value) : undefined;
-                                      if (numberValue && isNaN(numberValue)) {
-                                          setValue(null);
-                                      } else if (numberValue !== undefined && numberValue !== null) {
-                                          setValue(numberValue as T);
-                                      } else {
-                                          setValue(null);
-                                      }
-                                  } else {
-                                      setValue(event.target.value as T);
-                                  }
+                                  setValue(event.target.value as T);
                               }}/>;
         } else if (type === "date") {
             return <DateTimeField value={entryValue as Date | null | undefined}
