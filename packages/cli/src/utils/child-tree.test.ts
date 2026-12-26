@@ -50,7 +50,11 @@ describe.skipIf(process.platform === "win32")("killChildTree", () => {
         killChildTree(child);
         expect((await child).signal).toBe("SIGKILL");
         const kill = vi.spyOn(process, "kill");
-        killChildTree(child);
-        expect(kill).not.toHaveBeenCalled();
+        // Once the system has cleared the group away, which Linux may do a moment after the exit.
+        await vi.waitFor(() => {
+            kill.mockClear();
+            killChildTree(child);
+            expect(kill).not.toHaveBeenCalled();
+        }, 5_000);
     });
 });
