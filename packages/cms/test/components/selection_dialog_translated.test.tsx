@@ -90,7 +90,7 @@ describe("the relation picker, in Italian", () => {
         renderPicker("it", tags);
 
         expect(await screen.findByText("Seleziona Tag")).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Cancella" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Svuota" })).toBeTruthy();
         expect(screen.getByRole("button", { name: "Fatto" })).toBeTruthy();
 
         expect(screen.queryByText("Select Tag")).toBeNull();

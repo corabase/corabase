@@ -79,7 +79,7 @@ describe("the record form's notices, in Spanish", () => {
         await act(async () => {
             await ctx!.submit();
         });
-        expect(screen.getByText("Corrija los errores resaltados antes de guardar")).toBeTruthy();
+        expect(screen.getByText("Corrige los errores resaltados antes de guardar")).toBeTruthy();
         expect(screen.queryByText("Please fix the highlighted errors before saving.")).toBeNull();
     });
 });
