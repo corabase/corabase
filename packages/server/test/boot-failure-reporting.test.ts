@@ -4,6 +4,7 @@ import { reportBootFailure } from "../src/boot/boot";
 import { BundleError } from "../src/boot/bundle";
 import { SchemaDefinitionError } from "@corabase/common";
 import { SchemaLoadError } from "../src/schema/load-schema";
+import { resolveRateLimitStoreKind } from "../src/auth/resolve-rate-limit-store";
 import { logger } from "../src/utils/logger";
 
 /**
@@ -69,6 +70,22 @@ describe("reportBootFailure", () => {
         const debug = lines.filter(l => l.level === "debug");
         expect(debug).toHaveLength(1);
         expect(debug[0].message).toContain("SchemaLoadError: nope");
+    });
+
+    it("says which values CORABASE_RATE_LIMIT_STORE takes, not only that this is not one", () => {
+        const { lines, log } = capture();
+        let refused: unknown;
+        try {
+            resolveRateLimitStoreKind({ CORABASE_RATE_LIMIT_STORE: "postgres" });
+        } catch (err) {
+            refused = err;
+        }
+
+        reportBootFailure(refused, log, { NODE_ENV: "production" });
+
+        const errors = lines.filter(l => l.level === "error").map(l => l.message);
+        expect(errors[0]).toContain('CORABASE_RATE_LIMIT_STORE="postgres"');
+        expect(errors[1]).toContain('Use "sql"');
     });
 
     it("prints a BundleError's hint after its message", () => {

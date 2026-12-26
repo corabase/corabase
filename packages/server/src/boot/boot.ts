@@ -37,6 +37,7 @@ import { bootEnvExtension, loadBootEnv, resolveCorsOptions, resolveEnableSwagger
 import { runtimeCors } from "./runtime-cors";
 import { numericEnvVar } from "../env";
 import { resolveRole, RoleConfigurationError } from "./role";
+import { RateLimitStoreConfigurationError } from "../auth/resolve-rate-limit-store";
 import { resolveProvisionOnly } from "./provision-only";
 import { installEsmResolveCache, preservesSymlinks } from "./esm-resolve-cache";
 import { shareCompatiblePackages } from "./shared-packages";
@@ -1146,6 +1147,7 @@ export type BootFailureLog = Pick<Logger, "error" | "debug">;
 function isConfigurationFailure(err: unknown): err is Error & { hint?: string } {
     return err instanceof BundleError
         || err instanceof RoleConfigurationError
+        || err instanceof RateLimitStoreConfigurationError
         || err instanceof FunctionSelectionError
         || isSchemaDefinitionError(err)
         || isSchemaLoadError(err)
