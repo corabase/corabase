@@ -12,7 +12,7 @@ import { ensureTables, type Queryable } from "../src/schema/ensure-tables";
 import { LARGE_TABLE_ROWS, lockNotes, slowPushSteps } from "../src/schema/push-lock-notes";
 import { searchDdlSteps } from "../src/cli-helpers";
 import { generatePostgresSearchDdl } from "../src/schema/generate-postgres-ddl-logic";
-import { missingSearchColumns } from "../src/schema/search-column";
+import { missingSearchColumns, missingSearchIndexes } from "../src/schema/search-column";
 import { planSchema } from "../src/schema/plan/plan-schema";
 
 const said = (statement: string) => slowPushSteps([statement], []).map(({ table, what }) => `${table}: ${what}`);
@@ -111,5 +111,18 @@ describe("on a database", () => {
             "rewrite",
             expect.stringMatching(/`search` block of public\.notes is not applied[\s\S]*Run `cora db push`/)
         ]);
+    });
+
+    it("knows the search indexes a push would build over columns already there", async () => {
+        const specs = planSchema(notes(true)).tables.flatMap(table => table.search ?? []);
+        // Named with their column, while that is missing too.
+        expect(await missingSearchIndexes(rows, specs)).toEqual([]);
+        await ensureTables(client, notes(true));
+        await db.exec("DROP INDEX IF EXISTS notes_search_vector_gin");
+        const missing = await missingSearchIndexes(rows, specs);
+        expect(missing).toEqual([{ table: "public.notes", index: "notes_search_vector_gin", sql: expect.stringContaining('ON "public"."notes"') }]);
+        expect(said(missing[0].sql)).toEqual(['public.notes: the index "notes_search_vector_gin" is built; nobody can write to the table meanwhile']);
+        for (const step of searchDdlSteps(generatePostgresSearchDdl(notes(true)).trim())) await db.exec(step);
+        expect(await missingSearchIndexes(rows, specs)).toEqual([]);
     });
 });

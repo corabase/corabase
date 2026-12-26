@@ -868,13 +868,19 @@ export async function readChangedSearchColumns(databaseUrl: string, schemaDir: s
     return withAppClient(databaseUrl, client => changedSearchColumns(async text => (await client.query(text)).rows, specs));
 }
 
-/** The search columns the push adds to a table already there: see `missingSearchColumns`. */
-export async function readMissingSearchColumns(databaseUrl: string, schemaDir: string): Promise<{ table: string; column: string }[]> {
-    const { missingSearchColumns } = await import("./schema/search-column");
+/** The search columns and indexes the push adds to a table already there: see `missingSearchColumns`. */
+export async function readMissingSearch(databaseUrl: string, schemaDir: string): Promise<{
+    columns: { table: string; column: string }[];
+    indexes: { table: string; index: string; sql: string }[];
+}> {
+    const { missingSearchColumns, missingSearchIndexes } = await import("./schema/search-column");
     const { planSchema } = await import("./schema/plan/plan-schema");
     const specs = planSchema(await tablesIn(schemaDir)).tables.flatMap(table => table.search ?? []);
-    if (specs.length === 0) return [];
-    return withAppClient(databaseUrl, client => missingSearchColumns(async text => (await client.query(text)).rows, specs));
+    if (specs.length === 0) return { columns: [], indexes: [] };
+    return withAppClient(databaseUrl, async client => {
+        const query = async (text: string) => (await client.query(text)).rows;
+        return { columns: await missingSearchColumns(query, specs), indexes: await missingSearchIndexes(query, specs) };
+    });
 }
 
 /** Which large tables the plan keeps others waiting for: see `push-lock-notes.ts`. */

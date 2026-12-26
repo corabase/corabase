@@ -623,6 +623,30 @@ export async function missingSearchColumns(
 }
 
 /**
+ * The search indexes missing from a table that has their columns: `search.sql`
+ * builds them, and Atlas, kept from the search objects, plans nothing for them.
+ * One the database holds unusable is `unfinishedIndexesOfLiveTables`' to name.
+ */
+export async function missingSearchIndexes(
+    query: (text: string) => Promise<Record<string, unknown>[]>,
+    specs: readonly SearchColumnSpec[]
+): Promise<{ table: string; index: string; sql: string }[]> {
+    const missing: { table: string; index: string; sql: string }[] = [];
+    for (const spec of specs) {
+        const relation = `"${spec.schema}"."${spec.table}"`;
+        const there = new Set((await query(
+            `SELECT attname AS name FROM pg_attribute WHERE attrelid = to_regclass(${quote(relation)}) AND attnum > 0 AND NOT attisdropped ` +
+            `UNION ALL SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indrelid = to_regclass(${quote(relation)})`
+        )).map(row => String(row.name)));
+        for (const { column, indexName } of [spec, ...(spec.fuzzy ? [spec.fuzzy] : [])]) {
+            if (!there.has(column) || there.has(indexName)) continue;
+            missing.push({ table: `${spec.schema}.${spec.table}`, index: indexName, sql: `CREATE INDEX "${indexName}" ON ${relation} ("${column}")` });
+        }
+    }
+    return missing;
+}
+
+/**
  * The index names the spec creates.
  *
  * Needed by name, not just by statement, so Atlas can be told to exclude them

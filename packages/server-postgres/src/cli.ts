@@ -50,7 +50,7 @@ import {
     applyPlannedChanges,
     readColumnDependents,
     readChangedSearchColumns,
-    readMissingSearchColumns,
+    readMissingSearch,
     readPushLockNotes,
     readPlanRemovals,
     readScratchTypes,
@@ -1464,11 +1464,16 @@ async function dbSchemaCommand(
             // too, and the SQL alone does not say so of a collation.
             const removals = databaseUrl && !unreadable ? await readPlanRemovals(databaseUrl, plan) : [];
 
-            // Columns `search.sql` adds, which Atlas is kept from seeing; and
+            // What `search.sql` adds, which Atlas is kept from seeing; and
             // which large tables all of it keeps others waiting for.
-            const searchColumns = databaseUrl ? await readMissingSearchColumns(databaseUrl, schemaDir) : [];
+            const { columns: searchColumns, indexes: searchIndexes } = databaseUrl
+                ? await readMissingSearch(databaseUrl, schemaDir)
+                : { columns: [], indexes: [] };
             const lockNotes = databaseUrl
-                ? await readPushLockNotes(databaseUrl, dryRun ? planStatements.filter(statement => !prebuilt.some(name => createsIndex(statement, name))) : planStatements, searchColumns)
+                ? await readPushLockNotes(databaseUrl, [
+                    ...dryRun ? planStatements.filter(statement => !prebuilt.some(name => createsIndex(statement, name))) : planStatements,
+                    ...searchIndexes.map(({ sql }) => sql)
+                ], searchColumns)
                 : [];
 
             // A removed enum option plans nothing (no ALTER TYPE … DROP VALUE
@@ -1522,6 +1527,11 @@ async function dbSchemaCommand(
                     for (const { table, column } of searchColumns) out(chalk.gray(`       ${table}.${column}`));
                     out("");
                 }
+                if (searchIndexes.length > 0) {
+                    out(chalk.bold("  Search indexes the push would build (`.corabase/sql/search.sql`):"));
+                    for (const { table, index } of searchIndexes) out(chalk.gray(`       ${table}: ${index}`));
+                    out("");
+                }
                 reportRemovals(removals);
                 reportLockNotes(lockNotes);
                 const [rlsHeading, ...rlsChanges] = policyLines.changes;
@@ -1542,7 +1552,7 @@ async function dbSchemaCommand(
                     for (const line of grants.open) outWarn(`       ${line}`);
                     outWarn("");
                 }
-                if (!schemaChanges && !rlsHeading && changedSearch.length === 0 && searchColumns.length === 0 && unfinished.length === 0) {
+                if (!schemaChanges && !rlsHeading && changedSearch.length === 0 && searchColumns.length === 0 && searchIndexes.length === 0 && unfinished.length === 0) {
                     out(chalk.green(policyPlan && grants.takenBack.length === 0 && grants.open.length === 0
                         ? "  ✓ No changes: the database already matches these tables."
                         : "  ✓ No schema changes: the tables already match backend/schema."));
