@@ -2,6 +2,7 @@ import { CorabaseApiError, type CompiledTable, type RelationDescriptor, type Tab
 import { UNSERVED_TABLE, viaJoinTableNames, type RelatedTables } from "@corabase/common";
 import { PgEnum, PgTable } from "drizzle-orm/pg-core";
 import { Relations } from "drizzle-orm";
+import { tableSearchColumnNames } from "../schema/search-column";
 import { buildRuntimeTable, withCatalogueTable, type RuntimeTable } from "./runtime-table";
 
 const withheldError = (slug: string, message: string) =>
@@ -24,6 +25,8 @@ export class PostgresTableRegistry implements TableRegistryInterface {
     private readonly runtimeTables = new Map<string, RuntimeTable>();
     /** Tables declared but not served, by slug: their SQL name and what a caller is told. */
     private readonly withheldTables = new Map<string, { table: string; message: string; runtime: RuntimeTable; open?: string }>();
+    /** Tables whose `search` block this boot left out, by slug, with what a search is told. Kept by {@link replaceWith}. */
+    private readonly searchWithheld = new Map<string, string>();
     /** {@link tables}, built once per change: callers cache on its identity. */
     private tableList?: RuntimeTable[];
     private readonly pgTables = new Map<string, PgTable>();
@@ -94,6 +97,31 @@ export class PostgresTableRegistry implements TableRegistryInterface {
         for (const [slug, { message, open }] of this.withheldTables) {
             if (open !== undefined && names(open)) throw withheldError(slug, message);
         }
+    }
+
+    /**
+     * Refuse a search of the table with this slug until its search column is
+     * there, which `cora db push` adds: see `schema/search-too-large`.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
+    withholdSearch(slug: string, message: string): void {
+        this.searchWithheld.set(slug, message);
+    }
+
+    /**
+     * Refuse a search the table's missing search column would answer with less
+     * than the `search` block declares: 503, with what to run. A catalogue read
+     * again since, with the column in it, is searched as declared.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
+    refuseWithheldSearch(table: RuntimeTable): void {
+        const message = this.searchWithheld.get(table.slug);
+        if (message === undefined) return;
+        const [column] = tableSearchColumnNames(table.descriptor);
+        if (column === undefined || (table.pg && column in table.pg)) return;
+        throw new CorabaseApiError(message, { status: 503, code: "SERVICE_UNAVAILABLE", details: { table: table.slug } });
     }
 
     /** The slugs of the tables {@link withhold} took out, each with what a caller is told. */

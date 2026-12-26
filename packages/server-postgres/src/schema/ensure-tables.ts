@@ -61,6 +61,7 @@ import {
 import { extractCauseMessage, extractPgError } from "../utils/pg-error-utils";
 import { atomicBatch, isLockTimeout, isMultiStatementRefusal, isStatementTimeout, joinStatements, sleep } from "./boot-ddl";
 import { lockNotes, slowPushSteps } from "./push-lock-notes";
+import { describeWithheldSearch, pendingSearchColumns, withheldSearchIndexes, withholdSearchFrom, type PendingSearchColumn, type WithheldSearch } from "./search-too-large";
 import {
     buildDeferredIndexes,
     TABLE_BUSY_REASON,
@@ -167,6 +168,8 @@ export interface EnsureOutcome extends EnsurePlan {
      * {@link failures}.
      */
     indexBuilds?: DeferredIndexOutcome;
+    /** The `search` blocks left out because their tables are too large to rewrite in the time a statement has; absent when there are none. */
+    withheldSearch?: WithheldSearch[];
 }
 
 /** The schema a table lives in, validated before it reaches any DDL. */
@@ -750,16 +753,15 @@ export async function ensureTables(
     // The indexes of tables that already exist. Built here unless the caller
     // defers them — and a UNIQUE one is built here regardless, before this
     // returns, so nothing serves the collection without the promise it makes.
-    const builtHere = options.deferIndexBuilds
-        ? plan.deferredIndexes.filter(index => index.unique === true)
-        : plan.deferredIndexes;
-    const leftToCaller = options.deferIndexBuilds
-        ? plan.deferredIndexes.filter(index => index.unique !== true)
-        : plan.deferredIndexes;
+    const withheldSearch: WithheldSearch[] = [];
+    /** Indexes over a search column that was left out. */
+    const withheldIndexes = new Set<string>();
+    const buildable = () => plan.deferredIndexes.filter(index => !withheldIndexes.has(`${index.schema}.${index.indexName}`));
 
     // After every action, so the columns they index exist — whether this run
     // added them or a previous one did.
     const buildIndexes = async (): Promise<DeferredIndexOutcome | undefined> => {
+        const builtHere = options.deferIndexBuilds ? buildable().filter(index => index.unique === true) : buildable();
         if (builtHere.length === 0) return undefined;
         const outcome = await buildDeferredIndexes(
             options.openIndexBuildSession ?? (async () => ({
@@ -789,7 +791,15 @@ export async function ensureTables(
             await client.query(views).catch((err: unknown) => { throw viewFailure(err); });
             log?.(`views: ${schema.views.map(view => view.qualified).join(", ")}`);
         }
-        return { ...plan, deferredIndexes: leftToCaller, failures, indexBuilds };
+        const left = new Set(withheldSearch.flatMap(({ table, columns }) => columns.map(column => `${table}.${column}`)));
+        const actions = plan.actions.filter(action => !left.has(action.target));
+        return {
+            ...plan,
+            ...(left.size > 0 ? { actions, statements: actions.map(action => action.sql), withheldSearch } : {}),
+            deferredIndexes: options.deferIndexBuilds ? buildable().filter(index => index.unique !== true) : buildable(),
+            failures,
+            indexBuilds
+        };
     };
 
     if (plan.actions.length === 0) {
@@ -822,9 +832,27 @@ export async function ensureTables(
     // Said before, not after: the boot that adds a search block to a table of a
     // million rows shuts its readers out for seconds, on a server in use.
     const onLiveTables = plan.actions.filter(action => !createdTables.has(action.target.split(".").slice(0, 2).join(".")));
-    for (const note of await lockNotes(async text => (await client.query<Record<string, unknown>>(text)).rows, slowPushSteps(onLiveTables.map(action => action.sql), []))) {
-        logger.warn(`[schema] ${note}`);
-    }
+    const query = async (text: string) => (await client.query<Record<string, unknown>>(text)).rows;
+    const sayWhoWaits = async (actions: readonly EnsureAction[]): Promise<void> => {
+        for (const note of await lockNotes(query, slowPushSteps(actions.map(action => action.sql), []))) logger.warn(`[schema] ${note}`);
+    };
+    // A search column's comes with the column: whether it is added at all is
+    // asked then, once the functions its expression calls are there.
+    const live = new Set(onLiveTables);
+    const pendingSearch = pendingSearchColumns(tables, schema);
+    const searchColumnOf = (action: EnsureAction) => action.kind === "add-column" && live.has(action) ? pendingSearch.get(action.target) : undefined;
+    await sayWhoWaits(onLiveTables.filter(action => !searchColumnOf(action)));
+
+    const withheldTargets = new Set<string>();
+    const leaveOut = (pending: PendingSearchColumn): void => {
+        const withheld = withholdSearchFrom(pending);
+        withheldSearch.push(withheld);
+        for (const column of withheld.columns) withheldTargets.add(`${withheld.table}.${column}`);
+        for (const index of withheldSearchIndexes(pending.spec, withheld)) withheldIndexes.add(`${pending.spec.schema}.${index}`);
+        const message = describeWithheldSearch(withheld);
+        logger.warn(`[schema] ${message}`);
+        log?.(message);
+    };
 
     const applyBatch = async (group: EnsureAction[]): Promise<boolean> => {
         const statements = group.map(action => action.sql);
@@ -845,6 +873,13 @@ export async function ensureTables(
     };
 
     const applyOne = async (action: EnsureAction): Promise<void> => {
+        if (withheldTargets.has(action.target)) return;
+        const search = searchColumnOf(action);
+        if (search && await search.tooLarge(query)) {
+            leaveOut(search);
+            return;
+        }
+        if (search) await sayWhoWaits([action]);
         try {
             if (await applyAction(client, action, lockBudget)) {
                 log?.(`${action.kind}: ${action.target}`);
@@ -852,6 +887,11 @@ export async function ensureTables(
                 log?.(`${action.kind}: ${action.target} (already created by a peer)`);
             }
         } catch (err) {
+            // It was expected to fit, and did not.
+            if (search && isStatementTimeout(err)) {
+                leaveOut(search);
+                return;
+            }
             const message = describeDriverError(err);
             // A foreign key is the only action that can fail on the customer's
             // data rather than on the schema. The column it polices is already

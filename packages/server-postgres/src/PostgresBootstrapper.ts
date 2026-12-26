@@ -2624,6 +2624,12 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
      */
     const tablesCreatedHere = new Set<string>();
 
+    /** The searches `ensureTableSchema` left without their column, by table slug, with what they are refused with. */
+    const searchWithheldHere = new Map<string, string>();
+    const withholdSearches = (registry: PostgresTableRegistry | undefined): void => {
+        for (const [slug, message] of searchWithheldHere) registry?.withholdSearch(slug, message);
+    };
+
     const withholdAgain = async (runSql: RawSqlRunner): Promise<void> => {
         for (const [qualified, { schema, table }] of withheldTables) {
             try {
@@ -2650,6 +2656,7 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
         async initializeDriver(config: unknown): Promise<InitializedDriver> {
             const init = config as DatabaseAdapterInitConfig;
             const opened = await openDriver(effectiveConfig(init.dataSourceKey), init, { policiesFollow: true });
+            withholdSearches(opened.internals.registry);
             if (pendingIndexBuild) {
                 const { stopIndexBuildWith } = await import("./schema/deferred-index-build");
                 stopIndexBuildWith(opened.internals.realtimeService, pendingIndexBuild);
@@ -2966,6 +2973,15 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             for (const action of plan.actions) {
                 if (action.kind === "create-table") tablesCreatedHere.add(action.target);
             }
+            // A provisioning run serves nobody a refusal could tell: it fails,
+            // as it did when the time ran out, and now before it takes a lock.
+            const refused = plan.withheldSearch?.filter(search => search.refused) ?? [];
+            if (provisionOnly && refused.length > 0) {
+                const { describeWithheldSearch } = await import("./schema/search-too-large");
+                throw new Error(refused.map(describeWithheldSearch).join("\n"));
+            }
+            for (const search of refused) searchWithheldHere.set(search.slug, search.message);
+            withholdSearches((driverResult?.internals as Partial<PostgresDriverInternals> | undefined)?.registry);
             pendingIndexBuild?.cancel();
             pendingIndexBuild = undefined;
             if (!provisionOnly && plan.deferredIndexes.length > 0) {

@@ -1836,6 +1836,7 @@ target });
         withSoftDelete(allConditions, runtime, table, options.withDeleted);
 
         if (options.searchString) {
+            this.registry.refuseWithheldSearch(runtime);
             const searchConditions = DrizzleConditionBuilder.buildSearchConditions(
                 options.searchString, table, runtime.descriptor
             );
@@ -2095,6 +2096,7 @@ target });
         // revenue that was withdrawn.
         withSoftDelete(conditions, runtime, table, options.withDeleted);
         if (options.searchString) {
+            this.registry.refuseWithheldSearch(runtime);
             const searchConditions = DrizzleConditionBuilder.buildSearchConditions(
                 options.searchString, table, runtime.descriptor
             );
@@ -2693,6 +2695,7 @@ target });
         // a vector search. Present only when the collection opted in and the
         // request carried a search string, so a caller can order by it, show
         // it, or blend it with a score of their own.
+        if (options.searchString) this.registry.refuseWithheldSearch(runtime);
         const rankSelect = options.searchString
             ? DrizzleConditionBuilder.buildSearchRankExpression(options.searchString, table, runtime.descriptor)
             : undefined;
