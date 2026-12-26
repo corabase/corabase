@@ -88,6 +88,9 @@ const ONE_WAY: { file: string; word: RegExp; instead: string }[] = [
     { file: "es.ts", word: /\b(usted|copie|cópiela|seleccione|introduzca|elija|pulse|inténtelo)\b/i, instead: "tú" },
     { file: "it.ts", word: /\bcriteri?o?\b/i, instead: "policy" },
     { file: "hi.ts", word: /पॉलिसी|पॉलिसि|स्तंभ|तालिका/, instead: "नीति, कॉलम, टेबल" },
+    { file: "hi.ts", word: /रो[- ]लेवल सिक्योरिटी|पंक्ति-स्तर की सुरक्षा|बाध्यता|बाधा|व्यवस्थापक|निष्क्रिय/, instead: "पंक्ति-स्तरीय सुरक्षा, कंस्ट्रेंट, एडमिन, अक्षम" },
+    // "की" is also the word for "of", so "फ़ॉरेन की पंक्तियाँ" reads as "the foreign's rows".
+    { file: "hi.ts", word: /(प्राइमरी|फ़ॉरेन) की/, instead: "प्राथमिक कुंजी, फ़ॉरेन कुंजी" },
     { file: "hi.ts", word: /\((Discard|Cancel|User|Users|Property|Import|Export|Pages|Path|overwritten)\)/, instead: "the translation alone" }
 ];
 
