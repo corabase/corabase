@@ -588,6 +588,7 @@ export const fr: CorabaseTranslations = {
     file_uploaded_named: "{{name}} a été envoyé",
     error_uploading_file_type: "Erreur lors de l'envoi : ce type de fichier n'est pas pris en charge",
     error_uploading_one_file: "Erreur lors de l'envoi : un seul fichier peut être ajouté ici",
+    error_server_unreachable: "Le serveur est injoignable. Vérifiez votre connexion et réessayez.",
     drag_drop_files: "Glissez-déposez des fichiers ici, ou cliquez pour les modifier",
     drag_drop_file: "Glissez-déposez un fichier ici, ou cliquez pour le modifier",
     multiple_deleted: "Suppression multiple terminée",

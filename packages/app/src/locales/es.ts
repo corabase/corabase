@@ -596,6 +596,7 @@ export const es: CorabaseTranslations = {
     file_uploaded_named: "{{name}} se ha subido",
     error_uploading_file_type: "Error al subir el archivo: el tipo de archivo no es compatible",
     error_uploading_one_file: "Error al subir el archivo: aquí solo se puede añadir un archivo",
+    error_server_unreachable: "No se pudo contactar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
     drag_drop_files: "Arrastra archivos aquí o haz clic para editarlos",
     drag_drop_file: "Arrastra un archivo aquí o haz clic para editarlo",
     multiple_deleted: "Múltiples eliminados",

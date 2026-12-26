@@ -588,6 +588,7 @@ export const de: CorabaseTranslations = {
     file_uploaded_named: "{{name}} wurde hochgeladen",
     error_uploading_file_type: "Fehler beim Hochladen: Dieser Dateityp wird nicht unterstützt",
     error_uploading_one_file: "Fehler beim Hochladen: Hier kann nur eine Datei hinzugefügt werden",
+    error_server_unreachable: "Der Server ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
     drag_drop_files: "Dateien hierher ziehen oder hier klicken, um sie zu bearbeiten",
     drag_drop_file: "Datei hierher ziehen oder hier klicken, um sie zu bearbeiten",
     multiple_deleted: "Mehrere gelöscht",

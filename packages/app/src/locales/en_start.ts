@@ -593,6 +593,7 @@ export const enStart = {
     file_uploaded_named: "{{name}} uploaded",
     error_uploading_file_type: "Error uploading file: File type is not supported",
     error_uploading_one_file: "Error uploading file: Only one file can be added here",
+    error_server_unreachable: "The server could not be reached. Check your connection and try again.",
     drag_drop_files: "Drag 'n' drop some files here, or click here to edit",
     drag_drop_file: "Drag 'n' drop a file here, or click here to edit",
     multiple_deleted: "Multiple deleted",

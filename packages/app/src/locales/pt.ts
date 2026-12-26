@@ -593,6 +593,7 @@ export const pt: CorabaseTranslations = {
     file_uploaded_named: "{{name}} foi carregado",
     error_uploading_file_type: "Erro ao carregar o ficheiro: tipo de ficheiro não suportado",
     error_uploading_one_file: "Erro ao carregar o ficheiro: aqui só pode ser adicionado um ficheiro",
+    error_server_unreachable: "Não foi possível contactar o servidor. Verifique a sua ligação e tente novamente.",
     drag_drop_files: "Arraste ficheiros para aqui, ou clique para os editar",
     drag_drop_file: "Arraste um ficheiro para aqui, ou clique para o editar",
     multiple_deleted: "Vários registos eliminados",

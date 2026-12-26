@@ -744,6 +744,7 @@ export interface CorabaseTranslations {
     error_uploading_file_size: string;
     error_uploading_file_type: string;
     error_uploading_one_file?: string;
+    error_server_unreachable?: string;
     uploading_file_named?: string;
     file_uploaded_named?: string;
     drag_drop_files: string;

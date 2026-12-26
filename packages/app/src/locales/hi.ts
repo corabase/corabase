@@ -588,6 +588,7 @@ export const hi: CorabaseTranslations = {
     file_uploaded_named: "{{name}} अपलोड हो गया",
     error_uploading_file_type: "फ़ाइल अपलोड करने में त्रुटि: यह फ़ाइल प्रकार समर्थित नहीं है",
     error_uploading_one_file: "फ़ाइल अपलोड करने में त्रुटि: यहाँ केवल एक फ़ाइल जोड़ी जा सकती है",
+    error_server_unreachable: "सर्वर तक नहीं पहुँचा जा सका। अपना कनेक्शन जाँचें और फिर से प्रयास करें।",
     drag_drop_files: "फ़ाइलें यहाँ खींचकर छोड़ें, या संपादित करने के लिए यहाँ क्लिक करें",
     drag_drop_file: "फ़ाइल यहाँ खींचकर छोड़ें, या संपादित करने के लिए यहाँ क्लिक करें",
     multiple_deleted: "कई हटाए गए",

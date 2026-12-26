@@ -6,6 +6,7 @@ import { ErrorView } from "@corabase/app";
 import type { StorageSource } from "@corabase/types";
 import { cls, paperMixin, Skeleton } from "@corabase/ui";
 import { useFormUploadTracker } from "../form_uploads";
+import { failureText } from "../../util/failure_text";
 
 export interface StorageUploadItemProps {
     storagePath: string;
@@ -74,11 +75,12 @@ export function StorageUploadProgress({
             .catch((e) => {
                 console.warn("Upload error", e);
                 if (mounted.current) {
-                    setError(e);
+                    const message = failureText(e, latestT.current);
+                    setError(new Error(message, { cause: e }));
                     setLoading(false);
                     snackbarController.open({
                         type: "error",
-                        message: `${latestT.current("error_uploading_file")}: ${e.message}`
+                        message: `${latestT.current("error_uploading_file")}: ${message}`
                     });
                 }
             })

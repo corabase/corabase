@@ -1082,9 +1082,14 @@ const StorageFilesBrowser = () => {
                 try {
                     await storageSourceRef.current.putObject({ file, key });
                 } catch (e) {
-                    if (uploadFiles.length === 1) throw e;
+                    // One that got no answer carries the server's address and
+                    // the browser's words, which are for the console.
+                    const unreached = typeof e === "object" && e !== null && "code" in e && e.code === "NETWORK_ERROR";
+                    if (unreached) console.warn("Upload error", e);
+                    if (!unreached && uploadFiles.length === 1) throw e;
+                    const reason = unreached ? t("error_server_unreachable") : e instanceof Error ? e.message : String(e);
                     // Which of them it was: the ones before it are uploaded.
-                    throw new Error(`${file.name}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+                    throw new Error(uploadFiles.length === 1 ? reason : `${file.name}: ${reason}`, { cause: e });
                 }
             }
         } finally {

@@ -98,6 +98,23 @@ describe("uploading in the storage browser", () => {
         expect(await screen.findByText("first.txt")).toBeTruthy();
     });
 
+    it("says a connection that was lost in words, without the server's address", async () => {
+        store = folder(["existing.txt"]);
+        const lost = () => Promise.reject(Object.assign(
+            new Error("Could not reach the server at http://10.0.0.7:3001/api/storage/upload: Failed to fetch"),
+            { status: 0, code: "NETWORK_ERROR" }
+        ));
+        store.putObject.mockImplementationOnce(lost).mockImplementationOnce(lost);
+        render(<StorageView/>);
+        await screen.findByText("existing.txt");
+
+        const sentence = "The server could not be reached. Check your connection and try again.";
+        await drop(["film.mov"]);
+        await waitFor(() => expect(errors()).toEqual([sentence]));
+        await drop(["a.txt", "b.txt"]);
+        await waitFor(() => expect(errors()).toEqual([sentence, `a.txt: ${sentence}`]));
+    });
+
     it("says a dropped file is uploading until it is there", async () => {
         store = folder(["existing.txt"]);
         let arrive = () => {};

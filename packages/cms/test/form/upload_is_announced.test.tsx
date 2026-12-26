@@ -5,19 +5,23 @@ import React, { useState } from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render, screen } from "@testing-library/react";
 import type { StorageFieldItem } from "@corabase/app";
+import { CorabaseApiError } from "@corabase/types";
 import type { StringProperty } from "@corabase/cms-types";
 import { fakeStorageSource } from "../helpers/fakes";
 
 let mockFinish: () => void = () => undefined;
+let mockFail: (error: Error) => void = () => undefined;
+const mockSaid = jest.fn<(message: { message?: React.ReactNode }) => void>();
 const mockStorage = fakeStorageSource({
-    putObject: () => new Promise(resolve => {
+    putObject: () => new Promise((resolve, reject) => {
+        mockFail = reject;
         mockFinish = () => resolve({ key: "images/cat.png", bucket: "default", storageUrl: "https://x/images/cat.png" });
     })
 });
 
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
-        useSnackbarController: () => ({ open: () => undefined }),
+        useSnackbarController: () => ({ open: mockSaid }),
         useStorageSource: () => mockStorage
     };
     return new Proxy({}, {
@@ -54,6 +58,20 @@ describe("an upload", () => {
         expect(said()).toBe("Uploading cat.png…");
         await act(async () => mockFinish());
         expect(said()).toBe("cat.png uploaded");
+    });
+});
+
+describe("an upload cut off by the connection", () => {
+    it("says so, without the server's address or the browser's words", async () => {
+        const { container } = render(<CorabaseI18nProvider locale="en"><Field/></CorabaseI18nProvider>);
+        await act(async () => mockFail(new CorabaseApiError(
+            "Could not reach the server at http://10.0.0.7:3001/api/storage/upload: Failed to fetch",
+            { status: 0, code: "NETWORK_ERROR" }
+        )));
+        const sentence = "The server could not be reached. Check your connection and try again.";
+        expect(mockSaid.mock.calls.map(([{ message }]) => message)).toEqual([`Error uploading file: ${sentence}`]);
+        expect(container.textContent).toContain(sentence);
+        expect(container.textContent).not.toMatch(/10\.0\.0\.7|Failed to fetch/);
     });
 });
 

@@ -588,6 +588,7 @@ export const it: CorabaseTranslations = {
     file_uploaded_named: "{{name}} è stato caricato",
     error_uploading_file_type: "Errore nel caricamento: tipo di file non supportato",
     error_uploading_one_file: "Errore nel caricamento: qui si può aggiungere un solo file",
+    error_server_unreachable: "Impossibile raggiungere il server. Controlla la connessione e riprova.",
     drag_drop_files: "Trascina qui i file, oppure clicca per modificarli",
     drag_drop_file: "Trascina qui un file, oppure clicca per modificarlo",
     multiple_deleted: "Più record eliminati",
