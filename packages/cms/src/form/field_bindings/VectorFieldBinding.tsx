@@ -215,7 +215,7 @@ export function VectorFieldBinding({
                                         </Button>
                                     )}
                                     {isPopulated && !disabled && (
-                                        <IconButton aria-label={t("clear")} size="small" onClick={handleClearClick} className="text-text-secondary hover:text-red-500">
+                                        <IconButton aria-label={t("clear")} size="small" onClick={handleClearClick} className="text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500">
                                             <Trash2Icon size={14} />
                                         </IconButton>
                                     )}

@@ -289,7 +289,7 @@ export function WebhooksView() {
                     />
                 ) : webhooks.length === 0 ? (
                     <Card className="p-8 text-center flex flex-col items-center gap-3">
-                        <SendIcon className="w-8 h-8 text-text-disabled" />
+                        <SendIcon className="w-8 h-8 text-text-disabled dark:text-text-disabled-dark" />
                         <Typography variant="body2" color="secondary">
                             {t("studio_webhooks_empty")}
                         </Typography>
@@ -312,7 +312,7 @@ export function WebhooksView() {
                                 {webhooks.map((w) => (
                                     <TableRow key={w.id}>
                                         <TableCell className="font-medium text-sm">{w.name}</TableCell>
-                                        <TableCell className="font-mono text-xs text-text-secondary max-w-xs truncate">{w.url}</TableCell>
+                                        <TableCell className="font-mono text-xs text-text-secondary dark:text-text-secondary-dark max-w-xs truncate">{w.url}</TableCell>
                                         <TableCell>
                                             <div className="flex items-center gap-1 flex-wrap">
                                                 {w.table === "*" ? (
@@ -354,7 +354,7 @@ export function WebhooksView() {
                                             <IconButton
                                                 size="small"
                                                 aria-label={t("studio_webhooks_delete_aria", { name: w.name })}
-                                                className="text-text-secondary hover:text-red-500"
+                                                className="text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500"
                                                 onClick={() => setConfirmDeleteWebhook(w)}
                                             >
                                                 <Trash2Icon size={iconSize.smallest} />

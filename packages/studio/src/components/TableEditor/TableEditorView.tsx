@@ -358,7 +358,7 @@ export function TableEditorView() {
                     </div>
                 ) : !selectedTable ? (
                     <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
-                        <DatabaseIcon className="w-10 h-10 text-text-disabled"/>
+                        <DatabaseIcon className="w-10 h-10 text-text-disabled dark:text-text-disabled-dark"/>
                         <div className="max-w-md flex flex-col gap-1">
                             <Typography variant="h6">{t("studio_tables_intro_title")}</Typography>
                             <Typography variant="body2" color="secondary">{t("studio_tables_intro_body")}</Typography>

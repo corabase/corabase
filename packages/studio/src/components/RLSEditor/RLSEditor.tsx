@@ -590,7 +590,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                 <ErrorView title={t("studio_rls_error")} error={error} onRetry={fetchRLSData}/>
                             </div>
                         ) : !activeTableData ? (
-                            <div className="flex-grow flex items-center justify-center text-text-disabled h-full">
+                            <div className="flex-grow flex items-center justify-center text-text-disabled dark:text-text-disabled-dark h-full">
                                 <Typography variant="body2">{t("studio_rls_select_table")}</Typography>
                             </div>
                         ) : (

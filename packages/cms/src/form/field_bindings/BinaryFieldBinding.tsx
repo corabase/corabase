@@ -106,7 +106,7 @@ export function BinaryFieldBinding({
                     <div className={cls("flex items-center justify-between gap-2 p-4 rounded-xl border bg-surface-field", defaultBorderMixin)}>
                         <div className="flex items-center gap-2.5 min-w-0">
                             <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${isPopulated ? "bg-emerald-500" : "bg-surface-300 dark:bg-surface-600"}`}/>
-                            <span className="text-sm font-semibold text-text-primary truncate">
+                            <span className="text-sm font-semibold text-text-primary dark:text-text-primary-dark truncate">
                                 {malformed
                                     ? t("binary_invalid")
                                     : isPopulated ? t("binary_size", { size: humanSize(bytes) }) : t("binary_empty")}
@@ -127,7 +127,7 @@ export function BinaryFieldBinding({
                                 <IconButton
                                     size="small"
                                     onClick={handleClear}
-                                    className="text-text-secondary hover:text-red-500"
+                                    className="text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500"
                                     aria-label={t("binary_clear")}
                                 >
                                     <Trash2Icon size={14}/>

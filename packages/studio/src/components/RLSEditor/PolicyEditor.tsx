@@ -177,7 +177,7 @@ export const PolicyEditor = ({
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
                         {/* Policy Name */}
                         <div className="flex flex-col gap-1.5">
-                            <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">{t("studio_policy_name")}</Typography>
+                            <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">{t("studio_policy_name")}</Typography>
                             <TextField
                                 value={name}
                                 aria-label={t("studio_policy_name")}
@@ -189,7 +189,7 @@ export const PolicyEditor = ({
 
                         {/* Behavior */}
                         <div className="flex flex-col gap-1.5">
-                            <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">
+                            <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
                                 {t("studio_policy_behavior")} <code className="text-xs bg-hairline text-text-secondary dark:text-text-secondary-dark px-1 py-0.5 rounded ml-1">AS</code>
                             </Typography>
                             <Select
@@ -216,7 +216,7 @@ export const PolicyEditor = ({
 
                     {/* Command */}
                     <div className="flex flex-col gap-1.5">
-                        <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">
+                        <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
                             {t("studio_policy_command")} <code className="text-xs bg-hairline text-text-secondary dark:text-text-secondary-dark px-1 py-0.5 rounded ml-1">FOR</code>
                         </Typography>
                         <div role="group" aria-label={t("studio_policy_command")} className="flex flex-wrap gap-1.5">
@@ -238,7 +238,7 @@ export const PolicyEditor = ({
 
                     {/* Roles */}
                     <div className="flex flex-col gap-1.5">
-                        <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">
+                        <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
                             {t("studio_policy_target_roles")} <code className="text-xs bg-hairline text-text-secondary dark:text-text-secondary-dark px-1 py-0.5 rounded ml-1">TO</code>
                         </Typography>
                         <MultiSelect
@@ -263,8 +263,8 @@ export const PolicyEditor = ({
                     {command !== "INSERT" && (
                         <div className="flex flex-col gap-1.5">
                             <div className="flex flex-col gap-0.5">
-                                <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">{t("studio_policy_using_expr")}</Typography>
-                                <Typography variant="caption" className="text-text-secondary opacity-70">{t("studio_policy_using_expr_desc")}</Typography>
+                                <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">{t("studio_policy_using_expr")}</Typography>
+                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark opacity-70">{t("studio_policy_using_expr_desc")}</Typography>
                             </div>
                             <div className={cls("h-32 border rounded-md overflow-hidden bg-surface-card", defaultBorderMixin)}>
                                 <MonacoEditor
@@ -282,8 +282,8 @@ export const PolicyEditor = ({
                     {showCheck && (
                         <div className="flex flex-col gap-1.5 mt-2">
                             <div className="flex flex-col gap-0.5">
-                                <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">{t("studio_policy_check_expr")}</Typography>
-                                <Typography variant="caption" className="text-text-secondary opacity-70">{t("studio_policy_check_expr_desc")}</Typography>
+                                <Typography variant="caption" className="uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">{t("studio_policy_check_expr")}</Typography>
+                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark opacity-70">{t("studio_policy_check_expr_desc")}</Typography>
                             </div>
                             <div className={cls("h-32 border rounded-md overflow-hidden bg-surface-card", defaultBorderMixin)}>
                                 <MonacoEditor

@@ -280,7 +280,7 @@ export function StoragePoliciesPanel() {
                 <div className="flex justify-center py-12"><CircularProgress size="small" /></div>
             ) : policies.length === 0 ? (
                 <Card className="p-8 text-center flex flex-col items-center gap-3">
-                    <ShieldIcon className="w-8 h-8 text-text-disabled" />
+                    <ShieldIcon className="w-8 h-8 text-text-disabled dark:text-text-disabled-dark" />
                     <Typography variant="body2" color="secondary">
                         {t("studio_storage_policies_empty")}
                     </Typography>
@@ -329,7 +329,7 @@ export function StoragePoliciesPanel() {
                                             <PencilIcon size={iconSize.small} />
                                         </IconButton>
                                         <IconButton size="small" aria-label={t("studio_storage_policies_delete_aria")} onClick={() => setPendingDelete(p)}>
-                                            <Trash2Icon size={iconSize.smallest} className={"text-text-secondary hover:text-red-500 transition-colors"} />
+                                            <Trash2Icon size={iconSize.smallest} className={"text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500 transition-colors"} />
                                         </IconButton>
                                     </TableCell>
                                 </TableRow>

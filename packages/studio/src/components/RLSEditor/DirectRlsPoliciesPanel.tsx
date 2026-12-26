@@ -240,7 +240,7 @@ export function DirectRlsPoliciesPanel({ initialTable = null, onTableChange }: {
                     <>
                         <div className={cls("h-[42px] px-4 border-b bg-surface-sheet flex items-center justify-between gap-4 shrink-0", defaultBorderMixin)}>
                             <div className="flex items-center gap-2.5 min-w-0">
-                                <ShieldIcon size={iconSize.small} className={"text-text-secondary shrink-0"} />
+                                <ShieldIcon size={iconSize.small} className={"text-text-secondary dark:text-text-secondary-dark shrink-0"} />
                                 <Typography variant="subtitle2" className="font-mono truncate">{selected.schema}.{selected.name}</Typography>
                                 <Chip size="smallest" colorScheme={selected.rlsEnabled ? "greenLight" : "orangeLight"}>
                                     {selected.rlsEnabled ? t("studio_rls_enabled") : t("studio_rls_disabled")}
@@ -284,15 +284,15 @@ export function DirectRlsPoliciesPanel({ initialTable = null, onTableChange }: {
                                             <TableRow key={p.name}>
                                                 <TableCell className="font-mono text-sm font-medium">{p.name}</TableCell>
                                                 <TableCell><Chip size="small" colorScheme="blueLight">{p.command}</Chip></TableCell>
-                                                <TableCell className="font-mono text-xs text-text-secondary">{p.using ?? "—"}</TableCell>
-                                                <TableCell className="font-mono text-xs text-text-secondary">{p.withCheck ?? "—"}</TableCell>
+                                                <TableCell className="font-mono text-xs text-text-secondary dark:text-text-secondary-dark">{p.using ?? "—"}</TableCell>
+                                                <TableCell className="font-mono text-xs text-text-secondary dark:text-text-secondary-dark">{p.withCheck ?? "—"}</TableCell>
                                                 <TableCell className="text-right">
                                                     <IconButton
                                                         size="small"
                                                         aria-label={t("studio_rls_direct_drop_policy_aria", { name: p.name })}
                                                         onClick={() => setConfirmDrop(p.name)}
                                                     >
-                                                        <Trash2Icon size={iconSize.smallest} className={"text-text-secondary hover:text-red-500 transition-colors"} />
+                                                        <Trash2Icon size={iconSize.smallest} className={"text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500 transition-colors"} />
                                                     </IconButton>
                                                 </TableCell>
                                             </TableRow>

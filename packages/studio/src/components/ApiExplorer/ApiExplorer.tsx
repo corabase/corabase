@@ -248,7 +248,7 @@ allEndpoints: [] };
                                         <span
                                             className={cls(
                                                 "text-[10px] font-semibold uppercase shrink-0",
-                                                METHOD_COLORS[ep.method] ?? "text-text-secondary"
+                                                METHOD_COLORS[ep.method] ?? "text-text-secondary dark:text-text-secondary-dark"
                                             )}
                                         >
                                             {ep.method}

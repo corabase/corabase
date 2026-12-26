@@ -191,7 +191,7 @@ export const JSEditorSidebar = ({
                                         <Typography variant="body2" className="text-text-primary dark:text-text-primary-dark font-semibold text-[13px]">
                                             {ref.label}
                                         </Typography>
-                                        <CopyIcon size={14} className="text-text-disabled group-hover:text-primary transition-colors"/>
+                                        <CopyIcon size={14} className="text-text-disabled dark:text-text-disabled-dark group-hover:text-primary dark:group-hover:text-primary transition-colors"/>
                                     </div>
                                     <Typography variant="caption" className="text-text-disabled dark:text-text-disabled-dark text-xs leading-tight">
                                         {ref.description}
@@ -276,7 +276,7 @@ export const JSEditorSidebar = ({
                                         className="w-full text-left p-2 py-1.5 rounded hover:bg-surface-hover cursor-pointer group transition-colors flex items-start"
                                         onClick={() => onSelectSnippet(code)}
                                     >
-                                        <ClockIcon size={12} className="mt-1 mr-2 text-text-disabled dark:text-text-disabled-dark group-hover:text-primary transition-colors flex-shrink-0"/>
+                                        <ClockIcon size={12} className="mt-1 mr-2 text-text-disabled dark:text-text-disabled-dark group-hover:text-primary dark:group-hover:text-primary transition-colors flex-shrink-0"/>
                                         <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark group-hover:text-text-primary dark:group-hover:text-text-primary-dark text-xs line-clamp-2 leading-tight flex-grow font-mono">
                                             {code.length > 120 ? code.substring(0, 120) + "…" : code}
                                         </Typography>
@@ -317,7 +317,7 @@ function CollectionItem({ collection, onInsertCode, onInsertText }: { collection
                 <Tooltip title={t("studio_js_insert_find_snippet")}>
                     <IconButton aria-label={t("studio_js_insert_find_snippet")}
                         size="smallest"
-                        className="relative opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 text-text-disabled hover:text-primary transition-all"
+                        className="relative opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 text-text-disabled dark:text-text-disabled-dark hover:text-primary dark:hover:text-primary transition-all"
                         onClick={() => {
                             onInsertCode(`const result = await ${tableAccessExpression(collection)}.find({ limit: 20 });\nreturn result;`);
                         }}
@@ -362,7 +362,7 @@ function SnippetItem({ snippet, onSelect, onDelete }: { snippet: JSSnippet; onSe
             </Typography>
             <IconButton aria-label={t("delete")}
                 size="smallest"
-                className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 text-text-disabled hover:text-red-500 transition-opacity"
+                className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 text-text-disabled dark:text-text-disabled-dark hover:text-red-500 dark:hover:text-red-500 transition-opacity"
                 onClick={() => setAsking(true)}
             >
                 <Trash2Icon size={iconSize.smallest}/>

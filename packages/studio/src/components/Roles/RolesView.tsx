@@ -238,7 +238,7 @@ export function RolesView() {
                             </div>
                         ) : roles.length === 0 ? (
                             <Card className="p-8 text-center flex flex-col items-center gap-3">
-                                <ShieldIcon className="w-8 h-8 text-text-disabled" />
+                                <ShieldIcon className="w-8 h-8 text-text-disabled dark:text-text-disabled-dark" />
                                 <Typography variant="body2" color="secondary">
                                     {t("studio_users_roles_empty")}
                                 </Typography>
@@ -284,7 +284,7 @@ export function RolesView() {
                                                         </div>
                                                     )}
                                                 </TableCell>
-                                                {!narrow && <TableCell className="text-sm text-text-secondary">{description ?? "—"}</TableCell>}
+                                                {!narrow && <TableCell className="text-sm text-text-secondary dark:text-text-secondary-dark">{description ?? "—"}</TableCell>}
                                                 {!narrow && <TableCell>{scopes}</TableCell>}
                                                 <TableCell className="text-right whitespace-nowrap">
                                                     {/* A role declared in code is read-only: it changes in backend/schema. */}
@@ -297,7 +297,7 @@ export function RolesView() {
                                                         <IconButton
                                                             size="small"
                                                             aria-label={t("studio_users_delete_role_aria", { name: r.name })}
-                                                            className="text-text-secondary hover:text-red-500"
+                                                            className="text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500"
                                                             onClick={() => setConfirmDeleteRole(r.name)}
                                                         >
                                                             <Trash2Icon size={iconSize.smallest} />

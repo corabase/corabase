@@ -242,7 +242,7 @@ export function DbCronJobsPanel() {
                                             {j.kind.toUpperCase()}
                                         </Chip>
                                     </TableCell>
-                                    <TableCell className="font-mono text-xs text-text-secondary max-w-md truncate">
+                                    <TableCell className="font-mono text-xs text-text-secondary dark:text-text-secondary-dark max-w-md truncate">
                                         {j.kind === "sql" ? asString(j.config.sql) : `POST ${asString(j.config.url)}`}
                                     </TableCell>
                                     <TableCell>
@@ -253,7 +253,7 @@ export function DbCronJobsPanel() {
                                             <PencilIcon size={iconSize.small} />
                                         </IconButton>
                                         <IconButton size="small" aria-label={t("studio_cron_db_delete_aria", { name: j.name })} onClick={() => setPendingDelete(j)}>
-                                            <Trash2Icon size={iconSize.smallest} className={"text-text-secondary hover:text-red-500 transition-colors"} />
+                                            <Trash2Icon size={iconSize.smallest} className={"text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500 transition-colors"} />
                                         </IconButton>
                                     </TableCell>
                                 </TableRow>

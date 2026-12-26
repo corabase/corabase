@@ -210,7 +210,7 @@ export function GeopointFieldBinding({
                     <IconButton
                         size="small"
                         onClick={handleClear}
-                        className="shrink-0 text-text-secondary hover:text-red-500"
+                        className="shrink-0 text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500"
                         aria-label={t("clear_location")}
                     >
                         <Trash2Icon size={14}/>

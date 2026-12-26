@@ -442,7 +442,7 @@ function CustomKeyValueSection({
                         <IconButton aria-label={t("remove")}
                             size="small"
                             onClick={() => onRemove(i)}
-                            className="text-text-secondary hover:text-red-500 shrink-0"
+                            className="text-text-secondary dark:text-text-secondary-dark hover:text-red-500 dark:hover:text-red-500 shrink-0"
                             title={t("remove")}
                         >
                             <XIcon size={iconSize.small} />

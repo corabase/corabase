@@ -115,7 +115,7 @@ const PlanNode: React.FC<PlanNodeProps> = ({ node, isRoot = false, slowest, tota
                 >
                     <div className="flex items-center gap-2 min-w-0">
                         {hasChildren
-                            ? <ChevronDownIcon size={iconSize.smallest} className={cls("text-text-secondary transition-transform shrink-0", !expanded && "-rotate-90")}/>
+                            ? <ChevronDownIcon size={iconSize.smallest} className={cls("text-text-secondary dark:text-text-secondary-dark transition-transform shrink-0", !expanded && "-rotate-90")}/>
                             : <span className="w-4 shrink-0"/>}
                         <Typography variant="body2" className="font-medium shrink-0">{node["Node Type"]}</Typography>
                         {node["Relation Name"] && (
