@@ -2,10 +2,8 @@
 import { getPropertyInPath } from "../../util";
 import { Properties, Property } from "@corabase/cms-types";
 import {
-    BooleanSwitchWithLabel,
     cls,
     ChevronRightIcon,
-    DateTimeField,
     ExpandablePanel,
     Select,
     SelectItem,
@@ -14,12 +12,12 @@ import {
     TableCell,
     TableHeader,
     TableRow,
-    TextField,
     Typography
 } from "@corabase/ui";
 import { getIn, setIn } from "@corabase/forms";
 import { useTranslation } from "@corabase/app";
 import { ImportConfig } from "../types";
+import { DefaultValuesField } from "./DefaultValuesField";
 
 export interface DataPropertyMappingProps {
     importConfig: ImportConfig;
@@ -206,63 +204,4 @@ function IdSelectField({
             })}
         </Select>
     </div>;
-}
-
-function DefaultValuesField({
-    property,
-    onValueChange,
-    defaultValue
-}: { property: Property, onValueChange: (value: any) => void, defaultValue?: any }) {
-    const { t } = useTranslation();
-    const defaultValueLabel = t("default_value");
-    // Named fields stay distinguishable from each other — several of these sit
-    // in one table, and an aria-label repeated verbatim tells a screen reader
-    // nothing about which row it is on.
-    //
-    // Composed with a separator rather than a phrase: there is no key for the
-    // possessive form, and `t` returns the key itself for one that does not
-    // exist, so inventing `default_value_for` here would read out the literal
-    // string "default_value_for" in every locale, English included.
-    const ariaLabel = property.name
-        ? `${defaultValueLabel}: ${property.name}`
-        : defaultValueLabel;
-    if (property.type === "string") {
-        return <TextField size={"medium"}
-            aria-label={ariaLabel}
-            placeholder={defaultValueLabel}
-            value={defaultValue ?? ""}
-            onChange={(event) => onValueChange(event.target.value || undefined)}/>;
-    } else if (property.type === "number") {
-        return <TextField size={"medium"}
-            type={"number"}
-            aria-label={ariaLabel}
-            value={defaultValue ?? ""}
-            placeholder={defaultValueLabel}
-            onChange={(event) => onValueChange(event.target.value || undefined)}/>;
-    } else if (property.type === "boolean") {
-        return <BooleanSwitchWithLabel
-            value={defaultValue ?? null}
-            allowIndeterminate={true}
-            size={"small"}
-            onValueChange={(v: boolean | null) => onValueChange(v === null ? undefined : v)}
-            label={defaultValue === undefined
-                ? t("do_not_set_value")
-                : defaultValue === true
-                    ? t("set_value_to_true")
-                    : t("set_value_to_false")}
-        />
-    } else if (property.type === "date") {
-        return <DateTimeField
-            mode={property.mode ?? "date"}
-            aria-label={ariaLabel}
-            size={"medium"}
-            value={defaultValue ?? undefined}
-            onChange={(dateValue: Date | null) => {
-                onValueChange(dateValue ?? undefined);
-            }}
-            clearable={true}
-        />
-    }
-
-    return null;
 }
