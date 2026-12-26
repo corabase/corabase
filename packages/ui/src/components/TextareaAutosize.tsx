@@ -265,6 +265,7 @@ export const TextareaAutosize = React.forwardRef(function TextareaAutosize(
     return (
         <React.Fragment>
             <textarea
+                dir="auto"
                 value={value}
                 onChange={handleChange}
                 className={props.className}

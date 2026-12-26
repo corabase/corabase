@@ -896,7 +896,7 @@ relation } as RelationItem;
                                                                     />
                                                                 </div>
                                                             ) : null}
-                                                            <span className="text-xs font-medium text-text-primary dark:text-text-primary-dark truncate">
+                                                            <span dir="auto" className="text-xs font-medium text-text-primary dark:text-text-primary-dark truncate">
                                                                 {item.label}
                                                             </span>
                                                         </div>
@@ -915,7 +915,7 @@ relation } as RelationItem;
                                                                 onSidePanelClick={closePopover}
                                                             />
                                                         ) : (
-                                                            <span className="text-sm truncate">{item.label}</span>
+                                                            <span dir="auto" className="text-sm truncate">{item.label}</span>
                                                         )}
                                                     </div>
                                                 );
@@ -927,7 +927,7 @@ relation } as RelationItem;
                                                         key={String(item.id)}
                                                         className="max-w-full text-text-primary dark:text-text-primary-dark"
                                                     >
-                                                        <span id={itemId(index)} className="truncate">{item.label}</span>
+                                                        <span id={itemId(index)} dir="auto" className="truncate">{item.label}</span>
                                                         {removeButton(item, index)}
                                                     </Chip>
                                                 );
@@ -944,7 +944,7 @@ relation } as RelationItem;
                                                                 includeRowLink={false}
                                                                 includeId={false}/>
                                                         ) : (
-                                                            <span className="text-sm truncate">{item.label}</span>
+                                                            <span dir="auto" className="text-sm truncate">{item.label}</span>
                                                         )}
                                                     </span>
                                                     {removeButton(item, index)}
@@ -1027,6 +1027,7 @@ relation } as RelationItem;
                                             className="absolute left-3 top-1/2 transform -translate-y-1/2 text-text-secondary dark:text-text-secondary-dark"
                                             size={iconSize.smallest}/>
                                         <CommandPrimitive.Input
+                                            dir="auto"
                                             ref={searchInputRef}
                                             className={cls(
                                                 focusedDisabled,
@@ -1114,7 +1115,7 @@ relation } as RelationItem;
                                                     {multiple && (<InnerCheckBox checked={isSelected}/>)}
                                                     {multiple ? (
                                                         <div className="flex flex-row items-center justify-between gap-2 min-w-0 w-full">
-                                                            <span className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark truncate">
+                                                            <span dir="auto" className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark truncate">
                                                                 {item.label}
                                                             </span>
                                                             {item.data && (
@@ -1153,11 +1154,11 @@ relation } as RelationItem;
                                                         </div>
                                                     ) : (
                                                         <div className="min-w-0">
-                                                            <div
-                                                                className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark truncate">{item.label}</div>
+                                                            <div dir="auto"
+                                                                className="text-[13px] font-medium text-text-primary dark:text-text-primary-dark truncate text-left">{item.label}</div>
                                                             {item.description && (
-                                                                <div
-                                                                    className="text-xs text-text-secondary dark:text-text-secondary-dark truncate">{item.description}</div>
+                                                                <div dir="auto"
+                                                                    className="text-xs text-text-secondary dark:text-text-secondary-dark truncate text-left">{item.description}</div>
                                                             )}
                                                         </div>
                                                     )}

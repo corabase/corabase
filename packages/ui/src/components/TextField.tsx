@@ -133,6 +133,8 @@ export const TextField = forwardRef<HTMLDivElement, TextFieldProps<string | numb
 
         const input = multiline ? (
             <textarea
+                // Text is written in its own direction, whatever the page's is.
+                dir="auto"
                 {...(inputProps as React.TextareaHTMLAttributes<HTMLTextAreaElement>)}
                 ref={inputRef}
                 id={inputId}
@@ -162,6 +164,7 @@ export const TextField = forwardRef<HTMLDivElement, TextFieldProps<string | numb
             />
         ) : (
             <input
+                dir="auto"
                 {...inputProps}
                 ref={inputRef}
                 id={inputId}

@@ -111,7 +111,7 @@ export function InlineEntityPreview({
             className)}>
         <LinkIcon size={iconSize}
             className={"shrink-0 opacity-40"}/>
-        <span className={"truncate"}>{resolvedLabel}</span>
+        <span dir="auto" className={"truncate"}>{resolvedLabel}</span>
     </span>;
 
     if (!interactive) return content;
@@ -147,7 +147,7 @@ export function InlineEntityPreviewMissing({
         className={cls(inlineMixin, "text-text-secondary dark:text-text-secondary-dark", className)}>
         <LinkIcon size={12}
             className={"shrink-0 opacity-40"}/>
-        <span className={"truncate italic"}>{label}</span>
+        <span dir="auto" className={"truncate italic"}>{label}</span>
     </span>;
     if (!tooltip) return content;
     return <Tooltip title={tooltip}

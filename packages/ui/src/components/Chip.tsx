@@ -88,7 +88,7 @@ export function Chip({
     // A chip is a flex box, which draws no ellipsis over its own text: a label
     // too long for it ended in the middle of a letter.
     const label = typeof children === "string" || typeof children === "number"
-        ? <span className="min-w-0 overflow-hidden text-ellipsis">{children}</span>
+        ? <span dir="auto" className="min-w-0 overflow-hidden text-ellipsis">{children}</span>
         : children;
 
     const usedColorScheme = typeof colorScheme === "string" ? getColorSchemeForKey(colorScheme) : colorScheme;

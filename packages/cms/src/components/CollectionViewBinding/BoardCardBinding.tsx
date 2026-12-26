@@ -202,7 +202,7 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
                         title's width from every card, unseen. Where nothing can
                         hover they always show, so there they keep their place. */}
                     <div className="relative flex items-start gap-1">
-                        <div className="flex-1 min-w-0 line-clamp-2 text-sm font-medium">
+                        <div dir="auto" className="flex-1 min-w-0 text-left line-clamp-2 text-sm font-medium">
                             {slots.title ? (
                                 <SlotValue slot={slots.title} size="small"/>
                             ) : (

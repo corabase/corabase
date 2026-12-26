@@ -1190,7 +1190,7 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
             <div className="flex-1 min-w-0 overflow-hidden">
                 <div className="truncate">
                     {slots.title?.value !== undefined ? (
-                        <Typography component="div" variant="body2" className="font-medium text-text-primary dark:text-text-primary-dark truncate">
+                        <Typography component="div" dir="auto" variant="body2" className="font-medium text-text-primary dark:text-text-primary-dark truncate text-left">
                             {terms.length > 0 && typeof slots.title?.value === "string"
                                 ? <Highlighted text={slots.title.value} terms={terms}/>
                                 : <SlotValue slot={slots.title} size="small"/>}
@@ -1213,7 +1213,7 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
                     />
                 ) : slots.subtitle && !subtitleIsColumn && (
                     <div className="truncate mt-0.5">
-                        <Typography variant="caption" component="div" className="text-surface-500 dark:text-surface-400 truncate">
+                        <Typography variant="caption" component="div" dir="auto" className="text-surface-500 dark:text-surface-400 truncate text-left">
                             {terms.length > 0 && typeof slots.subtitle.value === "string"
                                 ? <Highlighted text={slots.subtitle.value} terms={terms}/>
                                 : <SlotValue slot={slots.subtitle} size="small"/>}

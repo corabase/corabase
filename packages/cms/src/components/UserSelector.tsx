@@ -570,6 +570,7 @@ export const UserSelector = React.forwardRef<
                                             className="absolute left-3 top-1/2 transform -translate-y-1/2 text-text-secondary dark:text-text-secondary-dark"
                                             size={iconSize.smallest}/>
                                         <CommandPrimitive.Input
+                                            dir="auto"
                                             ref={searchInputRef}
                                             className={cls(
                                                 focusedDisabled,

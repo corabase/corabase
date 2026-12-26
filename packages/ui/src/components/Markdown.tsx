@@ -35,6 +35,9 @@ const proseWeightOverrides = [
     "prose-a:font-normal"
 ].join(" ");
 
+/** Each paragraph is written in the direction of its own text, whatever the page's is. */
+const proseDirection = "[&_:is(p,li,h1,h2,h3,h4,h5,h6,td,th)]:[unicode-bidi:plaintext]";
+
 /**
  * The parser, fetched the first time a `Markdown` mounts and shared after that.
  *
@@ -92,7 +95,7 @@ export const Markdown = React.memo<MarkdownProps>(function Markdown({
         }, [parser]);
 
         const html = useMemo(() => parser?.render(text), [parser, text]);
-        const classes = cls(proseClasses[size], "dark:prose-invert prose-headings:font-title", proseWeightOverrides, className);
+        const classes = cls(proseClasses[size], "dark:prose-invert prose-headings:font-title", proseWeightOverrides, proseDirection, className);
 
         if (html === undefined) {
             // Until the parser arrives: the source as text, line breaks kept,

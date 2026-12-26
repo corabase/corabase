@@ -95,6 +95,11 @@ describe("a relation card while its record loads", () => {
         expect(loading.lines.map(line => line.className)).toEqual(loaded.lines.map(line => line.className));
     });
 
+    it("cuts a line of text at its own end, also one that is read from the right", () => {
+        const title = loaded.columns[1].children[0];
+        expect([title, loaded.lines[0]].map(line => line.getAttribute("dir"))).toEqual(["auto", "auto"]);
+    });
+
     it("draws a text line in the text's type and an enum as a chip of the chip's size", () => {
         expect(loading.lines[0].firstElementChild?.className).toBe(loaded.lines[0].firstElementChild?.className);
         const chipSize = (line: HTMLElement) => (line.firstElementChild?.className ?? "").split(" ")

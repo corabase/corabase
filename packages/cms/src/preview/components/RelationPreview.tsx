@@ -75,7 +75,7 @@ export const RelationPreview = function RelationPreview(props: RelationPreviewPr
         console.warn("Relation preview received value of type", typeof relation);
         if (props.textOnly || nested) {
             const display = extractDisplayFromPlainObject(relation);
-            return <span className="truncate">{display}</span>;
+            return <span dir="auto" className="truncate">{display}</span>;
         }
         return <EntityPreviewContainer
             onClick={props.onClick}

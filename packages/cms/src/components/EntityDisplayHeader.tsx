@@ -98,15 +98,15 @@ export function EntityDisplayHeader<M extends Record<string, unknown>>({
             <div className={"flex flex-col gap-1.5 min-w-0 flex-1"}>
 
                 {title && (
-                    <Typography variant={"h5"} className={"min-w-0 truncate m-0"}>
+                    <Typography dir="auto" variant={"h5"} className={"min-w-0 truncate m-0 text-left"}>
                         {title}
                     </Typography>
                 )}
 
                 {subtitle && (
-                    <Typography variant={"body2"}
+                    <Typography dir="auto" variant={"body2"}
                         color={"secondary"}
-                        className={"min-w-0 m-0 break-words"}>
+                        className={"min-w-0 m-0 break-words text-left"}>
                         {subtitle}
                     </Typography>
                 )}

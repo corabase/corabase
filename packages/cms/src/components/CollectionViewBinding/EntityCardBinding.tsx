@@ -205,7 +205,7 @@ export function RowCardBinding<M extends Record<string, unknown> = Record<string
                             {checkbox}
                         </div>
                     )}
-                    <div className="flex-1 min-w-0 line-clamp-2 text-[14px] font-medium leading-snug tracking-[-0.01em] text-text-primary dark:text-text-primary-dark">
+                    <div dir="auto" className="flex-1 min-w-0 text-left line-clamp-2 text-[14px] font-medium leading-snug tracking-[-0.01em] text-text-primary dark:text-text-primary-dark">
                         {slots.title ? (
                             terms.length > 0 && typeof slots.title.value === "string"
                                 ? <Highlighted text={slots.title.value} terms={terms}/>
@@ -225,7 +225,7 @@ export function RowCardBinding<M extends Record<string, unknown> = Record<string
                         label={fieldLabel(collection.properties as Record<string, unknown>, offSlot.field)}
                     />
                 ) : slots.subtitle && (
-                    <div className="line-clamp-2 [&_div]:line-clamp-2 text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark [&_p]:!my-0">
+                    <div dir="auto" className="text-left line-clamp-2 [&_div]:line-clamp-2 text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark [&_p]:!my-0">
                         {terms.length > 0 && typeof slots.subtitle.value === "string"
                             ? <Highlighted text={slots.subtitle.value} terms={terms}/>
                             : <SlotValue slot={slots.subtitle} size="small"/>}

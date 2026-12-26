@@ -40,7 +40,7 @@ export function UserDisplay({
                 />
             )}
             <div className="flex flex-col min-w-0">
-                <span className={cls("font-regular truncate", "text-sm")}>
+                <span dir="auto" className={cls("font-regular truncate text-left", "text-sm")}>
                     {user.displayName || user.email || "-"}
                 </span>
                 {user.displayName && user.email && (

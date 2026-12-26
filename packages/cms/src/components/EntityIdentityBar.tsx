@@ -244,6 +244,7 @@ export function EntityIdentityBar({
                 // truncates first — only where there are actions to make room for.
                 inline.length > 0 && "max-w-[40%]"
             )}
+                dir="auto"
                 title={title}>
                 {title}
             </span>

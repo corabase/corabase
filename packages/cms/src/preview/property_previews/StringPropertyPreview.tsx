@@ -10,6 +10,13 @@ import { Chip, cls, getColorSchemeForSeed } from "@corabase/ui";
 import { collapseToSingleLine } from "../compact_text";
 
 /**
+ * A value is written in its own direction, whatever the page's is. Not by a
+ * `dir`: the `dir="auto"` of a line that cuts the value does not look inside an
+ * element with a `dir` of its own.
+ */
+const ownDirection: React.CSSProperties = { unicodeBidi: "plaintext" };
+
+/**
  * @group Preview components
  */
 export function StringPropertyPreview({
@@ -59,21 +66,19 @@ export function StringPropertyPreview({
         // A title/subtitle (textOnly) or a card line (compact) is one line, and
         // `truncate` only clamps text that has no newlines of its own to break
         // on — so the newlines come out here rather than in CSS.
-        if (textOnly || compact) {
+        if (textOnly) {
             const singleLine = collapseToSingleLine(strValue);
             return size === "small"
                 ? <span className={"text-sm"}>{singleLine}</span>
                 : <>{singleLine}</>;
         }
+        if (compact) return <span style={ownDirection} className={size === "small" ? "text-sm" : undefined}>{collapseToSingleLine(strValue)}</span>;
         return strValue.includes("\n")
-            ? <div className={cls(
+            ? <div style={ownDirection} className={cls(
                 "whitespace-pre-line line-clamp-3 overflow-hidden",
                 size === "small" ? "text-sm" : "")}>
                 {strValue}
             </div>
-            : (size === "small"
-                ? <span className={"text-sm"}>{strValue}</span>
-                : <>{strValue}</>
-            );
+            : <span style={ownDirection} className={size === "small" ? "text-sm" : undefined}>{strValue}</span>;
     }
 }

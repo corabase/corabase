@@ -467,6 +467,9 @@ ul[data-type="taskList"] li[data-checked="true"] > div > p {
 }
 .prose-base table p { margin: 0; }
 
+/* Each paragraph in the direction of its own text, as it is typed. */
+.ProseMirror :is(p, h1, h2, h3, h4, h5, h6) { unicode-bidi: plaintext; }
+
 .drag-handle {
   position: absolute;
   opacity: 1;

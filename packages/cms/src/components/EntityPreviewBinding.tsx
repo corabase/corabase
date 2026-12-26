@@ -202,7 +202,8 @@ export function EntityPreviewBindingData({
                     resolver returns. */}
                 {includeTitle && (titleProperty || title.value) && (
                     <div
-                        className={"truncate my-0.5 text-sm font-medium text-text-primary dark:text-text-primary-dark"}>
+                        dir={directionOf(titleProperty ? title.source?.value : title.value)}
+                        className={"truncate my-0.5 text-left text-sm font-medium text-text-primary dark:text-text-primary-dark"}>
                         {!entity && titleProperty
                             ? <SkeletonPropertyComponent
                                 property={getPropertyInPath(collection.properties, titleProperty) as Property}
@@ -229,7 +230,8 @@ export function EntityPreviewBindingData({
                         // is capped here as well — a card that loses the tail of
                         // an unusual value beats a card the size of a document.
                         <div key={"ref_prev_" + key}
-                            className={cls("truncate min-w-0 max-h-8 overflow-hidden",
+                            dir={directionOf(valueInPath)}
+                            className={cls("truncate text-left min-w-0 max-h-8 overflow-hidden",
                                 restProperties.length > 1 ? "my-0.5" : "my-0")}>
                             {
                                 entity
@@ -267,6 +269,11 @@ export function EntityPreviewBindingData({
             {actions && <div className="flex-shrink-0">{actions}</div>}
         </NestedRowPreviewBoundary>
     );
+}
+
+/** A line of text is cut at its own end. Of another value, the layout would turn round. */
+function directionOf(value: unknown): "auto" | undefined {
+    return typeof value === "string" ? "auto" : undefined;
 }
 
 /**
@@ -308,7 +315,7 @@ function EntityRowPreviewContent({
             Boolean(line.property) && !isEmptyPreviewValue(line.value))
         .slice(0, maxLines);
 
-    const titleNode = <span className={"truncate"}>{title}</span>;
+    const titleNode = <span dir="auto" className={"truncate"}>{title}</span>;
 
     return (
         <NestedRowPreviewBoundary>
@@ -353,7 +360,8 @@ function EntityRowPreviewContent({
                     </div>
                     {lines.map(({ key, property, value }) =>
                         <div key={key}
-                            className={"truncate min-w-0 max-h-5 overflow-hidden text-xs text-text-secondary dark:text-text-secondary-dark"}>
+                            dir={directionOf(value)}
+                            className={"truncate text-left min-w-0 max-h-5 overflow-hidden text-xs text-text-secondary dark:text-text-secondary-dark"}>
                             <PropertyPreview propertyKey={key}
                                 value={value}
                                 property={property}
@@ -453,7 +461,7 @@ export function EntityPreviewBindingSkeleton({
                     if (!property) return null;
                     return (
                         <div key={"ref_prev_" + key}
-                            className={cls("truncate min-w-0 max-h-8 overflow-hidden",
+                            className={cls("truncate text-left min-w-0 max-h-8 overflow-hidden",
                                 lines.length > 1 ? "my-0.5" : "my-0")}>
                             <SkeletonCardLine property={property as Property}/>
                         </div>
