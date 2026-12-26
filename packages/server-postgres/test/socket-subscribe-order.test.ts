@@ -27,6 +27,7 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 let stand: PgliteStand;
 let server: http.Server;
 let ws: WebSocket;
+let clock: jest.SpyInstance | undefined;
 let frames: Frame[];
 /** The limiter's answers still owed, oldest first. */
 let asked: Array<(allowed: boolean) => void>;
@@ -64,12 +65,17 @@ beforeEach(async () => {
     send("AUTHENTICATE", { token: "t" }, "auth");
     await until("signed in", () => frames.some(frame => frame.requestId === "auth"));
     // Spend the socket's own allowance on subscribes refused without a read.
+    // It comes back at one every 0.9 s, so on a slow machine it was never
+    // spent: the clock stands still.
+    const now = Date.now();
+    clock = jest.spyOn(Date, "now").mockReturnValue(now);
     for (let i = 0; i < 1000; i++) send("subscribe_collection", { path: "notes", limit: -1, subscriptionId: "spent" });
     send("subscribe_collection", { path: "notes", limit: -1, subscriptionId: "spent" });
     await until("the limiter is asked", () => asked.length === 1);
     asked.shift()?.(false);
 });
 afterEach(async () => {
+    clock?.mockRestore();
     ws.terminate();
     await new Promise(resolve => server.close(resolve));
     await until("the socket's subscriptions are gone", () => held().length === 0);
