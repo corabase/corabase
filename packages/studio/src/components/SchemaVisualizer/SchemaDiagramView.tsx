@@ -64,12 +64,13 @@ export function SchemaDiagramView({ linksToTables }: { linksToTables: boolean })
     }
 
     const schema = catalog[0]?.schema ?? "public";
+    const source = hasCatalog ? t("studio_tables_diagram_source_catalog") : t("studio_schema_visualizer_source");
     return (
         <div className="flex flex-col h-full w-full bg-surface-card overflow-hidden">
-            <div className={cls("flex flex-col justify-center px-4 border-b bg-surface-sheet h-[42px] shrink-0", defaultBorderMixin)}>
+            <div className={cls("flex flex-col justify-center px-4 border-b bg-surface-sheet min-h-[42px] shrink-0", defaultBorderMixin)}>
                 <Typography variant="subtitle2">{t("studio_tool_schema_visualizer")}</Typography>
-                <Typography variant="caption" color="secondary" className="truncate">
-                    {hasCatalog ? t("studio_tables_diagram_source_catalog") : t("studio_schema_visualizer_source")}
+                <Typography variant="caption" color="secondary" className="md:truncate" title={source}>
+                    {source}
                 </Typography>
             </div>
             <div className="flex-1 min-h-0">

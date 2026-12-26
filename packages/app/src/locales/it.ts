@@ -1827,6 +1827,7 @@ export const it: CorabaseTranslations = {
     studio_roles_header_description: "I ruoli dichiarati nel codice qui sono di sola lettura. Quale utente ha quale ruolo si modifica nella collection degli utenti.",
     studio_roles_source_code: "Nel codice",
     studio_roles_source_builtin: "Integrato",
+    studio_roles_admin_description: "Ha tutti gli ambiti. La sicurezza a livello di riga non lo limita: legge, modifica ed elimina ogni riga.",
     zero_code_panel_title: "Questo pannello è generato dal tuo database",
     zero_code_panel_body: "Ogni tabella è mostrata così com'è. Per cambiarne l'aspetto (etichette, campi, la tabella degli utenti, ruoli con ambiti) o aggiungere logica server, porta il progetto nel codice. Questo scrive le tue tabelle come codice, e il pannello di amministrazione diventa tuo da personalizzare:",
     zero_code_panel_link: "Portare un database nel codice",

@@ -754,6 +754,7 @@ export const enStudio = {
     studio_roles_header_description: "Roles declared in code are read-only here. Which user holds which role is edited in the users collection.",
     studio_roles_source_code: "In code",
     studio_roles_source_builtin: "Built in",
+    studio_roles_admin_description: "Holds every scope. Row-level security does not limit it: it reads, changes and deletes every row.",
     studio_users_edit_role_aria: "Edit role {{name}}",
     studio_users_delete_role_aria: "Delete role {{name}}",
     studio_users_delete_role_body: "Everyone who holds {{name}} loses the scopes it grants. This cannot be undone.",

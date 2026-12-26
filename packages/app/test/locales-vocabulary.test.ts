@@ -83,7 +83,7 @@ offenders: [] });
  * one tab and "policy" on the next.
  */
 const ONE_WAY: { file: string; word: RegExp; instead: string }[] = [
-    { file: "de.ts", word: /\b(du|dich|dir|dein|deine|deinen|deinem|deiner|deines)\b/i, instead: "Sie / Ihr" },
+    { file: "de.ts", word: /\b(du|dich|dir|dein|deine|deinen|deinem|deiner|deines|Schalte|Gib|Wähle|Klicke)\b/i, instead: "Sie / Ihr" },
     { file: "de.ts", word: /\bPolic(y|ies)\b/, instead: "Richtlinie" },
     { file: "es.ts", word: /\b(usted|copie|cópiela|seleccione|introduzca|elija|pulse|inténtelo)\b/i, instead: "tú" },
     { file: "it.ts", word: /\bcriteri?o?\b/i, instead: "policy" },

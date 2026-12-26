@@ -208,7 +208,7 @@ export function RolesView() {
                 <div className="flex items-center gap-2 min-w-0">
                     <ShieldIcon size={iconSize.smallest} className={"text-text-secondary dark:text-text-secondary-dark shrink-0"} />
                     <Typography variant="subtitle2" className="truncate md:shrink-0">{t("studio_tool_roles")}</Typography>
-                    <Typography variant="caption" color="disabled" className="hidden md:inline truncate">
+                    <Typography variant="caption" color="disabled" className="hidden md:inline truncate" title={t("studio_roles_header_description")}>
                         {t("studio_roles_header_description")}
                     </Typography>
                 </div>
@@ -257,6 +257,8 @@ export function RolesView() {
                                         </TableHeader>
                                     <TableBody>
                                         {roles.map((r) => {
+                                            // The server describes its own role in English, and a project's in its own words.
+                                            const description = r.source === "built-in" ? t("studio_roles_admin_description") : r.description;
                                             const scopes = (
                                                 <div className="flex items-center gap-1 flex-wrap">
                                                     {r.scopes.length === 0 ? (
@@ -277,12 +279,12 @@ export function RolesView() {
                                                     {/* One column on a phone: beside the name, the scopes were cut off. */}
                                                     {narrow && (
                                                         <div className="flex flex-col gap-1.5 mt-1.5 font-sans">
-                                                            {r.description && <Typography variant="caption" color="secondary">{r.description}</Typography>}
+                                                            {description && <Typography variant="caption" color="secondary">{description}</Typography>}
                                                             {scopes}
                                                         </div>
                                                     )}
                                                 </TableCell>
-                                                {!narrow && <TableCell className="text-sm text-text-secondary">{r.description ?? "—"}</TableCell>}
+                                                {!narrow && <TableCell className="text-sm text-text-secondary">{description ?? "—"}</TableCell>}
                                                 {!narrow && <TableCell>{scopes}</TableCell>}
                                                 <TableCell className="text-right whitespace-nowrap">
                                                     {/* A role declared in code is read-only: it changes in backend/schema. */}

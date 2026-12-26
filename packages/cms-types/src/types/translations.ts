@@ -2026,6 +2026,7 @@ export interface CorabaseTranslations {
     studio_roles_header_description?: string;
     studio_roles_source_code?: string;
     studio_roles_source_builtin?: string;
+    studio_roles_admin_description?: string;
     /** The zero-code panel's home: generated from the database, and how to move to code. */
     zero_code_panel_title?: string;
     zero_code_panel_body?: string;

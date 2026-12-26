@@ -1832,6 +1832,7 @@ export const pt: CorabaseTranslations = {
     studio_roles_header_description: "As funções declaradas no código são só de leitura aqui. A função de cada utilizador edita-se na coleção de utilizadores.",
     studio_roles_source_code: "No código",
     studio_roles_source_builtin: "Integrado",
+    studio_roles_admin_description: "Tem todos os âmbitos. A segurança ao nível da linha não a limita: lê, altera e elimina todas as linhas.",
     zero_code_panel_title: "Este painel é gerado a partir da sua base de dados",
     zero_code_panel_body: "Cada tabela é mostrada como está. Para mudar como ela aparece — rótulos, campos, a tabela de usuários, papéis com escopos — ou adicionar lógica de servidor, leve o projeto para código. Isso grava suas tabelas como código, e o painel de administração passa a ser seu para personalizar:",
     zero_code_panel_link: "Levar uma base de dados para código",
