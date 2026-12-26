@@ -153,8 +153,8 @@ services:
       # the email to yours, sign in, and change the password.
       CORABASE_ADMIN_EMAIL: ${CORABASE_ADMIN_EMAIL:?set CORABASE_ADMIN_EMAIL in .env — `cora init` writes one}
       CORABASE_ADMIN_PASSWORD: ${CORABASE_ADMIN_PASSWORD:?set CORABASE_ADMIN_PASSWORD in .env — `cora init` generates one, min 12 characters}
-      # Open sign-up instead: set this to false in .env and clear the two above
-      # — but then the first person to reach the form becomes the administrator.
+      # Set this to false in .env to open sign-up to your users. It makes nobody
+      # an administrator, so keep the two above.
       DISABLE_SELF_REGISTRATION: ${DISABLE_SELF_REGISTRATION:-true}
 
       # `ensure` (the default) creates missing tables and columns at boot —

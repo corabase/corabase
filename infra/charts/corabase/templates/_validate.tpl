@@ -26,6 +26,15 @@ failed `helm install` and has one screen to work from.
   {{- end }}
 {{- end }}
 
+{{/* An unquoted all-digit secret is a number to YAML, and a long one is written
+     into the Secret as 1.23456789e+11: a password nobody can type. */}}
+{{- range $name := list "jwtSecret" "serviceKey" "adminPassword" }}
+  {{- $value := index $.Values.config $name }}
+  {{- if and $value (not (kindIs "string" $value)) }}
+    {{- fail (printf "Quote the value of config.%s: YAML reads it as a number, and it would not reach the runtime as you wrote it. With --set, use --set-string." $name) }}
+  {{- end }}
+{{- end }}
+
 {{/* ── The first account ────────────────────────────────────────────────── */}}
 {{/*
   With self-registration off and no seeded admin, the release comes up with an
@@ -39,7 +48,7 @@ failed `helm install` and has one screen to work from.
   way to manage them.
 */}}
 {{- if and (not .Values.config.allowSelfRegistration) (not .Values.config.adminEmail) (not .Values.existingSecret) }}
-  {{- fail "Set config.adminEmail and config.adminPassword — with self-registration off (the default) there is otherwise no way to sign in to this release. Or set config.allowSelfRegistration=true, understanding that the first person to reach the sign-up form becomes its administrator." }}
+  {{- fail "Set config.adminEmail and config.adminPassword — with self-registration off (the default) there is otherwise no way to sign in to this release. config.allowSelfRegistration=true only opens the sign-up form: the runtime runs in production, where nobody who registers is made an administrator." }}
 {{- end }}
 {{- if and .Values.config.adminPassword (lt (len .Values.config.adminPassword) 12) }}
   {{- fail "config.adminPassword must be at least 12 characters — the runtime refuses to create the account otherwise, and the release would come up with no way to sign in." }}
@@ -79,7 +88,8 @@ failed `helm install` and has one screen to work from.
 {{- $stockImage := has .Values.image.repository (list "rebasepro/server" "corabase/server") }}
 {{- if eq .Values.bundle.mode "url" }}
   {{- $tag := default .Chart.AppVersion .Values.image.tag }}
-  {{- if and $stockImage (semverCompare "<=0.16.0" $tag) }}
+  {{- /* A tag that is no version (`latest`, a branch, a digest) cannot be compared, and is not an old release. */ -}}
+  {{- if and $stockImage (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" (toString $tag)) (semverCompare "<=0.16.0" $tag) }}
     {{- fail (printf "bundle.mode=url needs a runtime that fetches its own bundle, and %s:%s cannot — it looks only for a bundle already on disk and exits with `No bundle found at /bundle.`. Pin image.tag to a release above 0.16.0, or use bundle.mode=image with a bundle baked into your own image." .Values.image.repository $tag) }}
   {{- end }}
 {{- end }}
@@ -232,12 +242,12 @@ four times and, with migrationJob.enabled=false, put the same value on the API
 Deployment and crash-looped every pod.
 
 The reason it is not there is not an omission to be corrected: applying
-collection schema changes at boot is destructive, and `corabase db push` from a
+collection schema changes at boot is destructive, and `cora db push` from a
 checkout or CI dry-runs it, refuses destructive changes without confirmation,
 and can take a backup first. None of that is available to a pod starting at 3am.
 */}}
 {{- if eq .Values.migrationJob.mode "push" }}
-  {{- fail "migrationJob.mode=push is refused by the runtime image, so a Job set to it fails and a release with migrationJob.enabled=false crash-loops the API instead. Use \"ensure\" — it creates missing tables, columns and enum types additively — and run `corabase db push` from a checkout or CI for a change that drops or rewrites something." }}
+  {{- fail "migrationJob.mode=push is refused by the runtime image, so a Job set to it fails and a release with migrationJob.enabled=false crash-loops the API instead. Use \"ensure\" — it creates missing tables, columns and enum types additively — and run `cora db push` from a checkout or CI for a change that drops or rewrites something." }}
 {{- end }}
 {{- if not (has .Values.migrationJob.mode (list "ensure")) }}
   {{- fail (printf "migrationJob.mode=%q is not a mode. The only one the runtime image accepts is \"ensure\", which creates what is missing." .Values.migrationJob.mode) }}

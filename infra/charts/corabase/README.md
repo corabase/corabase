@@ -84,7 +84,7 @@ have to remember:
 - `CORABASE_ROLE` per unit — `all` on the api when there is no functions unit, so it still serves your functions
 - `CORABASE_MIGRATE_ON_BOOT=none` everywhere, because the migration Job owns the schema
 - `CORABASE_CRON_SCHEDULER=false` / `CORABASE_JOB_WORKERS=false` on the api once a worker exists
-- `TRUSTED_PROXY_HOPS` on the functions unit
+- `TRUSTED_PROXY_HOPS` on the api and the functions unit, from `ingress.trustedProxyHops`
 - `CORABASE_RATE_LIMIT_STORE=sql` as soon as a second process serves HTTP
 
 Those are the settings whose failure mode is silence. A wrong `CORABASE_ROLE`
@@ -195,6 +195,10 @@ answer to "exactly one process provisions the schema", because it stops being a
 rule anyone has to remember. The pods still keep the framework's own tables
 (auth, API keys, jobs, cron) current at boot.
 
+Helm runs that Job before it creates anything else of the release, so the Job
+has its own ServiceAccount and Secret, `<release>-corabase-migrate`, created for
+it and removed when it succeeds. With `existingSecret` it reads yours.
+
 `provision: false` is for a database whose schema may only change through your
 own change process. Every pod boots with `CORABASE_PROVISION=false` and changes
 nothing in the database, the framework's tables included, and the Job is not
@@ -217,6 +221,7 @@ with the value to change:
 
 - self-registration off with no `config.adminEmail` and no `existingSecret`; an
   `adminPassword` under 12 characters; an `adminEmail` with no dot in its domain
+- a `jwtSecret`, `serviceKey` or `adminPassword` that YAML read as a number
 - more than one HTTP process with `sharedState.rateLimitStore=memory`
 - `functions.enabled` / `worker.enabled` while `split=false`
 - two static apps claiming one path, or one claiming a path under `/api`

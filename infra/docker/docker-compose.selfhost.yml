@@ -216,12 +216,10 @@ services:
 
       # ─── The first account ─────────────────────────────────────────────
       #
-      # A fresh Corabase database has no users, and the registration policy
-      # admits the first registration and makes it an admin — otherwise an
-      # empty database is a dead end, because bootstrapping an admin needs a
-      # caller who is already signed in. On a laptop that is convenient. The
-      # moment this stack answers on a hostname it is a race, and the operator
-      # can lose it to whoever finds the sign-up form first.
+      # A fresh Corabase database has no users, and the image runs in
+      # production, where nobody who registers is made an administrator: this
+      # stack may be answering on a hostname before you have typed anything, so
+      # whoever found the sign-up form first would own it.
       #
       # So self-registration is off here and the first account is named
       # instead. The runtime creates it once, while the user table is empty,
@@ -231,8 +229,8 @@ services:
       # change it after the first sign-in.
       CORABASE_ADMIN_EMAIL: ${CORABASE_ADMIN_EMAIL:?set CORABASE_ADMIN_EMAIL to the email of the first admin account (a .env from before the rename to Corabase calls it REBASE_ADMIN_EMAIL - rename that line)}
       CORABASE_ADMIN_PASSWORD: ${CORABASE_ADMIN_PASSWORD:?set CORABASE_ADMIN_PASSWORD to a password of at least 12 characters (a .env from before the rename to Corabase calls it REBASE_ADMIN_PASSWORD - rename that line)}
-      # Open sign-up instead: set this to false and clear the two above — but
-      # the first person to reach the form becomes the administrator.
+      # Set this to false to open sign-up to your users. It makes nobody an
+      # administrator, so keep the two above.
       DISABLE_SELF_REGISTRATION: ${DISABLE_SELF_REGISTRATION:-true}
 
       # `ensure` (the default) creates auth tables AND collection tables with

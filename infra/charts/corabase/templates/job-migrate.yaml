@@ -24,7 +24,52 @@ is `-5` so it lands before anything else the chart may grow later.
 `hook-delete-policy` keeps a FAILED job: its logs are the only record of why an
 upgrade stopped, and deleting it on failure is deleting the evidence while
 someone is still reading the error.
+
+## What the Job reads has to exist before the release does
+
+Helm creates nothing of the release until its pre-install hooks have finished,
+so on a first install neither the chart's Secret nor its ServiceAccount is there
+yet. The Job named both, and its pod was never created ("serviceaccount not
+found"): `helm install` sat until its timeout. So the Job gets its own copies, as
+hooks of a lower weight, gone again once it succeeds. On an upgrade they matter
+too: the release's Secret still holds the previous values at that point, and the
+Job would have provisioned the database the release is moving away from.
 */}}
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "corabase.migrateResourceName" . }}
+  labels:
+    {{- include "corabase.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    {{- with .Values.serviceAccount.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+automountServiceAccountToken: false
+---
+{{- end }}
+{{- if not .Values.existingSecret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "corabase.migrateResourceName" . }}
+  labels:
+    {{- include "corabase.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+type: Opaque
+stringData:
+  {{- include "corabase.secretData" . | nindent 2 }}
+---
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -44,7 +89,7 @@ spec:
         {{- include "corabase.selectorLabels" (dict "root" . "component" "migrate") | nindent 8 }}
     spec:
       restartPolicy: Never
-      serviceAccountName: {{ include "corabase.serviceAccountName" . }}
+      serviceAccountName: {{ ternary (include "corabase.migrateResourceName" .) (include "corabase.serviceAccountName" .) .Values.serviceAccount.create }}
       automountServiceAccountToken: false
       {{- with .Values.image.pullSecrets }}
       imagePullSecrets:
@@ -76,7 +121,7 @@ spec:
                `check:chart` resolves this env with the runtime's own role rules
                and fails if it is refused or does not own the schema. */}}
           env:
-            {{- include "corabase.commonEnv" (dict "root" . "unit" dict) | nindent 12 }}
+            {{- include "corabase.commonEnv" (dict "root" . "unit" dict "secretName" (include "corabase.migrateSecretName" .)) | nindent 12 }}
             - name: CORABASE_ROLE
               value: "all"
             - name: CORABASE_MIGRATE_ON_BOOT
@@ -94,5 +139,5 @@ spec:
           volumeMounts:
             {{- include "corabase.bundleVolumeMounts" . | nindent 12 }}
           resources:
-            {{- toYaml .Values.migrationJob.resources | nindent 12 }}
+            {{- include "corabase.resources" (dict "root" . "resources" .Values.migrationJob.resources) | nindent 12 }}
 {{- end }}
