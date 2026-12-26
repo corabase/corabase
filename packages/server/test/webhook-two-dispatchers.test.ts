@@ -43,6 +43,15 @@ function backendAndRecipe() {
 }
 
 describe("a dispatcher registered over the built-in one", () => {
+    it("is not reported as a handler that lost, since both keep their webhooks", () => {
+        const { queue } = backendAndRecipe();
+        expect(logger.warn).not.toHaveBeenCalled();
+
+        queue.register("send-invoice", async () => undefined);
+        queue.register("send-invoice", async () => undefined);
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("send-invoice"));
+    });
+
     it("leaves the webhooks created in Studio delivered", async () => {
         const { store, queue, studio, recipe } = backendAndRecipe();
 

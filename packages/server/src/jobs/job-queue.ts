@@ -123,6 +123,14 @@ export class JobNotMineError extends Error {
     }
 }
 
+/**
+ * Tasks an application is meant to register again: its own webhook dispatcher
+ * beside the one behind Studio's webhooks. Each hands on what is not its own
+ * ({@link JobNotMineError}), so no handler loses. Spelled out because
+ * `webhook-service`, which names them, imports this module.
+ */
+const SHARED_TASKS: ReadonlySet<string> = new Set(["corabase.webhook.deliver", "rebase.webhook.deliver"]);
+
 export interface JobQueue extends JobQueueClient {
     start(): void;
     /**
@@ -719,7 +727,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         },
 
         register<P = unknown>(task: string, handler: JobHandler<P>): void {
-            if (handlers.has(task)) {
+            if (handlers.has(task) && !SHARED_TASKS.has(task)) {
                 logger.warn(`[jobs] Task "${task}" was already registered; the later handler wins`);
             }
             handlers.set(task, [handler as JobHandler<unknown>, ...handlers.get(task) ?? []]);
