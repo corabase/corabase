@@ -44,11 +44,11 @@ afterEach(() => {
 const init = (...flags: string[]) => createCorabaseApp(["node", "cora", "init", "app", "--yes", "--install", ...flags]);
 
 /** An install stopped by Ctrl-C, which reaches this process as well as the package manager. */
-function interruptInstall(failure?: object) {
+function interruptInstall(failure?: object, step = "install") {
     vi.spyOn(process, "exit").mockImplementation((code) => { throw new Error(`exit ${code}`); });
     const listeners = process.listeners("SIGINT");
     execa.mockImplementation(async (_command: string, args: string[] = []) => {
-        if (!args.includes("install")) return { stdout: "", exitCode: 0 };
+        if (!args.includes(step)) return { stdout: "", exitCode: 0 };
         // Without a listener of init's own, the signal ends it here.
         const own = process.listeners("SIGINT").filter(listener => !listeners.includes(listener));
         expect(own).toHaveLength(1);
@@ -83,5 +83,18 @@ describe("init, interrupted while it installs", () => {
         await expect(init("--introspect", "--database-url", "postgres://u:p@127.0.0.1:5432/app")).rejects.toThrow("exit 130");
 
         expect(output.join("\n")).toMatch(/`pnpm install`, then `.*cora schema introspect --force` and `.*cora schema generate` there/);
+    });
+
+    it.each([
+        ["killed by the signal", { signal: "SIGINT" }],
+        ["reporting success", undefined]
+    ])("says what is missing when it is the introspection that is stopped, %s", async (_how, failure) => {
+        const listenerGone = interruptInstall(failure, "introspect");
+
+        await expect(init("--introspect", "--database-url", "postgres://u:p@127.0.0.1:5432/app")).rejects.toThrow("exit 130");
+
+        expect(output.join("\n")).toMatch(/Stopped\. The project is in app, without the tables of your database\.\n.*cora schema introspect --force` and then `.*cora schema generate` there/);
+        expect(execa.mock.calls.filter(([, args]) => args?.includes("generate"))).toEqual([]);
+        listenerGone();
     });
 });

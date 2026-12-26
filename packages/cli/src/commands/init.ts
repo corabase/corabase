@@ -1232,6 +1232,10 @@ async function createProject(options: InitOptions) {
         if (options.installDeps) {
             console.log(chalk.gray("  Introspecting the database into backend/schema..."));
             console.log("");
+            // As for the install: Ctrl-C would end this process before it could say so.
+            let interrupted = false;
+            const onInterrupt = () => { interrupted = true; };
+            process.on("SIGINT", onInterrupt);
             try {
                 // --force replaces the blank preset's schema with the database's tables.
                 // The introspector asks on the terminal it inherits whether to
@@ -1246,21 +1250,30 @@ async function createProject(options: InitOptions) {
                 // The scaffold holds the blank preset's schema.generated.ts;
                 // regenerate it from the introspected tables or the
                 // backend serves a schema that doesn't match the database.
-                await execa(generateCmd[0], generateCmd.slice(1), {
-                    cwd: options.targetDirectory,
-                    stdio: "inherit",
-                    env: { CORABASE_INIT_SCAFFOLD: "1" }
-                });
-                console.log(chalk.green("  Database successfully introspected!"));
-                introspected = true;
-            } catch (error) {
-                if (childInterrupted(error)) {
-                    console.warn(chalk.yellow(`  Stopped. The project is in ${formatCdTarget(process.cwd(), options.targetDirectory) || "this folder"}, without the tables of your database.`));
-                    console.warn(chalk.yellow(`  To write them, run \`${execCmd.join(" ")}\` and then \`${generateCmd.join(" ")}\` there.`));
-                    process.exit(ExitCode.Interrupted);
+                if (!interrupted) {
+                    await execa(generateCmd[0], generateCmd.slice(1), {
+                        cwd: options.targetDirectory,
+                        stdio: "inherit",
+                        env: { CORABASE_INIT_SCAFFOLD: "1" }
+                    });
                 }
-                console.warn(chalk.yellow("  Warning: Failed to introspect database automatically."));
-                console.warn(chalk.yellow(`  You can run \`${execCmd.join(" ")}\` then \`${generateCmd.join(" ")}\` manually after setup.`));
+                if (!interrupted) {
+                    console.log(chalk.green("  Database successfully introspected!"));
+                    introspected = true;
+                }
+            } catch (error) {
+                interrupted ||= childInterrupted(error);
+                if (!interrupted) {
+                    console.warn(chalk.yellow("  Warning: Failed to introspect database automatically."));
+                    console.warn(chalk.yellow(`  You can run \`${execCmd.join(" ")}\` then \`${generateCmd.join(" ")}\` manually after setup.`));
+                }
+            } finally {
+                process.off("SIGINT", onInterrupt);
+            }
+            if (interrupted) {
+                console.warn(chalk.yellow(`  Stopped. The project is in ${formatCdTarget(process.cwd(), options.targetDirectory) || "this folder"}, without the tables of your database.`));
+                console.warn(chalk.yellow(`  To write them, run \`${execCmd.join(" ")}\` and then \`${generateCmd.join(" ")}\` there.`));
+                process.exit(ExitCode.Interrupted);
             }
         } else {
             console.warn(chalk.yellow("  Skipping introspection because dependencies were not installed."));
