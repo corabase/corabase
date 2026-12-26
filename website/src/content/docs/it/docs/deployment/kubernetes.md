@@ -1,5 +1,5 @@
 ---
-sourceHash: 1e5862b7ed9f4b35
+sourceHash: d8c68d568ae619c3
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Distribuisci Corabase su un cluster Kubernetes con il chart Helm ufficiale — un Deployment o più d'uno, un Job di migrazione che gestisce lo schema e app statiche sullo stesso host.
@@ -100,7 +100,7 @@ già forniti:
 - `CORABASE_ROLE` per unità — `all` su api quando non è presente alcuna unità functions, così che continui a servire le tue funzioni
 - `CORABASE_MIGRATE_ON_BOOT=none` ovunque, poiché il Job di migrazione è responsabile dello schema
 - `CORABASE_CRON_SCHEDULER=false` / `CORABASE_JOB_WORKERS=false` su api non appena esiste un worker
-- `TRUSTED_PROXY_HOPS` sull'unità functions
+- `TRUSTED_PROXY_HOPS` sull'unità api e sull'unità functions, da `ingress.trustedProxyHops`: 1 dietro l'ingress, a meno che tu non indichi quanti proxy ci sono
 - `CORABASE_RATE_LIMIT_STORE=sql` non appena un secondo processo serve traffico HTTP
 
 Un `CORABASE_ROLE` errato non serve traffico HTTP anche se `/health` risponde comunque,
@@ -178,9 +178,11 @@ deployment si avvia e qualcosa smette silenziosamente di funzionare come previst
 - `ingress.enabled` senza host, o `bundle.mode=url` senza URL
 - un valore non riconosciuto per `migrationJob.mode` o `sharedState.rateLimitStore`
 - l'assenza di `config.adminEmail` con l'auto-registrazione disabilitata — una release
-  a cui nessuno può accedere. Configura i due valori di admin, oppure imposta
-  `config.allowSelfRegistration=true` tenendo conto che la prima persona che accederà
-  al modulo di registrazione ne diventerà l'amministratore
+  a cui nessuno può accedere. Configura i due valori di admin.
+  `config.allowSelfRegistration=true` evita questo rifiuto ma non il problema: apre la
+  registrazione, e in produzione nessuno di chi si registra diventa amministratore
+- un `jwtSecret`, `serviceKey` o `adminPassword` che YAML ha letto come numero.
+  Mettilo tra virgolette, oppure passalo con `--set-string`
 - un valore di `config.adminPassword` inferiore a 12 caratteri, o un `config.adminEmail`
   il cui dominio non contiene alcun punto. All'avvio, il runtime rifiuta di effettuare
   il seed di entrambi, determinando la stessa release inaccessibile

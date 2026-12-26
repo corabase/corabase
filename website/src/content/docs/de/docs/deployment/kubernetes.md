@@ -1,5 +1,5 @@
 ---
-sourceHash: 1e5862b7ed9f4b35
+sourceHash: d8c68d568ae619c3
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Bereitstellung von Corabase auf einem Kubernetes-Cluster mit dem offiziellen Helm-Chart – ein Deployment oder mehrere, ein Migrations-Job, der das Schema verwaltet, und statische Apps auf demselben Host.
@@ -61,7 +61,7 @@ Der Vorteil des Charts gegenüber einer manuellen Konfiguration ist, dass es **d
 - `CORABASE_ROLE` pro Einheit – `all` auf der API, wenn es keine Functions-Einheit gibt, damit sie Ihre Functions weiterhin ausführt
 - `CORABASE_MIGRATE_ON_BOOT=none` überall, da der Migrations-Job das Schema verwaltet
 - `CORABASE_CRON_SCHEDULER=false` / `CORABASE_JOB_WORKERS=false` auf der API, sobald ein Worker existiert
-- `TRUSTED_PROXY_HOPS` auf der Functions-Einheit
+- `TRUSTED_PROXY_HOPS` auf der API- und der Functions-Einheit, aus `ingress.trustedProxyHops`: 1 hinter dem Ingress, sofern Sie nicht angeben, wie viele Proxys es sind
 - `CORABASE_RATE_LIMIT_STORE=sql`, sobald ein zweiter Prozess HTTP bedient
 
 Ein falsches `CORABASE_ROLE` liefert kein HTTP aus, während `/health` weiterhin antwortet – der Readiness-Check ist also erfolgreich, aber jede Anfrage schlägt mit 404 fehl. Ein fehlendes `CORABASE_MIGRATE_ON_BOOT` führt zu einem CrashLoop, dessen Ursache in einem Logfile steht, das niemand beobachtet. Das Chart setzt all diese Werte automatisch, und `config.env` kann sie nicht überschreiben.
@@ -110,7 +110,8 @@ Jeder dieser Fälle ist eine Konfiguration, die zur Laufzeit keinen Fehler erzeu
 - `bundle.mode=image`, während `image.repository` noch das Standard-Runtime-Image ist
 - `ingress.enabled` ohne Host oder `bundle.mode=url` ohne URL
 - ein nicht erkannter Wert für `migrationJob.mode` oder `sharedState.rateLimitStore`
-- kein `config.adminEmail` bei deaktivierter Selbstregistrierung – ein Release, an dem sich niemand anmelden kann. Setzen Sie die beiden Admin-Werte oder `config.allowSelfRegistration=true` mit dem Wissen, dass die erste Person, die das Registrierungsformular aufruft, Administrator wird
+- kein `config.adminEmail` bei deaktivierter Selbstregistrierung – ein Release, an dem sich niemand anmelden kann. Setzen Sie die beiden Admin-Werte. `config.allowSelfRegistration=true` umgeht diese Ablehnung, aber nicht das Problem: Es öffnet die Registrierung, und in der Produktion wird niemand, der sich registriert, Administrator
+- ein `jwtSecret`, `serviceKey` oder `adminPassword`, das YAML als Zahl gelesen hat. Setzen Sie den Wert in Anführungszeichen oder übergeben Sie ihn mit `--set-string`
 - ein `config.adminPassword` mit weniger als 12 Zeichen oder ein `config.adminEmail`, dessen Domain keinen Punkt enthält. Die Runtime weigert sich beim Booten, eines von beiden zu seeden, was zum selben ausgesperrten Release führt
 
 ## Was das Chart nicht für Sie tun kann
