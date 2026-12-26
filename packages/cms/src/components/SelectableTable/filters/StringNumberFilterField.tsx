@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { EnumValuesChip } from "../../../preview";
 import {
     IconButton,
@@ -7,6 +7,7 @@ import {
     Select,
     SelectItem,
     TextField,
+    Typography,
     VirtualTableWhereFilterOp,
     XIcon
 } from "@corabase/ui";
@@ -14,6 +15,7 @@ import { EnumValueConfig } from "@corabase/cms-types";
 import { useTranslation } from "@corabase/app";
 import { numericKeyPart } from "@corabase/common";
 import { filterOperatorLabel } from "./operator_labels";
+import { useTextThatIsNoNumber } from "../../../form/useTextThatIsNoNumber";
 
 interface StringNumberFilterFieldProps {
     name: string,
@@ -89,6 +91,11 @@ export function StringNumberFilterField({
     const [internalValue, setInternalValue] = useState<string | number | string[] | number[] | null | undefined>(
         containsOperations.includes(fieldOperation) ? unwrapContains(fieldValue) : (fieldValue as string | number | string[] | number[] | null | undefined)
     );
+
+    // Over text that is no number the filter stays, and the field says so: read
+    // as emptied, the list came back unfiltered under a filter still on screen.
+    const errorId = useId();
+    const { notANumber, onNumberInput, onNumberBlur } = useTextThatIsNoNumber(name, internalValue, () => updateFilter(operation, undefined));
 
     const isNullOperation = operation === "is-null" || operation === "is-not-null";
 
@@ -180,17 +187,22 @@ export function StringNumberFilterField({
 
             <div className="grow ml-2 flex flex-col gap-2">
 
-                {!enumValues && <TextField
+                {!enumValues && <div><TextField
                     size={"medium"}
                     aria-label={t("filter_value_of", { name: title ?? name })}
                     type={type === "number" ? "number" : undefined}
                     // A number stays a number: handed "1", React compares
                     // strings and rewrites "1.0" to "1" as the zero is typed,
                     // so 1.05 could not be entered.
-                    value={typeof internalValue === "number" ? internalValue : String(internalValue ?? "")}
+                    value={notANumber.held ? "" : typeof internalValue === "number" ? internalValue : String(internalValue ?? "")}
                     disabled={isNullOperation}
                     placeholder={isNullOperation ? "null" : undefined}
+                    error={notANumber.error !== undefined}
+                    aria-describedby={notANumber.error ? errorId : undefined}
+                    onInput={type === "number" ? onNumberInput : undefined}
+                    onBlur={type === "number" ? onNumberBlur : undefined}
                     onChange={(evt) => {
+                        if (evt.target.validity.badInput) return;
                         // Text typed and deleted again is no filter, not a
                         // filter for the empty string.
                         const val = evt.target.value === ""
@@ -206,7 +218,9 @@ export function StringNumberFilterField({
                         onClick={(e) => updateFilter(operation, undefined)}>
                         <XIcon/>
                     </IconButton>}
-                />}
+                />
+                {notANumber.error && <Typography id={errorId} variant="caption" color="error" component="div" role="alert">{notANumber.error}</Typography>}
+                </div>}
 
                 {enumValues && !multiple &&
                     <Select

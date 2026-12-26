@@ -50,6 +50,19 @@ describe("StringNumberFilterField — typed values", () => {
         expect(setValue).toHaveBeenLastCalledWith(undefined);
     });
 
+    it("keeps the filter and says so when what is typed is no number", () => {
+        const setValue = jest.fn();
+        render(<StringNumberFilterField name="price" type="number" value={["==", 12]} setValue={setValue}/>);
+        const input = screen.getByLabelText<HTMLInputElement>("price filter value");
+        // As a browser hands over `12e`, and Firefox `1,5`.
+        Object.defineProperty(input, "validity", { value: { badInput: true }, configurable: true });
+        fireEvent.input(input, { target: { value: "" } });
+        fireEvent.blur(input);
+        expect(setValue).not.toHaveBeenCalled();
+        expect(screen.getByRole("alert").textContent).toBe("Must be a number");
+        expect(input.getAttribute("aria-invalid")).toBe("true");
+    });
+
     it("keeps a decimal's zeros while it is typed", () => {
         const setValue = jest.fn();
         render(<StringNumberFilterField name="price" type="number" value={["==", 2]} setValue={setValue}/>);
