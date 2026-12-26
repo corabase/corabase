@@ -45,6 +45,7 @@ import { JSEditorSidebar, JSSnippet } from "./JSEditorSidebar";
 import { AuthSimulationSelector } from "../AuthSimulationSelector";
 import { useRunAsUsers } from "../useRunAsUsers";
 import { toCsv } from "../../utils/sql_utils";
+import { useLatestCallback } from "../../utils/use_latest_callback";
 import { slugOfProperty, tableInfosOf, type TableInfo } from "./table_access";
 import { adoptLegacyStoredValue } from "@corabase/utils";
 import { TranslatedAround } from "../TranslatedAround";
@@ -350,22 +351,25 @@ code: seeded } : tab));
 
     // ─── Tab management ──────────────────────────────────────────
 
-    const updateActiveCode = useCallback((code: string | undefined) => {
+    const updateActiveCode = useLatestCallback((code: string | undefined) => {
         setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t,
 code: code ?? "" } : t));
-    }, [activeTabId]);
+    });
 
     /** The editor: the script Run executes, and where a column's name goes in. */
     const editorHandle = useRef<JSMonacoEditorHandle>(null);
 
-    const addTab = useCallback((code: string = DEFAULT_CODE) => {
+    // Not memoised, as nothing below that reads a tab or the result is: a
+    // memoised function keeps the render it was made in, with that render's
+    // result — see `useLatestCallback`.
+    const addTab = (code: string = DEFAULT_CODE) => {
         const id = String(Date.now());
         const newTab: EditorTab = { id,
 name: t("studio_js_tab_name", { number: tabs.length + 1 }),
 code };
         setTabs(prev => [...prev, newTab]);
         setActiveTabId(id);
-    }, [tabs.length, t]);
+    };
 
     /**
      * A script picked in the sidebar fills the tab when nothing in it would be
@@ -373,26 +377,26 @@ code };
      * itself picked there — and opens beside it otherwise.
      */
     const pickedRef = useRef(new Set<string>());
-    const isRecoverable = useCallback((held: string) => !held.trim()
+    const isRecoverable = (held: string) => !held.trim()
         || held === DEFAULT_CODE
         || held === makeDefaultCode(firstSlug)
         || pickedRef.current.has(held)
         || history.includes(held)
-        || snippets.some(snippet => snippet.code === held), [firstSlug, history, snippets]);
-    const pickCode = useCallback((code: string) => {
+        || snippets.some(snippet => snippet.code === held);
+    const pickCode = useLatestCallback((code: string) => {
         const recoverable = isRecoverable(editorHandle.current?.getValue() ?? tabs.find(tab => tab.id === activeTabId)?.code ?? "");
         pickedRef.current.add(code);
         if (recoverable) updateActiveCode(code);
         else addTab(code);
         setSidebarOpen(false);
-    }, [tabs, activeTabId, isRecoverable, updateActiveCode, addTab]);
+    });
 
     const insertAtCaret = useCallback((text: string) => {
         editorHandle.current?.insertText(text);
         setSidebarOpen(false);
     }, []);
 
-    const closeTab = useCallback((tabId: string) => {
+    const closeTab = (tabId: string) => {
         const index = tabs.findIndex(tab => tab.id === tabId);
         const written = tabId === activeTabId ? editorHandle.current?.getValue() : undefined;
         const closed = { ...tabs[index], code: written ?? tabs[index].code };
@@ -424,11 +428,11 @@ code: DEFAULT_CODE };
             }
             return filtered;
         });
-    }, [tabs, activeTabId, isRecoverable, snackbar, t]);
+    };
 
     // ─── Create an authenticated client for execution ────────────
 
-    const buildClient = useCallback(async () => {
+    const buildClient = async () => {
         const apiUrl = apiConfig?.apiUrl;
         const getAuthToken = apiConfig?.getAuthToken;
 
@@ -476,7 +480,7 @@ release: () => client.close() };
 
         return { client,
 release: () => client.close() };
-    }, [apiConfig, corabaseClient, selectedUser, currentUser, authMode]);
+    };
 
     // ─── Execution engine ────────────────────────────────────────
 
@@ -493,7 +497,7 @@ release: () => client.close() };
      * when the console re-renders, so a Run right after a paste ran the script
      * from before it.
      */
-    const executeCode = useCallback(async (selectedText?: string) => {
+    const executeCode = async (selectedText?: string) => {
         const code = selectedText ?? editorHandle.current?.getValue() ?? activeTab?.code ?? "";
         if (!code.trim() || runningRef.current) return;
 
@@ -604,11 +608,11 @@ timestamp: Date.now() });
             // them. The app's own client is left alone.
             release?.();
         }
-    }, [activeTab?.code, buildClient, authMode, selectedUser, currentUser, tableInfos]);
+    };
 
     // ─── Snippet management ──────────────────────────────────────
 
-    const saveSnippet = useCallback(() => {
+    const saveSnippet = () => {
         if (!snippetName.trim() || !activeTab?.code.trim()) return;
         const snippet: JSSnippet = {
             id: String(Date.now()),
@@ -621,7 +625,7 @@ timestamp: Date.now() });
         setSnippetName("");
         snackbar.open({ type: "success",
 message: t("studio_js_snippet_saved") });
-    }, [snippetName, activeTab?.code, snackbar, t]);
+    };
 
     const deleteSnippet = useCallback((id: string) => {
         setSnippets(prev => prev.filter(s => s.id !== id));
@@ -1010,7 +1014,7 @@ message: t("studio_sql_markdown_copy_failed") });
                                                 {!isRunning && result && !result.error && resultView === "json" && (
                                                     <pre className="flex-grow overflow-auto p-4 text-[13px] font-mono leading-relaxed text-text-primary dark:text-text-primary-dark whitespace-pre-wrap break-words">
                                                         {result.value === undefined ? (
-                                                            <span className="text-text-disabled italic">undefined (no return value)</span>
+                                                            <span className="text-text-disabled dark:text-text-disabled-dark italic">undefined (no return value)</span>
                                                         ) : (
                                                             <JSONHighlight value={result.value}/>
                                                         )}
@@ -1054,7 +1058,7 @@ message: t("studio_sql_markdown_copy_failed") });
                                                 {!isRunning && result && resultView === "console" && (
                                                     <div className="flex-grow overflow-auto p-2 space-y-1 font-mono text-[12px]">
                                                         {result.console.length === 0 ? (
-                                                            <Typography variant="caption" className="text-text-disabled p-2">{t("studio_js_no_console")}</Typography>
+                                                            <Typography variant="caption" className="text-text-disabled dark:text-text-disabled-dark p-2">{t("studio_js_no_console")}</Typography>
                                                         ) : (
                                                             result.console.map((entry, i) => (
                                                                 <div
@@ -1079,7 +1083,7 @@ message: t("studio_sql_markdown_copy_failed") });
 
                                                         {result.value !== undefined && (
                                                             <div className={cls("px-2 py-1 mt-2 border-t pt-2", defaultBorderMixin)}>
-                                                                <Typography variant="caption" className="text-text-disabled text-[10px] uppercase tracking-wider mb-1 block">{t("studio_js_return_value")}</Typography>
+                                                                <Typography variant="caption" className="text-text-disabled dark:text-text-disabled-dark text-[10px] uppercase tracking-wider mb-1 block">{t("studio_js_return_value")}</Typography>
                                                                 <pre className="text-text-primary dark:text-text-primary-dark whitespace-pre-wrap break-words text-[12px]">
                                                                     <FormattedJSON value={result.value}/>
                                                                 </pre>

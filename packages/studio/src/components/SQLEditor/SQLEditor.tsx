@@ -62,6 +62,7 @@ import { useSqlSnippets, type SqlSnippetRemote } from "./useSqlSnippets";
 import { explainResultOfRows } from "../../utils/explain_plan";
 import { describeSqlError } from "../../utils/sql_error";
 import { missingSqlParameters, sqlParameterNames, substituteSqlParameters, type SqlParameterValue } from "../../utils/sql_params";
+import { useLatestCallback } from "../../utils/use_latest_callback";
 
 import type { SQLEditorColumnInfo, TableInfo } from "./sql_editor_types";
 import type { SqlScriptNotice, SqlScriptResult } from "@corabase/types";
@@ -355,11 +356,13 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
 
     const activeTab = tabs.find(t => t.id === activeTabId) || tabs[0];
 
-    // Helper to update active tab state
-    const updateActiveTab = useCallback((update: Partial<typeof activeTab>) => {
+    // Helper to update active tab state. Not memoised, as nothing below that
+    // reads the tab is: a memoised function keeps the render it was made in,
+    // with that render's rows — see `useLatestCallback`.
+    const updateActiveTab = (update: Partial<typeof activeTab>) => {
         setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t,
 ...update } : t));
-    }, [activeTabId]);
+    };
 
     const sql = activeTab.sql;
     const results = activeTab.results;
@@ -815,7 +818,7 @@ role: connection.role });
         setFavorite(snippet.id, !snippet.isFavorite).catch(reportSnippetFailure);
     };
 
-    const handleAddTab = useCallback((initialSql = STARTER_SQL) => {
+    const handleAddTab = useLatestCallback((initialSql: string = STARTER_SQL) => {
         const newId = Math.random().toString(36).substring(2, 9);
 
         // Find the next available query number
@@ -834,7 +837,7 @@ role: connection.role });
             ...noRun()
         }]);
         setActiveTabId(newId);
-    }, [tabs, selectedDatabase, selectedRole, t]);
+    });
 
     /**
      * SQL picked in the sidebar: a table's statement, a snippet, a query of
@@ -922,10 +925,7 @@ role: connection.role });
      * Run, an Explain or a Format right after a paste acted on the text from
      * before it. The tab's text stands in only until the editor has mounted.
      */
-    const currentEditorText = useCallback(
-        () => editorHandle.current?.getValue() ?? activeTab.sql,
-        [activeTab.sql]
-    );
+    const currentEditorText = () => editorHandle.current?.getValue() ?? activeTab.sql;
 
     const handlePrettify = () => {
         setSql(formatSql(currentEditorText()));
@@ -973,7 +973,7 @@ role: connection.role });
      * no value.
      */
     const paramValues = activeTab.paramValues;
-    const withParameters = useCallback((text: string): string | null => {
+    const withParameters = (text: string): string | null => {
         const missing = missingSqlParameters(text, paramValues);
         setMissingParams(missing);
         if (missing.length > 0) {
@@ -984,7 +984,7 @@ role: connection.role });
             return null;
         }
         return substituteSqlParameters(text, paramValues);
-    }, [paramValues, updateActiveTab, t]);
+    };
 
     const handleExplain = async (analyze = false) => {
         // The selected statement when there is one, as Cmd+Enter runs it.
@@ -1081,7 +1081,7 @@ execTime: Math.round(performance.now() - start) });
      * whole of `buffer`, `typed` with its placeholders filled in — and keep
      * `buffer` in the history.
      */
-    const executeRun = useCallback((statement: string, buffer: string, typed: string) => runOnce(activeTab.id, async () => {
+    const executeRun = (statement: string, buffer: string, typed: string) => runOnce(activeTab.id, async () => {
         const limited = autoLimit ? withAutoLimit(statement, AUTO_LIMIT) : null;
         const sqlToRun = limited ?? statement;
 
@@ -1152,9 +1152,7 @@ planAnalyzed: false });
             }
             updateActiveTab({ loading: false });
         }
-        // `runOnce` reads only a ref.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }), [activeTab.id, autoLimit, databaseAdmin, history, updateActiveTab, selectedDatabase, selectedRole]);
+    });
 
     /**
      * Run what the editor holds at the moment of the click or the keypress:
@@ -1162,7 +1160,7 @@ planAnalyzed: false });
      * text, and accepting it runs that text — not whatever the buffer holds
      * by then.
      */
-    const handleRun = useCallback(async (selectedText?: string) => {
+    const handleRun = useLatestCallback(async (selectedText?: string) => {
         const buffer = currentEditorText();
         const typed = selectedText || buffer;
         if (!typed.trim()) return;
@@ -1177,7 +1175,7 @@ planAnalyzed: false });
         }
 
         executeRun(statement, buffer, typed);
-    }, [currentEditorText, executeRun, withParameters]);
+    });
 
     // Global keybindings
     useEffect(() => {
@@ -1807,7 +1805,7 @@ id: String(ra.entityId) })}
                                     setAutoLimit(!autoLimit);
                                     e.stopPropagation();
                                 }}>
-                                    <Typography variant="caption" className="text-xs text-text-secondary cursor-pointer select-none">{t("studio_sql_limit_1000")}</Typography>
+                                    <Typography variant="caption" className="text-xs text-text-secondary dark:text-text-secondary-dark cursor-pointer select-none">{t("studio_sql_limit_1000")}</Typography>
                                     <div onClick={(e) => e.stopPropagation()}>
                                         <Checkbox
                                             aria-label={t("studio_sql_limit_1000")}
