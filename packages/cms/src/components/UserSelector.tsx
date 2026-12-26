@@ -52,6 +52,8 @@ function useUserSelector({ pageSize = DEFAULT_PAGE_SIZE, enabled = true }: {
     const { getAuthToken } = useAuthController();
 
     const [items, setItems] = useState<UserSelectorItem[]>([]);
+    // The search they answer: those of the one before stay while the next is read.
+    const [itemsSearch, setItemsSearch] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const [hasMore, setHasMore] = useState(true);
     // Why the list could not be loaded. Swallowed, a 403 or a 500 read as
@@ -113,6 +115,7 @@ user };
             });
             setError(undefined);
             setItems(prev => append ? [...prev, ...newItems] : newItems);
+            setItemsSearch(searchStr);
             setHasMore(newItems.length >= pageSize);
             offsetRef.current = offset + newItems.length;
         } catch (e: unknown) {
@@ -157,6 +160,7 @@ user };
     }, []);
 
     return { items,
+itemsSearch,
 error,
 isLoading,
 hasMore,
@@ -247,6 +251,7 @@ export const UserSelector = React.forwardRef<
 
         const {
             items: availableItems,
+            itemsSearch,
             error: listError,
             isLoading: isLoadingList,
             hasMore,
@@ -257,8 +262,6 @@ export const UserSelector = React.forwardRef<
         // Open, and the first page not asked for yet: that is loading too, not
         // "no users".
         const isLoading = isLoadingList || (isPopoverOpen && !listRequested);
-        const activeOption = useActiveOption(availableItems.map(item => item.uid));
-
         const isPopoverOpenRef = useRef(false);
         const onOpenChangeRef = useRef(onOpenChange);
         onOpenChangeRef.current = onOpenChange;
@@ -277,6 +280,7 @@ export const UserSelector = React.forwardRef<
             setIsPopoverOpen(openProp, false);
         }, [openProp, disabled, setIsPopoverOpen]);
         const [searchString, setSearchString] = useState<string>("");
+        const activeOption = useActiveOption(availableItems.map(item => item.uid), searchString, itemsSearch);
         const contextPortalContainer = usePortalContainer();
 
         const scrollContainerRef = useRef<HTMLDivElement>(null);

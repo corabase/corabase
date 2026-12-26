@@ -281,6 +281,7 @@ export const RelationSelector = React.forwardRef<
 
         const {
             items: availableItems,
+            itemsSearch,
             isLoading,
             hasMore,
             error: listError,
@@ -767,7 +768,7 @@ relation } as RelationItem;
         const sortedItems = pinned && pinned.size > 0
             ? [...availableItems].sort((a, b) => (pinned.has(String(a.id)) ? 0 : 1) - (pinned.has(String(b.id)) ? 0 : 1))
             : availableItems;
-        const activeOption = useActiveOption(sortedItems.map(item => String(item.id)));
+        const activeOption = useActiveOption(sortedItems.map(item => String(item.id)), searchString, itemsSearch);
 
         return (
             <>

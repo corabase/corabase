@@ -59,6 +59,8 @@ export interface UseRelationSelectorProps<M extends Record<string, any> = any> {
 
 export interface RelationSelectorController {
     items: RelationItem[];
+    /** The search `items` answer. Those of the one before stay while the next is read. */
+    itemsSearch: string;
     isLoading: boolean;
     error: Error | undefined;
     search: (searchString: string) => void;
@@ -95,7 +97,7 @@ export function useRelationSelector<M extends Record<string, any> = any>(
     // The options, and what they were read for. Those of a search stay while
     // the next one is read; those of another path or filter are not this
     // field's to pick, not while it is read and not when that fails.
-    const [read, setRead] = useState({ path, filter: stableFixedFilter, items: NO_ITEMS });
+    const [read, setRead] = useState({ path, filter: stableFixedFilter, search: "", items: NO_ITEMS });
     const isRead = read.path === path && read.filter === stableFixedFilter;
     const items = isRead ? read.items : NO_ITEMS;
     const [isLoading, setIsLoading] = useState(false);
@@ -207,6 +209,7 @@ export function useRelationSelector<M extends Record<string, any> = any>(
                     setRead({
                         path,
                         filter: stableFixedFilter,
+                        search: currentSearch,
                         items: (state.rows as AdminRow<M>[]).map((e) => entityToRelationItem(e))
                     });
                     setHasMore(!state.complete && !state.error);
@@ -275,6 +278,7 @@ export function useRelationSelector<M extends Record<string, any> = any>(
 
     return useMemo(() => ({
         items,
+        itemsSearch: read.search,
         // Enabled but not answered yet still counts as loading, so the frame
         // between opening the picker and the request starting shows a spinner
         // rather than "no results". So does the frame after the filter changed.
@@ -284,5 +288,5 @@ export function useRelationSelector<M extends Record<string, any> = any>(
         loadMore,
         hasMore,
         entityToRelationItem
-    }), [items, isLoading, error, search, loadMore, hasMore, entityToRelationItem, enabled, isRead]);
+    }), [items, read.search, isLoading, error, search, loadMore, hasMore, entityToRelationItem, enabled, isRead]);
 }

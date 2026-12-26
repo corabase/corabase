@@ -162,6 +162,31 @@ describe("UserSelector type-ahead", () => {
         expect(picked).toHaveBeenCalledWith("u-9");
     });
 
+    it("picks nobody on Enter until the users of the text typed are here", async () => {
+        const pending: Array<(body: unknown) => void> = [];
+        mockFetch((url) => url.includes("search=")
+            ? new Promise(resolve => { pending.push(resolve); })
+            : Promise.resolve({ users: [user("u-1", "Ada Lovelace"), user("u-2", "Anna Winlock")] }));
+        const picked = jest.fn();
+        render(<UserSelector onValueChange={picked}/>);
+        await act(async () => { fireEvent.click(screen.getByRole("button")); });
+        await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+
+        const box = screen.getByRole("combobox");
+        await act(async () => { fireEvent.change(box, { target: { value: "an" } }); });
+        // Before the request is out, and while it is.
+        await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+        await act(async () => { jest.runOnlyPendingTimers(); });
+        expect(pending).toHaveLength(1);
+        await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+        expect(picked).not.toHaveBeenCalled();
+
+        // The first one found, not the one both lists have.
+        await act(async () => { pending[0]({ users: [user("u-2", "Anna Winlock"), user("u-1", "Ada Lovelace")] }); });
+        await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+        expect(picked.mock.calls).toEqual([["u-2"]]);
+    });
+
     it("ignores a response that a later search has superseded", async () => {
         const pending: Array<(body: unknown) => void> = [];
         mockFetch((url) => {

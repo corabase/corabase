@@ -18,7 +18,7 @@ import type { RelationItem } from "../../src/components/RelationSelector";
 const company = (id: string): AdminRow => ({ id, path: "companies", values: { name: `company ${id}` } });
 const option = (id: string): RelationItem => ({ id, label: `option ${id}`, data: company(id), relation: new RowRelation(id, "companies") });
 
-const list: { items: RelationItem[], error?: Error } = { items: [] };
+const list: { items: RelationItem[], itemsSearch: string, error?: Error } = { items: [], itemsSearch: "" };
 let answer: () => void = () => undefined;
 const find = jest.fn((params: { where: { id: [string, string[]] } }) => new Promise(resolve => {
     answer = () => resolve({ data: params.where.id[1].map(company), meta: { hasMore: false } });
@@ -40,6 +40,7 @@ jest.mock("@corabase/app", () => ({
     }),
     useRelationSelector: () => ({
         items: list.items,
+        itemsSearch: list.itemsSearch,
         isLoading: false,
         hasMore: false,
         error: list.error,
@@ -71,6 +72,7 @@ beforeAll(() => {
 
 beforeEach(() => {
     list.items = [];
+    list.itemsSearch = "";
     list.error = undefined;
     find.mockClear();
     sidePanelOpen.mockClear();
@@ -181,13 +183,18 @@ describe("the search box of the list", () => {
 
         // The rows found arrive after the text, in place of the ones listed.
         await act(async () => { fireEvent.change(box(), { target: { value: "nine" } }); });
-        list.items = [option("9"), option("90")];
+        // Until they do, Enter takes none of the rows of the search before.
+        await act(async () => { fireEvent.keyDown(box(), { key: "Enter" }); });
+        expect(picked).not.toHaveBeenCalled();
+        list.items = [option("9"), option("1"), option("90")];
+        list.itemsSearch = "nine";
         await act(async () => { rerender(field()); });
         await waitFor(() => expect(active()).toBe("9"));
 
         // One reached with the arrows is kept while more are listed.
         await act(async () => { fireEvent.keyDown(box(), { key: "ArrowDown" }); });
-        list.items = [option("9"), option("90"), option("91")];
+        await act(async () => { fireEvent.keyDown(box(), { key: "ArrowDown" }); });
+        list.items = [option("9"), option("1"), option("90"), option("91")];
         await act(async () => { rerender(field()); });
         expect(active()).toBe("90");
 
