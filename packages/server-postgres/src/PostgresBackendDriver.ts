@@ -61,6 +61,7 @@ import { sqlRows, anonymousWriteRefusedBy, applyStamps, columnByKey, createStamp
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, isPresentKey, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments, type NestedPathHop } from "./services/nested-path";
+import { readingAs } from "./services/read-scope";
 import { filterNamesTrash, resolveSoftDelete, rowInTrashError } from "./services/soft-delete";
 import type { RuntimeTable } from "./model/runtime-table";
 import { currentWriteScope, inSavepointLevel, runInWriteScope, startedWritesSettled, WriteTransactionScope } from "./services/write-transaction-scope";
@@ -4745,11 +4746,11 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 let hookContext: TableHookContext | undefined;
                 const txEntityService = new DataService(
                     tx, this.delegate.registry,
-                    () => {
+                    readingAs(authContextOf(this.user), () => {
                         // Asked for by a `beforeQuery` about to run: application code.
                         writeScope?.noteApplicationCode();
                         return (hookContext ??= this.delegate.callContextWithin(tx, this.user));
-                    }
+                    })
                 );
                 const txDelegate = new PostgresBackendDriver(tx, this.delegate.realtimeService, this.delegate.registry, this.user, this.delegate.poolManager, this.delegate.historyService);
 

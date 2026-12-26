@@ -11,6 +11,7 @@ import { RealtimeProvider, CollectionSubscriptionConfig, SingleSubscriptionConfi
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import { deserializeFilter, joinCompositeId, joinDataPath, normalizeDriverOrderBy, normalizeInclude, OrderBySpecError, parseOrderBySpecStrict, splitCompositeId, UnknownFilterOperatorError } from "@corabase/common";
 import { SNAPSHOT_COLUMN, applyAuthContext, authContextStatement, snapshotOf } from "../security/rls-enforcement";
+import { readingAs } from "./read-scope";
 import { pipelineTarget, runPipelinedTransaction } from "../pipelined-transaction";
 import type { ServedClient } from "../leave-with-client";
 import { pooledTransactionSettings, transactionSettingsConfig, VALUE_FORMATS_LOCAL } from "../connection";
@@ -2669,7 +2670,7 @@ roles: ["anon"] };
                     let hookContext: TableHookContext | undefined;
                     const txEntityService = new DataService(
                         tx, this.registry,
-                        () => (hookContext ??= callbackContextWithin(this.driver, tx, activeAuth))
+                        readingAs(activeAuth, () => (hookContext ??= callbackContextWithin(this.driver, tx, activeAuth)))
                     );
                     // The REST pipeline, not the driver's own fetch — one
                     // query, one include loader, one place search is decided.
