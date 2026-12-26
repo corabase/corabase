@@ -130,10 +130,13 @@ export function DefaultDrawer({
                 drawerHovered={drawerHovered}
             />
 
+            {/* The side paddings from here to the row are in px, like the rail's
+                72: in rem they grew with the browser's text size, and at 200 %
+                left the row 8px for its icon. */}
             <div
                 ref={scrollRef}
                 onScroll={handleScroll}
-                className={"flex-grow min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar px-2"}
+                className={"flex-grow min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar px-[8px]"}
                 style={{
                     maskImage: scrolled
                         ? "linear-gradient(to bottom, transparent 0, black 20px, black calc(100% - 20px), transparent 100%)"
@@ -304,7 +307,7 @@ export function DrawerLogo({
     const { t } = useTranslation();
 
     return (
-        <div className="flex flex-row items-center shrink-0 pt-4 pb-0 px-2">
+        <div className="flex flex-row items-center shrink-0 pt-4 pb-0 px-[8px]">
             {/* Logo — always visible */}
             {/* Named explicitly because neither branch below carries text: the
                 stock `CorabaseLogo` is a bare <svg> with no <title>, and a custom
@@ -392,7 +395,7 @@ export function DrawerToggle({
     const { t } = useTranslation();
 
     return (
-        <div className="shrink-0 mt-auto px-4 pt-0.5 pb-2">
+        <div className="shrink-0 mt-auto px-[16px] pt-0.5 pb-2">
             <Tooltip
                 title={isExpanded ? t("collapse") : t("expand")}
                 // The row spells out "Collapse"/"Expand" itself whenever it is wide

@@ -90,7 +90,7 @@ export function DrawerNavigationGroup({
     const groupIcon = !hideHeader && drawerOpen ? getIcon(icon, undefined, undefined, "small") : undefined;
     return (
         <div
-            className={cls("mx-2 flex flex-col", drawerOpen ? "my-2" : "my-1")}
+            className={cls("mx-[8px] flex flex-col", drawerOpen ? "my-2" : "my-1")}
             key={`drawer_group_${group}`}
         >
             {/* Group Header — collapses cleanly when the rail is narrow so
@@ -98,7 +98,7 @@ export function DrawerNavigationGroup({
             {!hideHeader && (
                 <>
                     {!drawerOpen && (
-                        <div className="mx-3 my-1.5 border-t border-hairline" aria-hidden="true"/>
+                        <div className="mx-[12px] my-1.5 border-t border-hairline" aria-hidden="true"/>
                     )}
                     {/* Hidden by height and opacity while the rail is
                         narrow; `inert` takes the header's actions out of the
