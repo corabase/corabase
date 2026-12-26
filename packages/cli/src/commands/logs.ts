@@ -117,7 +117,8 @@ export async function logsCommand(rawArgs: string[]): Promise<void> {
         return parsed;
     });
 
-    if (flags["--project"] || flags["--cloud"]) {
+    // An empty `--project` is refused where the target is resolved.
+    if (flags["--project"]?.trim() || (flags["--cloud"] && flags["--project"] === undefined)) {
         if (flags["--token"] || flags["--session"] || flags["--anon"]) {
             fail("On a Corabase Cloud project `cora logs` reads the pods' output through the control plane; --token, --session and --anon do not apply.", undefined, "usage");
         }

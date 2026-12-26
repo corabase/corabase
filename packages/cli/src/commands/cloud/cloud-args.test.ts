@@ -64,6 +64,7 @@ import {
     billingCommand
 } from "./resources";
 import { resolveProjectArg } from "./projects";
+import { cloudCommand } from "./index";
 import { resolveDeployArgs } from "./deploy";
 import { notificationsCommand } from "./notifications";
 
@@ -241,6 +242,34 @@ describe("an undeclared flag", () => {
      */
     it("does not include --debug, the flag the CLI tells you to add", () => {
         expect(resolveDomainArg(argv("domains", "add", "app.example.com", "--debug"))).toBe("app.example.com");
+    });
+});
+
+/* ══════════════════════════════════════════════════════════════════
+   A name that is given and empty is never "the linked project"
+   ══════════════════════════════════════════════════════════════════ */
+
+describe("a variable that is not set, where a name belongs", () => {
+    // `cora cloud projects delete "$OLD" --yes` deleted the linked project.
+    it.each([
+        ["projects delete", () => resolveProjectArg(argv("projects", "delete", "", "--yes"), "delete")],
+        ["projects transfer", () => resolveProjectArg(argv("projects", "transfer", " ", "--to-org", "acme"), "transfer")],
+        ["rollback", () => resolveDeploymentIdArg(argv("rollback", ""), "cloud rollback")]
+    ])("is refused by %s", async (_name, resolve) => {
+        expect(await refusalOf(resolve)).toMatchObject({ code: "usage", message: expect.stringMatching(/is empty.*Nothing was run/) });
+    });
+
+    it.each([
+        ["--project", ["db", "backup", "restore", "a.dump", "--yes", "--project", ""]],
+        ["--project", ["stop", "--project="]],
+        ["--project", ["stop", "-p", ""]],
+        ["--url", ["projects", "list", "--url", ""]],
+        ["--org", ["projects", "create", "--name", "shop", "--org", ""]],
+        ["--database", ["db", "backup", "create", "--database", ""]]
+    ])("is refused as the value of %s: %j", async (flag, words) => {
+        const refusal = await refusalOf(() => cloudCommand(words[0], argv(...words, "--json")));
+        expect(refusal).toMatchObject({ code: "usage", message: expect.stringContaining(`${flag} is empty`) });
+        expect(context.requireClient).not.toHaveBeenCalled();
     });
 });
 

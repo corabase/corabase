@@ -1902,6 +1902,16 @@ positionals: parsed.positionals };
 }
 
 /**
+ * Refuse a name that is given and empty: `--project "$STAGING"`, or `projects
+ * delete "$OLD"`, with the variable unset. Read as "none given", the command
+ * went on to the linked project, which is not the one the line named.
+ */
+export function refuseEmptyName(what: string, value: string | undefined): void {
+    if (value === undefined || value.trim() !== "") return;
+    fail(`${what} is empty, which is what a variable that is not set leaves. Nothing was run.`, undefined, "usage");
+}
+
+/**
  * Refuse an action word its group does not dispatch. Returns for `undefined`,
  * which is every group's default action.
  *

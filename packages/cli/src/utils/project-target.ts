@@ -519,6 +519,13 @@ function chosenCredential(flags: ProjectTargetFlags): "token" | "session" | "ano
  * @throws TargetError with a hint and a code; the caller reports it.
  */
 export async function resolveProjectTarget(flags: ProjectTargetFlags, options: ProjectTargetOptions): Promise<ProjectTarget> {
+    // `--url "$STAGING"` with the variable unset. Read as "no flag", a `data
+    // delete` meant for staging went to the project's own server.
+    for (const flag of ["--project", "--url"] as const) {
+        if (flags[flag]?.trim() === "") {
+            throw new TargetError(`${flag} is empty, which is what a variable that is not set leaves. Nothing was run.`, undefined, "usage");
+        }
+    }
     const cloudRef = flags["--project"]?.trim() || (flags["--cloud"] ? "" : undefined);
     if (cloudRef !== undefined && flags["--url"]) {
         throw new TargetError("--url names a server and --project/--cloud a Corabase Cloud project; give one of them.", undefined, "usage");

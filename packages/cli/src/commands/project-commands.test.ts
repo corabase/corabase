@@ -231,6 +231,12 @@ describe("where a project command's request goes", () => {
         await expect(resolveProjectTarget({ "--url": "http://a", "--project": "acme" }, { command: "api" })).rejects.toMatchObject({ code: "usage" });
     });
 
+    it.each([["--url", ""], ["--project", ""], ["--project", " "]])("refuses an empty %s instead of using the project's own server (%j)", async (flag, value) => {
+        // `cora data delete orders --all --yes --url "$STAGING"`, the variable unset.
+        await expect(resolveProjectTarget({ [flag]: value, "--token": "x" }, { command: "data delete" }))
+            .rejects.toMatchObject({ code: "usage", message: expect.stringMatching(new RegExp(`${flag} is empty.*Nothing was run`)) });
+    });
+
     it("needs a credential when the line names none and .env has no service key", async () => {
         await expect(resolveProjectTarget({ "--url": "http://api.test" }, { command: "data query" })).rejects.toMatchObject({ code: "no_credential" });
     });

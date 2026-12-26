@@ -54,6 +54,7 @@ import {
     initOutputMode,
     printGroupHelp,
     fail,
+    refuseEmptyName,
     GLOBAL_CLOUD_FLAGS,
     type HelpAction
 } from "./context";
@@ -259,6 +260,24 @@ export const GROUP_HELP: Record<string, () => void> = {
     storage: printStorageHelp
 };
 
+/** The flags that say what a command acts on, and that something else stands in for when they are left out. */
+const NAMING_FLAGS = ["--project", "--url", "--org", "--database"] as const;
+
+/** See {@link refuseEmptyName}. A flag with no value after it is the command's own parse to report. */
+function refuseEmptyFlags(group: string, rawArgs: string[]): void {
+    let flags: Partial<Record<string, unknown>>;
+    try {
+        flags = arg({ ...CLOUD_VALUE_FLAGS, ...GLOBAL_CLOUD_FLAGS }, { argv: rawArgs.slice(3), permissive: true });
+    } catch {
+        return;
+    }
+    for (const flag of NAMING_FLAGS) {
+        const value = flags[flag];
+        // `-p` is `--password` there.
+        if (typeof value === "string" && !(group === "login" && flag === "--project")) refuseEmptyName(flag, value);
+    }
+}
+
 export async function cloudCommand(subcommand: string | undefined, rawArgs: string[]): Promise<void> {
     // Latch the output mode FIRST — before anything can print or `fail` — so the
     // whole command family agrees on human vs. machine-readable output.
@@ -336,6 +355,8 @@ export async function cloudCommand(subcommand: string | undefined, rawArgs: stri
         (GROUP_HELP[group] ?? printCloudHelp)();
         return;
     }
+
+    refuseEmptyFlags(group, rawArgs);
 
     switch (group) {
         /* auth */

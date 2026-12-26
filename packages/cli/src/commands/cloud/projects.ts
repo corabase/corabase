@@ -21,6 +21,7 @@ import {
     projectHost,
     success,
     fail,
+    refuseEmptyName,
     failPassingOn,
     warn,
     reportError,
@@ -590,6 +591,7 @@ export function resolveProjectArg(rawArgs: string[], action: "info" | "delete" |
         command: `cloud projects ${action}`,
         maxPositionals: 1
     });
+    refuseEmptyName("The project's name", positionals[0]);
     return positionals[0] || requireProjectRef(rawArgs);
 }
 

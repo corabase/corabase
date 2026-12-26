@@ -528,6 +528,7 @@ describe("every command the dispatch answers parses its flags strictly", () => {
         const PARSED_ELSEWHERE: Record<string, string> = {
             "index.ts:positionals": "the dispatcher's own group/action resolver",
             "index.ts:cloudCommand": "the dispatcher; it resolves the group and hands rawArgs to a module",
+            "index.ts:refuseEmptyFlags": "looks for an empty name before the dispatch; the command then parses the line",
             "index.ts:projectsGroup": "the same, one level down",
             "index.ts:deploymentsGroup": "the same, one level down",
             "debug.ts:resolveOrigin": "a helper of `debug health`, which declares --host and parses it",
