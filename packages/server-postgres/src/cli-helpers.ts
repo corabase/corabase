@@ -19,7 +19,6 @@ import { COLUMN_TYPES_SQL, type ExistingColumnType } from "./schema/destructive-
 import { UNDECLARABLE_CONSTRAINTS_SQL, undeclaredConstraintExcludes, type ExistingConstraint } from "./schema/undeclarable-constraints";
 import { CATALOGUE_OBJECTS_SQL, outOfScopeStatements, takenNames, unusedTypeExcludes, type CatalogueObject } from "./schema/plan-scope";
 import { atlasExcludePattern, excludePatternParts, sparingColumns } from "./schema/atlas-exclude";
-import { viewFailure } from "./schema/view-failure";
 import { out, outWarn } from "./cli-output";
 import type { ScratchCreation } from "./cli-scratch-database";
 import { CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA, type CompiledTable, type TableDescriptor } from "@corabase/types";
@@ -1151,7 +1150,12 @@ export async function applyViewsDdl(
     const sql = readViewsDdl(sqlDir);
     if (!sql) return;
 
-    await withAppClient(databaseUrl, client => client.query(sql)).catch((err: unknown) => { throw viewFailure(err); });
+    await withAppClient(databaseUrl, client => client.query(sql)).catch(async (err: unknown) => {
+        // Read here, not at the top: it loads the server package, which every
+        // command would then wait for at its start.
+        const { viewFailure } = await import("./schema/view-failure");
+        throw viewFailure(err);
+    });
     out(chalk.gray("  ✓ Applied views"));
 }
 
