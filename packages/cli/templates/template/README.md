@@ -238,6 +238,10 @@ untouched.
 > (a strong `DATABASE_PASSWORD`, `JWT_SECRET`, storage credentials, …) by
 > editing `.env` directly — see `.env.example` for the full list. Do not
 > `cp .env.example .env`; that discards the values `init` generated.
+>
+> The server gets the variables `docker-compose.yml` names. For one of your own,
+> and for `FRONTEND_URL` (the address emailed links open), add a line to the
+> `environment:` of its `api` service.
 
 ## Corabase Cloud
 
