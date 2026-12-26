@@ -499,7 +499,7 @@ function StatCard({ label, value, mono, chipColor, highlight }: {
                 highlight && "text-red-500 dark:text-red-400",
                 chipColor === "red" && "text-red-500",
                 chipColor === "green" && "text-emerald-500",
-                chipColor === "gray" && "text-surface-400"
+                chipColor === "gray" && "text-text-secondary dark:text-text-secondary-dark"
             )}>{value}</Typography>
         </div>
     );
@@ -565,7 +565,7 @@ function LogRow({ log }: { log: CronJobLogEntry }) {
                     )}
                     {log.result !== undefined && (
                         <div className="p-2 rounded bg-surface-sheet border border-hairline-strong">
-                            <Typography variant="caption" className="text-[10px] uppercase tracking-wider text-surface-400 mb-1 block">{t("studio_cron_result")}</Typography>
+                            <Typography variant="caption" className="text-[10px] uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark mb-1 block">{t("studio_cron_result")}</Typography>
                             {resultRows ? (
                                 <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5">
                                     {resultRows.map(([key, value]) => (

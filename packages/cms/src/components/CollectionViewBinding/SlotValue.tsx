@@ -108,7 +108,7 @@ export function TagChips({ slot, max = 4 }: { slot: PreviewSlot, max?: number })
             </Chip>
         ))}
         {hidden > 0 && (
-            <span className="text-xs text-surface-400 dark:text-surface-500 shrink-0">+{hidden}</span>
+            <span className="text-xs text-text-secondary dark:text-text-secondary-dark shrink-0">+{hidden}</span>
         )}
     </>;
 }

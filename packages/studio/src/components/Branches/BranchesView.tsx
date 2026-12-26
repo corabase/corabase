@@ -335,7 +335,7 @@ export function BranchesView() {
                                         </div>
                                     </Alert>
                                     <div className="p-4 rounded-lg border bg-surface-sheet border-hairline-strong">
-                                        <Typography variant="caption" className="text-[10px] uppercase tracking-wider text-surface-400 mb-2 block font-medium">{t("studio_branches_connection_details")}</Typography>
+                                        <Typography variant="caption" className="text-[10px] uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark mb-2 block font-medium">{t("studio_branches_connection_details")}</Typography>
                                         <div className="space-y-2">
                                             <div className="flex items-center gap-2">
                                                 {/* The *database*, as the branch's record names it — not

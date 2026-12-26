@@ -1237,7 +1237,7 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
                             ))
                         ))}
                         {slots.relations.some(r => r.totalCount > r.items.length) && (
-                            <span className="text-xs text-surface-400 dark:text-surface-500 shrink-0">
+                            <span className="text-xs text-text-secondary dark:text-text-secondary-dark shrink-0">
                                 +{slots.relations.reduce((acc, r) => acc + Math.max(0, r.totalCount - r.items.length), 0)}
                             </span>
                         )}
@@ -1377,7 +1377,7 @@ function ListCell<M extends Record<string, unknown>>({
 
     if (column.slot === "date") {
         return (
-            <Typography variant="caption" className="whitespace-nowrap text-surface-400 dark:text-surface-500 font-medium">
+            <Typography variant="caption" className="whitespace-nowrap text-text-secondary dark:text-text-secondary-dark font-medium">
                 {slots.date?.formatted ?? "—"}
             </Typography>
         );
@@ -1390,7 +1390,7 @@ function ListCell<M extends Record<string, unknown>>({
 
     if (property.type === "date") {
         return (
-            <Typography variant="caption" className="whitespace-nowrap text-surface-400 dark:text-surface-500 font-medium">
+            <Typography variant="caption" className="whitespace-nowrap text-text-secondary dark:text-text-secondary-dark font-medium">
                 {formatCollectionDate(value, property, { relativeTimeLabels }) ?? "—"}
             </Typography>
         );
@@ -1452,7 +1452,7 @@ function ListCell<M extends Record<string, unknown>>({
 
 /** What a column shows for a record that has nothing in it. */
 function EmptyCell() {
-    return <span className="text-surface-400 dark:text-surface-600">—</span>;
+    return <span className="text-text-secondary dark:text-text-secondary-dark">—</span>;
 }
 
 /**
@@ -1569,7 +1569,7 @@ function ListHeaderLabel({
     const base = "inline-flex items-center gap-1 max-w-full text-[11px] leading-none uppercase tracking-wider font-medium";
     const tone = direction
         ? "text-surface-600 dark:text-surface-300"
-        : "text-surface-400 dark:text-surface-500";
+        : "text-text-secondary dark:text-text-secondary-dark";
 
     if (!onSort) {
         return <span className={cls(base, tone)}>{content}</span>;

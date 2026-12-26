@@ -255,7 +255,7 @@ function StorageUpload({
                 className="grow m-2 max-w-[200px]"
                 onClick={open}>
                 <Typography
-                    className="text-surface-400 dark:text-surface-600"
+                    className="text-text-secondary dark:text-text-secondary-dark"
                     variant={"body2"}
                     align={"center"}>
                     {helpText}
