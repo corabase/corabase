@@ -352,13 +352,13 @@ function overridesFor(
     language: string
 ): TranslationTable | undefined | Promise<TranslationTable> {
     const entry = translations?.[language];
-    if (typeof entry !== "function") return entry && withRenamedKeys(entry);
+    if (typeof entry !== "function") return entry && prepared(entry);
     const resolved = resolvedLoaders.get(entry);
     if (resolved) return resolved;
     return loadChunk(entry).then(table => {
-        const renamed = withRenamedKeys(table);
-        resolvedLoaders.set(entry, renamed);
-        return renamed;
+        const ready = prepared(table);
+        resolvedLoaders.set(entry, ready);
+        return ready;
     });
 }
 
@@ -383,6 +383,28 @@ function withRenamedKeys(table: TranslationTable): TranslationTable {
     }
     return renamed ?? table;
 }
+
+/** The app's table as it is merged over Corabase's. */
+const prepared = (table: TranslationTable): TranslationTable => withOwnSingulars(withRenamedKeys(table));
+
+/**
+ * `table` with its counted texts also as their singular, where it gives none.
+ * i18next looks for `<key>_one` first at a count of one, and Corabase's would
+ * be shown there, beside the app's own words at every other count. A text that
+ * is not counted is never looked up that way.
+ */
+function withOwnSingulars(table: TranslationTable): TranslationTable {
+    const texts: Record<string, unknown> = table;
+    const singulars: Record<string, string> = {};
+    for (const [key, text] of Object.entries(texts)) {
+        if (typeof text !== "string" || PLURAL_SUFFIX.test(key)) continue;
+        const singular = `${key}_one`;
+        if (texts[singular] === undefined) singulars[singular] = text;
+    }
+    return { ...table, ...singulars };
+}
+
+const PLURAL_SUFFIX = /_(?:zero|one|two|few|many|other)$/;
 
 /** The overrides for a language if they are in hand — a loader not resolved yet has none. */
 function overridesNow(translations: TranslationOverrides | undefined, language: string): TranslationTable | undefined {
@@ -411,7 +433,7 @@ function buildInitialResources(translations?: TranslationOverrides): Record<stri
         if (lang === "en" || LOCALE_LOADERS[lang]) continue;
         // A loader is the backend's to call, when the language is shown.
         if (typeof overrides === "function") continue;
-        resources[lang] = { [CORABASE_NS]: { ...loadedTables.en, ...overrides } };
+        resources[lang] = { [CORABASE_NS]: { ...loadedTables.en, ...prepared(overrides) } };
     }
     return resources;
 }
