@@ -221,8 +221,9 @@ export function CorabaseI18nProvider({
 
     // The page's own `lang`, while the panel's language stands in its place.
     // A screen reader picks its voice by it, and the browser its hyphenation
-    // and spelling. The English a panel starts in is not written: nobody chose
-    // it, and the site around the panel may be in another language.
+    // and spelling. The English a panel starts in is not written, unless the
+    // user has chosen it before: the site around the panel may be in another
+    // language.
     useLayoutEffect(() => {
         const instance = i18nRef.current;
         if (!instance || !ready) return undefined;
@@ -231,7 +232,7 @@ export function CorabaseI18nProvider({
         let written: string | undefined;
         const write = () => {
             const language = instance.resolvedLanguage ?? instance.language;
-            if (written === undefined && language === "en") return;
+            if (written === undefined && language === "en" && !readStoredString(CORABASE_LOCALE_STORAGE_KEY)) return;
             page.setAttribute("lang", language);
             written = language;
         };

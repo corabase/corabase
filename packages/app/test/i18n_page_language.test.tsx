@@ -58,4 +58,14 @@ describe("the page's language", () => {
         await screen.findByRole("button", { name: "de" });
         expect(page.lang).toBe("ja");
     });
+
+    it("is English in a site of another language once the user has chosen English", async () => {
+        page.lang = "ja";
+        localStorage.setItem(CORABASE_LOCALE_STORAGE_KEY, "en");
+        const { unmount } = render(<CorabaseI18nProvider><Switcher/></CorabaseI18nProvider>);
+        await screen.findByRole("button", { name: "de" });
+        expect(page.lang).toBe("en");
+        unmount();
+        expect(page.lang).toBe("ja");
+    });
 });
