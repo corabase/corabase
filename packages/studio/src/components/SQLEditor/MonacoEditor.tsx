@@ -1,6 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef } from "react";
 import Editor, { Monaco, OnMount } from "@monaco-editor/react";
-import type { editor, Position, IRange } from "monaco-editor";
+import type { editor, IDisposable, Position, IRange } from "monaco-editor";
 import { CircularProgressCenter, cls, defaultBorderMixin } from "@corabase/ui";
 import { useModeController, useTranslation } from "@corabase/app";
 import { letEscapeLeave } from "../../utils/leave_editor";
@@ -83,9 +83,13 @@ const LoadedMonacoEditor = ({
      * the earlier ones from the schemas of the database picked back then.
      */
     const completionProviderRef = useRef<ReturnType<Monaco["languages"]["registerCompletionItemProvider"]> | null>(null);
+    /** The run action, which Monaco keeps for the whole page too, its editor with it. */
+    const runActionRef = useRef<IDisposable | null>(null);
     useEffect(() => () => {
         completionProviderRef.current?.dispose();
         completionProviderRef.current = null;
+        runActionRef.current?.dispose();
+        runActionRef.current = null;
     }, []);
 
     useImperativeHandle(ref, () => ({
@@ -98,7 +102,8 @@ const LoadedMonacoEditor = ({
         monacoRef.current = monaco;
         letEscapeLeave(editor, monaco);
 
-        editor.addAction({
+        runActionRef.current?.dispose();
+        runActionRef.current = editor.addAction({
             id: "run-query",
             label: t("studio_sql_run_query"),
             keybindings: [monaco.KeyMod.CtrlCmd + monaco.KeyCode.Enter],

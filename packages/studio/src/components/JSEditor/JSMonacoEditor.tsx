@@ -1,7 +1,7 @@
 
 import React, { useRef, useEffect, useImperativeHandle, useState } from "react";
 import Editor, { Monaco, OnMount } from "@monaco-editor/react";
-import type { editor } from "monaco-editor";
+import type { editor, IDisposable } from "monaco-editor";
 import { CircularProgressCenter, cls, defaultBorderMixin, FileIcon } from "@corabase/ui";
 import { useModeController, useTranslation } from "@corabase/app";
 import { ALL_WHERE_FILTER_OPS } from "@corabase/types";
@@ -340,6 +340,15 @@ const LoadedJSMonacoEditor = ({
     const onRunRef = useRef(onRun);
     onRunRef.current = onRun;
     const typesRegisteredRef = useRef(false);
+    /**
+     * The run action. Monaco keeps its command, menu entry and shortcut for
+     * the whole page, and its editor with them, until it is disposed.
+     */
+    const runActionRef = useRef<IDisposable | null>(null);
+    useEffect(() => () => {
+        runActionRef.current?.dispose();
+        runActionRef.current = null;
+    }, []);
     /** Monaco, once the editor has mounted: the table typings wait for it. */
     const [monacoApi, setMonacoApi] = useState<MonacoTypeScriptApi | null>(null);
 
@@ -368,7 +377,8 @@ const LoadedJSMonacoEditor = ({
         letEscapeLeave(editorInstance, monaco);
 
         // Register Cmd/Ctrl+Enter to run
-        editorInstance.addAction({
+        runActionRef.current?.dispose();
+        runActionRef.current = editorInstance.addAction({
             id: "run-script",
             label: t("studio_js_run_script"),
             keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
