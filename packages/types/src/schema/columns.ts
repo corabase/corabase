@@ -1212,6 +1212,9 @@ export interface PgEnum<V extends Labels> {
     readonly enumValues: V;
 }
 
+/** What an enum type may be called: what the server takes as a table's name, so an adopted `"Order Status"` too. */
+const ENUM_NAME = /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_$ -]*$/u;
+
 /**
  * Declare a Postgres enum type by name, as Drizzle does:
  *
@@ -1228,8 +1231,8 @@ export interface PgEnum<V extends Labels> {
 export function pgEnum<const V extends Labels>(enumName: string, values: V): PgEnum<V>;
 export function pgEnum(this: Refusal["pgEnumObject"], enumName: string, values: Readonly<Record<string, string>>): never;
 export function pgEnum<const V extends Labels>(this: unknown, enumName: string, values: V | Readonly<Record<string, string>>): PgEnum<V> {
-    if (typeof enumName !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(enumName)) {
-        throw new Error(`\`pgEnum(name, values)\`: the name is a plain SQL identifier, got ${JSON.stringify(enumName)}.`);
+    if (typeof enumName !== "string" || !ENUM_NAME.test(enumName)) {
+        throw new Error(`\`pgEnum(name, values)\`: the name is letters, digits, spaces, \`_\`, \`$\` and \`-\`, got ${JSON.stringify(enumName)}.`);
     }
     if (!isLabelTuple<V>(values)) throw new Error(DRIZZLE_REFUSALS.pgEnumObject);
     const labels = [...values];

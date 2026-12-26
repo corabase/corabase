@@ -46,5 +46,19 @@ it("builds a table whose columns have a quote, brackets, a dot or a percent sign
         expect((await fresh.query(columns)).rows).toEqual((await db.query(columns)).rows);
         await fresh.close();
     }
+it("reads an enum type whose name has a space, and declares one `pgEnum` cannot name as a custom type", async () => {
+    const db = new PGlite();
+    await db.exec(`
+        CREATE TYPE "Order Status" AS ENUM ('open', 'paid'); CREATE TYPE "a/b" AS ENUM ('x');
+        CREATE TABLE orders (id int PRIMARY KEY, status "Order Status" NOT NULL DEFAULT 'open', history "Order Status"[], kind "a/b");`);
+    const { compiled, file, generation, plan } = await introspectAndPlan(db);
+    expect(generation.failed).toEqual([]);
+    expect(file("orders")).toContain(`pgEnum("Order Status", ["open", "paid"])`);
+    expect(plan.enums.map(entry => entry.name)).toEqual(["Order Status"]);
+    expect(compiled[0].descriptor.columns.find(column => column.column === "kind")?.type).toEqual({ kind: "other", sqlType: `"a/b"` });
+    const existing = await readExistingSchema(queryable(db), ["public"]);
+    const ensured = planTableSchemaEnsure(compiled, existing);
+    expect(ensured.actions.filter(action => /TYPE|COLUMN/.test(action.sql))).toEqual([]);
+    expect(ensured.columnTypeDrift ?? []).toEqual([]);
     await db.close();
 });

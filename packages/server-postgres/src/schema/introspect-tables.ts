@@ -27,6 +27,7 @@
  *
  * @module
  */
+import { isSafeIdentifier } from "./plan/diff-plan";
 import type {
     ColumnDefault,
     ColumnDescriptor,
@@ -830,7 +831,7 @@ function elementTypeOf(udt: string, typmod: number | null, enumMap: Map<string, 
         case "time": return { kind: "time" };
         default: {
             const labels = enumMap.get(udt);
-            return labels && !labels.includes("") ? { kind: "enum", values: labels, name: udt } : undefined;
+            return labels && !labels.includes("") && isSafeIdentifier(udt) ? { kind: "enum", values: labels, name: udt } : undefined;
         }
     }
 }
@@ -879,6 +880,9 @@ function columnTypeOf(col: TableColumn, context: TableContext, table: string): C
             if (labels?.includes("")) {
                 context.note(table, `"${col.column_name}" is of the enum ${col.udt_name}, one of whose values is the empty string, which a definition's enum cannot hold; ` +
                     "it is declared as a `col.custom()` of that type, so the API reads and writes its values as they are and does not check them.");
+            } else if (labels && !isSafeIdentifier(col.udt_name)) {
+                context.note(table, `"${col.column_name}" is of the enum ${col.formatted_type ?? col.udt_name}, a name \`pgEnum\` does not take; ` +
+                    "it is declared as a `col.custom()` of that type, so the API reads and writes its values as they are and does not check them. Rename the type to letters, digits, spaces, `_`, `$` and `-`, and introspect again for an enum.");
             } else if (labels) return { kind: "enum", values: labels, name: col.udt_name };
             if (col.udt_name === "vector" && typeof col.atttypmod === "number" && col.atttypmod > 0) {
                 return { kind: "vector", dimensions: col.atttypmod };
