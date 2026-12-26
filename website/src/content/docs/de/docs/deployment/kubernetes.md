@@ -1,5 +1,5 @@
 ---
-sourceHash: d8c68d568ae619c3
+sourceHash: 4501d9848962a03c
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Bereitstellung von Corabase auf einem Kubernetes-Cluster mit dem offiziellen Helm-Chart – ein Deployment oder mehrere, ein Migrations-Job, der das Schema verwaltet, und statische Apps auf demselben Host.
@@ -61,7 +61,7 @@ Der Vorteil des Charts gegenüber einer manuellen Konfiguration ist, dass es **d
 - `CORABASE_ROLE` pro Einheit – `all` auf der API, wenn es keine Functions-Einheit gibt, damit sie Ihre Functions weiterhin ausführt
 - `CORABASE_MIGRATE_ON_BOOT=none` überall, da der Migrations-Job das Schema verwaltet
 - `CORABASE_CRON_SCHEDULER=false` / `CORABASE_JOB_WORKERS=false` auf der API, sobald ein Worker existiert
-- `TRUSTED_PROXY_HOPS` auf der API- und der Functions-Einheit, aus `ingress.trustedProxyHops`: 1 hinter dem Ingress, sofern Sie nicht angeben, wie viele Proxys es sind
+- `TRUSTED_PROXY_HOPS` auf der API- und der Functions-Einheit, aus `ingress.trustedProxyHops`: 1 hinter dem Ingress, sofern Sie nicht angeben, wie viele Proxys es sind <span class="since-badge" data-since="0.44">Seit 0.44</span>
 - `CORABASE_RATE_LIMIT_STORE=sql`, sobald ein zweiter Prozess HTTP bedient
 
 Ein falsches `CORABASE_ROLE` liefert kein HTTP aus, während `/health` weiterhin antwortet – der Readiness-Check ist also erfolgreich, aber jede Anfrage schlägt mit 404 fehl. Ein fehlendes `CORABASE_MIGRATE_ON_BOOT` führt zu einem CrashLoop, dessen Ursache in einem Logfile steht, das niemand beobachtet. Das Chart setzt all diese Werte automatisch, und `config.env` kann sie nicht überschreiben.

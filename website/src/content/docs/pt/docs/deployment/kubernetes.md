@@ -1,5 +1,5 @@
 ---
-sourceHash: d8c68d568ae619c3
+sourceHash: 4501d9848962a03c
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Faça o deploy do Corabase em um cluster Kubernetes com o Helm chart oficial — um ou vários Deployments, um Job de migração proprietário do schema e apps estáticos no mesmo host.
@@ -97,7 +97,7 @@ configurações cujo modo de falha é o silêncio**, a partir dos valores que vo
 - `CORABASE_ROLE` por unidade — `all` na API quando não há unidade de funções, para que ela ainda execute suas funções
 - `CORABASE_MIGRATE_ON_BOOT=none` em todos os lugares, porque o Job de migração é o proprietário do schema
 - `CORABASE_CRON_SCHEDULER=false` / `CORABASE_JOB_WORKERS=false` na API assim que um worker existir
-- `TRUSTED_PROXY_HOPS` na unidade da api e na de funções, a partir de `ingress.trustedProxyHops`: 1 atrás do ingress, a menos que você informe quantos proxies existem
+- `TRUSTED_PROXY_HOPS` na unidade da api e na de funções, a partir de `ingress.trustedProxyHops`: 1 atrás do ingress, a menos que você informe quantos proxies existem <span class="since-badge" data-since="0.44">Desde 0.44</span>
 - `CORABASE_RATE_LIMIT_STORE=sql` assim que um segundo processo passar a servir HTTP
 
 Um `CORABASE_ROLE` incorreto não serve HTTP enquanto `/health` ainda responde, portanto o
