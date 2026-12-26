@@ -97,6 +97,10 @@ maxHeight: resolvedMaxHeight }}
                         }}
                         onBlur={(e) => close(e.target.value)}
                         onKeyDown={(e) => {
+                            // An input method's own Enter and Escape: they pick
+                            // the characters or drop them. Not `isKeyHandled`: a
+                            // tooltip that is open claims Escape too.
+                            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                             if (e.key === "Enter" && !e.shiftKey) {
                                 e.preventDefault();
                                 close(e.currentTarget.value);

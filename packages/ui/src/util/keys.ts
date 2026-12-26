@@ -25,8 +25,20 @@
  *    list `role="listbox"`), and the list of roles is never finished.
  *
  * An IME composition counts as handled too: Escape while composing Japanese or
- * Chinese text cancels the composition, and must not close a panel.
+ * Chinese text cancels the composition, and must not close a panel. The same
+ * for a text field's own `onKeyDown`: the Enter that picks the characters is
+ * not the Enter that submits them. Ask with `event.nativeEvent`.
  */
 export function isKeyHandled(event: KeyboardEvent): boolean {
-    return event.defaultPrevented || event.isComposing;
+    return event.defaultPrevented || isInputMethodKey(event);
+}
+
+/**
+ * Whether an input method took the key, whoever else handled it: a tooltip that
+ * is open claims Escape too, and that Escape still cancels what a cell holds.
+ */
+export function isInputMethodKey(event: KeyboardEvent): boolean {
+    // Safari ends the composition before the key that ended it, and marks that
+    // key only with the legacy code for "the input method took it".
+    return event.isComposing || event.keyCode === 229;
 }

@@ -11,7 +11,8 @@ import {
     SearchBar,
     SearchIcon,
     Typography,
-    XIcon
+    XIcon,
+    isKeyHandled
 } from "@corabase/ui";
 import { User } from "@corabase/types";
 import { useTranslation } from "../hooks/useTranslation";
@@ -173,7 +174,7 @@ export function UserSelectPopover({
     }, []);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !isKeyHandled(e.nativeEvent)) {
             setOpen(false);
             setSearchText("");
         }

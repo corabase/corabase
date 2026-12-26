@@ -34,7 +34,8 @@ import {
     XIcon,
     type CellRendererParams,
     type VirtualTableColumn,
-    type VirtualTableSortKey
+    type VirtualTableSortKey,
+    isKeyHandled
 } from "@corabase/ui";
 import { ConfirmationDialog, UserSelectPopover, useSnackbarController, useTranslation, type SelectableUser } from "@corabase/app";
 import { impersonationHeaders } from "@corabase/types";
@@ -725,7 +726,7 @@ function FilterBar({ columns, filters, onChange }: {
                                 value={value}
                                 onChange={(event) => setValue(event.target.value)}
                                 onKeyDown={(event) => {
-                                    if (event.key === "Enter") {
+                                    if (event.key === "Enter" && !isKeyHandled(event.nativeEvent)) {
                                         event.preventDefault();
                                         add();
                                     }

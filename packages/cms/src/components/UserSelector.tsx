@@ -412,7 +412,7 @@ export const UserSelector = React.forwardRef<
             // A layer of its own, so capture phase — and it claims the Escape
             // it acts on, so the record view underneath leaves the record open.
             function handleKey(ev: KeyboardEvent) {
-                if (ev.key !== "Escape") return;
+                if (ev.key !== "Escape" || ev.isComposing || ev.keyCode === 229) return;
                 ev.preventDefault();
                 setIsPopoverOpen(false);
             }

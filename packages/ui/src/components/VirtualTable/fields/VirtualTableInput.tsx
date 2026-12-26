@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useDebouncedCallback } from "../../../hooks/useDebouncedCallback";
 import { focusedDisabled } from "../../../styles";
+import { isInputMethodKey } from "../../../util/keys";
 import { TextareaAutosize } from "../../TextareaAutosize";
 
 export function VirtualTableInput(props: {
@@ -97,7 +98,7 @@ export function VirtualTableInput(props: {
                     setInternalValue(newValue);
             }}
             onKeyDown={(evt) => {
-                if (evt.key !== "Escape") return;
+                if (evt.key !== "Escape" || isInputMethodKey(evt.nativeEvent)) return;
                 cancelled.current = true;
                 setInternalValue(value);
             }}

@@ -2054,7 +2054,7 @@ message: e instanceof Error ? e.message : String(e) });
                         value={newFolderName}
                         onChange={(e) => setNewFolderName(e.target.value)}
                         onKeyDown={(e) => {
-                            if (e.key === "Enter" && newFolderName.trim()) {
+                            if (e.key === "Enter" && !isKeyHandled(e.nativeEvent) && newFolderName.trim()) {
                                 e.preventDefault();
                                 handleCreateFolder();
                             }

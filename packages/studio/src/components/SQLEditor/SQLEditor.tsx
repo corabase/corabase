@@ -2040,7 +2040,7 @@ id: String(ra.entityId) })}
                             value={newSnippetName}
                             onChange={(e) => setNewSnippetName(e.target.value)}
                             onKeyDown={(e) => {
-                                if (e.key === "Enter") {
+                                if (e.key === "Enter" && !isKeyHandled(e.nativeEvent)) {
                                     e.preventDefault();
                                     handleSaveSnippet();
                                 }

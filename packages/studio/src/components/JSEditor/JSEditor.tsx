@@ -31,7 +31,8 @@ import {
     Tooltip,
     Typography,
     VirtualTable,
-    VirtualTableColumn
+    VirtualTableColumn,
+    isKeyHandled
 } from "@corabase/ui";
 import { ClosableTab } from "../ClosableTab";
 import { SidebarPanels } from "../SidebarPanels";
@@ -1149,7 +1150,7 @@ message: t("studio_sql_markdown_copy_failed") });
                         placeholder={t("studio_js_snippet_placeholder")}
                         autoFocus
                         onKeyDown={(e) => {
-                            if (e.key === "Enter") saveSnippet();
+                            if (e.key === "Enter" && !isKeyHandled(e.nativeEvent)) saveSnippet();
                         }}
                     />
                 </DialogContent>

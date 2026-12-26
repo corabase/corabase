@@ -14,6 +14,7 @@ import {
     Heading3Icon,
     iconSize,
     ImageIcon,
+    isKeyHandled,
     ListIcon,
     ListOrderedIcon,
     QuoteIcon,
@@ -321,6 +322,8 @@ c: 0 });
         if (!isActive || !view) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
+            // An input method's own arrows and Enter pick the characters.
+            if (isKeyHandled(e)) return;
             if (subView === "table-grid") {
                 if (e.key === "Escape") {
                     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();

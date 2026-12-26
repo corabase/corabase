@@ -73,6 +73,18 @@ describe("the cell box", () => {
         expect(onCancel).toHaveBeenCalledTimes(1);
     });
 
+    it.each([{ isComposing: true }, { keyCode: 229 }])("stays open on the Enter and Escape of an input method: %j", async (mark) => {
+        const { onSave, onCancel, box } = await openBox("");
+        fireEvent.change(box, { target: { value: "とうきょう" } });
+        fireEvent.keyDown(box, { key: "Enter", ...mark });
+        fireEvent.keyDown(box, { key: "Escape", ...mark });
+        expect(onSave).not.toHaveBeenCalled();
+        expect(onCancel).not.toHaveBeenCalled();
+        fireEvent.change(box, { target: { value: "東京" } });
+        fireEvent.keyDown(box, { key: "Enter" });
+        expect(onSave).toHaveBeenCalledWith("東京");
+    });
+
     it("saves what was typed on a click away", async () => {
         const { onSave, box } = await openBox("draft");
         fireEvent.change(box, { target: { value: "published" } });

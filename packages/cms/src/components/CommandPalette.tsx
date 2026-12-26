@@ -215,6 +215,8 @@ export function CommandPalette({ extraItems }: CommandPaletteProps = {}) {
     }, [open, activeDescendant]);
 
     const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+        // An input method's own arrows and Enter pick the characters.
+        if (isKeyHandled(event.nativeEvent)) return;
         if (event.key === "ArrowDown") {
             event.preventDefault();
             setActiveIndex((prev) => (filtered.length ? (prev + 1) % filtered.length : 0));
