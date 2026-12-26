@@ -482,6 +482,8 @@
 
 - **`cora db push` builds an index again when an earlier build failed and left it unusable**, instead of reporting the schema as synced. `--dry-run` lists new search columns and a search index that alone is missing, where it said "No changes".
 
+- **A server on Node 24 or newer refreshes the sessions of different people at the same time.** They waited for one another: twenty took 2 seconds in place of 0.1, and one refresh that never came back held up everybody for 5 seconds.
+
 - **A server starts when a new `search` block needs more than 30 seconds to add.** Every start locked the table for 30 seconds and failed. Now searching that table answers `503 SERVICE_UNAVAILABLE` until `cora db push` adds the block, and everything else works.
 
 - **`cora db push` and the boot no longer rewrite a link table's policies in turn** when `tables` is ordered by hand.

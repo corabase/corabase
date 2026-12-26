@@ -302,7 +302,7 @@ describe("signing in while a refresh is on its way", () => {
         expect((await signIn).user.uid).toBe("ann");
     });
 
-    /** Web Locks, as far as a refresh uses them. */
+    /** Web Locks, as far as a refresh uses them, in a page: a server process takes none. */
     async function withLocks(run: () => Promise<void>) {
         let last: Promise<unknown> = Promise.resolve();
         const request = (_name: string, _options: unknown, callback: () => Promise<unknown>) => {
@@ -312,9 +312,11 @@ describe("signing in while a refresh is on its way", () => {
         };
         const had = Object.getOwnPropertyDescriptor(globalThis, "navigator");
         Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks: { request } } });
+        Object.defineProperty(globalThis, "window", { configurable: true, value: {} });
         try {
             await run();
         } finally {
+            Reflect.deleteProperty(globalThis, "window");
             if (had) Object.defineProperty(globalThis, "navigator", had);
             else Reflect.deleteProperty(globalThis, "navigator");
         }

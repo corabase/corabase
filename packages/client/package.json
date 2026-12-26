@@ -94,6 +94,9 @@
       "node"
     ],
     "testEnvironment": "node",
+    "setupFiles": [
+      "<rootDir>/test/support/no-node-locks.ts"
+    ],
     "moduleNameMapper": {
       "^@corabase/cms-types$": "<rootDir>/../cms-types/src/index.ts",
       "^@corabase/common/migrate$": "<rootDir>/../common/src/migrate/index.ts",

@@ -192,6 +192,12 @@ export function resolveAuthFlowMode(options?: CreateAuthOptions): "json" | "cook
     return typeof document !== "undefined" && !options?.storage ? "cookie" : "json";
 }
 
+/** Node, Bun or Deno with no page around it. A worker of a page is none of them, and shares its tabs' cookies. */
+function isServerProcess(): boolean {
+    const { process } = globalThis as { process?: { versions?: { node?: string } } };
+    return typeof window === "undefined" && typeof document === "undefined" && typeof process?.versions?.node === "string";
+}
+
 /**
  * Finishing a sign-in that the server refused with `MFA_REQUIRED`.
  *
@@ -1183,12 +1189,17 @@ redirectUri });
      * frozen tab must never be able to wedge sign-in — so a lock we cannot
      * take within the timeout is simply not taken, and the refresh proceeds
      * unserialised, exactly as it did before.
+     *
+     * Only where there are tabs. Node has Web Locks since version 24, and there
+     * they are the process's: a server's clients are different people, who would
+     * be refreshed one after the other.
      */
     const REFRESH_LOCK_NAME = "corabase-auth-refresh";
     const REFRESH_LOCK_TIMEOUT_MS = 5000;
 
     async function withRefreshLock<T>(fn: () => Promise<T>, inFlight: Promise<unknown> | null = null): Promise<T> {
-        const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
+        const locks = isServerProcess() ? undefined
+            : (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
         if (!locks?.request) {
             // Without locks, only this tab's own refresh can be waited for.
             if (inFlight) {
