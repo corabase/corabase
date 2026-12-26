@@ -343,8 +343,6 @@ function formatHostNotFoundBanner(databaseUrl: string, host: string, err: unknow
         `    • Check the host for a typo in ${connectionStringPlace(databaseSource())}\n` +
         `    • Write @ # / : in the password as %40 %23 %2F %3A: the host is\n` +
         `      read from what follows them\n` +
-        `    • Write @ # / : in the password as %40 %23 %2F %3A: the host is\n` +
-        `      read from what follows them\n` +
         `    • A name from docker-compose.yml only resolves between its\n` +
         `      containers: from this machine, use localhost\n` +
         `    • Check this machine's network or VPN\n` +
