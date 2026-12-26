@@ -305,7 +305,7 @@ export interface PostgresDriverInternals {
 }
 
 // Re-export from shared CLI error utilities
-import { closedDatabaseName, deepestErrorMessage, diagnoseDbError, hostNotFound, isEconnrefused, isUntrustedServerCertificate, parseHostInfo } from "./cli-errors";
+import { closedDatabaseName, deepestErrorMessage, diagnoseDbError, hostNotFound, isEconnrefused, isUntrustedServerCertificate, parseHostInfo, refusedServerCertificate } from "./cli-errors";
 import { classifyConnectFailure, extractPgError } from "./utils/pg-error-utils";
 import type { OpenIndexBuildSession, ScheduledIndexBuild } from "./schema/deferred-index-build";
 import { defaultAuthTable } from "./schema/default-auth-table";
@@ -621,6 +621,12 @@ function diagnoseConnectFailure(err: unknown, connectionString: string | undefin
             "Use sslmode=no-verify to encrypt without verifying, or sslmode=verify-full with sslrootcert.",
             { cause: err }
         );
+    }
+
+    // Not settled: a certificate can be renewed, and a clock set, while this waits.
+    if (refusedServerCertificate(err)) {
+        logger.error(diagnoseDbError(err, url) ?? `❌ The certificate of the PostgreSQL server at ${hostInfo} was refused: ${reason}${detail}`);
+        return undefined;
     }
 
     // Every connection the server accepts is taken: SQLSTATE 53300, what

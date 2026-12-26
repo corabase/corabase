@@ -1,4 +1,6 @@
-import { diagnoseDbError, isUntrustedServerCertificate } from "../src/cli-errors";
+const mockWithAppClient = jest.fn<Promise<unknown>, []>();
+jest.mock("../src/cli-helpers", () => ({ ...jest.requireActual<typeof import("../src/cli-helpers")>("../src/cli-helpers"), withAppClient: () => mockWithAppClient() }));
+import { checkDatabaseConnectivity, diagnoseDbError, isUntrustedServerCertificate } from "../src/cli-errors";
 import { createPostgresBootstrapper } from "../src/PostgresBootstrapper";
 
 /**
@@ -67,5 +69,36 @@ describe("boot on an untrusted certificate", () => {
             connection: { execute: async () => { throw new Error("Failed query: SELECT 1", { cause: selfSigned() }); } }
         });
         await expect(bootstrapper.verifyConnection!(undefined)).rejects.toThrow(/db\.example\.com:5432 is not trusted.*sslmode=no-verify/s);
+    });
+});
+
+describe("a certificate refused for its dates or its host", () => {
+    const wrapped = (code: string) => new Error("Failed query: SELECT 1", { cause: Object.assign(new Error("refused"), { code }) });
+
+    // Each was one line, `certificate has expired`, with nothing to do about it.
+    it.each([
+        ["CERT_HAS_EXPIRED", /has expired[^]*Renew it on the database server[^]*clock/],
+        ["CERT_NOT_YET_VALID", /is not valid yet[^]*clock/],
+        ["ERR_TLS_CERT_ALTNAME_INVALID", /is for another host[^]*a name the certificate lists/]
+    ])("%s says what to do", (code, says) => {
+        const banner = diagnoseDbError(wrapped(code), URL_);
+        expect(banner).toMatch(says);
+        expect(banner).toContain("db.example.com:5432");
+        expect(banner).not.toContain("s3cret");
+    });
+});
+
+describe("a db command, before it runs anything", () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    // It printed the bare sentence, "Proceeding anyway", and the sentence again.
+    it.each(["DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_HAS_EXPIRED"])("stops at a refused certificate with the banner (%s)", async (code) => {
+        const said: string[] = [];
+        jest.spyOn(console, "error").mockImplementation((line: unknown) => { said.push(String(line)); });
+        jest.spyOn(process, "exit").mockImplementation((status) => { throw new Error(`exit ${status}`); });
+        mockWithAppClient.mockRejectedValue(Object.assign(new Error("refused"), { code }));
+
+        await expect(checkDatabaseConnectivity(URL_)).rejects.toThrow("exit 1");
+        expect(said.join("\n")).toContain("The certificate of the PostgreSQL server at db.example.com:5432");
     });
 });

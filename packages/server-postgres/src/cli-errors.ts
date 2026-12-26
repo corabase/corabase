@@ -107,6 +107,32 @@ export function isUntrustedServerCertificate(err: unknown): boolean {
     return false;
 }
 
+/** What is wrong with a server certificate besides who signed it, by Node's code. */
+const REFUSED_CERTIFICATE_CODES: Record<string, "expired" | "early" | "host"> = {
+    CERT_HAS_EXPIRED: "expired",
+    CERT_NOT_YET_VALID: "early",
+    ERR_TLS_CERT_ALTNAME_INVALID: "host"
+};
+
+/**
+ * Whether the server's certificate was refused for its dates or for the host
+ * it names, and which; null for any other failure. Read through Drizzle's
+ * `cause` and a dual-stack `AggregateError`, like the ones above.
+ */
+export function refusedServerCertificate(err: unknown): "expired" | "early" | "host" | null {
+    if (!err || typeof err !== "object") return null;
+    if ("code" in err && typeof err.code === "string" && Object.hasOwn(REFUSED_CERTIFICATE_CODES, err.code)) {
+        return REFUSED_CERTIFICATE_CODES[err.code];
+    }
+    if (err instanceof AggregateError) {
+        for (const inner of err.errors) {
+            const refused = refusedServerCertificate(inner);
+            if (refused) return refused;
+        }
+    }
+    return "cause" in err ? refusedServerCertificate(err.cause) : null;
+}
+
 /**
  * The database a connection was refused by because it is closed to new
  * connections (`ALLOW_CONNECTIONS false`), or null.
@@ -315,6 +341,8 @@ function formatHostNotFoundBanner(databaseUrl: string, host: string, err: unknow
         `  The name does not resolve to an address. Common fixes:\n` +
         `\n` +
         `    • Check the host for a typo in ${connectionStringPlace(databaseSource())}\n` +
+        `    • Write @ # / : in the password as %40 %23 %2F %3A: the host is\n` +
+        `      read from what follows them\n` +
         `    • A name from docker-compose.yml only resolves between its\n` +
         `      containers: from this machine, use localhost\n` +
         `    • Check this machine's network or VPN\n` +
@@ -467,6 +495,31 @@ function formatUntrustedCertificateBanner(databaseUrl: string): string {
         `  Corabase's CLI passes it to Atlas, pg_dump and psql as sslmode=require.\n` +
         `  To verify instead, download the provider's CA certificate and use\n` +
         `  ${chalk.bold("sslmode=verify-full&sslrootcert=/path/to/ca.pem")}.\n` +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/** The banner for a server certificate refused for its dates or the host it names. */
+function formatRefusedCertificateBanner(databaseUrl: string, refused: "expired" | "early" | "host", err: unknown): string {
+    const headline = { expired: "has expired", early: "is not valid yet", host: "is for another host" }[refused];
+    const fixes = refused === "host"
+        ? [
+            "Connect by a name the certificate lists, or have one issued for this host",
+            "To encrypt without checking the name, use sslmode=no-verify"
+        ]
+        : [
+            ...(refused === "expired" ? ["Renew it on the database server, then reload PostgreSQL (SELECT pg_reload_conf())"] : []),
+            `Check this machine's clock, which says ${new Date().toISOString()}`
+        ];
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  The certificate of the PostgreSQL server at ${parseHostInfo(databaseUrl)} ${headline}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        driverReasonLine(err) +
+        fixes.map((fix) => `    • ${fix}\n`).join("") +
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
     );
@@ -778,6 +831,15 @@ export async function checkDatabaseConnectivity(databaseUrl: string, options: { 
             outError(formatSslNotEnabledBanner(databaseUrl));
             process.exit(1);
         }
+        if (isUntrustedServerCertificate(err)) {
+            outError(formatUntrustedCertificateBanner(databaseUrl));
+            process.exit(1);
+        }
+        const refused = refusedServerCertificate(err);
+        if (refused) {
+            outError(formatRefusedCertificateBanner(databaseUrl, refused, err));
+            process.exit(1);
+        }
         const closed = closedDatabaseName(err);
         if (closed) {
             outError(formatClosedDatabaseBanner(databaseUrl, closed, err));
@@ -824,6 +886,10 @@ export function diagnoseDbError(err: unknown, databaseUrl?: string): string | nu
     }
     if (isUntrustedServerCertificate(err)) {
         return formatUntrustedCertificateBanner(databaseUrl || "");
+    }
+    const refused = refusedServerCertificate(err);
+    if (refused) {
+        return formatRefusedCertificateBanner(databaseUrl || "", refused, err);
     }
     const closed = closedDatabaseName(err);
     if (closed) {
