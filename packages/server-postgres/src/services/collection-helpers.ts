@@ -1,5 +1,5 @@
 import { PgTable, AnyPgColumn, getTableConfig } from "drizzle-orm/pg-core";
-import { and, eq, getTableColumns, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, or, sql, type SQL } from "drizzle-orm";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
 import { undeclaredColumnsOf } from "../schema/undeclared-columns";
@@ -93,6 +93,27 @@ export function rowIdentityCondition(
     const parsed = parseIdValues(id, idInfoArray);
     const conditions = columns.map((column, i) => eq(column, parsed[idInfoArray[i].fieldName]));
     return conditions.length === 1 ? conditions[0] : and(...conditions) as SQL;
+}
+
+/**
+ * The condition that names every row `ids` address, and no row for no ids.
+ *
+ * One `IN` list where one column is the key. Postgres compares a list of
+ * equalities one by one with each row it reads by another index (the owner's,
+ * say, for the caller who owns most of the table), and looks an `IN` list up
+ * in a hash.
+ */
+export function rowsIdentityCondition(
+    table: PgTable,
+    idInfoArray: PrimaryKeyInfo[],
+    ids: readonly string[],
+    collectionPath: string
+): SQL {
+    const columns = primaryKeyColumns(table, idInfoArray, collectionPath);
+    if (columns.length === 1 && ids.length > 1) {
+        return inArray(columns[0], ids.map(id => parseIdValues(id, idInfoArray)[idInfoArray[0].fieldName]));
+    }
+    return or(...ids.map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath))) ?? sql`false`;
 }
 
 /**

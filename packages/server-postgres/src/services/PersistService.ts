@@ -14,6 +14,7 @@ import { deriveRowAddress,
     isPresentKey,
     requirePrimaryKeys,
     rowIdentityCondition,
+    rowsIdentityCondition,
     parseIdValues,
     buildCompositeId
 } from "./collection-helpers";
@@ -498,7 +499,7 @@ export class PersistService {
                     const named = new Set(chunk);
                     const { ctes, where } = strongerWhen(
                         newUniqueValues(runtime, table, updates.filter(({ id }) => named.has(id))), tx, table,
-                        or(...chunk.map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath))) ?? sql`false`, keyColumns);
+                        rowsIdentityCondition(table, idInfoArray, chunk, collectionPath), keyColumns);
                     const rows = await tx.with(...ctes).select({ ...asked?.columns, ...keys }).from(table).where(where).orderBy(...keyColumns)
                         .for("no key update");
                     for (const row of rows) {
@@ -529,9 +530,8 @@ export class PersistService {
         );
         const deletable = new Set<string>();
         for (let start = 0; start < ids.length; start += BATCH_MAX_ROWS) {
-            const named = ids.slice(start, start + BATCH_MAX_ROWS)
-                .map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath));
-            const rows = await this.db.select(keys).from(table).where(and(or(...named), allowed));
+            const named = rowsIdentityCondition(table, idInfoArray, ids.slice(start, start + BATCH_MAX_ROWS), collectionPath);
+            const rows = await this.db.select(keys).from(table).where(and(named, allowed));
             for (const row of rows) deletable.add(deriveRowAddress(row, runtime, this.registry, idInfoArray));
         }
         return deletable;
@@ -1593,7 +1593,7 @@ export class PersistService {
             const order = idInfoArray.map(info => columnOf(info.fieldName));
             const { ctes, where } = strongerWhen(
                 newUniqueValues(runtime, table, sent), this.db, table,
-                or(...sent.map(({ id }) => rowIdentityCondition(table, idInfoArray, id, collectionPath))) ?? sql`false`, order);
+                rowsIdentityCondition(table, idInfoArray, sent.map(({ id }) => id), collectionPath), order);
             const locked = this.db.select({ one: sql`1`.as("one") }).from(table).where(where).orderBy(...order).for("no key update");
             return sql`WITH ${sql.join([
                 ...ctes.map(cte => sql`${sql.identifier(cte._.alias)} AS (${cte._.sql})`),

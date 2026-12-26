@@ -72,3 +72,21 @@ describe("an update of two rows", () => {
         expect(await s.rows("SELECT id, n FROM stations ORDER BY id")).toEqual([{ id: "BCN", n: 2 }, { id: "MAD", n: 1 }]);
     });
 });
+
+describe("an update of many rows, by someone who owns most of the table", () => {
+    it("looks its rows up in one list, not id by id for each row it reads", async () => {
+        const sent: string[] = [];
+        const query = jest.spyOn(s.db, "query").mockImplementation(async function (this: typeof s.db, ...args) {
+            sent.push(args[0]);
+            return Object.getPrototypeOf(s.db).query.apply(s.db, args);
+        });
+        const many = await s.rest(ADMIN, "held/bulk", "PATCH", { updates: [3, 1, 2].map(id => ({ id, data: { code: `c${id}` } })) });
+        query.mockRestore();
+
+        expect(many.status).toBe(200);
+        expect(await stored("code")).toEqual(["c1", "c2", "c3"]);
+        const locking = sent.find(statement => /for no key update/i.test(statement));
+        expect(locking).toMatch(/"held"\."id" in \(\$\d+, \$\d+, \$\d+\)/);
+        expect(locking).not.toMatch(/ or /);
+    });
+});
