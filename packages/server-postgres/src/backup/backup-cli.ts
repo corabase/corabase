@@ -28,7 +28,8 @@ import {
     resolveConnectionString,
     type TargetCorabaseSchemas,
     withCorabaseSchemaMove,
-    withDatabaseName
+    withDatabaseName,
+    quoteIdentifier
 } from "./pg-tools";
 import {
     applyGlobals,
@@ -44,6 +45,7 @@ import {
     listBackups,
     preflight,
     readDumpObjects,
+    setDatabaseOwner,
     restoreDump,
     restoreDumpReplacing,
     uploadBackup,
@@ -923,6 +925,13 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
                     ? `The ${rolesApplied} cluster role(s) recreated from the backup's sidecar before it stay too.`
                     : undefined
             );
+        }
+
+        if (createdTarget && targetDb && dumped.databaseOwner && !args["--no-owner"]
+            && !await setDatabaseOwner(targetConnection, targetDb, dumped.databaseOwner)) {
+            outWarn(chalk.yellow(`  ⚠️  "${targetDb}" belongs to the role that restored it, not to "${dumped.databaseOwner}" as in the backup.`));
+            outWarn(chalk.yellow("     If the app connects as that role, it cannot start until an administrator runs:"));
+            outWarn(chalk.yellow(`     ALTER DATABASE ${quoteIdentifier(targetDb)} OWNER TO ${quoteIdentifier(dumped.databaseOwner)};`));
         }
 
         print("");

@@ -6,7 +6,7 @@
  * had been confirmed.
  */
 
-const mockQuery = jest.fn<Promise<{ rowCount: number }>, [sql: string, values?: unknown[]]>();
+const mockQuery = jest.fn<Promise<{ rowCount: number; rows?: { owner: string }[] }>, [sql: string, values?: unknown[]]>();
 jest.mock("execa", () => ({ execa: jest.fn() }));
 jest.mock("pg", () => ({
     Client: class {
@@ -16,8 +16,8 @@ jest.mock("pg", () => ({
         query = mockQuery;
     }
 }));
-import { ensureDatabaseExists } from "../src/backup/backup-service";
-import { connectionCanName, withDatabaseName } from "../src/backup/pg-tools";
+import { ensureDatabaseExists, setDatabaseOwner } from "../src/backup/backup-service";
+import { connectionCanName, parseDumpObjects, withDatabaseName } from "../src/backup/pg-tools";
 
 const ADMIN = "postgresql://app@127.0.0.1:1/app";
 
@@ -37,6 +37,34 @@ describe("ensureDatabaseExists", () => {
     it("refuses a name its connection string would turn into another", async () => {
         await expect(ensureDatabaseExists(ADMIN, "a%20b")).rejects.toThrow("Invalid database name: \"a%20b\"");
         expect(mockQuery.mock.calls.filter(([sql]) => sql.startsWith("CREATE"))).toEqual([]);
+    });
+});
+
+describe("the owner of a database --create-db made", () => {
+    const ran = () => mockQuery.mock.calls.map(([sql]) => sql).filter(sql => sql.startsWith("ALTER"));
+    beforeEach(() => mockQuery.mockReset());
+
+    // Restored by an administrator into a new server, the database stayed the
+    // administrator's, and the app's role could not boot on it.
+    it("is the role the backup names", async () => {
+        const listed = "4398; 1262 16385 DATABASE - my shop cora_app\n6; 2615 16425 SCHEMA - cora cora_app\n";
+        expect(parseDumpObjects(listed).databaseOwner).toBe("cora_app");
+
+        mockQuery.mockResolvedValue({ rowCount: 1, rows: [{ owner: "postgres" }] });
+        await expect(setDatabaseOwner(ADMIN, "my shop", "cora_app")).resolves.toBe(true);
+        expect(ran()).toEqual(["ALTER DATABASE \"my shop\" OWNER TO \"cora_app\""]);
+    });
+
+    it("is left alone when it is already that role", async () => {
+        mockQuery.mockResolvedValue({ rowCount: 1, rows: [{ owner: "cora_app" }] });
+        await expect(setDatabaseOwner(ADMIN, "shop", "cora_app")).resolves.toBe(true);
+        expect(ran()).toEqual([]);
+    });
+
+    it.each(["42501", "42704"])("is reported, not thrown, when it cannot be changed (%s)", async (code) => {
+        mockQuery.mockResolvedValueOnce({ rowCount: 1, rows: [{ owner: "postgres" }] })
+            .mockRejectedValueOnce(Object.assign(new Error("no"), { code }));
+        await expect(setDatabaseOwner(ADMIN, "shop", "cora_app")).resolves.toBe(false);
     });
 });
 

@@ -125,6 +125,17 @@ describe("describeCauseChain", () => {
         expect(line).toBe("caused by: connect ECONNREFUSED 127.0.0.1:5432 (ECONNREFUSED)");
     });
 
+    // A database an administrator made or restored, and still owns: the server
+    // could not start, and nothing said what to run.
+    it("says what to do when the role may create no schema in the database", () => {
+        const denied = Object.assign(new Error("permission denied for database shop"), { code: "42501" });
+        expect(describeCauseChain(new Error("outer", { cause: denied }))[0])
+            .toContain('ALTER DATABASE "shop" OWNER TO');
+        const table = Object.assign(new Error("permission denied for table notes"), { code: "42501" });
+        expect(describeCauseChain(new Error("outer", { cause: table })))
+            .toEqual(["caused by: permission denied for table notes (42501)"]);
+    });
+
     it("terminates on a cycle", () => {
         const loop = new Error("outer");
         (loop as { cause?: unknown }).cause = loop;

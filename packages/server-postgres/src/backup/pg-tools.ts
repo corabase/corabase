@@ -383,6 +383,8 @@ export interface DumpObjects {
     routines: { schema: string; name: string }[];
     /** Every type it creates — enum, composite, range — and every domain, by schema and name. */
     types: { schema: string; name: string }[];
+    /** The role that owned the dumped database, when the listing names it (`--create`). */
+    databaseOwner?: string;
 }
 
 /** `<id>; <catalog oid> <oid> <description> <namespace> <tag…> <owner>`, the shape of a TOC entry. */
@@ -396,6 +398,9 @@ const TOC_ROUTINE = /^\d+;\s+\d+\s+\d+\s+(?:FUNCTION|PROCEDURE|AGGREGATE)\s+(\S+
 
 /** A type's or a domain's TOC entry. */
 const TOC_TYPE = /^\d+;\s+\d+\s+\d+\s+(?:TYPE|DOMAIN)\s+(\S+)\s+(.+)\s+(\S+)$/;
+
+/** The database's own TOC entry, listed with `--create` only. */
+const TOC_DATABASE = /^\d+;\s+\d+\s+\d+\s+DATABASE\s+-\s+.+\s+(\S+)$/;
 
 /**
  * The schemas and tables in `pg_restore --list` output: the objects a
@@ -418,6 +423,8 @@ export function parseDumpObjects(list: string): DumpObjects {
         if (routine) objects.routines.push({ schema: routine[1], name: routine[2] });
         const type = TOC_TYPE.exec(trimmed);
         if (type) objects.types.push({ schema: type[1], name: type[2] });
+        const database = TOC_DATABASE.exec(trimmed);
+        if (database) objects.databaseOwner = database[1];
         const entry = TOC_ENTRY.exec(trimmed);
         if (!entry) continue;
         const [, kind, namespace, name] = entry;

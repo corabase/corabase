@@ -812,7 +812,8 @@ export async function readDumpObjects(
     let listed: string;
     const execa = await loadExeca();
     try {
-        ({ stdout: listed } = await execa(bin, buildPgRestoreListArgs(inputFile), { stdio: "pipe", env: toolEnv }));
+        // `--create` lists the database's own entry too, which names its owner.
+        ({ stdout: listed } = await execa(bin, ["--create", ...buildPgRestoreListArgs(inputFile)], { stdio: "pipe", env: toolEnv }));
     } catch (err) {
         // execa's message is the command line and pg_restore's stderr, which
         // tells the reader neither what is wrong with the file nor that
@@ -940,6 +941,40 @@ export async function ensureDatabaseExists(
         assertDatabaseName(dbName);
         await client.query(`CREATE DATABASE ${quoteIdentifier(dbName)}`);
         return true;
+    } finally {
+        await client.end();
+    }
+}
+
+/**
+ * Give a database `restore --create-db` made to the role that owned the one in
+ * the backup. pg_restore sets the owner of everything in the database, and of
+ * the database itself only when it creates it.
+ *
+ * Restored by an administrator into a new server, it stayed the
+ * administrator's, and the app's role could create no schema in it: the server
+ * refused to start with "permission denied for database".
+ *
+ * @returns whether the owner is now that role. Not when this connection may not
+ * say so, or the role is not there.
+ */
+export async function setDatabaseOwner(connectionString: string, dbName: string, owner: string): Promise<boolean> {
+    const { Client } = await import("pg");
+    const client = new Client({ connectionString });
+    client.on("error", () => undefined);
+    await client.connect();
+    try {
+        const current = await client.query<{ owner: string }>(
+            "SELECT pg_catalog.pg_get_userbyid(datdba) AS owner FROM pg_catalog.pg_database WHERE datname = $1",
+            [dbName]
+        );
+        if (current.rows[0]?.owner === owner) return true;
+        await client.query(`ALTER DATABASE ${quoteIdentifier(dbName)} OWNER TO ${quoteIdentifier(owner)}`);
+        return true;
+    } catch (err) {
+        // 42501: not allowed to. 42704: a role the sidecar did not bring.
+        if (err instanceof Error && "code" in err && (err.code === "42501" || err.code === "42704")) return false;
+        throw err;
     } finally {
         await client.end();
     }
