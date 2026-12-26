@@ -70,6 +70,8 @@ describe("an answer nobody reads", () => {
         expect(served.destroyed).toBe(false);
         for (const end = Date.now() + 10_000; !served.destroyed && Date.now() < end;) await sleep(20);
         expect(served.destroyed).toBe(true);
+        // Its bytes go when the system ends the write under way, on Linux a moment after.
+        for (const end = Date.now() + 10_000; served.writableLength > 0 && Date.now() < end;) await sleep(5);
         expect(served.writableLength).toBe(0);
     });
 

@@ -173,8 +173,10 @@ describe.each(Object.keys(pools))("%s", (which) => {
         it("costs neither the connection nor its transaction", async () => {
             await expect(client.query(own)).rejects.toThrow("Query read timeout");
             server.slow(0);
-            await expect(client.query("select 2")).resolves.toMatchObject({ command: "SELECT" });
-            await expect(client.query("commit")).resolves.toMatchObject({ command: "COMMIT" });
+            // They wait for the slow answer first, so the pool's 150 ms are too few for them.
+            const patient = (text: string) => client.query({ ...own, text, query_timeout: 10_000 });
+            await expect(patient("select 2")).resolves.toMatchObject({ command: "SELECT" });
+            await expect(patient("commit")).resolves.toMatchObject({ command: "COMMIT" });
             client.release();
             const again = await pool.connect();
             expect(again).toBe(client);
