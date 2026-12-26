@@ -119,13 +119,15 @@
 
 - **An owner rule uses the column's index.** `ownerField`, or a `uuid` or integer column compared with `policy.authUid()`, cast the column to text, which takes every index off it: a page of my own contacts and its count read 318,000 rows, and reads 191. Who sees what is unchanged. The first start or `cora db push` rewrites those policies once and logs it. Index the owner column if it has none.
 
+- **A tenant's rows are found through the tenant index.** The rule a `tenant` declaration makes reads every row of every tenant: with 200 tenants of 1,000 rows, a count for one of them read 200,000 rows, and reads 1,500. Who sees what is unchanged. If a deploy narrows `tenant`, reads follow the new declaration at once, before a push updates the policy.
+
 - **Bulk deletes by id are one statement** on a table without hooks, history or trash. Bulk updates by somebody who owns most of a large table are much faster.
 
 - **A cursor over a column that may be empty starts at the cursor**, oldest first too. After 900,000 rows it read all of them for each page.
 
 - **`cora db push` and the boot name the large tables that will wait, and why**, before they start. Push builds declared indexes without blocking writes.
 
-- **The history sweep no longer reads the whole table for each batch.**
+- **The history sweep no longer reads the whole table for each batch.** In the CMS, opening a table asks for its total once, not twice, and a board of four columns sends 7 counts in place of 11.
 
 - **The panel's sign-in page loads 12 files in place of 68 and is 15 % smaller** in a project made by `cora init`. An existing project gets it with the upgrade, on rolldown 1.2.16 or later. The texts of Studio's tools load with the first tool you open.
 
@@ -478,7 +480,11 @@
 
 - **`cora db restore --create-db` gives the database to the role that owned the backed-up one**, with `--continue-on-error` too. Run by an administrator, it left a database the app could not start on.
 
-- **`cora db push` builds an index again when an earlier build failed and left it unusable**, instead of reporting the schema as synced. `--dry-run` lists new search columns, where it said "No changes".
+- **`cora db push` builds an index again when an earlier build failed and left it unusable**, instead of reporting the schema as synced. `--dry-run` lists new search columns and a search index that alone is missing, where it said "No changes".
+
+- **A server starts when a new `search` block needs more than 30 seconds to add.** Every start locked the table for 30 seconds and failed. Now searching that table answers `503 SERVICE_UNAVAILABLE` until `cora db push` adds the block, and everything else works.
+
+- **`cora db push` and the boot no longer rewrite a link table's policies in turn** when `tables` is ordered by hand.
 
 - **A first import with history no longer reads all history for every row.** 20,000 rows took 20 seconds, and take 7.
 
@@ -486,7 +492,7 @@
 
 - **Connection and schema errors say what is wrong.** A password with `#` or `/` in it, an expired, not yet valid or mismatched certificate, a role that may not connect, a view that cannot be created, a wrong `CORABASE_RATE_LIMIT_STORE`, and an import of a name that a schema file does not export are each named, with the fix.
 
-- **`cora dev --port` refuses a value that is not a port, and `cora console` no longer warns in a headless project** that `backend/schema` is missing. Ctrl+C while `cora init` installs or reads your database says the project is there and how to finish it.
+- **A port that is no port is refused by `cora dev`, and `cora console` no longer warns in a headless project** that `backend/schema` is missing. Ctrl+C while `cora init` installs or reads your database says the project is there and how to finish it.
 
 - **A webhook dispatcher of your own no longer logs that Studio's webhooks lost their handler.** The log says how to leave them delivered.
 
