@@ -67,7 +67,6 @@ function RelationSelectorBinding({
     error,
     showError,
     disabled,
-    isSubmitting,
     property,
     includeDescription,
     hideLabel,
@@ -108,7 +107,7 @@ function RelationSelectorBinding({
                         setValue(!Array.isArray(newVal) ? (newVal ?? null) : null);
                     }
                 }}
-                disabled={disabled || isSubmitting}
+                disabled={disabled}
                 fixedFilter={property.admin?.fixedFilter}
                 size={selectorSize}
                 invisible={isInspector}
@@ -132,7 +131,6 @@ function SingleRelationFieldBinding({
     error,
     showError,
     disabled,
-    isSubmitting,
     property,
     includeDescription,
     hideLabel,
@@ -166,7 +164,7 @@ function SingleRelationFieldBinding({
 
     const onEntryClick = (e: React.SyntheticEvent) => {
         e.preventDefault();
-        if (disabled || isSubmitting) return;
+        if (disabled) return;
         referenceDialogController.open();
     };
 
@@ -191,7 +189,7 @@ function SingleRelationFieldBinding({
                     previewProperties={property.admin?.previewProperties}
                     hover={!disabled}
                     size={size}
-                    onClick={disabled || isSubmitting ? undefined : onEntryClick}
+                    onClick={disabled ? undefined : onEntryClick}
                     relation={usedRelation}
                     includeRowLink={property.admin?.includeRowLink}
                     includeId={property.admin?.includeId}
@@ -199,10 +197,10 @@ function SingleRelationFieldBinding({
 
                 {!value && <div className="justify-center text-left">
                     <EntityPreviewContainer className={cls("px-6 h-12 text-sm font-medium flex items-center gap-6",
-                        disabled || isSubmitting
+                        disabled
                             ? "text-surface-accent-500"
                             : "cursor-pointer text-surface-accent-700 dark:text-surface-accent-300 hover:bg-surface-hover group-hover:bg-surface-hover")}
-                        onClick={disabled || isSubmitting ? undefined : onEntryClick}
+                        onClick={disabled ? undefined : onEntryClick}
                         size={"medium"}>
                         <IconForView collectionOrView={collection}
                             className={"text-surface-300 dark:text-surface-600"}/>

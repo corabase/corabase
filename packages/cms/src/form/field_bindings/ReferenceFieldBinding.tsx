@@ -41,7 +41,6 @@ function ReferenceFieldBindingInternal({
     setValue,
     error,
     showError,
-    isSubmitting,
     disabled,
     minimalistView,
     touched,
@@ -90,7 +89,7 @@ function ReferenceFieldBindingInternal({
 
     const onEntryClick = (e: React.SyntheticEvent) => {
         e.preventDefault();
-        if (disabled || isSubmitting) return;
+        if (disabled) return;
         referenceDialogController.open();
     };
 
@@ -113,7 +112,7 @@ function ReferenceFieldBindingInternal({
                     previewProperties={property.admin?.previewProperties}
                     hover={!disabled}
                     size={size}
-                    onClick={disabled || isSubmitting ? undefined : onEntryClick}
+                    onClick={disabled ? undefined : onEntryClick}
                     reference={refValue}
                     includeRowLink={property.admin?.includeRowLink}
                     includeId={property.admin?.includeId}
@@ -121,10 +120,10 @@ function ReferenceFieldBindingInternal({
 
                 {!refValue && <div className="justify-center text-left">
                     <EntityPreviewContainer className={cls("px-6 h-12 text-sm font-medium flex items-center gap-6",
-                        disabled || isSubmitting
+                        disabled
                             ? "text-surface-accent-500"
                             : "cursor-pointer text-surface-accent-700 dark:text-surface-accent-300 hover:bg-surface-hover group-hover:bg-surface-hover")}
-                        onClick={disabled || isSubmitting ? undefined : onEntryClick}
+                        onClick={disabled ? undefined : onEntryClick}
                         size={"medium"}>
                         <IconForView collectionOrView={collection}
                             className={"text-surface-300 dark:text-surface-600"}/>

@@ -3,6 +3,7 @@ import { clearErrorsAt, getIn, setIn } from "./utils";
 import { deepEqual as equal } from "fast-equals";
 
 import { FormexController, FormexResetProps } from "./types";
+import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect";
 import { replayEdits } from "./replay-edits";
 
 /**
@@ -188,7 +189,9 @@ export function useCreateFormex<T = any>({
         }
     }, [cancelDeferredValuesChange]);
 
-    useEffect(() => flushDeferredValuesChange, [flushDeferredValuesChange]);
+    // While it is taken off the page, not after: the form that takes its place
+    // can be of the same record, and has to find what was typed last.
+    useIsomorphicLayoutEffect(() => flushDeferredValuesChange, [flushDeferredValuesChange]);
 
     // Replace state for history with refs
     const historyRef = useRef<FormexHistoryEntry<T>[]>([{ values: startValues }]);
@@ -300,11 +303,14 @@ export function useCreateFormex<T = any>({
         setFieldTouched(name, true);
     }, [setFieldTouched]);
 
+    /** The submits under way: the form can be edited, and submitted again, during one. */
+    const submitsUnderWay = useRef(0);
     const submit = useCallback(
         async (e?: React.FormEvent<HTMLFormElement>) => {
             e?.preventDefault();
             e?.stopPropagation();
             flushDeferredValuesChange();
+            submitsUnderWay.current++;
             setIsSubmitting(true);
             setSubmitCount((prev: number) => prev + 1);
             // A submit ends however it ends. One whose `onSubmit`, validation
@@ -312,15 +318,24 @@ export function useCreateFormex<T = any>({
             // disables itself while submitting stayed disabled for good.
             try {
                 await beforeSubmitRef.current?.();
-                const validationErrors = await validationRef.current?.(valuesRef.current);
+                // Submitted are the values that were validated: one typed while
+                // a validation asks the server has been judged by nobody.
+                const judged = valuesRef.current;
+                const baseline = initialValuesRef.current;
+                const validationErrors = await validationRef.current?.(judged);
                 if (validationErrors && Object.keys(validationErrors).length > 0) {
                     setErrors(validationErrors);
                 } else {
                     setErrors({});
-                    await onSubmitRef.current?.(valuesRef.current, controllerRef.current);
+                    // On the baseline as it is by now, as the form itself is.
+                    const submitted = baseline === initialValuesRef.current
+                        ? judged
+                        : replayEdits(baseline, initialValuesRef.current, judged).values;
+                    await onSubmitRef.current?.(submitted, controllerRef.current);
                 }
             } finally {
-                setIsSubmitting(false);
+                submitsUnderWay.current--;
+                if (submitsUnderWay.current === 0) setIsSubmitting(false);
                 setVersion((prev: number) => prev + 1);
             }
         },

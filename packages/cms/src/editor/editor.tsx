@@ -14,6 +14,7 @@ import { useProseMirror } from "./hooks/useProseMirror";
 import { ProseMirrorContext } from "./hooks/useProseMirrorContext";
 import { highlightCommands } from "./extensions/HighlightDecorationExtension";
 import { schema } from "./schema";
+import { useFormPendingEdits } from "../form/form_pending_edits";
 
 export type CustomEditorComponent = {
   name: string,
@@ -238,6 +239,16 @@ onJsonContentChange };
     dom.addEventListener("blur", handleBlur);
     return () => dom.removeEventListener("blur", handleBlur);
   }, [view]);
+
+  // A Save from the keyboard leaves the focus here, so the form asks for what
+  // was typed since the last report: it was left out of the save.
+  const pendingEdits = useFormPendingEdits();
+  const reportRef = useRef<() => void>(() => undefined);
+  reportRef.current = () => {
+    if (isMarkdownMode) callbacksRef.current.onMarkdownContentChange?.(internalMarkdown);
+    else if (view?.hasFocus() && (hasUserEditedRef.current || Date.now() - mountTimeRef.current >= 500)) flushChanges(view.state);
+  };
+  useEffect(() => pendingEdits?.onFlush(() => reportRef.current()), [pendingEdits]);
 
 
   useEffect(() => {

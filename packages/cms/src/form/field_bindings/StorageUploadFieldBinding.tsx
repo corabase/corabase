@@ -69,7 +69,6 @@ export function StorageUploadFieldBinding({
                                               includeDescription,
                                               hideLabel,
                                               context,
-                                              isSubmitting,
                                               disabled: disabledProp
                                           }: FieldProps<StringProperty | ArrayProperty>) {
     const errorId = useId();
@@ -78,7 +77,7 @@ export function StorageUploadFieldBinding({
     const authController = useAuthController();
 
     const storageSource = useStorageSource();
-    const disabled = Boolean(disabledProp || isReadOnly(property) || isDisabled(property) || isSubmitting || context.disabled);
+    const disabled = Boolean(disabledProp || isReadOnly(property) || isDisabled(property) || context.disabled);
 
     const {
         internalValue,

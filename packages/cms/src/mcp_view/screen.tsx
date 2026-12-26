@@ -205,7 +205,8 @@ function RecordView({ block, collection }: { block: RecordBlock; collection: Adm
                 id={id}
                 {...(id === undefined && block.values && { defaultValues: block.values })}
                 onSaved={params => {
-                    if (id === undefined) setCreated(params.id);
+                    // The form it has holds what was typed during the save.
+                    if (id === undefined && !params.unsavedChanges) setCreated(params.id);
                 }}
             />
         </Card>

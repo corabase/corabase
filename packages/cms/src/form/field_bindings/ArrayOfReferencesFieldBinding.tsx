@@ -32,7 +32,6 @@ export function ArrayOfReferencesFieldBinding({
     error,
     showError,
     disabled,
-    isSubmitting,
     minimalistView: minimalistViewProp,
     property,
     includeDescription,
@@ -86,7 +85,7 @@ export function ArrayOfReferencesFieldBinding({
 
     const onEntryClick = (e: React.SyntheticEvent) => {
         e.preventDefault();
-        if (disabled || isSubmitting) return;
+        if (disabled) return;
         referenceDialogController.open();
     };
 
@@ -112,7 +111,7 @@ export function ArrayOfReferencesFieldBinding({
                 includeRowLink={ofProperty.admin?.includeRowLink}
             />
         );
-    }, [ofProperty.path, ofProperty.admin?.previewProperties, references, disabled, isSubmitting, t]);
+    }, [ofProperty.path, ofProperty.admin?.previewProperties, references, disabled, t]);
 
     const title = (<>
         <LabelWithIcon
@@ -132,7 +131,7 @@ export function ArrayOfReferencesFieldBinding({
 
             <ArrayContainer droppableId={propertyKey}
                 value={value ?? []}
-                disabled={disabled || isSubmitting}
+                disabled={disabled}
                 buildEntry={buildEntry}
                 canAddElements={false}
                 addLabel={property.name ? t("add_reference_to", { name: property.name }) : t("add_reference")}
@@ -143,7 +142,7 @@ export function ArrayOfReferencesFieldBinding({
             <Button
                 className="ml-3.5 my-4 justify-center text-left"
                 variant="text"
-                disabled={disabled || isSubmitting}
+                disabled={disabled}
                 onClick={onEntryClick}
                 startIcon={<PencilIcon/>}>
                 {t("edit_name", { name: property.name ?? propertyKey })}

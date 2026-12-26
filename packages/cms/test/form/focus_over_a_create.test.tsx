@@ -92,12 +92,6 @@ const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
 
 /** `inPanel`: a panel or a dialog, which takes the focus that is lost inside it. */
 async function createWithFocusIn(name: string, inPanel = false) {
-    const loseFocus = () => {
-        // jsdom leaves the focus on a disabled field, and has no way to blur one. A browser takes it.
-        field("Elsewhere").focus();
-        field("Elsewhere").blur();
-        if (inPanel) screen.getByRole("dialog").focus();
-    };
     render(<CorabaseI18nProvider locale="en">
         <AuthControllerContext.Provider value={fakeAuthController()}>
             <CustomizationControllerContext.Provider value={fakeCustomization()}>
@@ -109,8 +103,7 @@ async function createWithFocusIn(name: string, inPanel = false) {
     await act(async () => { fireEvent.change(field(name), { target: { value: name === "Price" ? "12" : "A long lamp" } }); });
     if (name !== "Price") field(name).setSelectionRange(2, 6);
     await act(async () => { fireEvent.keyDown(field(name), { key: "s", metaKey: true }); });
-    await waitFor(() => expect(field(name).disabled).toBe(true));
-    loseFocus();
+    expect(document.activeElement).toBe(field(name));
     await act(async () => finish());
     await waitFor(() => expect(screen.queryByText("Loading")).not.toBeNull());
     if (inPanel) screen.getByRole("dialog").focus();

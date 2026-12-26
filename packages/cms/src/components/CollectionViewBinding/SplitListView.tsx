@@ -451,7 +451,9 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
                         // exactly what Escape and the browser's Back ask.
                         onCloseRequest={handleCloseDetail}
                         onValuesModified={setDirty}
-                        onSaved={() => {
+                        onSaved={(params) => {
+                            // Typed during the save, and still to be saved here.
+                            if (params.unsavedChanges) return;
                             setDirty(false);
                             navigate(buildUrl(`${path}/${joinDataPath([renderedEntityId])}`), { replace: true });
                         }}

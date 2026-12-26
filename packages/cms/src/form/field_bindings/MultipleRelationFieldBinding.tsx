@@ -28,7 +28,6 @@ export function MultipleRelationFieldBinding({
     error,
     showError,
     disabled,
-    isSubmitting,
     property,
     includeDescription,
     setValue,
@@ -88,7 +87,7 @@ export function MultipleRelationFieldBinding({
 
     const onEntryClick = (e: React.SyntheticEvent) => {
         e.preventDefault();
-        if (disabled || isSubmitting) return;
+        if (disabled) return;
         referenceDialogController.open();
     };
 
@@ -113,7 +112,7 @@ export function MultipleRelationFieldBinding({
                 includeRowLink={property.admin?.includeRowLink}
             />
         );
-    }, [relation, property.admin?.previewProperties, value, disabled, isSubmitting, t]);
+    }, [relation, property.admin?.previewProperties, value, disabled, t]);
 
     const title = (<>
         <LabelWithIcon
@@ -133,7 +132,7 @@ export function MultipleRelationFieldBinding({
 
             <ArrayContainer droppableId={propertyKey}
                 value={value}
-                disabled={disabled || isSubmitting}
+                disabled={disabled}
                 buildEntry={buildEntry}
                 canAddElements={false}
                 addLabel={property.name ? t("add_reference_to", { name: property.name }) : t("add_reference")}
@@ -145,7 +144,7 @@ export function MultipleRelationFieldBinding({
                 className="ml-3.5 my-4 justify-center text-left"
                 variant="text"
                 color="primary"
-                disabled={disabled || isSubmitting}
+                disabled={disabled}
                 onClick={onEntryClick}
                 startIcon={<PencilIcon/>}>
                 {t("edit_name", { name: property.name ?? propertyKey })}

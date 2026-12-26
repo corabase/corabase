@@ -41,7 +41,7 @@ import {
     useSlot,
     getIcon
 } from "@corabase/app";
-import { getRowFromMemoryCache, removeRowFromMemoryCache, saveRowToMemoryCache } from "@corabase/app";
+import { getRowFromMemoryCache, populateFetchCache, removeRowFromMemoryCache, saveRowToMemoryCache } from "@corabase/app";
 import { RowFormBinding } from "../form";
 import { EntityFormSkeleton } from "../form/components/EntityFormSkeleton";
 import { getEditHandoffValues } from "../form/form_utils";
@@ -249,12 +249,15 @@ export function EditViewBinding<M extends Record<string, unknown>>(given: OrOldN
     const shownEntity = deletedElsewhere || readFailedWhileOpen ? lastSeenEntity : entity;
 
     const canEdit = useMemo(() => {
-        if (status === "new" || status === "copy") {
+        // Stored a moment ago by this form, whose address has no id yet. Asked
+        // about, it was "not known yet": a skeleton took the form's place, and
+        // what was being typed in it.
+        if (status === "new" || status === "copy" || !hasRowId(entityId)) {
             return true;
         } else {
             return shownEntity ? canEditHook(props.collection, props.path, shownEntity.values) : undefined;
         }
-    }, [canEditHook, shownEntity, status, props.collection, props.path]);
+    }, [canEditHook, shownEntity, status, entityId, props.collection, props.path]);
 
     if (!dataLoading && dataLoadingError && !readFailedWhileOpen) {
         return <CenteredView>
@@ -855,6 +858,13 @@ parentRowIds,
             }}
             onSaved={(params) => {
                 setSavedCount(count => count + 1);
+                if (params.status !== "existing") {
+                    // A new record's page is another one, with a form of its
+                    // own: it opens on the record as it was saved, and on what
+                    // has been typed since.
+                    const record = adminRowOfRow(params.row, params.id, path, collection) as AdminRow<M>;
+                    populateFetchCache(path, [record]);
+                }
                 const res = {
                     ...params,
                     selectedTab: MAIN_TAB_VALUE === activeTab ? undefined : activeTab
@@ -883,7 +893,8 @@ parentRowIds,
                 // reads it. See docs/bug-classes.md #28.
                 if (pendingCloseRef.current) {
                     pendingCloseRef.current = false;
-                    setTimeout(() => onCloseRequest?.(), 0);
+                    // Closed, it would take what was typed during the save along.
+                    if (!params.unsavedChanges) setTimeout(() => onCloseRequest?.(), 0);
                 }
             }}
             Builder={FormBuilder}

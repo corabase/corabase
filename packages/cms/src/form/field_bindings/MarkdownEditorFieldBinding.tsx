@@ -88,8 +88,7 @@ export function MarkdownEditorFieldBinding({
     showError,
     error,
     minimalistView,
-    disabled: disabledProp,
-    isSubmitting,
+    disabled,
     context,
     customProps
 }: FieldProps<StringProperty, MarkdownEditorFieldProps>) {
@@ -98,7 +97,6 @@ export function MarkdownEditorFieldBinding({
     const { t } = useTranslation();
 
     const authController = useAuthController();
-    const disabled = disabledProp || isSubmitting;
     const highlight = customProps?.highlight;
     const editorProps = customProps?.editorProps;
     const defaultStorageSource = useStorageSource();

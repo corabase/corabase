@@ -192,5 +192,10 @@ export type OnSavedParams = {
     status: RowStatus,
     path: string,
     selectedTab?: string;
-    collection: AdminCollection<Record<string, unknown>>
+    collection: AdminCollection<Record<string, unknown>>;
+    /**
+     * Whether the form holds an edit made while this save was under way. It is
+     * not in `row`: leaving the form now loses it.
+     */
+    unsavedChanges?: boolean;
 };

@@ -24,7 +24,6 @@ export function ArrayCustomShapedFieldBinding({
     value,
     error,
     showError,
-    isSubmitting,
     setValue,
     setFieldValue,
     customProps,

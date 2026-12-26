@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import { fieldSelector } from "./form_dom_ids";
 import { isFocusLost } from "./useFocusOverSave";
 
@@ -59,7 +59,7 @@ export function useFocusOverCreate(
     useLayoutEffect(() => {
         const form = formRef.current;
         return () => {
-            // Mostly it is left with the save still under way, and its field disabled.
+            // It can be left with the save still under way, and an app's own field disabled by it.
             const focused = isFocusLost(form) ? heldFocus.current : document.activeElement;
             if (!created.current || !(focused instanceof HTMLElement) || !form?.contains(focused)) return;
             const field = focused.closest<HTMLElement>("[data-form-field]");
@@ -75,7 +75,8 @@ export function useFocusOverCreate(
     }, [formRef, heldFocus]);
 
     // After every render: a field can be drawn, or enabled, later than the form.
-    useEffect(() => {
+    // And before the browser hands on the next key, which can come right after.
+    useLayoutEffect(() => {
         if (!left || id === undefined || left.id !== String(id) || left.path !== path) return;
         const { fieldKey, index, selection } = left;
         const control = formRef.current?.querySelector(fieldSelector(fieldKey))?.querySelectorAll<HTMLElement>(CONTROLS)[index];

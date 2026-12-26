@@ -284,12 +284,14 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
         };
     }, [adaptResize, draggableRef]);
 
+    // What is stored: as it was opened, or as this popup saved it since.
+    const stored = React.useRef<Partial<M> | undefined>(entity?.values);
     const saveValue = async (values: M) => {
         setSavingError(null);
         if (collection && entity && onCellValueChange && propertyKey) {
             // Saved as it was opened: nothing is written. What the panel holds
             // can be less than what is stored (a long number, microseconds).
-            if (equal(getIn(values, propertyKey as string), getIn(entity.values, propertyKey as string))) return;
+            if (equal(getIn(values, propertyKey as string), getIn(stored.current ?? {}, propertyKey as string))) return;
             // Written the way the form writes it: with the string transforms
             // the properties declare (`trim`, `lowercase`, `uppercase`) applied.
             const writtenValues = applyValueTransforms(values, collection.properties);
@@ -317,15 +319,18 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
             return zodToFormErrors(result.error) as Record<string, string>;
         },
         validateOnInitialRender: true,
-        onSubmit: (values, actions) => {
+        onSubmit: (values) => {
             const answered = trackUnsavedWrite();
-            saveValue(values)
+            return saveValue(values)
                 .then(() => {
+                    stored.current = values;
                     if (closed.current) return;
-                    formex.resetForm({
-                        values: values
-                    })
-                    onClose();
+                    // What was typed while it was being stored is still to be
+                    // saved: the popup stays, with it.
+                    const current = formexRef.current.values;
+                    formex.resetForm({ values });
+                    if (!equal(current, values)) formex.setValues(current);
+                    else onClose();
                 })
                 .catch((e: unknown) => {
                     const error = e instanceof Error ? e : new Error(String(e));
@@ -340,12 +345,11 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
                         message: `${saved?.name ?? propertyKey}: ${errorReason(error)}`
                     });
                 })
-                .finally(() => {
-                    answered();
-                    actions.setSubmitting(false);
-                });
+                .finally(answered);
         }
     });
+    const formexRef = React.useRef(formex);
+    formexRef.current = formex;
 
     const {
         values,
@@ -378,7 +382,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
     const fieldProps: PropertyFieldBindingProps<M> | undefined = propertyKey && property
         ? {
             propertyKey: propertyKey as string,
-            disabled: isSubmitting || isReadOnly(property) || isDisabled(property),
+            disabled: isReadOnly(property) || isDisabled(property),
             property,
             includeDescription: false,
             underlyingValueHasChanged: false,

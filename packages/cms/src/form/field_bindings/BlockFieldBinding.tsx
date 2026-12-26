@@ -31,7 +31,6 @@ export function BlockFieldBinding({
                                       value,
                                       error,
                                       showError,
-                                      isSubmitting,
                                       setValue,
                                       setFieldValue,
                                       minimalistView: minimalistViewProp,
@@ -92,7 +91,7 @@ export function BlockFieldBinding({
                                  addLabel={property.name ? t("add_to_field", { fieldName: property.name }) : t("add_entry")}
                                  buildEntry={buildEntry}
                                  onInternalIdAdded={setLastAddedId}
-                                 disabled={disabled || isSubmitting || isDisabled(property)}
+                                 disabled={disabled || isDisabled(property)}
                                  canAddElements={!disabled && !isDisabled(property)}
                                  onValueChange={(value) => setFieldValue(propertyKey, value)}
                                  newDefaultEntry={{

@@ -2,7 +2,7 @@
 import type { SidePanelBindingProps, AdminCollection } from "@corabase/cms-types";
 import { joinDataPath } from "@corabase/common";
 import { hasRowId } from "../util/identity";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { OnSavedParams } from "../types/components/EntityFormProps";
 import { ErrorBoundary } from "@corabase/ui";
@@ -96,6 +96,32 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
      * be the final word, not something this panel overwrites on its way out.
      */
     const onSaved = (params: OnSavedParams) => {
+        if (params.unsavedChanges) {
+            // Something was typed while the record was being stored. Closing,
+            // or going to the detail view, would take it off the screen: the
+            // panel stays on the form, and the save of the rest closes it.
+            sideDialogsController.setPendingClose(false);
+            // Whoever opened it to have a record made hears of it then.
+            if (props.closeOnSave) return;
+            if (params.status !== "existing") {
+                keepEditing.current = params.id;
+                // The edit goes along to the record's own address: nothing to
+                // ask about. The guard is read in the call.
+                setBlocked(false);
+                sidePanelController.replace({
+                    path: params.path,
+                    id: params.id,
+                    selectedTab: params.selectedTab
+                        ?? (collection?.defaultRowAction === "view" && !isDialogMode ? "edit" : undefined),
+                    updateUrl: !isDialogMode,
+                    collection: params.collection
+                });
+                setBlocked(true);
+            }
+            props.onSaved?.(params);
+            return;
+        }
+
         setEditInDialog(false);
 
         // Either "save and close" was clicked, or the opener asked for it when
@@ -140,9 +166,12 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
     const showEditInPanel = isDialogMode ? editInDialog : selectedTab === "edit";
     const isDetailMode = collection?.defaultRowAction === "view" && !showEditInPanel && hasRowId(entityId);
 
+    // The record created with an edit still in its form, which stays open.
+    const keepEditing = useRef<string | undefined>(undefined);
     // Reset edit mode when switching entities
-    useEffect(() => {
-        setEditInDialog(false);
+    useLayoutEffect(() => {
+        setEditInDialog(keepEditing.current !== undefined && keepEditing.current === String(entityId));
+        keepEditing.current = undefined;
     }, [entityId]);
 
     const openEditView = useCallback(() => {

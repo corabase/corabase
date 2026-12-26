@@ -439,10 +439,19 @@ function EntityFullScreenRoute({
                 navigate(detailUrl + hash);
             }}
             onSaved={(params) => {
-                const newSelectedTab = params.selectedTab;
+                // What was typed during the save is still to be saved: it stays
+                // in the form, and not on the way to a view without one.
+                if (params.unsavedChanges && params.status === "existing") return;
+                const newSelectedTab = params.selectedTab
+                    ?? (params.unsavedChanges && collection.defaultRowAction === "view" ? "edit" : undefined);
                 const newEntityId = params.id;
                 const savedHash = isNew ? "" : hash;
+                // To the page of the record it stored, where its edit goes along:
+                // the one way out that asks nothing. The guard is read in the call.
+                const guarded = blocked.current;
+                blocked.current = false;
                 navigate(`${recordTabUrl(newEntityId, newSelectedTab)}${savedHash}`, { replace: true });
+                blocked.current = guarded;
             }}
             onTabChange={(params) => {
                 setSelectedTab(params.selectedTab);

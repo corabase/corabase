@@ -23,6 +23,12 @@ export interface PendingEdit {
 export interface FormPendingEdits {
     /** Hold back `edit` of the field at `fieldKey`; the returned function lets it go. */
     register(fieldKey: string, edit: PendingEdit): () => void;
+    /**
+     * `report` writes at once what the field would write in a moment, as the
+     * rich text editor does when the typing pauses. Asked for before the values
+     * are read; the returned function stops it.
+     */
+    onFlush(report: () => void): () => void;
     /** Hear of every {@link FormSettled}; the returned function stops it. */
     subscribe(listener: (settled: FormSettled) => void): () => void;
 }
@@ -53,6 +59,8 @@ export function useFormSettled(listener: (settled: FormSettled) => void): void {
 
 /** `onHeldChange`: whether any edit is held back, each time that changes. */
 export function createFormPendingEdits(onHeldChange?: (held: boolean) => void): FormPendingEdits & {
+    /** Have the fields write what they would write in a moment. */
+    flush(): void;
     /** Write every one that can be. */
     commit(): void;
     /** The refused ones, by field. */
@@ -64,6 +72,10 @@ export function createFormPendingEdits(onHeldChange?: (held: boolean) => void): 
 } {
     const edits = new Map<PendingEdit, string>();
     const listeners = new Set<(settled: FormSettled) => void>();
+    const reports = new Set<() => void>();
+    const flush = () => {
+        for (const report of [...reports]) flushSync(report);
+    };
     return {
         register(fieldKey, edit) {
             edits.set(edit, fieldKey);
@@ -72,6 +84,11 @@ export function createFormPendingEdits(onHeldChange?: (held: boolean) => void): 
                 if (edits.delete(edit) && edits.size === 0) onHeldChange?.(false);
             };
         },
+        onFlush(report) {
+            reports.add(report);
+            return () => { reports.delete(report); };
+        },
+        flush,
         subscribe(listener) {
             listeners.add(listener);
             return () => { listeners.delete(listener); };
@@ -81,6 +98,7 @@ export function createFormPendingEdits(onHeldChange?: (held: boolean) => void): 
             for (const listener of [...listeners]) listener(settled);
         },
         commit() {
+            flush();
             // Rendered one by one: the next is written over the values this
             // one leaves, and a refusal is known when `errors` is read.
             for (const edit of [...edits.keys()]) flushSync(() => { edit.commit(); });

@@ -1,7 +1,7 @@
 
 import type { PluginFormActionProps, AdminCollection } from "@corabase/cms-types";
 import { hasRowId } from "../util/identity";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { RowStatus } from "@corabase/types";
 import { AnalyticsEvent, AdminRow, RowValues } from "@corabase/cms-types";
 import type { AdminRowFormProps, OnSavedParams } from "../types/components/EntityFormProps";
@@ -118,11 +118,14 @@ export function RowFormBinding<M extends Record<string, unknown>>(given: RowForm
     const entity = useMemo(() => row
         ? adminRowOfRow(row, entityIdProp ?? idOfRow(row, collection) ?? "", path, collection) as AdminRow<M>
         : undefined, [row, entityIdProp, path, collection]);
-    // The record a create made, until the `row` prop names it: from the
-    // create on, the form edits that record, and a caller that does not hand
-    // it back would otherwise leave an "existing" form with nothing behind it.
-    const [savedEntity, setSavedEntity] = useState<AdminRow<M> | undefined>(undefined);
-    const currentEntity = entity ?? (status === "existing" ? savedEntity : undefined);
+    // The record this form saved, until the `row` prop names it, or a later
+    // one than the one it named by then (`over`): a caller that does not hand a
+    // created one back would leave an "existing" form with nothing behind it,
+    // and a second save made against the version before the first is refused.
+    const [saved, setSaved] = useState<{ record: AdminRow<M>, over: AdminRow<M> | undefined } | undefined>(undefined);
+    const currentEntity = saved && status === "existing" && (!entity || entity === saved.over) ? saved.record : entity;
+    const entityRef = useRef(entity);
+    entityRef.current = entity;
     // A new record given an id is created under it — a settings record kept
     // at a known key, a profile keyed by its user. Where the collection
     // declares its key property, the id is that property's value, set and
@@ -265,7 +268,12 @@ export function RowFormBinding<M extends Record<string, unknown>>(given: RowForm
                 data: dataClient,
                 context,
                 afterSave: (updatedEntity: AdminRow<M>) => {
-                    setSavedEntity(updatedEntity);
+                    // The listener can be faster than the answer, and with a
+                    // later version than this one: that is the one to go on from.
+                    const over = entityRef.current;
+                    const later = over !== undefined && over !== entity
+                        && over.etag !== undefined && updatedEntity.etag !== undefined && over.etag !== updatedEntity.etag;
+                    setSaved({ record: later ? over : updatedEntity, over });
                     clearDirtyCache();
                     onValuesModified?.(false, updatedEntity.values);
                     onRowChange?.({ row: rowOfAdminRow(updatedEntity, collection), id: String(updatedEntity.id) });
@@ -286,10 +294,15 @@ export function RowFormBinding<M extends Record<string, unknown>>(given: RowForm
                     // another copy of the types package.
                     const changedElsewhere = typeof e === "object" && e !== null
                         && "code" in e && e.code === "PRECONDITION_FAILED";
+                    // One that got no answer carries the server's address and
+                    // the browser's words, which are for the console.
+                    const unreached = typeof e === "object" && e !== null
+                        && "code" in e && e.code === "NETWORK_ERROR";
                     snackbarController.open({
                         type: "error",
                         title: t("error_saving_entity"),
-                        message: changedElsewhere ? t("error_record_changed_elsewhere") : e?.message
+                        message: changedElsewhere ? t("error_record_changed_elsewhere")
+                            : unreached ? t("error_server_unreachable") : e?.message
                     });
                     console.error("Error saving entity", path, entityId, e);
                 }
@@ -313,7 +326,7 @@ export function RowFormBinding<M extends Record<string, unknown>>(given: RowForm
             console.error(e);
             throw e;
         }
-    }, [path, entityId, currentEntity, collection, status, dataClient, context, clearDirtyCache, onValuesModified, onRowChange, onStatusChange, snackbarController, analyticsController, t]);
+    }, [path, entityId, entity, currentEntity, collection, status, dataClient, context, clearDirtyCache, onValuesModified, onRowChange, onStatusChange, snackbarController, analyticsController, t]);
 
     // --- Unique field validation via data layer ---
     const uniqueFieldValidator = useCallback(async ({

@@ -20,6 +20,7 @@ import { FieldHelperText } from "../components/FieldHelperText";
 import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { getIconForProperty } from "../../util/property_utils";
+import { getIn } from "@corabase/forms";
 import { useFormPendingEdits, useFormSettled } from "../form_pending_edits";
 
 /** The entries of a vector typed as text. */
@@ -82,9 +83,14 @@ export function VectorFieldBinding({
     // What Cancel goes back to.
     const valueBeforeEdit = useRef(value);
     // A Save made while the numbers are open ends the edit Cancel undoes: it
-    // goes back to what was saved, in the render that has it.
+    // goes back to what was saved, in the render that has it. Not to `value`,
+    // which has what was typed while it was being saved.
     const [saves, setSaves] = useState(0);
-    useEffect(() => { valueBeforeEdit.current = value; }, [saves]);
+    useEffect(() => {
+        if (saves === 0) return;
+        const saved: unknown = getIn(context.formex.initialValues, propertyKey);
+        valueBeforeEdit.current = isVectorObject(saved) ? new Vector(saved.value) : null;
+    }, [saves]);
 
     // The text once it was refused; not said of one still being typed.
     const [refusedText, setRefusedText] = useState<string | undefined>(undefined);

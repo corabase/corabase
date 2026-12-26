@@ -9,12 +9,15 @@ export function isFocusLost(form: HTMLElement | null): boolean {
     return !focused || focused === document.body || (form !== null && focused.contains(form));
 }
 
+const DISABLED = ":disabled, [contenteditable='false']";
+
 /**
- * Gives the focus back to the field that had it when a save began.
+ * Gives the focus back to a field that a save disabled while it had it.
  *
- * The fields are disabled while the save is under way, and a browser takes the
- * focus from a disabled one: after ⌘S what was typed next went nowhere. It is
- * only given back when nothing else has it by then.
+ * The form's own fields stay editable over a save. An app's field can disable
+ * itself while the form is submitting, and a browser takes the focus from a
+ * disabled one. It is only given back when nothing else has it by then, and
+ * never to a field that the user left.
  *
  * Returns the field a save under way has taken it from.
  */
@@ -24,7 +27,9 @@ export function useFocusOverSave(formRef: RefObject<HTMLElement | null>, isSavin
     useLayoutEffect(() => {
         if (!isSaving) return;
         const focused = document.activeElement;
-        heldFocus.current = focused instanceof HTMLElement && formRef.current?.contains(focused) ? focused : undefined;
+        heldFocus.current = focused instanceof HTMLElement && formRef.current?.contains(focused) && focused.matches(DISABLED)
+            ? focused
+            : undefined;
     }, [isSaving, formRef]);
     useEffect(() => {
         if (isSaving) return;
