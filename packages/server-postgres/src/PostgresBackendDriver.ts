@@ -2626,7 +2626,11 @@ export class PostgresBackendDriver implements DataDriver {
      * are captured, so every list on the table then looks again.
      */
     private deleteChangesOtherRows(table: RuntimeTable | undefined): boolean {
-        if (!table || this.realtimeService.isCdcActive()) return false;
+        return table !== undefined && !this.realtimeService.isCdcActive() && this.deleteReachesItsOwnTable(table);
+    }
+
+    /** {@link deleteChangesOtherRows}, whoever is told. */
+    private deleteReachesItsOwnTable(table: RuntimeTable): boolean {
         const tables = this.registry.declaredTables();
         // Grows as it is walked: every table that loses rows with this one.
         const losing = new Set([table.slug]);
@@ -2788,12 +2792,11 @@ export class PostgresBackendDriver implements DataDriver {
      * Delete many rows in one transaction, running the full delete pipeline —
      * `beforeDelete`, the delete, `afterDelete` — for each.
      *
-     * Looping the single-row {@link delete} rather than emitting one
-     * `DELETE ... WHERE id = ANY($1)` is the deliberate choice: a single
-     * statement would be faster and would skip every callback, so a collection
-     * relying on `beforeDelete` to veto or on `afterDelete` to clean up
-     * dependents would behave differently depending on how many rows the caller
-     * happened to delete at once. Same pipeline, one transaction.
+     * Looping the single-row {@link delete}: one statement would skip every
+     * callback, so a collection relying on `beforeDelete` to veto or on
+     * `afterDelete` to clean up dependents would behave differently depending
+     * on how many rows the caller happened to delete at once. Where there is
+     * nothing to run per row ({@link deletesRowsTogether}), one statement it is.
      */
     async deleteMany<M extends Record<string, unknown>>({
         path,
@@ -2802,6 +2805,19 @@ export class PostgresBackendDriver implements DataDriver {
     }: DeleteManyProps<M>): Promise<void> {
         this.assertWritable(path);
         const commitsWithLastWrite = this._commitsWithLastWrite;
+        // Together first, as `updateMany` does. Refused, or short of a row, the
+        // batch is undone and replayed one by one, which names the entry and why.
+        if (ids.length > 1 && this.deletesRowsTogether(path, hard)) {
+            try {
+                if (await this.inBatchTransaction(`deleteMany "${path}"`, txDriver => txDriver.deleteRowsTogether(path, ids.map(String)))) return;
+            } catch (error) {
+                if (mayBeStored(error)) throw error;
+                logger.debug(`[deleteMany] A batch delete of "${path}" failed; deleting its rows one by one to name the row`, {
+                    detail: error instanceof Error ? error.message : String(error)
+                });
+            }
+        }
+
         await this.inBatchTransaction(`deleteMany "${path}"`, async (txDriver) => {
             // In key order, whatever order the batch names them in: two batches
             // of the same rows then wait for each other instead of deadlocking.
@@ -2827,6 +2843,35 @@ export class PostgresBackendDriver implements DataDriver {
                 }
             }
         });
+    }
+
+    /**
+     * Whether {@link deleteMany} may delete a collection's rows in one
+     * statement: no hook, no history, no trash to move them to, at its own
+     * path. Nor may the rows hang on each other: whether a parent goes before
+     * its child is then the batch's order, which one statement does not keep.
+     */
+    private deletesRowsTogether(path: string, hard: boolean | undefined): boolean {
+        const resolved = this.tableAt(path);
+        if (!resolved || isNestedPath(path) || resolved.descriptor.history || declaresAnyHook(this.hooksAt(path))) return false;
+        if (!hard && resolveSoftDelete(resolved)) return false;
+        return !this.deleteReachesItsOwnTable(resolved)
+            && ![...resolved.relations.values()].some(relation => relation.kind === "belongsTo" && relation.target === resolved.slug);
+    }
+
+    /** {@link deleteMany}'s rows deleted together (`PersistService.deleteRows`). Throws when one of them did not go. */
+    private async deleteRowsTogether(path: string, ids: string[]): Promise<boolean> {
+        const resolved = this.tableAt(path);
+        if (!resolved) return false;
+        const persist = this.dataService.getPersistService();
+        // In key order: see `deleteMany`.
+        await persist.lockRows(path, ids);
+        const replaced = this.replacedRows(resolved, path);
+        const deleted = await persist.deleteRows(path, ids, replaced);
+        if (!deleted) return false;
+        if (deleted.length !== ids.length) throw new Error(`${deleted.length} of ${ids.length} rows deleted`);
+        await this.announceDeleted(deleted, resolved, path, replaced?.rows);
+        return true;
     }
 
     /**
@@ -2891,17 +2936,7 @@ export class PostgresBackendDriver implements DataDriver {
                 commitsTransaction: this.lastWriteCommits(resolved),
                 replaced
             });
-            const notifications = deleted.map(row => {
-                const id = deriveRowAddress(row, resolved, this.registry);
-                return { path, id, row: null, databaseId: undefined, image: { before: replaced?.rows.get(id), after: null } };
-            });
-            if (this._deferNotifications) {
-                this._pendingNotifications.push(...notifications);
-            } else {
-                for (const notification of notifications) {
-                    await this.realtimeService.notifyUpdate(notification.path, notification.id, null, notification.databaseId, true, "app", notification.image);
-                }
-            }
+            await this.announceDeleted(deleted, resolved, path, replaced?.rows);
             return deleted.length;
         }
         return this.onLockedMatches(resolved, path, filter, logical, async (driver, matched, locked) => {
@@ -2917,6 +2952,26 @@ export class PostgresBackendDriver implements DataDriver {
             }
             return deleted;
         }, hard && filterNamesTrash(resolved, filter, logical));
+    }
+
+    /** A realtime event per row one statement deleted; `was`: what each held, by its address. */
+    private async announceDeleted(
+        deleted: Record<string, unknown>[],
+        table: RuntimeTable,
+        path: string,
+        was: ReadonlyMap<string, Record<string, unknown>> | undefined
+    ): Promise<void> {
+        const notifications = deleted.map(row => {
+            const id = deriveRowAddress(row, table, this.registry);
+            return { path, id, row: null, databaseId: undefined, image: { before: was?.get(id), after: null } };
+        });
+        if (this._deferNotifications) {
+            this._pendingNotifications.push(...notifications);
+            return;
+        }
+        for (const { id, image } of notifications) {
+            await this.realtimeService.notifyUpdate(path, id, null, undefined, true, "app", image);
+        }
     }
 
     /**

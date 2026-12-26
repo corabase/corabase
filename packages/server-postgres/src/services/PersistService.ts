@@ -1794,6 +1794,32 @@ export class PersistService {
     }
 
     /**
+     * Delete the rows `ids` address, in one `DELETE … WHERE … RETURNING`
+     * statement per {@link BATCH_MAX_ROWS} of them, and return the key columns
+     * of the rows that went. `undefined`, before anything is written, for an id
+     * the key cannot hold. `replaced` is told the rows deleted.
+     */
+    async deleteRows(collectionPath: string, ids: readonly string[], replaced?: ReplacedRows): Promise<Record<string, unknown>[] | undefined> {
+        const runtime = requireTableAt(collectionPath, this.registry);
+        const table = pgTableOf(runtime, this.registry);
+        const idInfoArray = requirePrimaryKeys(runtime, this.registry);
+        if (!ids.every(id => idCanAddressTable(id, table, idInfoArray))) return undefined;
+        const keyColumns: Record<string, AnyPgColumn> = Object.fromEntries(
+            idInfoArray.map(info => [info.fieldName, table[info.fieldName as keyof typeof table] as AnyPgColumn])
+        );
+        const asked = replaced && this.fetchService.writtenRowShape(runtime.slug, replaced.fields);
+        const deleted: Record<string, unknown>[] = [];
+        for (let start = 0; start < ids.length; start += BATCH_MAX_ROWS) {
+            const rows: Record<string, unknown>[] = await this.db.delete(table)
+                .where(rowsIdentityCondition(table, idInfoArray, ids.slice(start, start + BATCH_MAX_ROWS), collectionPath))
+                .returning({ ...asked?.columns, ...keyColumns });
+            if (asked) for (const row of rows) replaced?.onReplaced(asked.render(row));
+            deleted.push(...rows);
+        }
+        return deleted;
+    }
+
+    /**
      * Whether the row `id` addresses matches `filter`, as the caller reads
      * it: for an upsert under a `conflictWhere` that found its row first.
      */
