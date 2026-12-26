@@ -1,5 +1,5 @@
 ---
-sourceHash: 45a7a2a833c1ee72
+sourceHash: e4cce0496c44a24b
 title: Distribuzione di Corabase su Microsoft Azure
 description: Distribuisci la tua istanza Corabase in modo sicuro su Azure utilizzando Azure Database for PostgreSQL e Azure Container Apps.
 sidebar_label: Azure
@@ -35,7 +35,7 @@ cora build
 Container Apps esegue il pull da un registry, quindi integra il bundle in un'immagine derivata. Tre righe, e definisce esattamente cosa viene eseguito:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.43.1
+FROM corabase/server:0.44.0
 COPY dist-bundle /bundle
 ```
 

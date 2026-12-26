@@ -1,5 +1,5 @@
 ---
-sourceHash: 81f17efa64c47c99
+sourceHash: 90c4ec04e229fc86
 title: Row-Level-Security
 sidebar_label: Row-Level-Security
 description: "Jede Tabelle deklariert ihre RLS-Grundhaltung – admin-only, inherit oder eine Liste von Regeln – und Corabase kompiliert sie zu Postgres-Row-Level-Security-Policies. Regelformen, Kurzschreibweisen für Bedingungen, defaultRls und was fail-closed ist."
@@ -130,7 +130,7 @@ export const notes = defineTable("notes", {
 });
 ```
 
-<span class="since-badge" data-since="0.44">Seit 0.44</span> Für eine uuid- oder Integer-Spalte generiert dies `USING (owner_id = (SELECT …))`; die Unterabfrage ist die ID des Aufrufers als Wert dieses Typs und liefert keinen Wert, wenn die ID keiner ist. Für eine Textspalte, und für eine uuid- oder Integer-Spalte, die Ihre Datenbank mit einem anderen Typ führt, lautet die Regel `(owner_id)::text = (SELECT cora.uid())`.
+Für eine uuid- oder Integer-Spalte generiert dies `USING (owner_id = (SELECT …))`; die Unterabfrage ist die ID des Aufrufers als Wert dieses Typs und liefert keinen Wert, wenn die ID keiner ist. Für eine Textspalte, und für eine uuid- oder Integer-Spalte, die Ihre Datenbank mit einem anderen Typ führt, lautet die Regel `(owner_id)::text = (SELECT cora.uid())`.
 `ownerField` benennt einen Spaltenschlüssel, eine SQL-Spalte oder eine `belongsTo`-Relation (deren Fremdschlüsselspalte). Es vergleicht die Spalte mit der ID des Aufrufers; es befüllt sie nicht. `.onCreateUser()` veranlasst den Server, beim Erstellen die ID des Aufrufers zu schreiben – unabhängig davon, was im Request gesendet wurde –, was dem Vergleich überhaupt erst Bedeutung verleiht.
 
 Indizieren Sie die Owner-Spalte. Postgres fügt die Regel jeder Abfrage der Tabelle hinzu; ohne Index liest daher jede Seite und jede Zählung alle Zeilen, um die des Aufrufers zu finden:

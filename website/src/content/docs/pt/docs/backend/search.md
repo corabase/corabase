@@ -1,5 +1,5 @@
 ---
-sourceHash: 649fef7d5cc8cdf8
+sourceHash: 99f2474cd5bfa455
 title: Busca
 sidebar_label: Busca
 description: Como o .search() se comporta por padrão e como uma tabela adota a busca de texto completo ranqueada sobre as colunas que você especificar — incluindo conteúdo JSONB e de arrays.
@@ -333,7 +333,7 @@ coluna. Seu índice é construído em segundo plano após o servidor já estar e
 [Indexes](/docs/backend/indexes#when-they-are-created)). Até que o índice seja
 construído, a busca funciona, mas lê a tabela inteira.
 
-<span class="since-badge" data-since="0.44">Desde 0.44</span> Adicionar uma coluna gerada *armazenada* (stored) reescreve a tabela, e enquanto isso ninguém pode ler
+Adicionar uma coluna gerada *armazenada* (stored) reescreve a tabela, e enquanto isso ninguém pode ler
 nem gravar nela. A conexão da inicialização permite 30 s por instrução, então a inicialização mede
 primeiro, sem bloqueio, o tempo que os valores de 1.000 linhas exigem:
 

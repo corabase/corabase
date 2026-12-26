@@ -98,7 +98,7 @@ failure mode is silence**, from the values you already gave it:
 - `CORABASE_ROLE` per unit — `all` on the api when there is no functions unit, so it still serves your functions
 - `CORABASE_MIGRATE_ON_BOOT=none` everywhere, because the migration Job owns the schema
 - `CORABASE_CRON_SCHEDULER=false` / `CORABASE_JOB_WORKERS=false` on the api once a worker exists
-- `TRUSTED_PROXY_HOPS` on the api and the functions unit, from `ingress.trustedProxyHops`: 1 behind the ingress, unless you say how many proxies there are <span class="since-badge" data-since="0.44">Since 0.44</span>
+- `TRUSTED_PROXY_HOPS` on the api and the functions unit, from `ingress.trustedProxyHops`: 1 behind the ingress, unless you say how many proxies there are
 - `CORABASE_RATE_LIMIT_STORE=sql` as soon as a second process serves HTTP
 
 A wrong `CORABASE_ROLE` serves no HTTP while `/health` still answers, so readiness

@@ -11,6 +11,8 @@ La traduction est à venir. Le contenu ci-dessous est en anglais.
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-26
+
 ### Breaking
 
 - **With `CORABASE_PROVISION=false`, a server does not start on a database that a push of 0.40 to 0.43 left open.** Those pushes let SQL run as a signed-in caller read and write some of Corabase's own tables, webhooks with their secrets among them. Before you roll out, run `cora db push` with the new CLI as the owner of the tables, or the SQL that `cora doctor --database` prints. A server that provisions its database, the default, closes them by itself.

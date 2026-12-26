@@ -1,5 +1,5 @@
 ---
-sourceHash: 81f17efa64c47c99
+sourceHash: 90c4ec04e229fc86
 title: Seguridad a nivel de fila
 sidebar_label: Seguridad a nivel de fila
 description: "Cada tabla declara su postura de rls — admin-only, inherit o una lista de reglas — y Corabase la compila en políticas de seguridad a nivel de fila de Postgres. Formas de reglas, condiciones abreviadas, defaultRls y qué falla de forma cerrada."
@@ -173,7 +173,7 @@ export const notes = defineTable("notes", {
 });
 ```
 
-<span class="since-badge" data-since="0.44">Desde 0.44</span> En una columna uuid o entera esto genera `USING (owner_id = (SELECT …))`, donde la
+En una columna uuid o entera esto genera `USING (owner_id = (SELECT …))`, donde la
 subconsulta es el id del llamador como valor de ese tipo, y ningún valor si el id no lo es.
 En una columna de texto, y en una columna uuid o entera que tu base de datos guarda con
 otro tipo, es `(owner_id)::text = (SELECT cora.uid())`.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 649fef7d5cc8cdf8
+sourceHash: 99f2474cd5bfa455
 title: Suche
 sidebar_label: Suche
 description: Wie sich .search() standardmäßig verhält und wie eine Tabelle die gerankte Volltextsuche über von Ihnen benannte Spalten aktiviert – einschließlich JSONB- und Array-Inhalten.
@@ -333,7 +333,7 @@ Ihr Index wird im Hintergrund aufgebaut, nachdem der Server bereits Anfragen bed
 [Indexes](/docs/backend/indexes#when-they-are-created)). Bis der Index aufgebaut ist, funktioniert eine
 Suche zwar, liest aber die gesamte Tabelle.
 
-<span class="since-badge" data-since="0.44">Seit 0.44</span> Das Hinzufügen einer *stored* generierten Spalte schreibt die Tabelle neu, und währenddessen kann niemand sie
+Das Hinzufügen einer *stored* generierten Spalte schreibt die Tabelle neu, und währenddessen kann niemand sie
 lesen oder beschreiben. Die Verbindung des Starts erlaubt einer Anweisung 30 s. Der Start misst deshalb
 zuerst, ohne Sperre, die Zeit für die Werte von 1.000 Zeilen:
 

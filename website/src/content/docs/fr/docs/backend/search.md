@@ -1,5 +1,5 @@
 ---
-sourceHash: 649fef7d5cc8cdf8
+sourceHash: 99f2474cd5bfa455
 title: Recherche
 sidebar_label: Recherche
 description: Comment .search() se comporte par défaut, et comment une table active la recherche plein texte classée sur les colonnes spécifiées — y compris le contenu JSONB et de tableaux.
@@ -333,7 +333,7 @@ autre colonne. Son index est construit en arrière-plan une fois que le serveur 
 [Indexes](/docs/backend/indexes#when-they-are-created)). Jusqu'à ce que l'index soit
 construit, la recherche fonctionne mais parcourt toute la table.
 
-<span class="since-badge" data-since="0.44">Depuis 0.44</span> L'ajout d'une colonne générée *stockée* (stored) réécrit la table, et pendant ce temps personne ne peut
+L'ajout d'une colonne générée *stockée* (stored) réécrit la table, et pendant ce temps personne ne peut
 la lire ni y écrire. La connexion du démarrage accorde 30 s à une instruction ; le démarrage mesure donc
 d'abord, sans verrou, le temps que demandent les valeurs de 1 000 lignes :
 

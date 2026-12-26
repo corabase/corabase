@@ -1,5 +1,5 @@
 ---
-sourceHash: 45a7a2a833c1ee72
+sourceHash: e4cce0496c44a24b
 title: Corabase auf Microsoft Azure bereitstellen
 description: Stellen Sie Ihre Corabase-Instanz sicher auf Azure mithilfe von Azure Database for PostgreSQL und Azure Container Apps bereit.
 sidebar_label: Azure
@@ -35,7 +35,7 @@ cora build
 Container Apps bezieht Images aus einer Registry, betten Sie das Bundle also in ein abgeleitetes Image ein. Drei Zeilen, und es legt exakt fest, was ausgeführt wird:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.43.1
+FROM corabase/server:0.44.0
 COPY dist-bundle /bundle
 ```
 

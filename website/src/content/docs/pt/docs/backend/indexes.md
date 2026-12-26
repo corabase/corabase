@@ -1,5 +1,5 @@
 ---
-sourceHash: 385359af68cfd0cc
+sourceHash: 7f26cdd51caede18
 title: Índices
 sidebar_label: Índices
 description: Declare índices comuns do Postgres em uma tabela — btree, GIN e BRIN, parciais, compostos, de cobertura e únicos — e por que um índice escrito manualmente costumava desaparecer.
@@ -400,7 +400,7 @@ os constroem de maneira diferente:
   push adiciona recebe seu índice do Atlas juntamente com a coluna, antes que qualquer
   dado esteja nela. O `--dry-run` não constrói nada: ele lista os nomes dos índices que um push real
   construiria primeiro, e o plano que ele imprime os lista, já que eles ainda não existem.
-  <span class="since-badge" data-since="0.44">Desde 0.44</span> Um índice que você [declara](#a-estrutura) em uma tabela que já tem linhas é construído
+  Um índice que você [declara](#a-estrutura) em uma tabela que já tem linhas é construído
   antecipadamente da mesma forma, a menos que seja `unique`: esse é construído pelo Atlas, para
   que valores repetidos desfaçam o push inteiro. Um índice que uma construção com falha deixou
   `INVALID` é removido e construído de novo, e o `--dry-run` informa o nome dele.

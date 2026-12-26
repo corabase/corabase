@@ -1,5 +1,5 @@
 ---
-sourceHash: 81f17efa64c47c99
+sourceHash: 90c4ec04e229fc86
 title: Row-level security
 sidebar_label: Row-level security
 description: "Ogni tabella dichiara la propria postura rls — admin-only, inherit o un elenco di regole — e Corabase la compila in policy di row-level security di Postgres. Formati delle regole, condizioni sintetiche, defaultRls e cosa fallisce in sicurezza."
@@ -130,7 +130,7 @@ export const notes = defineTable("notes", {
 });
 ```
 
-<span class="since-badge" data-since="0.44">Dalla 0.44</span> Su una colonna uuid o intera questo genera `USING (owner_id = (SELECT …))`, dove la sottoquery è l'id del chiamante come valore di quel tipo, e nessun valore se l'id non lo è. Su una colonna di testo, e su una colonna uuid o intera che il tuo database conserva con un altro tipo, è `(owner_id)::text = (SELECT cora.uid())`.
+Su una colonna uuid o intera questo genera `USING (owner_id = (SELECT …))`, dove la sottoquery è l'id del chiamante come valore di quel tipo, e nessun valore se l'id non lo è. Su una colonna di testo, e su una colonna uuid o intera che il tuo database conserva con un altro tipo, è `(owner_id)::text = (SELECT cora.uid())`.
 `ownerField` indica il nome di una chiave di colonna, una colonna SQL o una relazione `belongsTo` (la relativa colonna di chiave esterna). Confronta la colonna con l'id del chiamante; non la compila. `.onCreateUser()` fa sì che il server scriva l'id del chiamante al momento della creazione, indipendentemente da cosa sia stato inviato nella richiesta, conferendo reale efficacia al confronto.
 
 Indicizza la colonna del proprietario. Postgres aggiunge la regola a ogni query sulla tabella, quindi senza un indice ogni pagina e ogni conteggio leggono tutte le righe per trovare quelle del chiamante:

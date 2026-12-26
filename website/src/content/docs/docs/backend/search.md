@@ -332,7 +332,7 @@ column. Its index is built after the server is serving, in the background, with
 [Indexes](/docs/backend/indexes#when-they-are-created)). Until the index is
 built, a search works but reads the whole table.
 
-<span class="since-badge" data-since="0.44">Since 0.44</span> Adding a *stored* generated column rewrites the table, and nobody can read or
+Adding a *stored* generated column rewrites the table, and nobody can read or
 write it meanwhile. The boot's connection allows one statement 30 s, so the boot
 first times the values of 1,000 rows, without a lock:
 

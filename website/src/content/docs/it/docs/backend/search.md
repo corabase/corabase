@@ -1,5 +1,5 @@
 ---
-sourceHash: 649fef7d5cc8cdf8
+sourceHash: 99f2474cd5bfa455
 title: Ricerca
 sidebar_label: Ricerca
 description: Come si comporta .search() per impostazione predefinita e come una tabella può abilitare la ricerca full-text con ranking sulle colonne specificate — inclusi contenuti JSONB e array.
@@ -331,7 +331,7 @@ colonna. Il relativo indice viene creato in background, dopo che il server ha in
 [Indici](/docs/backend/indexes#when-they-are-created)). Fino al completamento della creazione dell'indice,
 la ricerca funziona ma richiede la lettura dell'intera tabella.
 
-<span class="since-badge" data-since="0.44">Dalla 0.44</span> L'aggiunta di una colonna generata di tipo *stored* riscrive la tabella, e nel frattempo nessuno può leggerla
+L'aggiunta di una colonna generata di tipo *stored* riscrive la tabella, e nel frattempo nessuno può leggerla
 o scriverci. La connessione dell'avvio concede 30 s a un'istruzione, quindi l'avvio misura prima, senza lock,
 il tempo richiesto dai valori di 1.000 righe:
 

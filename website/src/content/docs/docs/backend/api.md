@@ -464,7 +464,7 @@ GET /api/meta/contract
 ```
 
 ```json
-{ "schemaVersion": "v2:…", "runtime": { "version": "0.43.1", "contract": 1 }, "tables": [ … ] }
+{ "schemaVersion": "v2:…", "runtime": { "version": "0.44.0", "contract": 1 }, "tables": [ … ] }
 ```
 
 It needs the **`schema:read`** scope, which an admin holds, and on a deployment with no authentication configured it

@@ -1,5 +1,5 @@
 ---
-sourceHash: c9c345fdef1a531f
+sourceHash: 0fb36b7b9a15286b
 title: Self-Hosting
 sidebar_label: Self-Hosting
 description: Führen Sie Corabase überall mit dem offiziellen Runtime-Image und Ihrem Projekt-Bundle aus – Docker Compose, Fly, Railway oder auf einem einfachen VPS.
@@ -93,7 +93,7 @@ Da sie bereits vorhanden sind, können Sie das Bundle schreibgeschützt (read-on
 Für einen echten Produktiveinsatz empfiehlt es sich, beides in ein Image zu packen, was zudem exakt festlegt, was ausgeführt wird:
 
 ```dockerfile
-FROM corabase/server:0.43.1
+FROM corabase/server:0.44.0
 COPY dist-bundle /bundle
 ```
 
@@ -223,7 +223,7 @@ Die Runtime ist ein gewöhnlicher Container, der auf `$PORT` lauscht, sodass all
 
 ```toml
 [build]
-  dockerfile = "Dockerfile"   # FROM corabase/server:0.43.1 + COPY dist-bundle /bundle
+  dockerfile = "Dockerfile"   # FROM corabase/server:0.44.0 + COPY dist-bundle /bundle
 
 [http_service]
   internal_port = 8080
@@ -353,7 +353,7 @@ Alles oben Beschriebene läuft in einem einzigen Container, der das gesamte Proj
 ## Upgrade durchführen
 
 ```yaml
-image: corabase/server:0.43.1
+image: corabase/server:0.44.0
 ```
 
 In einem Projekt aus `cora init` steht das Tag als `CORABASE_VERSION` in der `.env`. Lesen Sie den [Upgrade-Leitfaden](/docs/upgrading/) jeder Version auf dem Weg, ändern Sie das Tag und führen Sie dann `docker compose up -d` aus. Ihr Bundle bleibt unverändert. Innerhalb einer Major-Version des Runtime-Contracts funktioniert ein zuvor validiertes Bundle weiterhin – siehe [Kompatibilität](/docs/architecture/runtime-and-bundles/#compatibility).

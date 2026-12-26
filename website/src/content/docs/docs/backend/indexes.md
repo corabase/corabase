@@ -400,7 +400,7 @@ build them differently:
   itself adds gets its index from Atlas along with the column, before anything
   is in it. `--dry-run` builds nothing: it names the indexes a real push would
   build first, and the plan it prints lists them, since they do not exist yet.
-  <span class="since-badge" data-since="0.44">Since 0.44</span> An index you [declare](#the-shape) on a table that already has its rows is
+  An index you [declare](#the-shape) on a table that already has its rows is
   built ahead in the same way, unless it is `unique`: Atlas builds that one, so
   that repeated values undo the whole push. An index a failed build left
   `INVALID` is dropped and built again, and `--dry-run` names it.

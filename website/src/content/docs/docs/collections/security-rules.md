@@ -175,7 +175,7 @@ export const notes = defineTable("notes", {
 });
 ```
 
-<span class="since-badge" data-since="0.44">Since 0.44</span> On a uuid or integer column this generates `USING (owner_id = (SELECT …))`,
+On a uuid or integer column this generates `USING (owner_id = (SELECT …))`,
 where the subquery is the caller's id as a value of that type, and no value for
 an id that is none. On a text column, and on a uuid or integer column your
 database holds as another type, it is `(owner_id)::text = (SELECT cora.uid())`.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 385359af68cfd0cc
+sourceHash: 7f26cdd51caede18
 title: Indici
 sidebar_label: Indici
 description: Dichiara i normali indici Postgres su una tabella — btree, GIN e BRIN, parziali, compositi, covering e univoci — e perché quelli scritti a mano tendevano a scomparire.
@@ -400,7 +400,7 @@ li costruiscono con modalità differenti:
   aggiunta direttamente dal push riceve il suo indice da Atlas assieme alla colonna, prima che vi sia
   inserito alcun dato. L'opzione `--dry-run` non compila nulla: elenca i nomi degli indici che un vero push
   costruirebbe per primi, e il piano stampato li mostra, non essendo ancora presenti.
-  <span class="since-badge" data-since="0.44">Dalla 0.44</span> Un indice che [dichiari](#la-struttura) su una tabella che ha già delle righe viene creato in anticipo allo
+  Un indice che [dichiari](#la-struttura) su una tabella che ha già delle righe viene creato in anticipo allo
   stesso modo, a meno che non sia `unique`: quello lo crea Atlas, in modo che valori ripetuti annullino l'intero
   push. Un indice lasciato `INVALID` da una creazione non riuscita viene eliminato e ricreato, e `--dry-run`
   ne indica il nome.

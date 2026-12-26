@@ -1,5 +1,5 @@
 ---
-sourceHash: 649fef7d5cc8cdf8
+sourceHash: 99f2474cd5bfa455
 title: Búsqueda
 sidebar_label: Búsqueda
 description: Cómo se comporta .search() por defecto y cómo una tabla se habilita para la búsqueda de texto completo con clasificación sobre las columnas especificadas — incluyendo contenido JSONB y arrays.
@@ -332,7 +332,7 @@ cualquier otra columna. Su índice se construye una vez que el servidor está pr
 [Indexes](/docs/backend/indexes#when-they-are-created)). Hasta que el índice se
 construya, la búsqueda funciona pero lee la tabla completa.
 
-<span class="since-badge" data-since="0.44">Desde 0.44</span> Añadir una columna generada de tipo *stored* reescribe la tabla, y mientras tanto nadie puede leerla
+Añadir una columna generada de tipo *stored* reescribe la tabla, y mientras tanto nadie puede leerla
 ni escribir en ella. La conexión del arranque permite 30 s a cada sentencia, así que el arranque
 mide primero, sin bloqueo, el tiempo que requieren los valores de 1.000 filas:
 

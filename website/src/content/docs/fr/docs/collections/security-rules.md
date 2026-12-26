@@ -1,5 +1,5 @@
 ---
-sourceHash: 81f17efa64c47c99
+sourceHash: 90c4ec04e229fc86
 title: Sécurité au niveau des lignes
 sidebar_label: Sécurité au niveau des lignes
 description: "Chaque table déclare sa posture rls — admin-only, inherit ou une liste de règles — et Corabase la compile en politiques de sécurité au niveau des lignes Postgres. Formes de règles, conditions raccourcies, defaultRls et verrouillage par défaut."
@@ -188,7 +188,7 @@ export const notes = defineTable("notes", {
 });
 ```
 
-<span class="since-badge" data-since="0.44">Depuis 0.44</span> Sur une colonne uuid ou entière, cela génère `USING (owner_id = (SELECT …))`, où la
+Sur une colonne uuid ou entière, cela génère `USING (owner_id = (SELECT …))`, où la
 sous-requête est l'id de l'appelant en tant que valeur de ce type, et aucune valeur si
 l'id n'en est pas une. Sur une colonne de texte, et sur une colonne uuid ou entière que
 votre base de données conserve sous un autre type, c'est
