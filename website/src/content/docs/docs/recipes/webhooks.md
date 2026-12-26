@@ -18,7 +18,7 @@ Two things about those hooks decide how this recipe is written, and neither is o
 
 So: never `await` an outbound HTTP request in a hook. Queue it.
 
-## Slack Notification on New Order
+## Tell another service about a new order
 
 `WebhookDispatcher` is exported from `@corabase/server`. `enqueueEntityChange` returns
 immediately — the POST happens once the write commits, never for one that rolls back — and the
@@ -28,6 +28,10 @@ retries failures.
 The code below needs the backend that `initializeCorabaseBackend` returns. In a
 project from `cora init` the managed runtime makes that call, so run `cora eject`
 first, or make the webhook [in Studio](#webhooks-made-in-studio), which needs no code.
+
+The receiver gets [Corabase's own JSON](#what-the-receiver-gets), so it has to be a service that
+reads it: one of yours, or an automation tool. A Slack incoming webhook wants a `text` field and
+refuses this body. For Slack, [post the message yourself](#calling-an-endpoint-directly).
 
 Give it the backend's job queue and each delivery becomes a row in `cora.jobs`: it survives a
 deploy or a crash, it is retried for about a day by whichever instance's worker claims it, and a
@@ -61,8 +65,8 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
     dispatcher.setWebhooks([
         {
-            id: "wh_orders_slack",
-            url: process.env.SLACK_WEBHOOK_URL!,
+            id: "wh_orders",
+            url: process.env.ORDERS_WEBHOOK_URL!,
             secret: process.env.WEBHOOK_SECRET,
             events: ["INSERT"],
             table: "orders",
@@ -125,8 +129,8 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
     dispatcher.setWebhooks([
         {
-            id: "wh_orders_slack",
-            url: process.env.SLACK_WEBHOOK_URL!,
+            id: "wh_orders",
+            url: process.env.ORDERS_WEBHOOK_URL!,
             secret: process.env.WEBHOOK_SECRET,
             events: ["INSERT"],
             table: "orders",

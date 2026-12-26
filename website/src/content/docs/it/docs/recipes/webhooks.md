@@ -1,5 +1,5 @@
 ---
-sourceHash: e2f5a289b90469ad
+sourceHash: c0c80d448256b075
 title: "Ricetta: Integrazione webhook"
 sidebar_label: Webhooks
 description: Usa gli hook di tabella per inviare webhook a servizi esterni quando i dati cambiano, senza mantenere aperta la transazione di scrittura.
@@ -16,11 +16,13 @@ Due aspetti riguardanti questi hook determinano il modo in cui è scritta questa
 
 Quindi: non usare mai `await` per una richiesta HTTP in uscita all'interno di un hook. Mettila in coda.
 
-## Notifica Slack su nuovo ordine
+## Avvisare un altro servizio di un nuovo ordine
 
 `WebhookDispatcher` viene esportato da `@corabase/server`. `enqueueEntityChange` ritorna immediatamente — la POST viene effettuata una volta eseguito il commit della scrittura, mai per una che subisce il rollback — e il dispatcher convalida la destinazione, firma il payload, delimita ogni tentativo con una scadenza e ritenta i fallimenti.
 
 Il codice qui sotto ha bisogno del backend restituito da `initializeCorabaseBackend`. In un progetto creato con `cora init` quella chiamata la fa il runtime gestito: esegui prima `cora eject`, oppure crea il webhook [in Studio](#webhook-creati-in-studio), che non richiede codice.
+
+Il destinatario riceve [il JSON di Corabase](#cosa-riceve-il-destinatario), quindi deve essere un servizio che lo legge: uno tuo o uno strumento di automazione. Un webhook in entrata di Slack richiede un campo `text` e rifiuta questo corpo. Per Slack, [invia tu il messaggio](#chiamare-direttamente-un-endpoint).
 
 Forniscigli la coda di job del backend e ogni consegna diventerà una riga in `cora.jobs`: sopravvive a un deploy o a un crash, viene ritentata per circa un giorno dal worker dell'istanza che la prende in carico, e un ricevitore non disponibile costa righe, non memoria. Attiva la coda con `jobs: { enabled: true }` in `initializeCorabaseBackend` e collega il dispatcher una volta completata l'inizializzazione:
 
@@ -50,8 +52,8 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
     dispatcher.setWebhooks([
         {
-            id: "wh_orders_slack",
-            url: process.env.SLACK_WEBHOOK_URL!,
+            id: "wh_orders",
+            url: process.env.ORDERS_WEBHOOK_URL!,
             secret: process.env.WEBHOOK_SECRET,
             events: ["INSERT"],
             table: "orders",
@@ -102,8 +104,8 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
     dispatcher.setWebhooks([
         {
-            id: "wh_orders_slack",
-            url: process.env.SLACK_WEBHOOK_URL!,
+            id: "wh_orders",
+            url: process.env.ORDERS_WEBHOOK_URL!,
             secret: process.env.WEBHOOK_SECRET,
             events: ["INSERT"],
             table: "orders",
