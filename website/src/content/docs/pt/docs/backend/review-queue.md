@@ -1,5 +1,5 @@
 ---
-sourceHash: 6fa27292e6a39ced
+sourceHash: dbb5431214c4d495
 title: Fila de revisão
 sidebar_label: Fila de revisão
 description: Deixe que agentes proponham inserções, atualizações e exclusões enquanto pessoas as aprovam no painel administrativo, com @corabase/plugin-review.
@@ -62,6 +62,24 @@ export default reviewFunction(review);
 ```
 
 O nome do arquivo é o nome da função, então as rotas dela respondem em `/api/functions/review`. [Funções customizadas](/docs/backend/custom-functions) explica como as funções são carregadas. Defina `functionName` na configuração se você a registrar com outro nome.
+
+Quem alcança as linhas continua sendo decidido pelo `rls` da tabela. O agente precisa poder ler uma linha para propor uma alteração nela, e o revisor precisa poder lê-la e gravá-la. Com `rls: "admin-only"`, o agente recebe `404` e só administradores podem aprovar:
+
+```typescript
+// backend/schema/orders.ts
+import { col, defineTable } from "@corabase/server/schema";
+
+export const orders = defineTable("orders", {
+    columns: {
+        id: col.serial().primaryKey(),
+        total: col.numeric({ precision: 10, scale: 2 }).notNull()
+    },
+    rls: [
+        { operation: "select", roles: ["agent", "ops"] },
+        { operations: ["insert", "update", "delete"], roles: ["ops"] }
+    ]
+});
+```
 
 | Rota | O que faz |
 |---|---|

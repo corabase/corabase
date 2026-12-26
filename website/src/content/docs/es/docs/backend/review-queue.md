@@ -1,5 +1,5 @@
 ---
-sourceHash: 6fa27292e6a39ced
+sourceHash: dbb5431214c4d495
 title: Cola de revisión
 sidebar_label: Cola de revisión
 description: Deja que los agentes propongan inserciones, actualizaciones y eliminaciones mientras las personas las aprueban en el panel de administración, con @corabase/plugin-review.
@@ -62,6 +62,24 @@ export default reviewFunction(review);
 ```
 
 El nombre del archivo es el nombre de la función, así que sus rutas responden bajo `/api/functions/review`. [Funciones personalizadas](/docs/backend/custom-functions) explica cómo se cargan las funciones. Define `functionName` en la configuración si la registras con otro nombre.
+
+Quién llega a las filas lo sigue decidiendo el `rls` de la tabla. El agente tiene que poder leer una fila para proponer un cambio en ella, y el revisor tiene que poder leerla y escribirla. Con `rls: "admin-only"` el agente recibe un `404` y solo los administradores pueden aprobar:
+
+```typescript
+// backend/schema/orders.ts
+import { col, defineTable } from "@corabase/server/schema";
+
+export const orders = defineTable("orders", {
+    columns: {
+        id: col.serial().primaryKey(),
+        total: col.numeric({ precision: 10, scale: 2 }).notNull()
+    },
+    rls: [
+        { operation: "select", roles: ["agent", "ops"] },
+        { operations: ["insert", "update", "delete"], roles: ["ops"] }
+    ]
+});
+```
 
 | Ruta | Qué hace |
 |---|---|

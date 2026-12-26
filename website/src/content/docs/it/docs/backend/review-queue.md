@@ -1,5 +1,5 @@
 ---
-sourceHash: 6fa27292e6a39ced
+sourceHash: dbb5431214c4d495
 title: Coda di revisione
 sidebar_label: Coda di revisione
 description: Lascia che gli agenti propongano inserimenti, aggiornamenti ed eliminazioni mentre le persone li approvano nel pannello di amministrazione, con @corabase/plugin-review.
@@ -62,6 +62,24 @@ export default reviewFunction(review);
 ```
 
 Il nome del file è il nome della funzione, quindi le sue route rispondono sotto `/api/functions/review`. [Custom Functions](/docs/backend/custom-functions) spiega come vengono caricate le funzioni. Imposta `functionName` nella configurazione se la registri con un altro nome.
+
+A decidere chi raggiunge le righe è sempre l'`rls` della tabella. L'agente deve poter leggere una riga per proporne una modifica, e il revisore deve poterla leggere e scrivere. Con `rls: "admin-only"` l'agente riceve un `404` e solo gli amministratori possono approvare:
+
+```typescript
+// backend/schema/orders.ts
+import { col, defineTable } from "@corabase/server/schema";
+
+export const orders = defineTable("orders", {
+    columns: {
+        id: col.serial().primaryKey(),
+        total: col.numeric({ precision: 10, scale: 2 }).notNull()
+    },
+    rls: [
+        { operation: "select", roles: ["agent", "ops"] },
+        { operations: ["insert", "update", "delete"], roles: ["ops"] }
+    ]
+});
+```
 
 | Route | Cosa fa |
 |---|---|

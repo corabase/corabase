@@ -1,5 +1,5 @@
 ---
-sourceHash: 6fa27292e6a39ced
+sourceHash: dbb5431214c4d495
 title: File de révision
 sidebar_label: File de révision
 description: Laissez des agents proposer des insertions, des mises à jour et des suppressions que des personnes approuvent dans le panneau d'administration, avec @corabase/plugin-review.
@@ -62,6 +62,24 @@ export default reviewFunction(review);
 ```
 
 Le nom du fichier est le nom de la fonction : ses routes répondent donc sous `/api/functions/review`. [Fonctions personnalisées](/docs/backend/custom-functions) explique comment les fonctions sont chargées. Définissez `functionName` dans la configuration si vous l'enregistrez sous un autre nom.
+
+C'est toujours le `rls` de la table qui décide qui atteint ses lignes. L'agent doit pouvoir lire une ligne pour y proposer un changement, et le réviseur doit pouvoir la lire et l'écrire. Avec `rls: "admin-only"`, l'agent reçoit un `404` et seuls les administrateurs peuvent approuver :
+
+```typescript
+// backend/schema/orders.ts
+import { col, defineTable } from "@corabase/server/schema";
+
+export const orders = defineTable("orders", {
+    columns: {
+        id: col.serial().primaryKey(),
+        total: col.numeric({ precision: 10, scale: 2 }).notNull()
+    },
+    rls: [
+        { operation: "select", roles: ["agent", "ops"] },
+        { operations: ["insert", "update", "delete"], roles: ["ops"] }
+    ]
+});
+```
 
 | Route | Ce qu'elle fait |
 |---|---|

@@ -1,5 +1,5 @@
 ---
-sourceHash: 6fa27292e6a39ced
+sourceHash: dbb5431214c4d495
 title: Review-Warteschlange
 sidebar_label: Review-Warteschlange
 description: Lassen Sie Agents Inserts, Updates und Deletes vorschlagen, während Personen sie im Admin-Panel genehmigen, mit @corabase/plugin-review.
@@ -62,6 +62,24 @@ export default reviewFunction(review);
 ```
 
 Der Dateiname ist der Name der Funktion, ihre Routen antworten also unter `/api/functions/review`. [Eigene Funktionen](/docs/backend/custom-functions) beschreibt, wie Funktionen geladen werden. Setzen Sie `functionName` in der Konfiguration, wenn Sie sie unter einem anderen Namen registrieren.
+
+Wer die Zeilen erreicht, entscheidet weiterhin das `rls` der Tabelle. Der Agent muss eine Zeile lesen dürfen, um eine Änderung daran vorzuschlagen, und der Prüfer muss sie lesen und schreiben dürfen. Mit `rls: "admin-only"` erhält der Agent `404`, und nur Administratoren können genehmigen:
+
+```typescript
+// backend/schema/orders.ts
+import { col, defineTable } from "@corabase/server/schema";
+
+export const orders = defineTable("orders", {
+    columns: {
+        id: col.serial().primaryKey(),
+        total: col.numeric({ precision: 10, scale: 2 }).notNull()
+    },
+    rls: [
+        { operation: "select", roles: ["agent", "ops"] },
+        { operations: ["insert", "update", "delete"], roles: ["ops"] }
+    ]
+});
+```
 
 | Route | Was sie tut |
 |---|---|
