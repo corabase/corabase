@@ -36,11 +36,12 @@ const EMPTY_USER: User = { uid: "", email: null, displayName: null, photoURL: nu
 
 /**
  * Whose access token this is: the server writes `uid` in it, and `sid`, the
- * sign-in it belongs to, which every refresh of that sign-in keeps. Read
+ * sign-in it belongs to, which every refresh of that sign-in keeps, and how
+ * long it lasts from the moment it was issued. Read
  * without verifying it, to compare with what this client holds, never to grant
  * anything. Empty for a token that is not a JWT, or does not say.
  */
-function tokenIdentity(accessToken: string | undefined): { uid?: string; sid?: string } {
+function tokenIdentity(accessToken: string | undefined): { uid?: string; sid?: string; lifetimeMs?: number } {
     const segments = accessToken?.split(".") ?? [];
     if (segments.length !== 3) return {};
     try {
@@ -50,11 +51,33 @@ function tokenIdentity(accessToken: string | undefined): { uid?: string; sid?: s
         if (typeof claims !== "object" || claims === null) return {};
         return {
             ...("uid" in claims && typeof claims.uid === "string" ? { uid: claims.uid } : {}),
-            ...("sid" in claims && typeof claims.sid === "string" ? { sid: claims.sid } : {})
+            ...("sid" in claims && typeof claims.sid === "string" ? { sid: claims.sid } : {}),
+            ...("iat" in claims && typeof claims.iat === "number" && "exp" in claims && typeof claims.exp === "number"
+                && claims.exp > claims.iat ? { lifetimeMs: (claims.exp - claims.iat) * 1000 } : {})
         };
     } catch {
         return {};
     }
+}
+
+/** How far the server's clock and this device's may be apart before it counts. */
+const CLOCK_TOLERANCE_MS = 60_000;
+
+/**
+ * When a token just received ends, on this device's clock.
+ *
+ * The server states it on its own. On a device whose clock is hours ahead,
+ * such a token had always expired, so every request refreshed the session
+ * first; on one hours behind it was used long after it had ended.
+ * The token says how long it lasts, and it was issued just now. The stated time
+ * is kept where the clocks agree, and where the token does not say.
+ */
+function expiryOnThisDevice(tokens: AuthTokens): number {
+    const stated = tokens.accessTokenExpiresAt;
+    const { lifetimeMs } = tokenIdentity(tokens.accessToken);
+    if (!Number.isFinite(stated) || lifetimeMs === undefined) return stated;
+    const here = Date.now() + lifetimeMs;
+    return Math.abs(here - stated) > CLOCK_TOLERANCE_MS ? here : stated;
 }
 
 
@@ -929,12 +952,13 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         }
         sessionEpoch++;
         forgetSignOut();
-        reportFlowMismatch(data.tokens.refreshToken, data.tokens.accessTokenExpiresAt);
+        const expiresAt = expiryOnThisDevice(data.tokens);
+        reportFlowMismatch(data.tokens.refreshToken, expiresAt);
         const user: User = mapRawUser(data.user);
         const session: CorabaseSession = {
             accessToken: data.tokens.accessToken,
             refreshToken: heldRefreshToken(data.tokens.refreshToken),
-            expiresAt: data.tokens.accessTokenExpiresAt,
+            expiresAt,
             user
         };
         currentSession = session;
@@ -1440,6 +1464,7 @@ redirectUri });
         // account's session. It is a sign-in, not a refresh. Everything this
         // tab asked for as the account it held ends here, before the new token
         // is on the transport.
+        const expiresAt = expiryOnThisDevice(body.tokens);
         const heldUid = currentSession?.user.uid;
         const uid = named?.uid ?? tokenIdentity(accessToken).uid;
         const switched = !!heldUid && !!uid && uid !== heldUid;
@@ -1449,7 +1474,7 @@ redirectUri });
             currentSession = {
                 accessToken,
                 refreshToken: heldRefreshToken(body.tokens.refreshToken),
-                expiresAt: body.tokens.accessTokenExpiresAt,
+                expiresAt,
                 user: named ?? { ...EMPTY_USER, uid }
             };
         }
@@ -1478,7 +1503,7 @@ redirectUri });
         const session: CorabaseSession = {
             accessToken,
             refreshToken: heldRefreshToken(body.tokens.refreshToken),
-            expiresAt: body.tokens.accessTokenExpiresAt,
+            expiresAt,
             user: user ?? EMPTY_USER
         };
         currentSession = session;
