@@ -92,6 +92,25 @@ function isCsvFile(file: File): boolean {
     return file.type === "text/csv" || file.type === "application/csv";
 }
 
+/**
+ * The text of a CSV file, in the encoding it is written in.
+ *
+ * Excel's plain "CSV" on Windows is written in Windows-1252, not UTF-8: read as
+ * UTF-8, every accented letter became `\uFFFD`, and `J\uFFFDrgen` was imported
+ * without a word. Bytes that are no valid UTF-8 are read as Windows-1252.
+ * "Unicode text" is UTF-16, which says so in its first two bytes.
+ */
+function decodeCsv(buffer: ArrayBuffer): string {
+    const [first, second] = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
+    if (first === 0xFF && second === 0xFE) return new TextDecoder("utf-16le").decode(buffer);
+    if (first === 0xFE && second === 0xFF) return new TextDecoder("utf-16be").decode(buffer);
+    try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    } catch {
+        return new TextDecoder("windows-1252").decode(buffer);
+    }
+}
+
 /** Turn the parsed cells of one sheet/file into the entity-shaped rows the import maps. */
 function toImportRows(rows: Array<Record<string, unknown>>): object[] {
     return rows.map(mapJsonParse).map(unflattenObject);
@@ -108,7 +127,7 @@ export function convertFileToJson(file: File, t: Translate = inEnglish): Promise
             const reader = new FileReader();
             reader.onload = function (e) {
                 try {
-                    const { headers, data } = parseCsvToObjects(e.target?.result as string, t);
+                    const { headers, data } = parseCsvToObjects(decodeCsv(e.target?.result as ArrayBuffer), t);
                     if (headers.length === 0) {
                         reject(new Error(t("import_csv_empty")));
                         return;
@@ -123,10 +142,9 @@ export function convertFileToJson(file: File, t: Translate = inEnglish): Promise
                 }
             };
             reader.onerror = () => reject(reader.error ?? new Error(t("import_file_unreadable")));
-            // Explicit UTF-8: the pre-ExcelJS implementation passed
-            // `codepage: 65001` for the same reason, and the browser's default
-            // guess mangles accented and CJK text.
-            reader.readAsText(file, "utf-8");
+            // Decoded by hand: `readAsText` replaces what is no UTF-8, and
+            // the browser's default guess mangles accented and CJK text.
+            reader.readAsArrayBuffer(file);
         } else if (file.type === "application/json") {
             console.debug("Converting JSON file to JSON", file.name);
             const reader = new FileReader();

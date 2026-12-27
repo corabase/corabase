@@ -171,3 +171,34 @@ describe("convertFileToJson", () => {
         await expect(convertFileToJson(file)).rejects.toThrow(/empty/i);
     });
 });
+
+describe("the encoding of a CSV file", () => {
+
+    async function read(bytes: number[]): Promise<object[]> {
+        const file = new File([new Uint8Array(bytes)], "people.csv", { type: "text/csv" });
+        return (await convertFileToJson(file)).data;
+    }
+
+    const bytesOf = (text: string) => [...new TextEncoder().encode(text)];
+
+    test("a file Excel saved in Windows-1252 keeps its accents and its euro sign", async () => {
+        // "name;due\nJürgen Weiß;5 €", one byte a letter.
+        const ansi = [...bytesOf("name;due\nJ"), 0xFC, ...bytesOf("rgen Wei"), 0xDF, ...bytesOf(";5 "), 0x80];
+        expect(await read(ansi)).toEqual([{ name: "Jürgen Weiß",
+            due: "5 €" }]);
+    });
+
+    test("a UTF-8 file is read as UTF-8, with and without a BOM", async () => {
+        const text = bytesOf("name;city\nJürgen;東京");
+        const rows = [{ name: "Jürgen",
+            city: "東京" }];
+        expect(await read(text)).toEqual(rows);
+        expect(await read([0xEF, 0xBB, 0xBF, ...text])).toEqual(rows);
+    });
+
+    test("Excel's Unicode text is read as UTF-16", async () => {
+        const utf16 = [...new Uint8Array(Uint16Array.from([..."name\tcity\nJürgen\t東京"].map(c => c.charCodeAt(0))).buffer)];
+        expect(await read([0xFF, 0xFE, ...utf16])).toEqual([{ name: "Jürgen",
+            city: "東京" }]);
+    });
+});
