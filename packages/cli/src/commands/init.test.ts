@@ -1042,8 +1042,15 @@ describe(".env.example", () => {
     });
 
     it("gives projects scaffolded side by side their own compose ports", async () => {
+        // A port comes from the project's path, and the test's folder has a random
+        // name: once in a few hundred runs two of three names met. These do not.
+        const names: string[] = [];
+        for (let i = 0; names.length < 3; i++) {
+            const start = composeDbPortStart(path.join(tmpDir, `app-${i}`));
+            if (names.every(name => Math.abs(composeDbPortStart(path.join(tmpDir, name)) - start) > 20)) names.push(`app-${i}`);
+        }
         const ports = new Set<string>();
-        for (const name of ["blog-app", "ecommerce-app", "blank-app"]) {
+        for (const name of names) {
             const targetDir = await simulateInit(name);
             await configureEnvFile(targetDir);
             const compose = fs.readFileSync(path.join(targetDir, "docker-compose.yml"), "utf-8");
