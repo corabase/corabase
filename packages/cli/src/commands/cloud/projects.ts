@@ -33,7 +33,7 @@ import {
     cloudRows,
     requireCloudRow
 } from "./context";
-import { buildDialPatch } from "./resources";
+import { buildDialPatch, quoteDials } from "./resources";
 import { organizationLabel, requireOrg } from "./org-scope";
 import { findProjectRoot } from "../../utils/project";
 import { detectPackageManager, getPMCommands } from "../../utils/package-manager";
@@ -402,10 +402,14 @@ message: "Subdomain:" });
     // and off a terminal without it the command refuses rather than assume.
     const databaseLabel = dbChoice === "managed" ? "a managed database" : dbChoice === "byodb" ? "your own database" : "no database";
     const orgLabel = await organizationLabel(client, org);
+    const quote = await quoteDials(client, { ...dials.patch, region, databaseType: dbChoice === "managed" ? "managed" : "byodb" });
+    const price = quote ? `€${quote.totalEur.toFixed(2)} a month` : undefined;
     await confirmDestructive({
         yes: Boolean(args["--yes"]),
         prompt: `Create project ${name} at ${subdomain} in org ${orgLabel}, with ${databaseLabel}? `
-            + "Its compute and managed database are billed from its first deploy."
+            + (price
+                ? `It costs ${price} at this size, billed from its first deploy.`
+                : "Its compute and managed database are billed from its first deploy; the price could not be read.")
     });
 
     try {
@@ -459,6 +463,7 @@ orgId: String(org) });
                     ["Provider", provider],
                     ["Branch", gitBranch],
                     ["Database", database.line],
+                    ["Price", price && `${price}, from its first deploy`],
                     // A new project has no bucket, so uploads answer 501 until
                     // one is attached. Said here, where the project is first
                     // described, not only after a deploy has shipped without it.
