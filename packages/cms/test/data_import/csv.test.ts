@@ -197,6 +197,18 @@ describe("the encoding of a CSV file", () => {
         expect(await read([0xEF, 0xBB, 0xBF, ...text])).toEqual(rows);
     });
 
+    test("one letter cut in the middle does not garble the rest of a UTF-8 file", async () => {
+        // "Zoë" cut after the first byte of its last letter.
+        const text = [...bytesOf("name;city\nJürgen;München\nZo"), 0xC3, ...bytesOf(";Köln")];
+        const rows = [{ name: "Jürgen",
+            city: "München" }, { name: "Zo\uFFFD",
+            city: "Köln" }];
+        expect(await read(text)).toEqual(rows);
+        expect(await read([0xEF, 0xBB, 0xBF, ...text])).toEqual(rows);
+        // With the BOM it is UTF-8 however little of it can be read.
+        expect(await read([0xEF, 0xBB, 0xBF, ...bytesOf("name\nZo"), 0xC3])).toEqual([{ name: "Zo\uFFFD" }]);
+    });
+
     test("Excel's Unicode text is read as UTF-16", async () => {
         const utf16 = [...new Uint8Array(Uint16Array.from([..."name\tcity\nJürgen\t東京"].map(c => c.charCodeAt(0))).buffer)];
         expect(await read([0xFF, 0xFE, ...utf16])).toEqual([{ name: "Jürgen",
