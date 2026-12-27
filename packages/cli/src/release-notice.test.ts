@@ -76,16 +76,19 @@ describe("releaseNoticeEnabled", () => {
 });
 
 describe("releaseNoticeLines", () => {
-    it("in a project, names `cora upgrade` and the skills it refreshes", () => {
-        const text = releaseNoticeLines("0.34.2", "0.35.0", true).join("\n");
+    it("in a project, names the new release's own `upgrade` and the skills it refreshes", () => {
+        // `cora upgrade` here is this CLI's, written before the release it moves
+        // to: it cannot say what that release changed in the project's code.
+        const text = releaseNoticeLines("0.34.2", "0.35.0", true, "pnpm").join("\n");
         expect(text).toContain("Corabase 0.35.0 is out; this CLI is 0.34.2.");
-        expect(text).toContain("`cora upgrade`");
+        expect(text).toContain("`pnpm dlx @corabase/cli@0.35.0 upgrade`");
         expect(text).toContain("agent skills");
         expect(text).toContain("CORABASE_NO_UPDATE_CHECK=1");
+        expect(releaseNoticeLines("0.34.2", "0.35.0", true, "npm").join("\n")).toContain("`npx -y @corabase/cli@0.35.0 upgrade`");
     });
 
     it("outside one, names how to update the CLI itself", () => {
-        expect(releaseNoticeLines("0.34.2", "0.35.0", false).join("\n")).toContain("@corabase/cli@0.35.0");
+        expect(releaseNoticeLines("0.34.2", "0.35.0", false, "npm").join("\n")).toContain("@corabase/cli@0.35.0");
     });
 });
 

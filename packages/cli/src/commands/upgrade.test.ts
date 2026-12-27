@@ -1098,7 +1098,7 @@ describe("the names 0.43 removed", () => {
 
     it("are followed, on the move to 0.44, by what keeps its name and does something else", async () => {
         onTheOldAnswers();
-        expect(await run(["--to", "1.0.0"], io())).toBe(0);
+        expect(await run(["--to", "0.44.0"], io())).toBe(0);
         expect(read("frontend/src/Account.tsx")).toContain("({ parentRowIds, path }: CollectionToolbarProps) => <i>{parentRowIds.at(-1)}");
 
         const lines = stdout.filter(line => line !== "");
@@ -1152,5 +1152,44 @@ describe("the names 0.43 removed", () => {
         expect(await run(["--to", "0.42.1", "--json"], io())).toBe(0);
         expect(read("backend/functions/hello.ts")).toContain("{ rebase }");
         expect(read("frontend/src/a.tsx")).toContain("RecordForm");
+    });
+});
+
+describe("run by a CLI older than the release it moves to", () => {
+    // The list of what a release changed ships with that release. 0.43.1 moved
+    // a project to 0.44.0, ended in a tick, and had looked for none of it.
+    it("says that it cannot list what that release changed, and which command can", async () => {
+        project();
+        const fake = io();
+        fake.install.mockImplementation(async () => installedPackages("99.1.0"));
+        expect(await run(["--to", "99.1.0"], fake)).toBe(0);
+        const text = stdout.join("\n");
+        expect(text).toContain("`pnpm dlx @corabase/cli@99.1.0 upgrade --to 99.1.0`");
+        expect(text).toContain("`cora upgrade --to 0.19.1`");
+        expect(text).not.toContain("✓");
+    });
+
+    it("names the command in a dry run too, with nothing to put back", async () => {
+        project();
+        expect(await run(["--to", "99.1.0", "--dry-run"], io())).toBe(0);
+        const text = stdout.join("\n");
+        expect(text).toContain("`pnpm dlx @corabase/cli@99.1.0 upgrade --to 99.1.0`");
+        expect(text).not.toContain("--to 0.19.1");
+    });
+
+    it("tells --json callers on stderr, and keeps the document as it is", async () => {
+        project();
+        expect(await run(["--to", "99.1.0", "--dry-run", "--json"], io())).toBe(0);
+        expect(stderr.join("\n")).toContain("@corabase/cli@99.1.0 upgrade");
+        expect(JSON.parse(stdout.join("\n"))).toMatchObject({ target: "99.1.0", dryRun: true });
+    });
+
+    it("is silent when this CLI is the target's own, or newer", async () => {
+        project();
+        const fake = io();
+        fake.install.mockImplementation(async () => installedPackages("0.21.0"));
+        expect(await run(["--to", "0.21.0"], fake)).toBe(0);
+        expect(stdout.join("\n")).not.toContain("dlx @corabase/cli");
+        expect(stdout.join("\n")).toContain("✓");
     });
 });
