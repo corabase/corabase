@@ -458,7 +458,9 @@ export function describeTables(metadata: SchemaMetadata, options: DescribeTables
         const shape = shapes.get(row.table_name);
         if (shape) tables.push(describeTable(row, shape, shapes, context));
     }
-    return { tables, skipped, junctions, unprotected, notes, leftBehind };
+    // A junction is described once from each side: what it leaves behind is one thing.
+    const said = new Map(leftBehind.map(left => [JSON.stringify(left), left]));
+    return { tables, skipped, junctions, unprotected, notes, leftBehind: [...said.values()] };
 }
 
 // ── Internals ────────────────────────────────────────────────────────────────

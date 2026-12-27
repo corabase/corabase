@@ -41,4 +41,14 @@ describe("a table of two foreign keys", () => {
             CREATE TABLE a_b (id int PRIMARY KEY, a_id int REFERENCES a, b_id int REFERENCES b, UNIQUE (a_id, b_id));`);
         expect(file("a_b")).toContain("defineTable(\"a_b\"");
     });
+
+    it("says once what it leaves behind, though both ends describe it", async () => {
+        const db = new PGlite();
+        await db.exec(`
+            CREATE TABLE groups (id int PRIMARY KEY); CREATE TABLE permissions (id int PRIMARY KEY); CREATE SEQUENCE link_no;
+            CREATE TABLE group_permissions (id int PRIMARY KEY DEFAULT nextval('link_no'), group_id int NOT NULL REFERENCES groups, permission_id int NOT NULL REFERENCES permissions, UNIQUE (group_id, permission_id));`);
+        const { generation } = await introspectAndPlan(db);
+        expect(generation.leftBehind.filter(left => left.table === "group_permissions" && left.name === "id")).toHaveLength(1);
+        await db.close();
+    });
 });
