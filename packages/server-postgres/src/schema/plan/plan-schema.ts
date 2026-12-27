@@ -66,6 +66,7 @@ import {
     authUsersColumnDefinition,
     authUsersColumnSql
 } from "../auth-users-columns";
+import { plannedOnce } from "../command-schema";
 import {
     buildTableSearchColumnSpec,
     searchColumnTypeSql,
@@ -727,6 +728,10 @@ const withoutLiveSupersededNames = (policies: PolicyPlan[]): PolicyPlan[] => {
  * @param options the planner's world: the extensions it may install.
  */
 export function planSchema(compiledTables: readonly CompiledTable[], options: PlanOptions = {}): SchemaPlan {
+    return plannedOnce(compiledTables, options, () => makePlan(compiledTables, options));
+}
+
+function makePlan(compiledTables: readonly CompiledTable[], options: PlanOptions): SchemaPlan {
     const descriptors = compiledTables.map(table => table.descriptor);
     const descriptorOf = new Map(descriptors.map(descriptor => [descriptor.slug, descriptor]));
     const targetOf = (slug: string): TableDescriptor => {
