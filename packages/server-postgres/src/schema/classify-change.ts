@@ -72,6 +72,7 @@ import { plannedColumnEntries } from "./plan/column-order";
 import { renderPgType } from "./plan/render-ddl";
 import { typesAgree } from "./column-type-drift";
 import type { ColumnPlan, ForeignKeyPlan, SchemaPlan, TablePlan, ViewPlan } from "./plan/types";
+import { quoteIdent } from "./plan/quote-ident";
 
 /**
  * The vocabulary lives in `@corabase/types` so that `@corabase/server`, which
@@ -1338,7 +1339,7 @@ export function defaultChangeStatements(
             const from = defaultText(old);
             const to = defaultText(column);
             if (from === to) continue;
-            const target = `ALTER TABLE "${table.schema}"."${table.table}" ALTER COLUMN "${column.column}"`;
+            const target = `ALTER TABLE "${table.schema}"."${table.table}" ALTER COLUMN ${quoteIdent(column.column)}`;
             statements.push(to ? `${target} SET DEFAULT ${to};` : `${target} DROP DEFAULT;`);
         }
     }

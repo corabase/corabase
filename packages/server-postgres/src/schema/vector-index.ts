@@ -46,6 +46,7 @@ import type {
     VectorMetric
 } from "@corabase/types";
 import { toPostgresIdentifier } from "@corabase/utils";
+import { quoteIdent } from "./plan/quote-ident";
 
 /**
  * A pgvector distance as the index plan names it — one operator class each,
@@ -353,8 +354,8 @@ export const vectorIndexStatement = (spec: VectorIndexSpec): string => {
         ? ` WITH (${spec.parameters.map(([key, value]) => `${key} = ${value}`).join(", ")})`
         : "";
     return (
-        `CREATE INDEX IF NOT EXISTS "${spec.indexName}" ON "${spec.schema}"."${spec.table}" ` +
-        `USING ${spec.method} ("${spec.column}" ${spec.operatorClass})${params};`
+        `CREATE INDEX IF NOT EXISTS ${quoteIdent(spec.indexName)} ON "${spec.schema}"."${spec.table}" ` +
+        `USING ${spec.method} (${quoteIdent(spec.column)} ${spec.operatorClass})${params};`
     );
 };
 
@@ -486,7 +487,7 @@ export const vectorColumnType = (spec: Pick<VectorColumnSpec, "dimensions">): st
 
 /** The column definition as it appears inside `CREATE TABLE`. */
 export const vectorColumnDefinition = (spec: VectorColumnSpec): string =>
-    `"${spec.column}" ${vectorColumnType(spec)}${spec.modifiers}`;
+    `${quoteIdent(spec.column)} ${vectorColumnType(spec)}${spec.modifiers}`;
 
 /**
  * Refuse — or perform — a `dimensions` change that `ADD COLUMN IF NOT EXISTS`
@@ -522,10 +523,10 @@ BEGIN
       AND NOT a.attisdropped
       AND t.typname = 'vector';
     IF actual IS NOT NULL AND actual <> ${spec.dimensions} THEN
-        IF EXISTS (SELECT 1 FROM ${relation} WHERE "${spec.column}" IS NOT NULL) THEN
-            RAISE EXCEPTION 'Corabase: ${spec.schema}.${spec.table}."${spec.column}" declares ${spec.dimensions} dimensions but the column is vector(%), and it already holds values of the old width. pgvector cannot convert them. Re-embed the rows at ${spec.dimensions} dimensions (or clear the column), then re-apply: ALTER TABLE ${relation} ALTER COLUMN "${spec.column}" TYPE ${vectorColumnType(spec)};', actual;
+        IF EXISTS (SELECT 1 FROM ${relation} WHERE ${quoteIdent(spec.column)} IS NOT NULL) THEN
+            RAISE EXCEPTION 'Corabase: ${spec.schema}.${spec.table}."${spec.column}" declares ${spec.dimensions} dimensions but the column is vector(%), and it already holds values of the old width. pgvector cannot convert them. Re-embed the rows at ${spec.dimensions} dimensions (or clear the column), then re-apply: ALTER TABLE ${relation} ALTER COLUMN ${quoteIdent(spec.column)} TYPE ${vectorColumnType(spec)};', actual;
         END IF;
-        ALTER TABLE ${relation} ALTER COLUMN "${spec.column}" TYPE ${vectorColumnType(spec)};
+        ALTER TABLE ${relation} ALTER COLUMN ${quoteIdent(spec.column)} TYPE ${vectorColumnType(spec)};
     END IF;
 END
 $cora_vector$;`;

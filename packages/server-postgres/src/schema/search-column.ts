@@ -61,6 +61,7 @@ import {
 } from "@corabase/types";
 import { createHash } from "node:crypto";
 import { toSnakeCase, toPostgresIdentifier } from "@corabase/utils";
+import { quoteIdent } from "./plan/quote-ident";
 
 /** Schema-qualified so a collection outside `public` still resolves them. */
 const HELPER_SCHEMA = "public";
@@ -147,7 +148,7 @@ const normalize = (inner: string, unaccent: boolean): string =>
 
 /** SQL reading one field as plain text, before normalization. */
 const rawTextSql = (field: { column: string; jsonPath: string[]; kind: FieldKind }): string => {
-    const col = `"${field.column}"`;
+    const col = quoteIdent(field.column);
     if (field.kind === "text") return `coalesce(${col}, '')`;
     if (field.kind === "text_array") return `${SEARCH_TEXT_FN}(coalesce(${col}, '{}'::text[]))`;
     // JSONB, optionally addressed at a path inside the document.

@@ -41,6 +41,7 @@ import {
     searchIndexStatements
 } from "../search-column";
 import { tableIndexStatement, sortIndexSpecs } from "../table-index";
+import { quoteIdent } from "./quote-ident";
 import { indexAdoptionStatement, legacyIndexTwinDropStatement, planIndexAdoptions, planLegacyIndexTwins, type ExistingIndexShape } from "../index-adoption";
 import { vectorIndexStatement, type SkippedVectorIndex } from "../vector-index";
 import { customTypesAgree, typesAgree, type ColumnTypeDrift, type GeneratedColumnDrift } from "../column-type-drift";
@@ -627,7 +628,7 @@ export function diffPlanAgainstCatalogue(
         const name = assertSafeIdentifier(table.table, "table name");
         const keyColumns = table.columns.filter(c => isKeyColumn(table, c));
         const definitions = keyColumns.length > 0
-            ? keyColumns.map(c => `"${assertSafeIdentifier(c.column, "column name")}" ${renderColumnDefinition(c)}`)
+            ? keyColumns.map(c => `${quoteIdent(c.column)} ${renderColumnDefinition(c)}`)
             : ['"id" TEXT PRIMARY KEY'];
         if (keyColumns.length > 1) definitions.push(renderPrimaryKeyConstraint(table));
         actions.push({
@@ -647,7 +648,7 @@ export function diffPlanAgainstCatalogue(
         if (existing.tables.has(table.qualified) || created.has(table.qualified)) continue;
         created.add(table.qualified);
         const columns = table.columns
-            .map(c => `"${c.column}" ${renderColumnDefinition(c)}`)
+            .map(c => `${quoteIdent(c.column)} ${renderColumnDefinition(c)}`)
             .join(", ");
         actions.push({
             kind: "create-table",
@@ -660,15 +661,13 @@ export function diffPlanAgainstCatalogue(
 
     const addColumn = (table: TablePlan, column: string, definition: string): void => {
         if (existing.tables.get(table.qualified)?.has(column)) return;
-        // Same reason as `assertSafeIdentifier` above: a column name reaching
-        // here came from a property declaration, which on the editor paths came
-        // over the wire. `definition` is built by the renderer from a closed set
-        // of type mappings and is not caller text.
-        assertSafeIdentifier(column, "column name");
+        // The name may have come over the wire, from the schema editors, so it
+        // is escaped. `definition` is built by the renderer from a closed set of
+        // type mappings and is not caller text.
         actions.push({
             kind: "add-column",
             target: `${table.qualified}.${column}`,
-            sql: `ALTER TABLE "${table.schema}"."${table.table}" ADD COLUMN IF NOT EXISTS "${column}" ${definition};`
+            sql: `ALTER TABLE "${table.schema}"."${table.table}" ADD COLUMN IF NOT EXISTS ${quoteIdent(column)} ${definition};`
         });
     };
 
@@ -690,7 +689,7 @@ export function diffPlanAgainstCatalogue(
         actions.push({
             kind: "rename-column",
             target: `${table.qualified}.${column.column}`,
-            sql: `ALTER TABLE "${table.schema}"."${table.table}" RENAME COLUMN "${column.legacyColumn}" TO "${column.column}";`
+            sql: `ALTER TABLE "${table.schema}"."${table.table}" RENAME COLUMN ${quoteIdent(column.legacyColumn)} TO ${quoteIdent(column.column)};`
         });
         return true;
     };
@@ -790,7 +789,7 @@ export function diffPlanAgainstCatalogue(
         actions.push({
             kind: "set-default",
             target: key,
-            sql: `ALTER TABLE "${table.schema}"."${table.table}" ALTER COLUMN "${column.column}" SET DEFAULT ${expression};`
+            sql: `ALTER TABLE "${table.schema}"."${table.table}" ALTER COLUMN ${quoteIdent(column.column)} SET DEFAULT ${expression};`
         });
     };
 
@@ -845,7 +844,7 @@ export function diffPlanAgainstCatalogue(
                     "would fail as it was added.",
                 remedy:
                     "Give each existing row its own value, then add the constraint — " +
-                    `\`ALTER TABLE "${table.schema}"."${table.table}" ADD UNIQUE ("${column.column}")\` — ` +
+                    `\`ALTER TABLE "${table.schema}"."${table.table}" ADD UNIQUE (${quoteIdent(column.column)})\` — ` +
                     "or drop the property's default."
             });
         }
@@ -885,7 +884,7 @@ export function diffPlanAgainstCatalogue(
                 actions.push({
                     kind: "set-not-null",
                     target: key,
-                    sql: `ALTER TABLE "${table.schema}"."${table.table}" ALTER COLUMN "${column.column}" SET NOT NULL;`
+                    sql: `ALTER TABLE "${table.schema}"."${table.table}" ALTER COLUMN ${quoteIdent(column.column)} SET NOT NULL;`
                 });
             } else {
                 withheldConstraints.push({
@@ -909,7 +908,7 @@ export function diffPlanAgainstCatalogue(
             actions.push({
                 kind: "drop-not-null",
                 target: key,
-                sql: `ALTER TABLE "${table.schema}"."${table.table}" ALTER COLUMN "${column.column}" DROP NOT NULL;`
+                sql: `ALTER TABLE "${table.schema}"."${table.table}" ALTER COLUMN ${quoteIdent(column.column)} DROP NOT NULL;`
             });
         }
     };
@@ -984,8 +983,8 @@ export function diffPlanAgainstCatalogue(
                     found: recorded,
                     expected: stamp.fingerprint,
                     rebuild: [
-                        `ALTER TABLE "${table.schema}"."${table.table}" DROP COLUMN "${stamp.column}";`,
-                        `ALTER TABLE "${table.schema}"."${table.table}" ADD COLUMN "${stamp.column}" ${definition};`,
+                        `ALTER TABLE "${table.schema}"."${table.table}" DROP COLUMN ${quoteIdent(stamp.column)};`,
+                        `ALTER TABLE "${table.schema}"."${table.table}" ADD COLUMN ${quoteIdent(stamp.column)} ${definition};`,
                         stamp.sql
                     ]
                 });

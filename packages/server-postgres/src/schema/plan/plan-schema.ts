@@ -90,6 +90,7 @@ import { createHash } from "node:crypto";
 import { servedKeyOf, tableRelationName } from "../relation-names";
 import { SET_UPDATED_AT_FN, setUpdatedAtFunction } from "./updated-at-trigger";
 import { keepTenantFunction, keepTenantTriggerName } from "./tenant-keep-trigger";
+import { quoteIdent } from "./quote-ident";
 import { planRollups } from "./rollup-trigger";
 import { DEFAULT_VIEW_ROLES, viewRowsName } from "./view-names";
 import {
@@ -158,9 +159,9 @@ const foreignKeyPlan = (
         ...args,
         constraintName,
         sql:
-            `ALTER TABLE "${args.schema}"."${args.table}" ADD CONSTRAINT "${constraintName}" ` +
-            `FOREIGN KEY ("${args.column}") REFERENCES "${args.targetSchema}"."${args.targetTable}" ` +
-            `("${args.targetColumn}") ON DELETE ${args.onDelete.toUpperCase()}${onUpdate}`
+            `ALTER TABLE "${args.schema}"."${args.table}" ADD CONSTRAINT ${quoteIdent(constraintName)} ` +
+            `FOREIGN KEY (${quoteIdent(args.column)}) REFERENCES "${args.targetSchema}"."${args.targetTable}" ` +
+            `(${quoteIdent(args.targetColumn)}) ON DELETE ${args.onDelete.toUpperCase()}${onUpdate}`
     };
 };
 

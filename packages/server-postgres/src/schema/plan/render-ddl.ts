@@ -24,6 +24,7 @@
 import { CORABASE_ADMIN_REQUEST_ROLE, CORABASE_ADMIN_ROLE } from "@corabase/types";
 import { adminRequestPolicyName } from "@corabase/utils";
 import { ADMIN_POLICY_ROLE_SQL } from "../rls-bootstrap-sql";
+import { quoteIdent } from "./quote-ident";
 import {
     fuzzyColumnDefinition,
     searchColumnDefinition,
@@ -145,11 +146,11 @@ export const renderColumnDefinition = (column: ColumnPlan): string => {
  * the two cannot list the columns differently.
  */
 export const renderPrimaryKeyConstraint = (table: Pick<TablePlan, "primaryKey">): string =>
-    `PRIMARY KEY (${table.primaryKey.map(c => `"${c}"`).join(", ")})`;
+    `PRIMARY KEY (${table.primaryKey.map(quoteIdent).join(", ")})`;
 
 /** `"col" TYPE …`, as it appears inside a `CREATE TABLE`. */
 const renderColumn = (column: ColumnPlan): string =>
-    `"${column.column}" ${renderColumnDefinition(column)}`;
+    `${quoteIdent(column.column)} ${renderColumnDefinition(column)}`;
 
 // ── Policies ─────────────────────────────────────────────────────────────────
 
@@ -632,8 +633,6 @@ export const triggerExcludePatternsOf = (plan: SchemaPlan): string[] => [
     ...(plan.rollups ?? []).flatMap(rollup => rollup.triggers.map(t => atlasExcludePattern(rollup.child.schema, rollup.child.table, t.name)))
 ];
 
-const quoteIdentifier = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
-
 /**
  * The comment a view Corabase created carries: `rebase:view:<hash>`. Frozen:
  * it is how a boot tells its own view from the user's, and an instance of the
@@ -663,19 +662,19 @@ function dollarTag(text: string): string {
  * the catalogue reader leaves that column out of the collection.
  */
 export function viewCreateStatements(view: ViewPlan): string[] {
-    const qualified = `${quoteIdentifier(view.schema)}.${quoteIdentifier(view.name)}`;
+    const qualified = `${quoteIdent(view.schema)}.${quoteIdent(view.name)}`;
     if (!view.materialized) {
         return [
             `CREATE VIEW ${qualified} WITH (security_invoker = true) AS\n${view.query}`,
             `COMMENT ON VIEW ${qualified} IS '${viewComment(view)}'`
         ];
     }
-    const stored = `${quoteIdentifier(view.schema)}.${quoteIdentifier(viewRowsName(view.name))}`;
+    const stored = `${quoteIdent(view.schema)}.${quoteIdent(viewRowsName(view.name))}`;
     const roles = view.roles.map(role => `'${role.replace(/'/g, "''")}'`).join(", ");
     const statements = [`CREATE MATERIALIZED VIEW ${stored} AS\n${view.query}\nWITH DATA`];
     if (view.idColumns.length > 0) {
         // A frozen derived name, like the table's.
-        statements.push(`CREATE UNIQUE INDEX ${quoteIdentifier(`${view.name}_rebase_id`)} ON ${stored} (${view.idColumns.map(quoteIdentifier).join(", ")})`);
+        statements.push(`CREATE UNIQUE INDEX ${quoteIdent(`${view.name}_rebase_id`)} ON ${stored} (${view.idColumns.map(quoteIdent).join(", ")})`);
     }
     statements.push(...view.indexes);
     statements.push(
@@ -706,7 +705,7 @@ export function viewCreateStatements(view: ViewPlan): string[] {
 export function renderViewsDdl(plan: SchemaPlan): string {
     if (plan.views.length === 0) return "";
     const literal = (text: string) => `'${text.replace(/'/g, "''")}'`;
-    const regclass = (view: ViewPlan) => `to_regclass(${literal(`${quoteIdentifier(view.schema)}.${quoteIdentifier(view.name)}`)})`;
+    const regclass = (view: ViewPlan) => `to_regclass(${literal(`${quoteIdent(view.schema)}.${quoteIdent(view.name)}`)})`;
     // A comment a release before wrote for the same view is current too
     // (`legacyHashes`): recognised, never rewritten.
     const stale = (view: ViewPlan) => view.legacyHashes.length === 0
@@ -727,7 +726,7 @@ export function renderViewsDdl(plan: SchemaPlan): string {
     ddl += "-- The views of the collections that declare `view`. Applied by Corabase, not by Atlas.\n\n";
     ddl += "DO $cora_views$\nDECLARE\n    kind \"char\";\n    note text;\nBEGIN\n";
     for (const view of [...plan.views].reverse()) {
-        const qualified = `${quoteIdentifier(view.schema)}.${quoteIdentifier(view.name)}`;
+        const qualified = `${quoteIdent(view.schema)}.${quoteIdent(view.name)}`;
         const reasons = [view, ...readsOf(view)].map(stale).join("\n        OR ");
         ddl += `    SELECT c.relkind, obj_description(c.oid, 'pg_class') INTO kind, note FROM pg_class c WHERE c.oid = ${regclass(view)};\n`;
         ddl += "    IF kind IS NOT NULL AND (kind NOT IN ('v', 'm') OR note IS NULL OR note NOT LIKE 'rebase:view:%') THEN\n";
@@ -738,7 +737,7 @@ export function renderViewsDdl(plan: SchemaPlan): string {
         ddl += "    END IF;\n";
     }
     for (const view of plan.views) {
-        const rows = `${quoteIdentifier(view.schema)}.${quoteIdentifier(viewRowsName(view.name))}`;
+        const rows = `${quoteIdent(view.schema)}.${quoteIdent(viewRowsName(view.name))}`;
         ddl += `    IF ${regclass(view)} IS NULL THEN\n`;
         // A gate that is gone leaves its rows: they are this view's, recomputed below.
         if (view.materialized) {
