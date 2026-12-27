@@ -254,6 +254,15 @@ export function useCorabaseAuthController(
             throw new CorabaseClientError("Not signed in: there is no session to read a token from.", { code: "NOT_SIGNED_IN" });
         }
 
+        // The client's own answer when it has one: it also knows when the
+        // expiry it holds cannot be trusted. `null`: the renewal was refused,
+        // and nobody is signed in any more.
+        if (auth.getAccessToken) {
+            const token = await auth.getAccessToken();
+            if (token) return token;
+            throw new CorabaseClientError("Not signed in: the session has ended.", { code: "NOT_SIGNED_IN" });
+        }
+
         // A token with time left is returned as it is. So is one whose expiry
         // the server never stated: the SDK uses it until the server refuses
         // it, and reading the missing expiry as passed refreshed the session —

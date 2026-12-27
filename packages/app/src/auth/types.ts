@@ -98,6 +98,8 @@ export interface ClientAuth {
     signInWithEmail(email: string, password: string): Promise<unknown>;
     signOut(): Promise<void>;
     refreshSession(): Promise<CorabaseSession>;
+    /** Optional so a hand-built auth client need not implement it. */
+    getAccessToken?(): Promise<string | null>;
     signUp(email: string, password: string, displayName?: string): Promise<unknown>;
     signInWithGoogle(payload: { idToken: string } | { accessToken: string } | { code: string; redirectUri: string }): Promise<unknown>;
     signInWithOAuth(providerId: string, payload: Record<string, unknown>): Promise<unknown>;

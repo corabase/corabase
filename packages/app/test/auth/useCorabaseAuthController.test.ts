@@ -779,6 +779,21 @@ describe("useCorabaseAuthController hook (Unified Auth)", () => {
             expect(mockAuth.refreshSession).toHaveBeenCalled();
         });
 
+        // The client also knows when the expiry it holds cannot be trusted: a
+        // device clock put right since the sign-in leaves it hours too late.
+        it("asks the client for the token when the client can answer", async () => {
+            mockAuth.getSession.mockReturnValue({ ...mockSession, expiresAt: Date.now() + 3600 * 1000 });
+            const getAccessToken = jest.fn(async (): Promise<string | null> => "renewed");
+            const client = { ...mockClient, auth: { ...mockAuth, getAccessToken } };
+
+            const { result } = renderHook(() => useCorabaseAuthController({ client }));
+            await act(async () => { await Promise.resolve(); });
+
+            await expect(result.current.getAuthToken()).resolves.toBe("renewed");
+            getAccessToken.mockResolvedValue(null);
+            await expect(result.current.getAuthToken()).rejects.toMatchObject({ code: "NOT_SIGNED_IN" });
+        });
+
         // A backend that leaves `accessTokenExpiresAt` out leaves the session
         // with no expiry to compare against (undefined, here NaN: every
         // comparison is false either way). The SDK uses such a token until the
