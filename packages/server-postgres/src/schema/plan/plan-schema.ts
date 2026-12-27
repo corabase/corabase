@@ -89,8 +89,8 @@ import {
 import { createHash } from "node:crypto";
 import { servedKeyOf, tableRelationName } from "../relation-names";
 import { SET_UPDATED_AT_FN, setUpdatedAtFunction } from "./updated-at-trigger";
-import { keepTenantFunction, keepTenantTriggerName } from "./tenant-keep-trigger";
 import { quoteIdent } from "./quote-ident";
+import { keepTenantFunction, keepTenantTriggerName } from "./tenant-keep-trigger";
 import { planRollups } from "./rollup-trigger";
 import { DEFAULT_VIEW_ROLES, viewRowsName } from "./view-names";
 import {

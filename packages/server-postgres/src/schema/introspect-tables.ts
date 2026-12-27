@@ -478,10 +478,10 @@ interface TableContext {
     leftBehind: LeftBehind[];
     /** `from: "supabase"`: translate Supabase's conventions (see {@link DescribeTablesOptions.from}). */
     supabase: boolean;
-    /** See {@link DescribeTablesOptions.ownRules}. */
-    ownRules: boolean;
     /** See {@link DescribeTablesOptions.supabaseAuth}. */
     supabaseAuth: boolean;
+    /** See {@link DescribeTablesOptions.ownRules}. */
+    ownRules: boolean;
 }
 
 /** A foreign key that becomes a `belongsTo`. */
@@ -1286,6 +1286,10 @@ function rlsOf(row: TableRow, table: string, context: TableContext): RlsDescript
     const ruleOf = (policy: PolicyRow): SecurityRule | null => {
         if (!context.supabase) {
             const rule = readRule(policy);
+            if (context.supabaseAuth) {
+                if (policy.qual && callsSupabaseAuth(policy.qual)) rule.using = policy.qual;
+                if (policy.with_check && callsSupabaseAuth(policy.with_check)) rule.withCheck = policy.with_check;
+            }
             const roles = (rule.pgRoles ?? []).filter(role => !REQUEST_ROLES.has(role));
             if (roles.length > 0 && !context.ownRules) {
                 context.note(table, `policy "${policy.policy_name}" is TO ${roles.join(", ")}; a request runs as ${CORABASE_USER_ROLE}, and the server does not start until that role is given ` +
@@ -1293,10 +1297,6 @@ function rlsOf(row: TableRow, table: string, context: TableContext): RlsDescript
             }
             return rule;
         }
-            if (context.supabaseAuth) {
-                if (policy.qual && callsSupabaseAuth(policy.qual)) rule.using = policy.qual;
-                if (policy.with_check && callsSupabaseAuth(policy.with_check)) rule.withCheck = policy.with_check;
-            }
         const translated = translateSupabaseRoles(readRule(policy));
         if (translated.note) context.note(table, translated.note, "remark");
         return translated.rule;
