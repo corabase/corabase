@@ -14,6 +14,7 @@
 - **`rls-check` explains a fault that many tables share once,** and lists the tables and the statements under it. `--json` is unchanged.
 - **A boot far from its database starts sooner.** It checked the compatibility schema with two statements per table and one per function; now the number is fixed.
 - **`cora dev` and `cora db push` start faster.** They parsed one large file of Drizzle's about two hundred times on every start.
+- **`cora db push`, `db generate` and `db migrate` read and plan the schema once,** not dozens of times. What they write is the same.
 
 ### Fixed
 
@@ -23,25 +24,26 @@
 - **A client built from npm reports its own version.** `@corabase/client` 0.44.0 tells the server it is 0.43.1, because the release was built before its version was set.
 - **A schema of fifty and more related tables type checks.** `cora build`, `tsc` and the editor stopped with "Maximum call stack size exceeded".
 - **An option a relation does not have is named.** `rel.belongsTo(() => users, { column: "written_by" })` was ignored without a word, and the relation used `author_id`. Every command that reads the schema now warns, with the column used in its place and the options there are.
-- **A column may be called `Größe (cm)`, `e.mail` or `say "hi"`.** A push failed on a quote, and a start refused a name with a bracket, a dot or a percent sign.
+- **A column may be called `Größe (cm)`, `e.mail` or `say "hi"`.** A push failed on a quote, and a start refused a name with a bracket, a dot or a percent sign. The name of a search or vector column is escaped as well.
 - **`cora db generate` leaves the drop of an enum that another table uses out of the migration.** `cora db migrate` stopped at it.
 - **`cora db migrate` with no migration written yet names the command that writes one.**
-- **`cora doctor` no longer reports `timestamp(3)` as a type mismatch,** nor tells you to run a push for a missing key to the accounts table, which the server's start adds.
+- **`cora doctor` no longer reports `timestamp(3)`, a join table with its own id, or a unique index in place of a key as a mismatch,** nor tells you to run a push for a missing key to the accounts table, which the server's start adds.
 - **A refused insert says which required column had no value.** On a table with a `beforeSave` hook it was reported as somebody else's row.
 - **`cora schema introspect` lists what a join table leaves behind once.**
 - **`cora migrate supabase` no longer asks for a GRANT its tables do not need,** and its report shows `<id>` in commands, not `&lt;id>`.
-- **A wrong clock on the device no longer costs a session refresh on every request.** A clock some hours behind used a token after its end.
+- **A wrong clock on the device no longer costs a session refresh on every request.** A clock some hours behind used a token after its end, and putting the clock right no longer leaves an expired token in use.
 - **A file replaced with `putObject` is read anew.** `getSignedUrl` kept answering with the replaced file's URL and metadata until its token ran out.
 - **A function's own error text reaches the caller.** `c.json({ error: "A name is required" }, 400)` arrived as "Bad Request".
-- **The published types compile with `skipLibCheck: false` and with `exactOptionalPropertyTypes`.**
-- **A CSV that Excel saved in Windows-1252 keeps its accents.** Every accented letter was imported as `\uFFFD`.
+- **The published types compile with `skipLibCheck: false`, without the DOM types, and with `exactOptionalPropertyTypes`,** where client options and query parameters accept `undefined`.
+- **A CSV that Excel saved in Windows-1252 keeps its accents.** Every accented letter was imported as `\uFFFD`. A file with one damaged letter is still read as UTF-8.
 - **A CSV header such as `Tel.` or `Order No.` is one column.** Its dot was read as a path.
 - **An import no longer lets two headers that read as one field (`École` and `ecole`) both fill it,** at any depth, and it says which columns the server fills in itself.
 - **Escape or a click outside the export dialog stops the export.** It read the table to its end and saved a file. The dialog opens without the last export's error.
 - **A value another record already has is reported by its field,** in the panel's language, in the form, the table and the import.
 - **The dates on a record's page follow the app's date format.**
 - **`cora upgrade` says when the CLI is older than the release it moves to,** and names the command that checks your code for what the new release renamed.
-- **`cora cloud projects create` says what the project costs a month before it asks.**
+- **`cora cloud projects create` says what the project costs a month before it asks,** also in `--json` (`monthlyEur`) and when it refuses without `--yes`. With `--db none` the price includes the database the project still needs.
+- **A production start on a port in use says to stop the other process or set `PORT`.**
 - **`cora cloud orgs create` keeps the letters of a name with accents in the slug,** and asks for `--slug` when it can make none.
 - **`rls-check` no longer advises dropping the policy of a table that is meant to be public.** That hides every row.
 - **The MCP tool `corabase_db_generate` says what it compares:** the project's tables with the existing migrations.
