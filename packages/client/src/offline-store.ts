@@ -318,7 +318,7 @@ export interface SharedQueue {
  * cloning, and the two must not differ in aliasing behaviour.
  *
  * It has {@link SharedQueue.changeQueue} too, and does not say `implements
- * SharedQueue`: the method is `@internal`, so the published declaration of
+ * SharedQueue`: the method is an internal one, so the published declaration of
  * this class is without it, and the clause was an error in every project that
  * checks its libraries.
  */

@@ -1337,11 +1337,11 @@ type WirePrimaryKeys
 type WireRelation
 
 ## @corabase/client
-ExportSpecifier MemoryOfflineStore
 class CorabaseApiError { code, details, requestId, retryAfterSeconds, status }
 class CorabaseClientError { code, details, requestId, retryAfterSeconds, status }
 class CorabasePaginationError { code }
 class CorabaseRealtimeChannel { broadcast, enableHistory, history, join, leave, name, onBroadcast, onBroadcast, onError, onPresence, sequence, track, untrack }
+class MemoryOfflineStore { clear, deleteCache, dequeue, enqueue, getCache, listCache, listCacheEntries, listQueue, setCache, setCacheMany }
 const CORABASE_STORAGE_REFERENCE_SCHEME
 const SCHEMA_UNAVAILABLE
 function and { conditions, type }
