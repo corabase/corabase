@@ -149,6 +149,23 @@ export function useDateFnsLocale(): DateFnsLocale | undefined {
 }
 
 /**
+ * Writes a date as the panel's previews do, in the app's `locale` and
+ * `dateTimeFormat`, for a date that is part of a sentence or a line of its own.
+ * The record page wrote its audit dates in the browser's format, beside fields
+ * and tables in the app's: 12/10/2026 and 10/12/2026 for one day.
+ */
+export function useFormattedDate(): (date: Date, mode?: DatePreviewMode) => string {
+    const customizationController = useCustomizationController();
+    const dateFnsLocale = useDateFnsLocale();
+    const locale = customizationController?.locale;
+    const dateTimeFormat = customizationController?.dateTimeFormat;
+    return React.useCallback((date, mode) => isNaN(date.getTime())
+        ? ""
+        : formatDatePreview(date, { mode, locale, dateTimeFormat, dateFnsLocale }).text,
+    [locale, dateTimeFormat, dateFnsLocale]);
+}
+
+/**
  * @group Preview components
  */
 export function DatePreview({

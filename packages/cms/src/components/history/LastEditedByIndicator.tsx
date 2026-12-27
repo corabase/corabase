@@ -6,15 +6,16 @@ import { simulationHeaders } from "@corabase/types";
 import { formatRelativeTime, type RelativeTimeLabels } from "@corabase/utils";
 import { useUiLabels } from "@corabase/ui";
 import { HistoryEntryData } from "../../hooks";
+import { useFormattedDate } from "../../preview/components/DatePreview";
 import type { AdminCollection } from "@corabase/cms-types";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
-function getRelativeTimeString(date: Date, labels: Partial<RelativeTimeLabels>): string {
+function getRelativeTimeString(date: Date, labels: Partial<RelativeTimeLabels>, formatDate: (date: Date, mode: "date") => string): string {
     // An edit is in the past, but the timestamp comes from the server and the
     // phrase is rendered against the browser's clock — a few seconds of skew
     // used to be enough to make a fresh edit read as the wrong thing entirely.
-    return formatRelativeTime(date, { maxMs: THIRTY_DAYS_MS, labels }) ?? date.toLocaleDateString();
+    return formatRelativeTime(date, { maxMs: THIRTY_DAYS_MS, labels }) ?? formatDate(date, "date");
 }
 
 /**
@@ -36,6 +37,7 @@ export function LastEditedByIndicator({
     const apiBase = useApiBase();
     const authController = useAuthController();
     const relativeTimeLabels = useUiLabels().relativeTime;
+    const formatDate = useFormattedDate();
     const { simulation } = useRlsSimulation();
     const simulated = useMemo(() => simulationHeaders(simulation), [simulation]);
     const [latestEntry, setLatestEntry] = useState<HistoryEntryData | undefined>();
@@ -71,7 +73,7 @@ export function LastEditedByIndicator({
 
     const uid = latestEntry.updated_by;
     const date = new Date(latestEntry.updated_at);
-    const timeString = getRelativeTimeString(date, relativeTimeLabels);
+    const timeString = getRelativeTimeString(date, relativeTimeLabels, formatDate);
 
     // Try to match the current user
     const currentUser = authController.user;

@@ -21,6 +21,7 @@ jest.mock("@corabase/app", () => {
         useApiBase: () => "http://api.test/api",
         useApiConfig: () => apiConfig,
         useAuthController: () => ({ user: null }),
+        useCustomizationController: () => ({}),
         usePermissions: () => ({ canEdit: () => false }),
         useSnackbarController: () => ({ open: () => undefined }),
         useTranslation: () => ({ t: (key: string) => key }),

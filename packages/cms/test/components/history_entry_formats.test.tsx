@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import { describe, expect, it, jest } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { render } from "@testing-library/react";
 import type { RowHistoryEntry as HistoryEntry } from "@corabase/types";
 import type { AdminCollection } from "@corabase/cms-types";
@@ -16,7 +16,9 @@ import type { AdminCollection } from "@corabase/cms-types";
  * must draw the same entry.
  */
 
+const mockCustomization: { locale?: string, dateTimeFormat?: string } = {};
 jest.mock("@corabase/app", () => ({
+    useCustomizationController: () => mockCustomization,
     useAuthController: () => ({ user: null }),
     useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english
 }));
@@ -24,6 +26,7 @@ jest.mock("../../src/preview/PropertyPreview", () => ({
     PropertyPreview: ({ value }: { value: unknown }) => <span data-testid="value">{String(value)}</span>
 }));
 
+import { RowMeta } from "../../src/form/components/FormRail";
 import { EntityHistoryEntry } from "../../src/components/history/EntityHistoryEntry";
 
 const orders: AdminCollection = {
@@ -80,5 +83,22 @@ describe("a history entry, in either format", () => {
 
     it("is drawn the same whether it stored the whole row or the changed fields", () => {
         expect(drawn(changedOnly)).toBe(drawn(wholeRow));
+    });
+});
+
+describe("the dates of a record page", () => {
+    // Beside fields and tables in the app's format, these were in the browser's:
+    // 10/7/2026 there and 07/10/2026 here for one day.
+    afterEach(() => { delete mockCustomization.dateTimeFormat; });
+
+    it("are written in the app's format, in its history and in its details", () => {
+        mockCustomization.dateTimeFormat = "dd/MM/yyyy, HH:mm";
+        const { container } = render(<>
+            <EntityHistoryEntry size="medium" collection={orders} entry={{ ...changedOnly, updated_at: "2026-10-07T12:30:00" }}/>
+            <RowMeta entity={{ id: "1", path: "orders", values: { created_at: new Date(2026, 9, 3, 12, 0) } }}/>
+        </>);
+        expect(container.textContent).toContain("07/10/2026, 12:30");
+        expect(container.textContent).toContain("03/10/2026");
+        expect(container.textContent).not.toContain("03/10/2026,");
     });
 });

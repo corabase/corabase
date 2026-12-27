@@ -5,6 +5,7 @@ import { ArrowLeftIcon, Chip, cls, defaultBorderMixin, iconSize, Tooltip, Typogr
 import { PreviewSize } from "../../types/components/PropertyPreviewProps";
 import { getPropertyInPath } from "../../util/property_utils";
 import { PropertyPreview } from "../../preview/PropertyPreview";
+import { useFormattedDate } from "../../preview/components/DatePreview";
 import { SkeletonPropertyComponent } from "../../preview/property_previews/SkeletonPropertyComponent";
 import { useAuthController, useTranslation } from "@corabase/app";
 import { UserChip } from "./UserChip";
@@ -96,6 +97,7 @@ export function EntityHistoryEntry({
     const { t } = useTranslation();
 
     const authController = useAuthController();
+    const formatDate = useFormattedDate();
 
     // The backend reports the whole row as changed, which includes the columns
     // that cannot meaningfully change: a timestamp it stamps itself on every
@@ -126,7 +128,7 @@ export function EntityHistoryEntry({
     return <div className={"@container/histentry w-full flex flex-col gap-2"}>
         <div className={"flex items-center flex-wrap gap-2"}>
             <Typography variant={"body2"} color={"secondary"}>
-                {updatedOn.toLocaleString()}
+                {formatDate(updatedOn)}
             </Typography>
             <Chip size={"small"}>
                 {entry.action}

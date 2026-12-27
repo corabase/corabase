@@ -5,6 +5,7 @@ import { useRef, useEffect } from "react";
 import { cls, IconButton, Label, Tooltip, Typography } from "@corabase/ui";
 import { ErrorBoundary, HistoryIcon } from "@corabase/ui";
 import { EntityHistoryEntry } from "./EntityHistoryEntry";
+import { useFormattedDate } from "../../preview/components/DatePreview";
 import { ErrorView, usePermissions, useSnackbarController, useTranslation } from "@corabase/app";
 import { ConfirmationDialog } from "@corabase/app";
 import { useState } from "react";
@@ -27,6 +28,7 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
 }) {
 
     const { t } = useTranslation();
+    const formatDate = useFormattedDate();
     const snackbarController = useSnackbarController();
     const { canEdit } = usePermissions();
     const dirty = formContext?.formex.dirty;
@@ -208,7 +210,7 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
                 body={revertEntry
                     ? <div className="p-4">
                         <Typography variant={"caption"} color={"secondary"}>
-                            {t("history_revert_body", { date: new Date(revertEntry.updated_at).toLocaleString() })}
+                            {t("history_revert_body", { date: formatDate(new Date(revertEntry.updated_at)) })}
                         </Typography>
                     </div>
                     : null

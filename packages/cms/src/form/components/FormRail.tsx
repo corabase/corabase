@@ -4,6 +4,7 @@ import React from "react";
 import { CheckIcon, cls, CopyIcon, defaultBorderMixin, IconButton, iconSize, Tooltip, Typography } from "@corabase/ui";
 import { FormDensityContext, useFormFieldsContext } from "../FormFieldsContext";
 import { useTranslation } from "@corabase/app";
+import { useFormattedDate } from "../../preview/components/DatePreview";
 
 export interface FormRailProps {
     fields: ResolvedFormField[];
@@ -99,6 +100,8 @@ export function FormRail({
 export function RowMeta({ entity }: { entity: AdminRow<Record<string, unknown>> }) {
     const { t } = useTranslation();
 
+    const formatDate = useFormattedDate();
+
     const createdAt = pickDate(entity.values, ["created_at", "createdAt", "created_on"]);
     const updatedAt = pickDate(entity.values, ["updated_at", "updatedAt", "modified_at"]);
 
@@ -109,8 +112,8 @@ export function RowMeta({ entity }: { entity: AdminRow<Record<string, unknown>> 
             </Typography>
 
             <MetaRow label={"ID"} value={String(entity.id)} copyable/>
-            {createdAt && <MetaRow label={t("created")} value={createdAt}/>}
-            {updatedAt && <MetaRow label={t("record_updated")} value={updatedAt}/>}
+            {createdAt && <MetaRow label={t("created")} value={formatDate(createdAt, "date")}/>}
+            {updatedAt && <MetaRow label={t("record_updated")} value={formatDate(updatedAt, "date")}/>}
         </div>
     );
 }
@@ -161,14 +164,14 @@ function MetaRow({
  * anything or not have them at all — so this reads the values it recognises and
  * stays quiet otherwise rather than rendering an empty row.
  */
-function pickDate(values: Record<string, unknown> | undefined, keys: string[]): string | undefined {
+function pickDate(values: Record<string, unknown> | undefined, keys: string[]): Date | undefined {
     if (!values) return undefined;
     for (const key of keys) {
         const value = values[key];
-        if (value instanceof Date) return value.toLocaleDateString();
+        if (value instanceof Date) return value;
         if (typeof value === "string" && value) {
             const parsed = new Date(value);
-            if (!Number.isNaN(parsed.getTime())) return parsed.toLocaleDateString();
+            if (!Number.isNaN(parsed.getTime())) return parsed;
         }
     }
     return undefined;
