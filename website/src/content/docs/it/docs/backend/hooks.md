@@ -1,5 +1,5 @@
 ---
-sourceHash: b8b0ce53ece5b24c
+sourceHash: b952107365e73fca
 title: Hook di backend globali
 sidebar_label: Hook globali
 description: "Applica hook del ciclo di vita trasversali a ogni tabella a livello di server: esporta gli hook da backend/hooks.ts, con la stessa struttura TableHooks utilizzata dagli hook della tabella stessa."
@@ -139,6 +139,8 @@ un'eccezione silente, pertanto non è prevista.
        │
  [Realtime notifications flushed — after the commit, never before]
        │
+ [Global, then table hook: afterCommit — awaited; a throw is only logged]
+       │
        ▼
 [Client Response]
 ```
@@ -147,15 +149,15 @@ un'eccezione silente, pertanto non è prevista.
 
 ## Semantica bloccante vs. asincrona
 
-**Ogni hook nell'elenco seguente viene atteso tramite await, e tutti tranne
-`afterSaveError` vengono eseguiti all'interno della transazione che esegue la scrittura.** Non esiste
-un livello "fire and forget": la riga e tutto ciò che i suoi hook hanno eseguito vengono
-confermati (commit) insieme oppure per nulla.
+**Ogni hook nell'elenco seguente viene atteso con `await`. Tutti tranne `afterSaveError` e
+`afterCommit` vengono eseguiti all'interno della transazione che esegue la scrittura**: la riga e
+tutto ciò che questi hook hanno fatto vengono confermati (commit) insieme oppure per nulla.
 
 - **`beforeSave`, `beforeDelete`** — se l'hook genera un'eccezione (throw), l'operazione viene rifiutata con un HTTP 400 contenente il tuo messaggio e il codice `CALLBACK_REJECTED`, e la scrittura sul database non avviene mai. Genera un `CorabaseApiError` da `@corabase/types` per scegliere autonomamente lo stato — consulta gli [Hook di tabella](/docs/collections/callbacks#beforesave). Un `beforeDelete` che *restituisce* `false` rappresenta lo stesso rifiuto ma senza messaggio, e risponde con **403** con quel codice.
 - **`afterRead`** — la riga restituita (o trasformata) è ciò che il chiamante riceve, e solo il chiamante: in una scrittura modella la risposta, mentre `afterSave`, `beforeDelete`, `afterDelete` e la cronologia ricevono la riga precedente a questo hook, quindi un valore mascherato qui non viene mai registrato o ripristinato nella colonna. Gli hook vedono una colonna che il chiamante non può leggere come la vede lui (mascherata o assente); la cronologia registra il suo valore memorizzato. La sua transazione è `READ ONLY` — vedi [sotto](#afterread-non-può-scrivere).
 - **`afterSave`, `afterDelete`** — vengono eseguiti *prima* del commit, attesi con await. Un'eccezione qui esegue il rollback della riga e risponde con lo stesso **400 `CALLBACK_REJECTED`**, con `details.stage` che indica il nome dell'hook. Mantengono la transazione aperta durante la loro esecuzione, quindi un hook lento trattiene un blocco (lock).
 - **`afterSaveError`** — viene eseguito quando il salvataggio non è andato a buon fine, in fase di uscita. In una richiesta viene eseguito dopo il rollback della transazione della scrittura fallita, con un `context` le cui chiamate costituiscono ciascuna una transazione a sé stante, in modo tale che un job accodato per segnalare l'errore venga mantenuto. Un'eventuale eccezione generata al suo interno viene registrata nei log; il chiamante riceve l'errore originario del salvataggio.
+- **`afterCommit`** — viene eseguito dopo il commit e prima della risposta, e mai per una scrittura che ha subito il rollback. È l'hook per chiamare una terza parte. Un'eccezione viene registrata nei log e la scrittura resta. Nessuna garanzia: un crash subito dopo il commit perde la chiamata.
 
 :::caution[Questa pagina in precedenza indicava il contrario]
 Le versioni precedenti affermavano che `afterSave` e `afterDelete` "vengono eseguiti dopo il commit della transazione"
@@ -195,7 +197,7 @@ non appartiene al corpo dell'hook:
 
 | Obiettivo | Fai invece questo |
 |---|---|
-| Chiamare una terza parte, inviare email, generare un file | [Accoda un job](/docs/backend/jobs). Un job accodato in una transazione che subisce il rollback è come se non fosse mai stato accodato — ed è esattamente il comportamento desiderato. |
+| Chiamare una terza parte, inviare email, generare un file | Fallo in `afterCommit`, con un timeout: [un esempio](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Il lavoro che deve sopravvivere a un crash va in [un job](/docs/backend/jobs) (backend dopo `cora eject`). Un job accodato in una transazione che subisce il rollback è come se non fosse mai stato accodato — ed è esattamente il comportamento desiderato. |
 | Notificare ad altri processi che è successo qualcosa | Pubblica su un [canale realtime](/docs/backend/realtime) dopo il ritorno della scrittura, non dall'interno dell'hook. |
 | Operare in una [funzione personalizzata](/docs/backend/custom-functions) per cui il chiamante non deve attendere | `waitUntil(c, promise)` da `@corabase/server/functions` — viene eseguito dopo la risposta, e l'host ne attende il completamento prima di arrestarsi. |
 

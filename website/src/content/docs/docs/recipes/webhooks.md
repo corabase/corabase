@@ -6,17 +6,59 @@ description: Use table hooks to send webhooks to external services when data cha
 
 ## Overview
 
-Use the `afterSave` and `afterDelete` [table hooks](/docs/collections/callbacks/) to notify external services when data changes in Corabase.
-
-Two things about those hooks decide how this recipe is written, and neither is optional:
+Tell another service when a row changes. The place for it is the `afterCommit` [table hook](/docs/collections/callbacks/), not `afterSave` or `afterDelete`, for two reasons:
 
 - **They run inside the write's database transaction.** Anything you `await` there holds a pooled
   connection and the row's locks until it comes back. A receiver that takes ten seconds is a
   ten-second transaction; a receiver that never answers is a transaction that never ends.
-- **A throw from `afterSave` rolls the write back.** The error reaches the caller as a 500 and the
+- **A throw from `afterSave` rolls the write back.** The caller gets a `400 CALLBACK_REJECTED` and the
   row is not saved. Awaiting a third party inside the hook makes their outage your data loss.
 
-So: never `await` an outbound HTTP request in a hook. Queue it.
+`afterCommit` runs once the write has committed, and never for one that rolled back.
+
+| You need | Use |
+|---|---|
+| A message to Slack, or one call to an API | [`afterCommit`](#post-a-message-when-a-row-is-created), in the table file |
+| Signed deliveries with retries, and no code | [A webhook made in Studio](#webhooks-made-in-studio) |
+| The same from code, kept across a crash | [`WebhookDispatcher`](#tell-another-service-about-a-new-order) with the job queue, in an ejected backend |
+
+## Post a message when a row is created
+
+```ts
+// backend/schema/orders.ts
+import { defineTable, col } from "@corabase/server/schema";
+
+export const orders = defineTable("orders", {
+    columns: {
+        id:           col.uuid().primaryKey().defaultRandom(),
+        customerName: col.text().notNull(),
+        total:        col.numeric({ precision: 10, scale: 2 }).notNull(),
+    },
+    rls: "admin-only",
+    hooks: {
+        afterCommit: async ({ operation, id, values }) => {
+            if (operation !== "create") return;
+            const response = await fetch(process.env.SLACK_WEBHOOK_URL!, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: `New order ${id}: ${values.customerName}, $${values.total}` }),
+                signal: AbortSignal.timeout(5_000),
+            });
+            if (!response.ok) throw new Error(`Slack answered ${response.status}`);
+        },
+    },
+});
+```
+
+This works in a project from `cora init`: save the file and the hook is live. Set
+`SLACK_WEBHOOK_URL` in `.env`.
+
+- A throw is logged, and the order stays saved.
+- The caller's answer waits for the hook, so keep the timeout.
+- The message is sent once. A receiver that is down, or a crash right after the commit, loses it.
+
+Never pass `fetch` a URL that came from your database. The dispatcher below refuses private
+addresses and redirects; `fetch` does not.
 
 ## Tell another service about a new order
 
@@ -31,7 +73,7 @@ first, or make the webhook [in Studio](#webhooks-made-in-studio), which needs no
 
 The receiver gets [Corabase's own JSON](#what-the-receiver-gets), so it has to be a service that
 reads it: one of yours, or an automation tool. A Slack incoming webhook wants a `text` field and
-refuses this body. For Slack, [post the message yourself](#calling-an-endpoint-directly).
+refuses this body. For Slack, [post the message yourself](#post-a-message-when-a-row-is-created).
 
 Give it the backend's job queue and each delivery becomes a row in `cora.jobs`: it survives a
 deploy or a crash, it is retried for about a day by whichever instance's worker claims it, and a
@@ -218,93 +260,31 @@ to know before you choose "All tables":
 A sign-up or a provider sign-in writes the user directly, so it sends no webhook. Use the
 [auth hooks](/docs/backend/authentication/), such as `afterUserCreate`, for those.
 
-### Calling an endpoint directly
-
-If you are posting a hand-built body to one endpoint and do not want the dispatcher, the same two
-rules still apply — bound the request, and never let its failure reach the caller:
-
-```typescript
-import type { TableHooks } from "@corabase/server/schema";
-
-type Order = { customer_name: string; total: number };
-
-const hooks: TableHooks<Order> = {
-    afterSave: async ({ values, id, status }) => {
-        if (status !== "new") return;
-        // No `await`: the transaction must not wait for Slack. `AbortSignal.timeout`
-        // because `fetch` has no default timeout at all — without it a black-holed
-        // connection holds the transaction until the OS gives up, minutes later.
-        void fetch(process.env.SLACK_WEBHOOK_URL!, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                text: `New order #${id}\nCustomer: ${values.customer_name}\nTotal: $${values.total}`
-            }),
-            signal: AbortSignal.timeout(10_000)
-        }).catch((error) => {
-            // Swallowed on purpose. A throw here would be an unhandled rejection;
-            // a throw *inside* the hook would roll the order back.
-            console.error("Slack notification failed", error);
-        });
-    }
-};
-```
-
-Never put a URL that came from your database into a bare `fetch`. The dispatcher rejects loopback,
-link-local, private and non-`http(s)` destinations before it connects, and refuses to follow
-redirects, precisely because a stored URL is attacker-controlled input.
-On Node it judges the address each
-connection is actually made to, inside the connection's own DNS lookup, so a name whose record
-changes between a check and the connection cannot slip past it; a receiver's name is resolved
-once per connection, not once per delivery.
-
 ## Sync to External API
 
-`afterDelete` receives the deleted row flat, as `values` — the table's columns, not an entity wrapper.
+`afterCommit` also runs for updates and deletes. On a delete, `values` is the row as it was. Pass
+the set as the table's `hooks`:
 
 ```typescript
 import type { TableHooks } from "@corabase/server/schema";
 
-type Product = { name: string; description: string; price: number; shopify_id: string };
+type Product = { name: string; description: string; price: number; shopifyId: string | null };
 
-const syncQueue: Promise<unknown>[] = [];
-
-const hooks: TableHooks<Product> = {
-    afterSave: async ({ values, id }) => {
-        // Queued, not awaited: Shopify being down must not fail the save.
-        syncQueue.push(
-            fetch("https://your-shop.myshopify.com/admin/api/2024-01/products.json", {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-Shopify-Access-Token": process.env.SHOPIFY_TOKEN!
-                },
-                body: JSON.stringify({
-                    product: {
-                        id: values.shopify_id,
-                        title: values.name,
-                        body_html: values.description,
-                        variants: [{ price: values.price }]
-                    }
-                }),
-                signal: AbortSignal.timeout(10_000)
-            }).catch((error) => console.error(`Shopify sync failed for ${id}`, error))
-        );
-    },
-
-    afterDelete: async ({ values }) => {
-        const shopifyId = values.shopify_id;
-        if (!shopifyId) return;
-        syncQueue.push(
-            fetch(
-                `https://your-shop.myshopify.com/admin/api/2024-01/products/${shopifyId}.json`,
-                {
-                    method: "DELETE",
-                    headers: { "X-Shopify-Access-Token": process.env.SHOPIFY_TOKEN! },
-                    signal: AbortSignal.timeout(10_000)
-                }
-            ).catch((error) => console.error(`Shopify delete failed for ${shopifyId}`, error))
-        );
+export const shopifySync: TableHooks<Product> = {
+    afterCommit: async ({ operation, values }) => {
+        if (!values.shopifyId) return;
+        const response = await fetch(`https://your-shop.myshopify.com/admin/api/2024-01/products/${values.shopifyId}.json`, {
+            method: operation === "delete" ? "DELETE" : "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Shopify-Access-Token": process.env.SHOPIFY_TOKEN!
+            },
+            ...(operation === "delete" ? {} : {
+                body: JSON.stringify({ product: { id: values.shopifyId, title: values.name, body_html: values.description } })
+            }),
+            signal: AbortSignal.timeout(5_000)
+        });
+        if (!response.ok) throw new Error(`Shopify answered ${response.status}`);
     }
 };
 ```
@@ -333,7 +313,7 @@ const hooks: TableHooks = {
 ```
 
 If a failure should *not* cost the user their write, it must not throw out of `afterSave` — catch
-it there, or hand the work to the dispatcher's queue.
+it there, or do the work in `afterCommit`.
 
 ## Next Steps
 

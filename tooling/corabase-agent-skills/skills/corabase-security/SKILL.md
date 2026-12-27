@@ -268,14 +268,14 @@ receives `table` (the descriptor), `path` and `context` (`context.user`, and
 | `afterRead` | `values` (the row) | the row to serve |
 | `beforeSave` | `id?`, `values`, `previousValues?`, `status` | the values to write |
 | `afterSave` | `id`, `values`, `previousValues?`, `status` | nothing |
+| `afterCommit` | `operation` (`"create"`, `"update"`, `"delete"`), `id`, `values`, `previousValues?` | nothing |
 | `afterSaveError` | as `afterSave`, plus `error` | nothing |
 | `beforeDelete` / `afterDelete` | `id`, `values` (the row being deleted) | `false` vetoes a delete in `beforeDelete` |
 
 ### What a hook can stop
 
-Every hook is awaited, and the write hooks run inside the write's transaction:
-`beforeSave`, the SQL and `afterSave` commit together or not at all. None of
-them is fire-and-forget.
+Every hook is awaited. `beforeSave`, the SQL and `afterSave` run in one
+transaction and commit together or not at all. `afterCommit` runs after it.
 
 | Hook | Can Block? | How to Block |
 |---|---|---|
@@ -283,13 +283,15 @@ them is fire-and-forget.
 | `beforeDelete` | Yes | Throw, or return `false` (403) — the row is not deleted |
 | `afterRead` | Redacts, does not block | Return a modified row. It returns a row, not `null` — filter rows out with RLS, not here |
 | `afterSave` | Yes — rolls back | Throw — the row it just wrote is rolled back; 400 `CALLBACK_REJECTED`, `details.stage: "afterSave"` |
+| `afterCommit` | No | A throw is logged; the write has committed |
 | `afterSaveError` | No | Fires when a save fails |
 | `afterDelete` | Yes — rolls back | Throw — the delete is rolled back; 400 `CALLBACK_REJECTED`, `details.stage: "afterDelete"` |
 
 > **IMPORTANT FOR AGENTS**: because `afterSave`/`afterDelete` hold the write's
 > transaction open, never make a network call (webhook, email, third-party API)
 > from one — it holds a lock for the round trip, and a failure rolls the user's
-> write back. Enqueue a job instead; it commits with the write.
+> write back. Make the call in `afterCommit`, with a timeout (see
+> `corabase-webhooks`). A job, which survives a crash, needs an ejected backend.
 
 ### Execution Order
 

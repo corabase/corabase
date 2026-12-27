@@ -1,5 +1,5 @@
 ---
-sourceHash: 9e713e16dd274a26
+sourceHash: a10d77f1d9f3b3f9
 title: Hooks de table
 sidebar_label: Hooks de table
 description: "Exécutez du code côté serveur à chaque étape du cycle de vie d'une table avec les hooks : restreindre les lectures, masquer des champs, valider et compléter les écritures, réagir aux enregistrements et suppressions, et transformer des colonnes individuelles."
@@ -169,7 +169,7 @@ export const orders = defineTable("orders", {
 });
 ```
 
-Les opérations qui sortent de la base de données — un e-mail, un webhook — n'ont pas leur place dans le corps du hook : cela maintient la transaction ouverte pendant un aller-retour réseau, et rien ne l'annule si l'écriture fait l'objet d'un rollback. Enfilez plutôt un [job](/docs/backend/jobs/) ; un job mis en file d'attente depuis un hook est commité avec l'écriture.
+Les opérations qui sortent de la base de données — un e-mail, un webhook — n'ont pas leur place ici : elles maintiennent la transaction ouverte pendant un aller-retour réseau, et rien ne les annule si l'écriture fait l'objet d'un rollback. Faites-les dans `afterCommit` ([un exemple](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created)), ou enfilez un [job](/docs/backend/jobs/) dans un backend après `cora eject`.
 
 `afterSaveError` s'exécute lorsqu'un enregistrement échoue au niveau de la base de données ou après celle-ci, une fois que la transaction de l'écriture en échec a été annulée. Il ne s'exécute pas pour un refus dans `beforeSave` ou pour une requête refusée avant l'écriture. Son `context.data` est une nouvelle instance pour le même appelant, de sorte qu'un job qu'il met en file d'attente survit à l'échec qu'il signale. Une exception levée par celui-ci est journalisée, et l'appelant reçoit toujours l'erreur d'origine de l'enregistrement.
 

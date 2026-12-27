@@ -1,5 +1,5 @@
 ---
-sourceHash: 9e713e16dd274a26
+sourceHash: a10d77f1d9f3b3f9
 title: Tabellen-Hooks
 sidebar_label: Tabellen-Hooks
 description: "Führen Sie mit Hooks serverseitigen Code bei jedem Schritt des Lebenszyklus einer Tabelle aus: Lesevorgänge einschränken, Felder maskieren, Schreibvorgänge validieren und vervollständigen, auf Speicher- und Löschvorgänge reagieren und einzelne Spalten transformieren."
@@ -169,7 +169,7 @@ export const orders = defineTable("orders", {
 });
 ```
 
-Aktionen, die über die Datenbank hinausgehen – eine E-Mail, ein Webhook –, gehören nicht in den Hook-Body: Sie halten die Transaktion für einen Netzwerk-Roundtrip offen, und nichts nimmt sie zurück, wenn der Schreibvorgang zurückgerollt wird. Reihen Sie stattdessen einen [Job](/docs/backend/jobs/) in die Warteschlange ein; ein aus einem Hook eingereihter Job wird zusammen mit dem Schreibvorgang committet.
+Aktionen, die über die Datenbank hinausgehen – eine E-Mail, ein Webhook –, gehören nicht hierher: Sie halten die Transaktion für einen Netzwerk-Roundtrip offen, und nichts nimmt sie zurück, wenn der Schreibvorgang zurückgerollt wird. Erledigen Sie sie in `afterCommit` ([ein Beispiel](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created)), oder reihen Sie in einem Backend nach `cora eject` einen [Job](/docs/backend/jobs/) ein.
 
 `afterSaveError` wird ausgeführt, wenn ein Speichervorgang in der Datenbank oder danach fehlgeschlagen ist, sobald die Transaktion des fehlgeschlagenen Schreibvorgangs zurückgerollt wurde. Er wird nicht bei einer Ablehnung durch `beforeSave` oder einer Anfrage ausgeführt, die vor dem Schreibvorgang abgewiesen wurde. Sein `context.data` ist eine neue Instanz für denselben Aufrufer, sodass ein von ihm eingereihter Job den gemeldeten Fehler übersteht. Ein Fehler, der hier geworfen wird, wird protokolliert, und der Aufrufer erhält weiterhin den ursprünglichen Fehler des Speichervorgangs.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: c0c80d448256b075
+sourceHash: 62f3a892f74e6cf1
 title: "Recette : Intégration de webhooks"
 sidebar_label: Webhooks
 description: Utilisez les hooks de table pour envoyer des webhooks à des services externes lorsque les données changent, sans maintenir la transaction d'écriture ouverte.
@@ -7,14 +7,54 @@ description: Utilisez les hooks de table pour envoyer des webhooks à des servic
 
 ## Vue d'ensemble
 
-Utilisez les [hooks de table](/docs/collections/callbacks/) `afterSave` et `afterDelete` pour notifier des services externes lorsque des données changent dans Corabase.
-
-Deux caractéristiques de ces hooks déterminent la façon dont cette recette est conçue, et aucune des deux n'est facultative :
+Prévenez un autre service quand une ligne change. L'endroit pour le faire est le [hook de table](/docs/collections/callbacks/) `afterCommit`, et non `afterSave` ou `afterDelete`, pour deux raisons :
 
 - **Ils s'exécutent au sein de la transaction de base de données de l'écriture.** Tout ce que vous y attendez avec `await` retient une connexion du pool et les verrous de la ligne jusqu'à ce que l'opération se termine. Un récepteur qui met dix secondes entraîne une transaction de dix secondes ; un récepteur qui ne répond jamais entraîne une transaction qui ne se termine jamais.
-- **Une exception levée (`throw`) depuis `afterSave` annule l'écriture (rollback).** L'erreur parvient à l'appelant sous la forme d'une erreur 500 et la ligne n'est pas enregistrée. Attendre un service tiers au sein du hook transforme sa panne en une perte de vos données.
+- **Une exception levée (`throw`) depuis `afterSave` annule l'écriture (rollback).** L'appelant reçoit un `400 CALLBACK_REJECTED` et la ligne n'est pas enregistrée. Attendre un service tiers au sein du hook transforme sa panne en une perte de vos données.
 
-Par conséquent : ne faites jamais de `await` sur une requête HTTP sortante dans un hook. Mettez-la en file d'attente.
+`afterCommit` s'exécute une fois l'écriture validée (commit), et jamais pour une écriture annulée.
+
+| Il vous faut | Utilisez |
+|---|---|
+| Un message vers Slack, ou un appel à une API | [`afterCommit`](#envoyer-un-message-quand-une-ligne-est-créée), dans le fichier de la table |
+| Des envois signés avec nouvelles tentatives, sans code | [Un webhook créé dans Studio](#webhooks-créés-dans-studio) |
+| La même chose depuis le code, conservée après un crash | [`WebhookDispatcher`](#prévenir-un-autre-service-dune-nouvelle-commande) avec la file de tâches, dans un backend après `cora eject` |
+
+## Envoyer un message quand une ligne est créée
+
+```ts
+// backend/schema/orders.ts
+import { defineTable, col } from "@corabase/server/schema";
+
+export const orders = defineTable("orders", {
+    columns: {
+        id:           col.uuid().primaryKey().defaultRandom(),
+        customerName: col.text().notNull(),
+        total:        col.numeric({ precision: 10, scale: 2 }).notNull(),
+    },
+    rls: "admin-only",
+    hooks: {
+        afterCommit: async ({ operation, id, values }) => {
+            if (operation !== "create") return;
+            const response = await fetch(process.env.SLACK_WEBHOOK_URL!, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: `New order ${id}: ${values.customerName}, $${values.total}` }),
+                signal: AbortSignal.timeout(5_000),
+            });
+            if (!response.ok) throw new Error(`Slack answered ${response.status}`);
+        },
+    },
+});
+```
+
+Cela fonctionne dans un projet créé par `cora init` : enregistrez le fichier et le hook est actif. Définissez `SLACK_WEBHOOK_URL` dans `.env`.
+
+- Une exception est journalisée, et la commande reste enregistrée.
+- La réponse à l'appelant attend le hook : gardez donc le délai limite.
+- Le message est envoyé une seule fois. Si le récepteur est hors service, ou si le processus s'arrête juste après le commit, il est perdu.
+
+Ne passez jamais à `fetch` une URL venant de votre base de données. Le dispatcher ci-dessous refuse les adresses privées et les redirections ; `fetch` non.
 
 ## Prévenir un autre service d'une nouvelle commande
 
@@ -22,7 +62,7 @@ Par conséquent : ne faites jamais de `await` sur une requête HTTP sortante dan
 
 Le code ci-dessous a besoin du backend que renvoie `initializeCorabaseBackend`. Dans un projet créé par `cora init`, c'est le runtime managé qui fait cet appel : exécutez d'abord `cora eject`, ou créez le webhook [dans Studio](#webhooks-créés-dans-studio), sans code.
 
-Le récepteur reçoit [le JSON propre à Corabase](#ce-que-le-récepteur-reçoit) : il doit donc s'agir d'un service qui sait le lire, le vôtre ou un outil d'automatisation. Un webhook entrant Slack exige un champ `text` et refuse ce corps. Pour Slack, [envoyez vous-même le message](#appeler-directement-un-endpoint).
+Le récepteur reçoit [le JSON propre à Corabase](#ce-que-le-récepteur-reçoit) : il doit donc s'agir d'un service qui sait le lire, le vôtre ou un outil d'automatisation. Un webhook entrant Slack exige un champ `text` et refuse ce corps. Pour Slack, [envoyez vous-même le message](#envoyer-un-message-quand-une-ligne-est-créée).
 
 Fournissez-lui la file d'attente de tâches (job queue) du backend et chaque distribution devient une ligne dans `cora.jobs` : elle survit à un déploiement ou à un crash, elle est réessayée pendant environ une journée par le worker de l'instance qui la prend en charge, et un récepteur hors service coûte des lignes, pas de la mémoire. Activez la file d'attente avec `jobs: { enabled: true }` dans `initializeCorabaseBackend`, et connectez le dispatcher une fois celui-ci retourné :
 
@@ -175,86 +215,30 @@ La vue **Webhooks** de Studio fait les mêmes livraisons sans code. Un webhook y
 
 Une inscription ou une connexion par fournisseur écrit l'utilisateur directement et n'envoie donc aucun webhook. Utilisez pour cela les [hooks d'authentification](/docs/backend/authentication/), comme `afterUserCreate`.
 
-### Appeler directement un endpoint
-
-Si vous envoyez un corps personnalisé vers un seul endpoint sans vouloir utiliser le dispatcher, les deux mêmes règles s'appliquent toujours — limitez la durée de la requête dans le temps, et ne laissez jamais son échec atteindre l'appelant :
-
-```typescript
-import type { TableHooks } from "@corabase/server/schema";
-
-type Order = { customer_name: string; total: number };
-
-const hooks: TableHooks<Order> = {
-    afterSave: async ({ values, id, status }) => {
-        if (status !== "new") return;
-        // No `await`: the transaction must not wait for Slack. `AbortSignal.timeout`
-        // because `fetch` has no default timeout at all — without it a black-holed
-        // connection holds the transaction until the OS gives up, minutes later.
-        void fetch(process.env.SLACK_WEBHOOK_URL!, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                text: `New order #${id}\nCustomer: ${values.customer_name}\nTotal: $${values.total}`
-            }),
-            signal: AbortSignal.timeout(10_000)
-        }).catch((error) => {
-            // Swallowed on purpose. A throw here would be an unhandled rejection;
-            // a throw *inside* the hook would roll the order back.
-            console.error("Slack notification failed", error);
-        });
-    }
-};
-```
-
-Ne passez jamais une URL provenant de votre base de données dans un simple `fetch`. Le dispatcher rejette les destinations loopback, link-local, privées et non-`http(s)` avant de s'y connecter, et refuse de suivre les redirections, précisément parce qu'une URL stockée est une entrée contrôlable par un attaquant. Sur Node, il évalue l'adresse réelle vers laquelle chaque connexion est établie, au sein de la résolution DNS même de la connexion, de sorte qu'un nom dont l'enregistrement change entre la vérification et la connexion ne puisse pas tromper le système ; le nom d'un récepteur est résolu une fois par connexion, et non une fois par distribution.
-
 ## Synchronisation vers une API externe
 
-`afterDelete` reçoit la ligne supprimée à plat, sous forme de `values` — les colonnes de la table, et non un wrapper d'entité.
+`afterCommit` s'exécute aussi pour les mises à jour et les suppressions. Lors d'une suppression, `values` est la ligne telle qu'elle était. Passez cet ensemble comme `hooks` de la table :
 
 ```typescript
 import type { TableHooks } from "@corabase/server/schema";
 
-type Product = { name: string; description: string; price: number; shopify_id: string };
+type Product = { name: string; description: string; price: number; shopifyId: string | null };
 
-const syncQueue: Promise<unknown>[] = [];
-
-const hooks: TableHooks<Product> = {
-    afterSave: async ({ values, id }) => {
-        // Queued, not awaited: Shopify being down must not fail the save.
-        syncQueue.push(
-            fetch("https://your-shop.myshopify.com/admin/api/2024-01/products.json", {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-Shopify-Access-Token": process.env.SHOPIFY_TOKEN!
-                },
-                body: JSON.stringify({
-                    product: {
-                        id: values.shopify_id,
-                        title: values.name,
-                        body_html: values.description,
-                        variants: [{ price: values.price }]
-                    }
-                }),
-                signal: AbortSignal.timeout(10_000)
-            }).catch((error) => console.error(`Shopify sync failed for ${id}`, error))
-        );
-    },
-
-    afterDelete: async ({ values }) => {
-        const shopifyId = values.shopify_id;
-        if (!shopifyId) return;
-        syncQueue.push(
-            fetch(
-                `https://your-shop.myshopify.com/admin/api/2024-01/products/${shopifyId}.json`,
-                {
-                    method: "DELETE",
-                    headers: { "X-Shopify-Access-Token": process.env.SHOPIFY_TOKEN! },
-                    signal: AbortSignal.timeout(10_000)
-                }
-            ).catch((error) => console.error(`Shopify delete failed for ${shopifyId}`, error))
-        );
+export const shopifySync: TableHooks<Product> = {
+    afterCommit: async ({ operation, values }) => {
+        if (!values.shopifyId) return;
+        const response = await fetch(`https://your-shop.myshopify.com/admin/api/2024-01/products/${values.shopifyId}.json`, {
+            method: operation === "delete" ? "DELETE" : "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Shopify-Access-Token": process.env.SHOPIFY_TOKEN!
+            },
+            ...(operation === "delete" ? {} : {
+                body: JSON.stringify({ product: { id: values.shopifyId, title: values.name, body_html: values.description } })
+            }),
+            signal: AbortSignal.timeout(5_000)
+        });
+        if (!response.ok) throw new Error(`Shopify answered ${response.status}`);
     }
 };
 ```
@@ -279,7 +263,7 @@ const hooks: TableHooks = {
 };
 ```
 
-Si un échec ne doit *pas* coûter son écriture à l'utilisateur, il ne doit pas lever d'erreur hors de `afterSave` — interceptez-la (`catch`) sur place, ou confiez le travail à la file d'attente du dispatcher.
+Si un échec ne doit *pas* coûter son écriture à l'utilisateur, il ne doit pas lever d'erreur hors de `afterSave` — interceptez-la (`catch`) sur place, ou faites le travail dans `afterCommit`.
 
 ## Prochaines étapes
 

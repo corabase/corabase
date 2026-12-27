@@ -212,10 +212,11 @@ export const orders = defineTable("orders", {
 });
 ```
 
-Work that leaves the database — an e-mail, a webhook — does not belong in the
-hook body: it holds the transaction open for a network round trip, and nothing
-takes it back if the write rolls back. Enqueue a [job](/docs/backend/jobs/)
-instead; a job enqueued from a hook commits with the write.
+Work that leaves the database — an e-mail, a webhook — does not belong here: it
+holds the transaction open for a network round trip, and nothing takes it back
+if the write rolls back. Do it in `afterCommit`
+([an example](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created)), or
+enqueue a [job](/docs/backend/jobs/) in an ejected backend.
 
 `afterSaveError` runs when a save failed at the database or after it, once the
 failed write's transaction has rolled back. It does not run for a `beforeSave`

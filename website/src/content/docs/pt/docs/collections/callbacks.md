@@ -1,5 +1,5 @@
 ---
-sourceHash: 9e713e16dd274a26
+sourceHash: a10d77f1d9f3b3f9
 title: Hooks de tabela
 sidebar_label: Hooks de tabela
 description: "Execute código no servidor em cada etapa do ciclo de vida de uma tabela com hooks: restrinja leituras, mascare campos, valide e complete gravações, reaja a salvamentos e exclusões e transforme colunas individuais."
@@ -215,11 +215,10 @@ export const orders = defineTable("orders", {
 });
 ```
 
-Trabalhos que saem do banco de dados — um e-mail, um webhook — não pertencem ao
-corpo do hook: isso mantém a transação aberta durante uma viagem de ida e volta na
-rede (round trip), e nada desfaz a ação se a gravação for revertida. Em vez disso,
-enfileire um [job](/docs/backend/jobs/); um job enfileirado a partir de um hook
-é commitado junto com a gravação.
+Trabalhos que saem do banco de dados — um e-mail, um webhook — não pertencem a este hook:
+eles mantêm a transação aberta durante uma viagem de ida e volta na rede, e nada os desfaz se a
+gravação for revertida. Faça-os no `afterCommit` ([um exemplo](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created)),
+ou enfileire um [job](/docs/backend/jobs/) em um backend após `cora eject`.
 
 `afterSaveError` é executado quando um salvamento falha no banco de dados ou após
 ele, assim que a transação da gravação com falha tiver sido revertida. Ele não é

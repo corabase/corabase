@@ -9,6 +9,44 @@ description: Guide for sending outbound HTTP webhooks on entity changes in a Cor
 
 > **IMPORTANT FOR AGENTS**: Webhooks are **outbound** HTTP POST requests sent by your Corabase backend to external URLs. They are NOT inbound endpoints. To receive webhooks FROM external services, use Corabase custom functions instead (see `corabase-custom-functions` skill).
 
+## Start here: which one
+
+| The task | Use |
+|---|---|
+| "Post to Slack / call an API when a row is created" | `afterCommit` in the table file. Works in every project |
+| Signed deliveries with retries to a URL, no code | A webhook made in Studio's **Webhooks** view |
+| The same from code | `WebhookDispatcher`, below. **Ejected backend only**: it needs what `initializeCorabaseBackend` returns. Do not run `cora eject` for it without asking |
+
+```typescript
+// backend/schema/orders.ts
+import { defineTable, col } from "@corabase/server/schema";
+
+export const orders = defineTable("orders", {
+    columns: {
+        id: col.uuid().primaryKey().defaultRandom(),
+        customerName: col.text().notNull(),
+    },
+    rls: "admin-only",
+    hooks: {
+        // Runs after the commit, never for a write that rolled back.
+        afterCommit: async ({ operation, id, values }) => {
+            if (operation !== "create") return;
+            const response = await fetch(process.env.SLACK_WEBHOOK_URL!, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: `New order ${id} from ${values.customerName}` }),
+                // The caller's answer waits for this hook.
+                signal: AbortSignal.timeout(5_000),
+            });
+            if (!response.ok) throw new Error(`Slack answered ${response.status}`); // logged; the order stays
+        },
+    },
+});
+```
+
+It is sent once: a receiver that is down, or a crash right after the commit,
+loses it. Read the URL from the environment, never from a row.
+
 ## Overview
 
 Corabase provides a `WebhookDispatcher` class for sending HTTP webhook notifications when entities change. It handles:

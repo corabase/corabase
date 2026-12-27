@@ -1,5 +1,5 @@
 ---
-sourceHash: 9e713e16dd274a26
+sourceHash: a10d77f1d9f3b3f9
 title: Hooks de tabla
 sidebar_label: Hooks de tabla
 description: "Ejecute código del lado del servidor en cada paso del ciclo de vida de una tabla con hooks: restrinja lecturas, enmascare campos, valide y complete escrituras, reaccione a guardados y eliminaciones, y transforme columnas individuales."
@@ -169,7 +169,7 @@ export const orders = defineTable("orders", {
 });
 ```
 
-El trabajo que sale de la base de datos — un correo electrónico, un webhook — no pertenece al cuerpo del hook: mantiene abierta la transacción durante un viaje de ida y vuelta por la red (round trip), y nada lo revierte si la escritura falla y se revierte. En su lugar, ponga en cola un [trabajo (job)](/docs/backend/jobs/); un trabajo encolado desde un hook se confirma (commit) junto con la escritura.
+El trabajo que sale de la base de datos — un correo electrónico, un webhook — no va aquí: mantiene abierta la transacción durante un viaje de ida y vuelta por la red, y nada lo deshace si la escritura se revierte. Hazlo en `afterCommit` ([un ejemplo](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created)), o encola un [trabajo (job)](/docs/backend/jobs/) en un backend con `cora eject`.
 
 `afterSaveError` se ejecuta cuando un guardado falló en la base de datos o después de ella, una vez que la transacción de la escritura fallida se ha revertido. No se ejecuta en caso de un rechazo en `beforeSave` ni de una solicitud rechazada antes de la escritura. Su `context.data` es nuevo para el mismo emisor de la llamada, por lo que un trabajo que ponga en cola sobrevive al fallo que reporta. Si lanza una excepción, esta se registra en los logs y el emisor de la llamada sigue recibiendo el error propio del guardado.
 

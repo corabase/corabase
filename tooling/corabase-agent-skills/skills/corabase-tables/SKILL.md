@@ -559,6 +559,7 @@ run them.
 | `afterRead` | on every row leaving the server | the row to serve |
 | `beforeSave` | before a create or update, in its transaction | the values to write; throw to refuse (`400 CALLBACK_REJECTED`) |
 | `afterSave` | after the write, before commit | nothing; a throw rolls back |
+| `afterCommit` | after the commit, before the response; never for a write that rolled back | nothing; a throw is logged |
 | `afterSaveError` | after a failed write rolled back | nothing |
 | `beforeDelete` | before a delete, in its transaction | `false` or throw to refuse |
 | `afterDelete` | after the delete, before commit | nothing; a throw rolls back |
@@ -608,9 +609,10 @@ Import `CorabaseApiError` from `@corabase/types` (schema files load no server
 code). `app/backend/schema/orders.ts` is a worked `afterSave` / `afterDelete`
 pair that keeps another table's totals in sync through `context.data`.
 
-- Work that leaves the database (e-mail, a webhook) does not belong in a hook
-  body: enqueue a job instead (see `corabase-cron-jobs` / the jobs docs); a job
-  enqueued from a hook commits with the write.
+- Work that leaves the database (an e-mail, a Slack message, a call to an API)
+  goes in `afterCommit`, never in `afterSave` or `afterDelete`. It gets
+  `operation`, `id`, `values` and `previousValues`. The caller waits for it, so
+  give every `fetch` a timeout. `corabase-webhooks` has the sample.
 - `afterRead` masks what a caller receives — responses, realtime frames, MCP
   results, history snapshots, and rows embedded by `include` or a relation
   (masked with the **target** table's `afterRead`). A value a caller must never
