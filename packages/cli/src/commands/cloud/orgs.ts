@@ -164,6 +164,10 @@ message: "Organization name:" });
     const name = (args["--name"] || (answers as { name?: string }).name || "").trim();
     if (!name) fail("Organization name is required.", "Pass `--name <name>`.", "input_required");
     const slug = (args["--slug"] || slugify(name)).trim();
+    if (!slug) {
+        fail("No slug can be made from this name: it has no Latin letter or digit.",
+            "Pass one with `--slug <slug>`: lowercase letters, digits and hyphens.", "input_required");
+    }
 
     try {
         const created = requireCloudRow<OrgRow>(await client.data.table("organizations").create({
@@ -734,8 +738,11 @@ async function invitesCommand(rawArgs: string[]): Promise<void> {
     reportDelivery(resent.emailDelivery, resent.invite.email);
 }
 
+/** The words of a name as an address: `Mañana Café` is `manana-cafe`, not `ma-ana-caf`. */
 function slugify(s: string): string {
     return s
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
         .toLowerCase()
         .trim()
         .replace(/[^a-z0-9]+/g, "-")

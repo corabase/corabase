@@ -18,7 +18,8 @@ vi.mock("./context", async (importOriginal) => {
         ...actual,
         requireClient: vi.fn(),
         requireSessionClient: vi.fn(),
-        getContextOrg: vi.fn(() => "org-1")
+        getContextOrg: vi.fn(() => "org-1"),
+        setContextOrg: vi.fn()
     };
 });
 
@@ -98,6 +99,26 @@ async function stdoutOf(run: () => Promise<unknown>): Promise<{ out: string; exi
 }
 
 const run = (...words: string[]) => stdoutOf(() => orgsCommand(words[0], argv(...words)));
+
+describe("cora cloud orgs create", () => {
+    const create = vi.fn(async (row: Record<string, unknown>) => ({ id: "org-new", ...row }));
+    beforeEach(() => {
+        const creating = fakeCloudClient({ invoke, collection: () => ({ find: findMembers, create }) });
+        vi.mocked(context.requireClient).mockResolvedValue({ client: creating, url: "https://cp.example" });
+    });
+
+    it("derives the slug from a name with accents without losing the letters", async () => {
+        await run("create", "--name", "Mañana ÉCOLE", "--json");
+        expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: "Mañana ÉCOLE", slug: "manana-ecole" }));
+    });
+
+    it("asks for a slug when the name has no letter one can be made of", async () => {
+        const { out, exited } = await run("create", "--name", "東京", "--json");
+        expect(exited).toBe(true);
+        expect(out).toContain("--slug");
+        expect(create).not.toHaveBeenCalled();
+    });
+});
 
 describe("cora cloud orgs members", () => {
     it("lists members with their email, as one JSON value", async () => {
