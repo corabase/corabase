@@ -1,5 +1,5 @@
 ---
-sourceHash: 8c7cf274a65ba6d7
+sourceHash: 7a2d59963c9cfc86
 title: Portabilité du runtime
 sidebar_label: Portabilité du runtime
 description: Ce qu'importe une fonction personnalisée détermine si elle peut s'exécuter en dehors d'un processus Node — ce qui est portable, ce qui est réservé à Node, et comment cora build et cora doctor le signalent.
@@ -51,10 +51,10 @@ Rien ici ne constitue une restriction sur ce que vous pouvez écrire aujourd'hui
 `runtimeKey()` renvoie `"node"`, `"workerd"`, `"deno"`, `"bun"`, `"edge-light"`, `"fastly"` ou `"other"` ; `isNodeRuntime()` est la vérification habituelle. Utilisez-les pour une dégradation gracieuse, pas pour scinder une implémentation — une fonction qui nécessite deux implémentations correspond en réalité à deux fonctions distinctes.
 
 ```typescript
-import { defineFunction, isNodeRuntime } from "@corabase/server/functions";
+import { defineFunction, isNodeRuntime, requireAdmin } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
-    app.get("/stats", async (c) => {
+    app.get("/stats", requireAdmin, async (c) => {
         if (!isNodeRuntime()) return c.json({ error: "Not available here" }, 501);
         const rows = await corabase.sql("SELECT count(*) AS total FROM jobs");
         return c.json({ totalJobs: Number(rows[0]?.total ?? 0) });

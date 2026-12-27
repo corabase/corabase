@@ -1,5 +1,5 @@
 ---
-sourceHash: 1432dbae9020e3d2
+sourceHash: 9df505a39b9a8646
 title: Database e bucket multipli
 sidebar_label: Più sorgenti
 description: Instrada le tabelle verso diversi database e le colonne di archiviazione verso diversi bucket, e configura ciascuno di essi dall'ambiente.
@@ -72,11 +72,11 @@ l'handle è quello seguito dalla ridenominazione e su cui atterra il comando "va
 In una funzione, gli stessi handle raggiungono la risorsa:
 
 ```ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin } from "@corabase/server/functions";
 import { analytics, media } from "../resources";
 
 export default defineFunction((app, { corabase }) => {
-    app.post("/report", async (c) => {
+    app.post("/report", requireAdmin, async (c) => {
         const rows = await corabase.sql("select count(*) from page_views", { database: analytics });
         const file = new File([JSON.stringify(rows)], "report.json", { type: "application/json" });
         await corabase.bucket(media).putObject({ key: "report.json", file });

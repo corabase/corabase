@@ -1,5 +1,5 @@
 ---
-sourceHash: 1432dbae9020e3d2
+sourceHash: 9df505a39b9a8646
 title: Múltiplos Bancos de Dados e Buckets
 sidebar_label: Múltiplas Fontes
 description: Direcione tabelas para diferentes bancos de dados e colunas de armazenamento para diferentes buckets, e configure cada um a partir do ambiente.
@@ -72,11 +72,11 @@ o handle é aquele que uma renomeação acompanha e onde o "ir para a definiçã
 Em uma função, os mesmos handles acessam o recurso:
 
 ```ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin } from "@corabase/server/functions";
 import { analytics, media } from "../resources";
 
 export default defineFunction((app, { corabase }) => {
-    app.post("/report", async (c) => {
+    app.post("/report", requireAdmin, async (c) => {
         const rows = await corabase.sql("select count(*) from page_views", { database: analytics });
         const file = new File([JSON.stringify(rows)], "report.json", { type: "application/json" });
         await corabase.bucket(media).putObject({ key: "report.json", file });

@@ -1,5 +1,5 @@
 ---
-sourceHash: 1432dbae9020e3d2
+sourceHash: 9df505a39b9a8646
 title: Múltiples bases de datos y buckets
 sidebar_label: Múltiples fuentes
 description: Enruta tablas a diferentes bases de datos y columnas de almacenamiento a diferentes buckets, y configura cada una desde el entorno.
@@ -62,11 +62,11 @@ La tabla compilada registra la clave del handle, por lo que a partir de ese punt
 En una función, los mismos handles acceden al recurso:
 
 ```ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin } from "@corabase/server/functions";
 import { analytics, media } from "../resources";
 
 export default defineFunction((app, { corabase }) => {
-    app.post("/report", async (c) => {
+    app.post("/report", requireAdmin, async (c) => {
         const rows = await corabase.sql("select count(*) from page_views", { database: analytics });
         const file = new File([JSON.stringify(rows)], "report.json", { type: "application/json" });
         await corabase.bucket(media).putObject({ key: "report.json", file });
