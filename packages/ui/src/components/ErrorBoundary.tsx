@@ -44,6 +44,8 @@ export interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
     error: Error | null;
+    /** Without a connection when it failed: a screen that did not load is then no sign of a new version. */
+    offline: boolean;
     showDetails: boolean;
 }
 
@@ -51,11 +53,13 @@ export class ErrorBoundary extends React.Component<PropsWithChildren<ErrorBounda
     constructor(props: PropsWithChildren<ErrorBoundaryProps>) {
         super(props);
         this.state = { error: null,
+offline: false,
 showDetails: false };
     }
 
     static getDerivedStateFromError(error: Error) {
-        return { error };
+        return { error,
+offline: typeof navigator !== "undefined" && navigator.onLine === false };
     }
 
     componentDidCatch(error: Error, _errorInfo: ErrorInfo) {
@@ -101,11 +105,11 @@ showDetails: false });
                         ? <RefreshCwIcon className={"text-text-secondary dark:text-text-secondary-dark"}
                                          size={iconSize.small}/>
                         : <AlertCircleIcon className={"text-red-500 dark:text-red-400"} size={iconSize.small}/>}
-                    <div className="ml-4">{isStaleChunk ? labels.newVersionAvailable : labels.error}</div>
+                    <div className="ml-4">{isStaleChunk ? (this.state.offline ? labels.offlineScreen : labels.newVersionAvailable) : labels.error}</div>
                 </div>
                 <Typography variant={"caption"}>
                     {isStaleChunk
-                        ? labels.newVersionDescription
+                        ? (this.state.offline ? labels.offlineScreenDescription : labels.newVersionDescription)
                         : this.state.error?.message ?? labels.seeErrorInConsole}
                 </Typography>
                 {isStaleChunk && <Button variant="outlined"
@@ -121,7 +125,7 @@ showDetails: false });
     }
 
     private renderFullPage(labels: UiLabels) {
-        const { error, showDetails } = this.state;
+        const { error, offline, showDetails } = this.state;
         const isPermission = isPermissionError(error);
         // Neither a fault nor a denial: the app is fine, this tab is behind it.
         const isStaleChunk = !isPermission && isChunkLoadError(error);
@@ -130,12 +134,12 @@ showDetails: false });
         const title = isPermission
             ? labels.accessDenied
             : isStaleChunk
-                ? labels.newVersionAvailable
+                ? (offline ? labels.offlineScreen : labels.newVersionAvailable)
                 : labels.somethingWentWrong;
         const description = isPermission
             ? labels.accessDeniedDescription
             : isStaleChunk
-                ? labels.newVersionDescription
+                ? (offline ? labels.offlineScreenDescription : labels.newVersionDescription)
                 : labels.somethingWentWrongDescription;
 
         return (

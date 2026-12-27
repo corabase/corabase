@@ -2538,6 +2538,8 @@ export const hi: CorabaseTranslations = {
     provided_value_is: "दिया गया मान है: {{value}}",
     new_version_available: "नया संस्करण उपलब्ध है",
     new_version_description: "टैब खुला रहने के दौरान यह ऐप अपडेट हुआ, इसलिए इसका एक हिस्सा लोड नहीं हो सका। जारी रखने के लिए पेज फिर से लोड करें।",
+    offline_screen: "आप ऑफ़लाइन हैं",
+    offline_screen_description: "यह स्क्रीन पहली बार खुलने पर कनेक्शन माँगती है। फिर से कनेक्ट करें, फिर पेज रीलोड करें।",
     see_error_in_console: "त्रुटि कंसोल में देखें",
     reload: "फिर से लोड करें",
     reload_page: "पेज फिर से लोड करें",

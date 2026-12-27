@@ -529,6 +529,8 @@ function UiLabelsFromTranslations({ children }: PropsWithChildren) {
         providedValue: (value) => t("provided_value_is", { value }),
         newVersionAvailable: t("new_version_available"),
         newVersionDescription: t("new_version_description"),
+        offlineScreen: t("offline_screen"),
+        offlineScreenDescription: t("offline_screen_description"),
         seeErrorInConsole: t("see_error_in_console"),
         reload: t("reload"),
         reloadPage: t("reload_page"),

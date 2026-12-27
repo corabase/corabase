@@ -1176,6 +1176,8 @@ export const enStart = {
     provided_value_is: "The provided value is: {{value}}",
     new_version_available: "New version available",
     new_version_description: "This app was updated while the tab was open, so part of it could not be loaded. Reload to continue.",
+    offline_screen: "You are offline",
+    offline_screen_description: "This screen needs a connection the first time it opens. Reconnect, then reload the page.",
     see_error_in_console: "See the error in the console",
     reload: "Reload",
     reload_page: "Reload page",

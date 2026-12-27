@@ -2743,6 +2743,8 @@ export interface CorabaseTranslations {
     provided_value_is?: string;
     new_version_available?: string;
     new_version_description?: string;
+    offline_screen?: string;
+    offline_screen_description?: string;
     see_error_in_console?: string;
     reload?: string;
     reload_page?: string;

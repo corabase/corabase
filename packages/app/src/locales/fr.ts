@@ -2538,6 +2538,8 @@ export const fr: CorabaseTranslations = {
     provided_value_is: "La valeur fournie est : {{value}}",
     new_version_available: "Nouvelle version disponible",
     new_version_description: "Cette application a été mise à jour pendant que l'onglet était ouvert et une partie n'a pas pu être chargée. Rechargez la page pour continuer.",
+    offline_screen: "Vous êtes hors ligne",
+    offline_screen_description: "Cet écran a besoin d'une connexion la première fois qu'il s'ouvre. Reconnectez-vous, puis rechargez la page.",
     see_error_in_console: "Consultez l'erreur dans la console",
     reload: "Recharger",
     reload_page: "Recharger la page",

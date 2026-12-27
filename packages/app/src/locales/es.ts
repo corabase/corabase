@@ -2546,6 +2546,8 @@ export const es: CorabaseTranslations = {
     provided_value_is: "El valor proporcionado es: {{value}}",
     new_version_available: "Nueva versión disponible",
     new_version_description: "Esta aplicación se actualizó mientras la pestaña estaba abierta y una parte no se pudo cargar. Recarga la página para continuar.",
+    offline_screen: "Estás sin conexión",
+    offline_screen_description: "Esta pantalla necesita conexión la primera vez que se abre. Vuelve a conectarte y luego recarga la página.",
     see_error_in_console: "Consulta el error en la consola",
     reload: "Recargar",
     reload_page: "Recargar la página",

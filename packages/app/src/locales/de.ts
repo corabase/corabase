@@ -2538,6 +2538,8 @@ export const de: CorabaseTranslations = {
     provided_value_is: "Der angegebene Wert ist: {{value}}",
     new_version_available: "Neue Version verfügbar",
     new_version_description: "Diese App wurde aktualisiert, während der Tab geöffnet war, daher konnte ein Teil nicht geladen werden. Laden Sie die Seite neu, um fortzufahren.",
+    offline_screen: "Sie sind offline",
+    offline_screen_description: "Diese Ansicht braucht beim ersten Öffnen eine Verbindung. Stellen Sie die Verbindung wieder her und laden Sie dann die Seite neu.",
     see_error_in_console: "Der Fehler steht in der Konsole",
     reload: "Neu laden",
     reload_page: "Seite neu laden",
