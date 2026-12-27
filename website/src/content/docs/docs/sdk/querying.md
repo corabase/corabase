@@ -38,6 +38,7 @@ const { data, meta } = await client.data.products.find({
 // data is Row[] — flat rows, with the id at the top level
 // meta has { total, limit, offset, hasMore }
 ```
+Query parameters in a variable: [how to type them](/docs/sdk/#query-parameters-in-a-variable).
 
 ### Read one by ID
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 749e4a208faf4af7
+sourceHash: 3db742db1b0d25e9
 title: Daten abfragen
 sidebar_label: Daten abfragen
 description: CRUD-Operationen, Fluent Query Builder, Filteroperatoren, Sortierung, Spaltenauswahl und Aggregate mit dem typisierten Corabase SDK.
@@ -39,6 +39,7 @@ const { data, meta } = await client.data.products.find({
 // data is Row[] — flat rows, with the id at the top level
 // meta has { total, limit, offset, hasMore }
 ```
+Abfrageparameter in einer Variablen: [so typisieren Sie sie](/docs/sdk/#query-parameters-in-a-variable).
 
 ### Einen Datensatz per ID lesen
 

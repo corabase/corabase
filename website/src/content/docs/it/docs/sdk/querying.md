@@ -1,5 +1,5 @@
 ---
-sourceHash: 749e4a208faf4af7
+sourceHash: 3db742db1b0d25e9
 title: Interrogazione dei dati
 sidebar_label: Interrogazione dei dati
 description: Operazioni CRUD, fluent query builder, operatori di filtro, ordinamento, selezione delle colonne e aggregazioni con l'SDK tipizzato di Corabase.
@@ -39,6 +39,7 @@ const { data, meta } = await client.data.products.find({
 // data is Row[] — flat rows, with the id at the top level
 // meta has { total, limit, offset, hasMore }
 ```
+Parametri della query in una variabile: [come tipizzarli](/docs/sdk/#query-parameters-in-a-variable).
 
 ### Lettura di un singolo record per ID
 

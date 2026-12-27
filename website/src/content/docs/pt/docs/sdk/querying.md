@@ -1,5 +1,5 @@
 ---
-sourceHash: 749e4a208faf4af7
+sourceHash: 3db742db1b0d25e9
 title: Consultando Dados
 sidebar_label: Consultando Dados
 description: Operações CRUD, construtor de consultas fluente, operadores de filtro, ordenação, seleção de colunas e agregações com o SDK tipado do Corabase.
@@ -39,6 +39,7 @@ const { data, meta } = await client.data.products.find({
 // data is Row[] — flat rows, with the id at the top level
 // meta has { total, limit, offset, hasMore }
 ```
+Parâmetros de consulta em uma variável: [como tipá-los](/docs/sdk/#query-parameters-in-a-variable).
 
 ### Ler um por ID
 

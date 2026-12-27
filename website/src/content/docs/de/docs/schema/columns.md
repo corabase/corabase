@@ -1,5 +1,5 @@
 ---
-sourceHash: d9d70d1764cc7cda
+sourceHash: 859e1679ad69c960
 title: Spalten
 sidebar_label: Spalten
 description: "Jeder col.*-Builder und Modifikator: der Postgres-Typ, den jeder erzeugt, der Typ, den ein Client liest und schreibt, und was die API erzwingt – Nullable-Status, Standardwerte, Stamps, Validierung, geschlossene Wertemengen, Zugriff und Speicher."
@@ -57,7 +57,7 @@ Ein Builder pro Postgres-Typ. Der Wire-Typ ist das, was ein Client in einer Zeil
 | `col.numeric({ precision?, scale? })` | `NUMERIC`, `NUMERIC(p)`, `NUMERIC(p, s)` | `number` | `scale` erfordert `precision`; `col.decimal()` ist derselbe Builder |
 | `col.boolean()` | `BOOLEAN` | `boolean` | |
 | `col.timestamp({ withTimezone: true })` | `TIMESTAMPTZ` | `string` (ISO 8601) | ein Schreibvorgang akzeptiert auch ein `Date`; ein Timestamp ohne Zeitzone ist `col.custom({ dataType: "timestamp" })` |
-| `col.date()` | `DATE` | `string` (`YYYY-MM-DD`) | ein Schreibvorgang akzeptiert auch ein `Date` |
+| `col.date()` | `DATE` | `string` (`YYYY-MM-DD`) | ein Schreibvorgang akzeptiert auch ein `Date`, gespeichert als dessen **UTC**-Tag: Mitternacht Ortszeit in Madrid ist der Vortag. Übergeben Sie `"YYYY-MM-DD"` |
 | `col.time()` | `TIME` | `string` (`HH:MM:SS`) | ein Schreibvorgang akzeptiert auch ein `Date` |
 | `col.jsonb()` / `col.jsonb(shape)` | `JSONB` | `unknown` (`.$type<T>()` typisiert es) oder der Typ der Shape | siehe [JSON-Dokumente](/docs/schema/json/) |
 | `col.json()` / `col.json(shape)` | `JSON` | wie `jsonb` | behält den übergebenen Text bei; `jsonb` bevorzugen |

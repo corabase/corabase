@@ -1,5 +1,5 @@
 ---
-sourceHash: bc986d6d1670245c
+sourceHash: aed1f4d2afab2fe9
 slug: fr/docs/upgrading
 title: Mise à niveau
 description: Ce qui casse lors de la migration d'une application existante vers la version actuelle, et comment y remédier pour chaque cas.
@@ -39,6 +39,12 @@ Ensuite, quelle que soit l'étape franchie :
 - [La checklist de mise à niveau](#upgrade-checklist) ci-dessous — les commandes et greps utiles à exécuter par la suite, regroupés en un seul bloc.
 
 ## Upgrade checklist
+
+Pendant les 24 heures qui suivent une version, pnpm 11 peut encore vous donner la précédente : par défaut, il ignore les versions de moins d'un jour. Nommez la version voulue :
+
+```bash
+pnpm dlx @corabase/cli@<version> upgrade
+```
 
 ```
 [ ] grep for authenticated() and (auth|rebase).uid() IS NOT NULL in config/collections/

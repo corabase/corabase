@@ -1,5 +1,5 @@
 ---
-sourceHash: 16e91aec1ec21ec0
+sourceHash: bcd869d021b7b493
 title: Autenticação no SDK
 sidebar_label: Autenticação
 description: Autenticação no lado do cliente com o Corabase SDK — login com e-mail/senha, provedores OAuth, gerenciamento de sessão e listeners de estado de autenticação.
@@ -178,7 +178,7 @@ perdido com a sessão.
 tudo o que ele criou enquanto anônimo continue sendo dele:
 
 ```typescript
-const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
+const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "Correct-horse-7");
 ```
 
 Com [`requireEmailVerification`](/docs/backend/email-verification/) ativo, responde como `signUp()`: `confirmationRequired` é `true`, `user` é `null`, e o convidado continua conectado como convidado até que o link do e-mail seja seguido. Um endereço que já tem conta recebe a mesma resposta.

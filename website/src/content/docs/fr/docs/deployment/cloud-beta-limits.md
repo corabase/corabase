@@ -1,5 +1,5 @@
 ---
-sourceHash: 5a7fb24684d96191
+sourceHash: 4ec0877c156f9ef5
 title: Ce que la version bêta de Corabase Cloud n'inclut pas
 sidebar_label: Limites de la version bêta Cloud
 description: Ce que la version bêta privée de Corabase Cloud ne prend pas encore en charge — régions, accès en libre-service, SLA, déploiements de branches, identités de machine, endpoint public de base de données — et ce qu'implique un déploiement avec des secrets de production.
@@ -16,8 +16,9 @@ description: Ce que la version bêta privée de Corabase Cloud ne prend pas enco
 - **Pas de libre-service.** Les accès sont accordés par vagues ; il n'est pas possible de s'inscrire et de payer directement.
 - **Aucun SLA publié**, et pas de certification SOC 2. Si vous avez besoin de l'un ou de l'autre,
   précisez-le lors de votre demande d'accès plutôt que de le présumer.
-- **Pas de déploiements de branches**, ni d'application GitHub officielle. Les deploy hooks — des URL
-  secrètes vers lesquelles vous pointez un webhook de dépôt — constituent l'automatisation prise en charge. Les [déploiements de prévisualisation](/docs/deployment/cloud/#preview-a-change)
+- **Pas de déploiements de branches**, ni d'application GitHub officielle. Pour déployer
+  à chaque push, exécutez `cora cloud deploy` [dans votre CI](/docs/deployment/cloud-agents/#ci-and-agents).
+  Les deploy hooks et `deploy --git` compilent à partir des sources, ce que la région actuelle ne fait pas. Les [déploiements de prévisualisation](/docs/deployment/cloud/#preview-a-change)
   sont en cours de déploiement et sont déclenchés depuis la CLI.
 - **Les jetons agissent en tant que personne.** Un [jeton](/docs/deployment/cloud-agents/#ci-and-agents) est généré par un compte
   et agit en son nom ; il n'existe pas encore d'identité machine appartenant à une organisation. Si vous

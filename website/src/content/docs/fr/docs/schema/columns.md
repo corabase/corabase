@@ -1,5 +1,5 @@
 ---
-sourceHash: d9d70d1764cc7cda
+sourceHash: 859e1679ad69c960
 title: Colonnes
 sidebar_label: Colonnes
 description: "Chaque constructeur et modificateur col.* : le type Postgres créé, le type lu et écrit par un client, et ce que l'API applique — nullabilité, valeurs par défaut, stamps, validation, ensembles de valeurs fermés, accès et stockage."
@@ -57,7 +57,7 @@ Un constructeur par type Postgres. Le type réseau est ce qu'un client lit dans 
 | `col.numeric({ precision?, scale? })` | `NUMERIC`, `NUMERIC(p)`, `NUMERIC(p, s)` | `number` | une échelle nécessite une précision ; `col.decimal()` est le même constructeur |
 | `col.boolean()` | `BOOLEAN` | `boolean` | |
 | `col.timestamp({ withTimezone: true })` | `TIMESTAMPTZ` | `string` (ISO 8601) | une écriture accepte également une `Date` ; un timestamp sans fuseau horaire s'écrit `col.custom({ dataType: "timestamp" })` |
-| `col.date()` | `DATE` | `string` (`YYYY-MM-DD`) | une écriture accepte également une `Date` |
+| `col.date()` | `DATE` | `string` (`YYYY-MM-DD`) | une écriture accepte également une `Date`, enregistrée selon son jour **UTC** : minuit heure locale à Madrid donne la veille. Passez `"YYYY-MM-DD"` |
 | `col.time()` | `TIME` | `string` (`HH:MM:SS`) | une écriture accepte également une `Date` |
 | `col.jsonb()` / `col.jsonb(shape)` | `JSONB` | `unknown` (`.$type<T>()` le type), ou le type de la forme | voir [Documents JSON](/docs/schema/json/) |
 | `col.json()` / `col.json(shape)` | `JSON` | comme `jsonb` | conserve le texte fourni ; préférez `jsonb` |

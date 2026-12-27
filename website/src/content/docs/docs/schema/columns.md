@@ -74,7 +74,7 @@ snake_case of the key.
 | `col.numeric({ precision?, scale? })` | `NUMERIC`, `NUMERIC(p)`, `NUMERIC(p, s)` | `number` | a scale needs a precision; `col.decimal()` is the same builder |
 | `col.boolean()` | `BOOLEAN` | `boolean` | |
 | `col.timestamp({ withTimezone: true })` | `TIMESTAMPTZ` | `string` (ISO 8601) | a write also takes a `Date`; a timestamp without time zone is `col.custom({ dataType: "timestamp" })` |
-| `col.date()` | `DATE` | `string` (`YYYY-MM-DD`) | a write also takes a `Date` |
+| `col.date()` | `DATE` | `string` (`YYYY-MM-DD`) | a write also takes a `Date`, stored as its **UTC** day: local midnight in Madrid is the day before. Pass `"YYYY-MM-DD"` |
 | `col.time()` | `TIME` | `string` (`HH:MM:SS`) | a write also takes a `Date` |
 | `col.jsonb()` / `col.jsonb(shape)` | `JSONB` | `unknown` (`.$type<T>()` types it), or the shape's type | see [JSON documents](/docs/schema/json/) |
 | `col.json()` / `col.json(shape)` | `JSON` | as `jsonb` | keeps the text it was given; prefer `jsonb` |

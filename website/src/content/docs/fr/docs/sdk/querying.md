@@ -1,5 +1,5 @@
 ---
-sourceHash: 749e4a208faf4af7
+sourceHash: 3db742db1b0d25e9
 title: Interroger les données
 sidebar_label: Interroger les données
 description: Opérations CRUD, query builder fluide, opérateurs de filtrage, tri, sélection de colonnes et agrégats avec le SDK typé Corabase.
@@ -39,6 +39,7 @@ const { data, meta } = await client.data.products.find({
 // data is Row[] — flat rows, with the id at the top level
 // meta has { total, limit, offset, hasMore }
 ```
+Paramètres de requête dans une variable : [comment les typer](/docs/sdk/#query-parameters-in-a-variable).
 
 ### Lire un enregistrement par ID
 

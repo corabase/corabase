@@ -1,5 +1,5 @@
 ---
-sourceHash: 5a7fb24684d96191
+sourceHash: 4ec0877c156f9ef5
 title: O que a versão beta do Corabase Cloud não inclui
 sidebar_label: Limites da Beta do Cloud
 description: O que a versão beta privada do Corabase Cloud ainda não faz — regiões, acesso self-service, um SLA, deploys de branch, identidades de máquina, um endpoint de banco de dados público — e o que significa fazer deploy com segredos de produção.
@@ -18,8 +18,9 @@ O [Corabase Cloud](/docs/deployment/cloud/) está em versão beta privada. Expli
   cadastro e pagamento imediato.
 - **Sem SLA publicado** e sem SOC 2. Se você precisar de algum dos dois, informe
   ao solicitar o acesso em vez de assumir que existe.
-- **Sem deploys de branch** e sem GitHub App nativo. Deploy hooks — URLs secretas
-  para as quais você aponta um webhook do repositório — são a automação suportada.
+- **Sem deploys de branch** e sem GitHub App nativo. Para implantar a cada
+  push, execute `cora cloud deploy` [na sua CI](/docs/deployment/cloud-agents/#ci-and-agents).
+  Deploy hooks e `deploy --git` compilam a partir do código-fonte, o que a região atual não faz.
   Os [deploys de preview](/docs/deployment/cloud/#preview-a-change) estão sendo
   lançados e são iniciados a partir da CLI.
 - **Tokens agem como uma pessoa.** Um [token](/docs/deployment/cloud-agents/#ci-and-agents) é

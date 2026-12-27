@@ -1,5 +1,5 @@
 ---
-sourceHash: 6118eb763aa683b9
+sourceHash: ede59fb82cc2a1d5
 title: cora cloud
 sidebar_label: cora cloud
 description: Les groupes de commandes pour Corabase Cloud dans la CLI — auth, liaison de projet, déploiements, notifications, configuration, organisations, bases de données, ressources, calcul, stockage, clusters, facturation et utilisation.
@@ -101,6 +101,8 @@ cora cloud projects info [id]
 cora cloud projects transfer [id] --to-org <id|slug>
 cora cloud projects delete [id]
 ```
+
+`projects create` indique le coût mensuel du projet avant de demander confirmation. Sans terminal et sans `--yes`, la commande refuse, et le refus indique aussi le prix. Avec `--json`, il figure dans `monthlyEur`, `null` s'il n'a pas pu être lu.
 
 `claim` affiche le lien de réclamation du projet provisionné par `init --claim` dans ce
 répertoire, ainsi que le temps restant avant qu'il ne soit supprimé s'il n'est pas réclamé (`Unclaimed: deleted
@@ -542,5 +544,7 @@ cora cloud orgs delete                 # refused while the organization has proj
 cora cloud billing email <address>     # where invoices go
 cora cloud clusters baseline <id> [--install]   # platform admins
 ```
+
+**`deploy --git` et les deploy hooks :** les deux compilent à partir des sources et ne fonctionnent donc que dans une région qui compile les sources. La région actuelle ne le fait pas : ils y sont refusés avec `SOURCE_BUILD_UNAVAILABLE_HERE`. Pour déployer à chaque push, exécutez `cora cloud deploy` [dans votre CI](/docs/deployment/cloud-agents/#ci-and-agents).
 
 `domains redirect` s'applique par domaine et est désactivé par défaut, de sorte qu'un projet servant un hôte `api.` à côté de son site conserve les deux ; la redirection prend effet lorsque le domaine est vérifié et qu'un autre domaine est défini comme principal, et ne s'applique jamais à un domaine sur lequel une application est servie. `deploy-hooks create` affiche l'URL du hook une seule fois. `deploy --git` ne peut pas être combiné avec les options d'un build local, et sur le runtime géré, il nécessite `--eject` car le plan de contrôle compile à partir des sources. `settings set --studio` est le commutateur que les commandes de projet (`cora data`, `cora users`, …) doivent avoir activé pour `--project` : elles accèdent à l'application via le proxy Studio de la console. Une commande dont la route sur le plan de contrôle n'est pas encore déployée répond `not_served` et la nomme. Les commandes destructives demandent confirmation au préalable et échouent avec `confirmation_required` lorsque personne ne peut répondre : utilisez `--yes`.

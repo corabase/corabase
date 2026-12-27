@@ -1,5 +1,5 @@
 ---
-sourceHash: 6118eb763aa683b9
+sourceHash: ede59fb82cc2a1d5
 title: cora cloud
 sidebar_label: cora cloud
 description: Los grupos de comandos para Corabase Cloud en la CLI — autenticación, enlace de proyectos, despliegues, notificaciones, configuración, organizaciones, bases de datos, recursos, cómputo, almacenamiento, clústeres, facturación y uso.
@@ -101,6 +101,8 @@ cora cloud projects info [id]
 cora cloud projects transfer [id] --to-org <id|slug>
 cora cloud projects delete [id]
 ```
+
+`projects create` dice lo que cuesta el proyecto al mes antes de preguntar. Sin terminal y sin `--yes` se niega, y el rechazo también indica el precio. Con `--json` aparece como `monthlyEur`, `null` si no se pudo leer.
 
 `claim` imprime el enlace de reclamación del proyecto que `init --claim` aprovisionó en este
 directorio, y el tiempo restante antes de que sea eliminado sin reclamar (`Unclaimed: deleted
@@ -544,5 +546,7 @@ cora cloud orgs delete                 # refused while the organization has proj
 cora cloud billing email <address>     # where invoices go
 cora cloud clusters baseline <id> [--install]   # platform admins
 ```
+
+**`deploy --git` y los deploy hooks:** ambos compilan a partir del código fuente, así que solo funcionan en una región que lo compile. La región actual no lo hace: allí se rechazan con `SOURCE_BUILD_UNAVAILABLE_HERE`. Para desplegar con cada push, ejecuta `cora cloud deploy` [en tu CI](/docs/deployment/cloud-agents/#ci-and-agents).
 
 `domains redirect` se configura por dominio y está desactivado de forma predeterminada, de modo que un proyecto que sirva un host `api.` junto a su sitio conserva ambos; surte efecto cuando el dominio está verificado y otro es el principal, y nunca se aplica a un dominio en el que se sirve una aplicación. `deploy-hooks create` imprime la URL del hook una sola vez. `deploy --git` no se puede combinar con los indicadores de una compilación local, y en el entorno de ejecución gestionado requiere `--eject`, ya que el plano de control compila a partir del código fuente. `settings set --studio` es el conmutador que los comandos del proyecto (`cora data`, `cora users`, …) necesitan activo para `--project`: acceden a la aplicación a través del proxy de Studio de la consola. Un comando cuya ruta en el plano de control aún no esté desplegada responde `not_served` y la especifica. Los comandos destructivos solicitan confirmación primero y fallan con `confirmation_required` cuando nadie puede responder: pasa `--yes`.

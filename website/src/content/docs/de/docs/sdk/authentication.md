@@ -1,5 +1,5 @@
 ---
-sourceHash: 16e91aec1ec21ec0
+sourceHash: bcd869d021b7b493
 title: Authentifizierung im SDK
 sidebar_label: Authentifizierung
 description: Clientseitige Authentifizierung mit dem Corabase SDK — E-Mail/Passwort-Anmeldung, OAuth-Provider, Sitzungsverwaltung und Auth-Status-Listener.
@@ -178,7 +178,7 @@ Mit `linkAnonymous` ist das Konto kein Einwegkonto mehr. Der Benutzer **behält 
 alles, was er anonym erstellt hat, in seinem Besitz bleibt:
 
 ```typescript
-const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
+const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "Correct-horse-7");
 ```
 
 Mit aktivem [`requireEmailVerification`](/docs/backend/email-verification/) lautet die Antwort wie bei `signUp()`: `confirmationRequired` ist `true`, `user` ist `null`, und der Gast bleibt als Gast angemeldet, bis dem Link in der Mail gefolgt wird. Eine Adresse, die bereits ein Konto hat, erhält dieselbe Antwort.

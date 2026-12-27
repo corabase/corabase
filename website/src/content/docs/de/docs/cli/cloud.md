@@ -1,5 +1,5 @@
 ---
-sourceHash: 6118eb763aa683b9
+sourceHash: ede59fb82cc2a1d5
 title: cora cloud
 sidebar_label: cora cloud
 description: Die Befehlsgruppen für Corabase Cloud in der CLI – Auth, Projektverknüpfung, Deploys, Benachrichtigungen, Konfiguration, Organisationen, Datenbanken, Ressourcen, Compute, Storage, Cluster, Abrechnung und Nutzung.
@@ -101,6 +101,8 @@ cora cloud projects info [id]
 cora cloud projects transfer [id] --to-org <id|slug>
 cora cloud projects delete [id]
 ```
+
+`projects create` nennt die monatlichen Kosten des Projekts, bevor es nachfragt. Ohne Terminal und ohne `--yes` lehnt es ab, und auch die Ablehnung nennt den Preis. Mit `--json` steht er in `monthlyEur`, `null`, wenn er nicht gelesen werden konnte.
 
 `claim` gibt den Claim-Link des Projekts aus, das `init --claim` in diesem
 Verzeichnis bereitgestellt hat, sowie die verbleibende Zeit, bevor es unbeansprucht gelöscht
@@ -544,5 +546,7 @@ cora cloud orgs delete                 # refused while the organization has proj
 cora cloud billing email <address>     # where invoices go
 cora cloud clusters baseline <id> [--install]   # platform admins
 ```
+
+**`deploy --git` und Deploy-Hooks:** beide bauen aus dem Quellcode und funktionieren daher nur in einer Region, die Quellcode baut. Die aktuelle Region tut das nicht: Dort werden sie mit `SOURCE_BUILD_UNAVAILABLE_HERE` abgelehnt. Um bei einem Push zu deployen, führen Sie `cora cloud deploy` [in der CI](/docs/deployment/cloud-agents/#ci-and-agents) aus.
 
 `domains redirect` gilt pro Domain und ist standardmäßig deaktiviert, sodass ein Projekt, das neben seiner Website einen `api.`-Host bedient, beide behält; die Weiterleitung wird aktiv, wenn die Domain verifiziert ist und eine andere als primär festgelegt wurde, und gilt niemals für eine Domain, auf der eine App ausgeliefert wird. `deploy-hooks create` gibt die URL des Hooks einmalig aus. `deploy --git` kann nicht mit den Flags eines lokalen Builds kombiniert werden und erfordert auf der verwalteten Runtime `--eject`, da die Control-Plane aus dem Quellcode baut. `settings set --studio` ist der Schalter, den die Projektbefehle (`cora data`, `cora users`, …) für `--project` aktiviert benötigen: Sie erreichen die App über den Studio-Proxy der Konsole. Ein Befehl, dessen Control-Plane-Route noch nicht bereitgestellt ist, antwortet mit `not_served` und nennt diese. Destruktive Befehle fragen vorher nach und verweigern die Ausführung mit `confirmation_required`, wenn niemand antworten kann: Übergeben Sie `--yes`.

@@ -42,6 +42,13 @@ Then, whichever hop you made:
 
 ## Upgrade checklist
 
+For 24 hours after a release, pnpm 11 may still give you the one before it: by default
+it skips a version less than a day old. Name the version you want:
+
+```bash
+pnpm dlx @corabase/cli@<version> upgrade
+```
+
 ```
 [ ] grep for authenticated() and (auth|rebase).uid() IS NOT NULL in config/collections/
 [ ] decide the intent of each rule; rewrite the ones that meant "public"

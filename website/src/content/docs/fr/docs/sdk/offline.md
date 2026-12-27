@@ -1,5 +1,5 @@
 ---
-sourceHash: 1a4eefddcbe2d2ab
+sourceHash: 03952eff6cb595cb
 title: Synchronisation hors ligne et « Local-First »
 sidebar_label: Hors ligne
 description: Activez le moteur de synchronisation local-first du SDK typé Corabase — une base de données locale de lignes, des écritures hors ligne instantanées avec rollback et des requêtes réactives en direct.
@@ -119,6 +119,8 @@ const stop = client.data.posts.observeById(postId, (post) => render(post), undef
 Les deux lient la souscription en temps réel lorsque le client en possède une, de sorte que les modifications apportées par d'autres utilisateurs affluent également. Passez `{ realtime: false }` pour obtenir un abonnement qui ne reflète que l'état local et les rafraîchissements explicites.
 
 Même sans l'option `offline` activée, `observe()` existe toujours : elle effectue une récupération initiale et reste active grâce au temps réel, avec les trois drapeaux à `false`.
+
+`listen()` n'appelle votre callback que lorsque le serveur envoie quelque chose. Une écriture mise en file d'attente hors ligne n'y apparaît pas avant : utilisez `observe()` pour les lignes que l'utilisateur modifie.
 
 ## État de synchronisation
 

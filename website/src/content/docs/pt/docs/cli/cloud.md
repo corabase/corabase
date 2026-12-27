@@ -1,5 +1,5 @@
 ---
-sourceHash: 6118eb763aa683b9
+sourceHash: ede59fb82cc2a1d5
 title: cora cloud
 sidebar_label: cora cloud
 description: Os grupos de comandos para o Corabase Cloud na CLI — autenticação, link de projetos, deploys, notificações, configuração, organizações, bancos de dados, recursos, computação, armazenamento, clusters, faturamento e uso.
@@ -101,6 +101,8 @@ cora cloud projects info [id]
 cora cloud projects transfer [id] --to-org <id|slug>
 cora cloud projects delete [id]
 ```
+
+`projects create` informa quanto o projeto custa por mês antes de perguntar. Sem terminal e sem `--yes` ele recusa, e a recusa também informa o preço. Com `--json`, ele vem em `monthlyEur`, `null` quando não foi possível lê-lo.
 
 `claim` exibe o link de reivindicação do projeto provisionado por `init --claim` neste
 diretório, e o tempo restante antes que ele seja excluído sem reivindicação (`Unclaimed: deleted
@@ -543,5 +545,7 @@ cora cloud orgs delete                 # refused while the organization has proj
 cora cloud billing email <address>     # where invoices go
 cora cloud clusters baseline <id> [--install]   # platform admins
 ```
+
+**`deploy --git` e deploy hooks:** ambos compilam a partir do código-fonte, portanto só funcionam em uma região que o compile. A região atual não faz isso: lá eles são recusados com `SOURCE_BUILD_UNAVAILABLE_HERE`. Para implantar a cada push, execute `cora cloud deploy` [na sua CI](/docs/deployment/cloud-agents/#ci-and-agents).
 
 `domains redirect` funciona por domínio e fica desativado por padrão, permitindo que um projeto que atende um host `api.` junto ao seu site mantenha ambos; ele tem efeito enquanto o domínio estiver verificado e outro estiver configurado como primário, e nunca se aplica a um domínio no qual uma aplicação esteja em execução. `deploy-hooks create` exibe a URL do hook apenas uma vez. `deploy --git` não pode ser combinado com as opções de build local e, no runtime gerenciado, requer `--eject`, pois o control plane compila a partir do código-fonte. `settings set --studio` é a chave que os comandos de projeto (`cora data`, `cora users`, …) exigem ativada para `--project`: eles acessam a aplicação por meio do proxy do Studio no console. Um comando cuja rota no control plane ainda não tenha sido implantada responde `not_served` e informa o nome da rota. Comandos destrutivos pedem confirmação antes e recusam a execução com `confirmation_required` caso não haja resposta: utilize `--yes`.

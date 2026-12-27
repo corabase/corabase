@@ -1,5 +1,5 @@
 ---
-sourceHash: 1a4eefddcbe2d2ab
+sourceHash: 03952eff6cb595cb
 title: Offline- & Local-First-Synchronisation
 sidebar_label: Offline
 description: Aktivieren Sie die Local-First-Sync-Engine des typisierten Corabase SDKs – eine lokale Zeilen-Datenbank, sofortige Offline-Schreibvorgänge mit Rollback und reaktive Live-Queries.
@@ -119,6 +119,8 @@ const stop = client.data.posts.observeById(postId, (post) => render(post), undef
 Beide binden das Realtime-Abonnement ein, wenn der Client über eines verfügt, sodass auch von anderen Benutzern vorgenommene Änderungen einfließen. Übergeben Sie `{ realtime: false }` für ein Abonnement, das ausschließlich den lokalen Zustand und explizite Aktualisierungen widerspiegelt.
 
 Auch ohne aktiviertes `offline` existiert `observe()`: Es ruft Daten einmalig ab und bleibt über Realtime auf dem neuesten Stand, wobei alle drei Flags `false` sind.
+
+`listen()` meldet sich nur, wenn der Server etwas sendet. Ein offline eingereihter Schreibvorgang erscheint dort erst dann; verwenden Sie daher `observe()` für Zeilen, die der Benutzer bearbeitet.
 
 ## Synchronisationsstatus
 
