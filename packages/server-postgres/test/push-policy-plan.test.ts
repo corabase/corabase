@@ -19,7 +19,7 @@ import type { LegacyCollectionConfig, LegacyPostgresCollectionConfig } from "@co
 import { applyDeclaredPolicies, stampableTables } from "../src/cli-push";
 import { lockTables, policyStampSql } from "../src/schema/ensure-policies";
 import { generatePostgresPoliciesDdl, planTablePolicies } from "../src/schema/generate-postgres-ddl-logic";
-import { formatPolicyPushPlan, planPolicyPush, policyPlanChanges, type PolicyPushPlan } from "../src/schema/push-policy-plan";
+import { formatPolicyPushPlan, planPolicyPush, policyPlanChanges, summarizePolicyPushPlan, type PolicyPushPlan } from "../src/schema/push-policy-plan";
 import type { Queryable } from "../src/security/policy-drift";
 import { RLS_BOOTSTRAP_STATEMENTS } from "../src/schema/rls-bootstrap-sql";
 import { compileSet } from "./helpers/plan-tables";
@@ -194,6 +194,23 @@ describe("the push's row-level security plan", () => {
         expect(printed.changes.join("\n")).toContain('create policy   public.orders → "orders_default_admin_read" (SELECT TO cora_admin)');
         expect(printed.changes.join("\n")).toContain("switch RLS on   public.tags");
         expect(printed.notes.join("\n")).toContain('public.legacy → "legacy_read"');
+    });
+
+    it("names the other logins that lose rows when row-level security goes on, and only those", async () => {
+        await db.exec(`
+            CREATE ROLE push_reporting LOGIN; CREATE ROLE push_readers; CREATE ROLE push_analyst LOGIN IN ROLE push_readers;
+            CREATE ROLE push_backup LOGIN BYPASSRLS; CREATE ROLE push_bystander LOGIN; CREATE ROLE push_owner; CREATE ROLE push_app LOGIN IN ROLE push_owner;
+            ALTER TABLE public.tags OWNER TO push_owner;
+            GRANT SELECT ON public.tags, public.orders TO push_reporting, push_backup;
+            GRANT UPDATE ON public.tags TO push_readers;`);
+        const declared = collections(OWNER);
+        const plan = await planPolicyPush(client, compileSet(declared));
+        expect(plan.restricted).toEqual([{ login: "push_analyst", tables: ["public.tags"] }, { login: "push_reporting", tables: ["public.tags"] }]);
+        expect(formatPolicyPushPlan(plan).changes.join("\n")).toContain("push_reporting: public.tags");
+        expect(summarizePolicyPushPlan(plan)).toContain("push_reporting: public.tags");
+
+        await push(client, declared);
+        expect((await planPolicyPush(client, compileSet(declared))).restricted).toEqual([]);
     });
 
     it("finds nothing to change right after the push it planned", async () => {
