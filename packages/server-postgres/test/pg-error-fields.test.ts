@@ -169,6 +169,31 @@ describe("pg errors name the field, not the column", () => {
     });
 
     describe("what stays out", () => {
+        it("names no field of this write for a row of another table", () => {
+            // An `after insert` trigger on `posts` that adds a subscriber: the
+            // post's own `email` was not what was refused.
+            const { message, violations } = pgErrorToFriendlyMessage(
+                err({ code: "23505", table: "subscribers", constraint: "subscribers_email_key", detail: "Key (email)=(a@b.c) already exists." }),
+                "posts",
+                { verbose: false, table: posts }
+            );
+            expect(violations).toEqual([]);
+            expect(message).toContain("subscribers_email_key");
+
+            const missing = pgErrorToFriendlyMessage(err({ code: "23502", table: "subscribers", column: "author_id" }), "posts", { table: posts });
+            expect(missing.violations).toEqual([]);
+            expect(missing.message).toBe('Missing required field: "author_id" in "subscribers" cannot be empty.');
+        });
+
+        it("still names the key of a row that others reference", () => {
+            expect(pgFieldViolations(err({
+                code: "23503",
+                table: "comments",
+                message: 'update or delete on table "posts" violates foreign key constraint "comments_post_id_fkey" on table "comments"',
+                detail: 'Key (id)=(5) is still referenced from table "comments".'
+            }), posts)).toEqual([{ field: "id", code: "23503" }]);
+        });
+
         it("says nothing for a failure that is the deployment's, not the caller's", () => {
             // A missing table or a privilege problem has no field to fix, and
             // naming one would send the reader to the wrong place.
