@@ -159,6 +159,13 @@ describe("policy.authenticated()", () => {
 });
 
 describe("policy.serverContext()", () => {
+    it("asks beside Supabase that no role was switched to, as every request of its API does", () => {
+        expect(compilePolicyExpression(policy.serverContext(), undefined, { supabaseIdentity: true }))
+            .toBe("(SELECT cora.uid() IS NULL AND current_setting('role', true) = 'none')");
+        expect(compilePolicyExpression(policy.not(policy.serverContext()), undefined, { supabaseIdentity: true }))
+            .toBe("(SELECT NOT (cora.uid() IS NULL AND current_setting('role', true) = 'none'))");
+    });
+
     it("compiles to the only state a user request cannot reach", () => {
         expect(policyToPostgres(policy.serverContext())).toBe("(SELECT cora.uid() IS NULL)");
     });

@@ -256,7 +256,14 @@ function compile(expr: PolicyExpression, scope: CompileScope): string {
                 + ` AND NOT ${helperSql(RLS_IS_ANONYMOUS_SQL, scope)}`;
         case "serverContext":
             // Only the built-in server flows leave `app.uid` unset.
-            return `${RLS_UID_SQL} IS NULL`;
+            //
+            // Not beside Supabase: its API reads the same tables, sets no
+            // `app.uid` either, and passed for the server on every table whose
+            // server-or-admin policies are not `TO cora_admin`. It always
+            // switches role first, and the server's own flows never do.
+            return scope.supabaseIdentity
+                ? `${RLS_UID_SQL} IS NULL AND current_setting('role', true) = 'none'`
+                : `${RLS_UID_SQL} IS NULL`;
         case "existsIn":
             return compileExistsIn(expr, scope);
         case "raw": {
