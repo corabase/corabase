@@ -11,7 +11,7 @@ import { loadTables } from "../src/schema/load-tables";
 import { compileSet } from "./helpers/plan-tables";
 import { checkPolicyDrift, hasDrift } from "../src/security/policy-drift";
 import { comparePolicyDefinitions } from "../src/schema/push-policy-plan";
-import { validatePolicyPgRoles } from "../src/security/rls-enforcement";
+import { readRecordedRequestRoles, validatePolicyPgRoles } from "../src/security/rls-enforcement";
 import { LegacyCollectionConfig } from "@corabase/common/migrate";
 
 // Factories rather than automocks: importing the real modules drags in the
@@ -26,6 +26,7 @@ jest.mock("../src/security/policy-drift", () => ({
 jest.mock("../src/schema/push-policy-plan", () => ({ comparePolicyDefinitions: jest.fn() }));
 jest.mock("../src/security/rls-enforcement", () => ({
     validatePolicyPgRoles: jest.fn(),
+    readRecordedRequestRoles: jest.fn(async () => undefined),
     warnOnAnonymousGrants: jest.fn()
 }));
 
@@ -74,6 +75,12 @@ describe("cora doctor --policies", () => {
             expect(exitCodeForPolicyGate("problems")).toBe(1);
             expect(exitCodeForPolicyGate("unchecked")).toBe(1);
         });
+    });
+
+    it("judges a rule's roles by the ones requests run as here, not by Corabase's own", async () => {
+        jest.mocked(readRecordedRequestRoles).mockResolvedValueOnce(["anon", "authenticated"]);
+        await runPolicyChecks("./schema", "postgres://db");
+        expect(jest.mocked(validatePolicyPgRoles).mock.calls[0][2]).toEqual(["anon", "authenticated"]);
     });
 
     it("reports ok when the policies match", async () => {

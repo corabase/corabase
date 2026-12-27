@@ -13,7 +13,8 @@ import type { CompiledTable } from "@corabase/types";
 import { comparePolicyDefinitions } from "./push-policy-plan";
 import { pinSearchPath, setValueFormatsOnPool } from "../connection";
 import { checkPolicyDrift, formatPolicyDrift, hasDrift, resolveAdminPolicies, type PolicyDrift, type PolicyRef, type Queryable } from "../security/policy-drift";
-import { validatePolicyPgRoles, warnOnAnonymousGrants } from "../security/rls-enforcement";
+import { readRecordedRequestRoles, validatePolicyPgRoles, warnOnAnonymousGrants } from "../security/rls-enforcement";
+import { cliRlsSettings } from "../security/rls-settings";
 
 /**
  * What the RLS checks concluded.
@@ -128,7 +129,8 @@ export async function runPolicyChecks(schemaDir: string, databaseUrl?: string): 
         // A policy naming a role the server never runs as filters every row, so
         // the table reads as empty. Report it without booting a server.
         try {
-            await validatePolicyPgRoles(runSql, descriptors);
+            const { roles } = cliRlsSettings(await readRecordedRequestRoles(runSql));
+            await validatePolicyPgRoles(runSql, descriptors, roles);
             console.log(chalk.green("  ✓ Policy roles are usable by this server"));
         } catch (err) {
             problems = true;
