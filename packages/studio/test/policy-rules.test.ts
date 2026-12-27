@@ -59,6 +59,12 @@ describe("an edited policy written back to its rule", () => {
             .toEqual({ name: "own", operation: "select", using: "published = true" });
     });
 
+    it("keeps auth.uid(), which beside Supabase is Supabase's: its clients would lose their rows on cora.uid()", () => {
+        const rule: SecurityRule = { name: "own", operation: "select", using: "author_id = auth.uid()" };
+        expect(edit(rule, { qual: "author_id = auth.uid() AND published" }))
+            .toEqual({ name: "own", operation: "select", using: "author_id = auth.uid() AND published" });
+    });
+
     it("keeps the rule's application roles, which the editor does not show", () => {
         const rule: SecurityRule = { name: "editors", operation: "select", roles: ["editor"], access: "public" };
         expect(edit(rule, { policyname: "editors_read" }))

@@ -174,6 +174,11 @@ describe("the parser reads policies written by an older release", () => {
         expect(rule).toMatchObject({ using: "author_id = cora.uid()", withCheck: "author_id = cora.uid()" });
     });
 
+    it("leaves auth.uid() to whoever knows the database, and still respells the pre-0.40 names", () => {
+        const row = { policyname: "own", cmd: "SELECT" as const, qual: "author_id = auth.uid() OR rebase.uid() = '1'" };
+        expect(policyToSecurityRule(row, { keepAuthFunctions: true }).using).toBe("author_id = auth.uid() OR cora.uid() = '1'");
+    });
+
     it("still flags the anonymous tautology in a legacy body", () => {
         // The security check must not stop recognising a dangerous clause just
         // because the framework renamed a function.

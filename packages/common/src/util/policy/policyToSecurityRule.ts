@@ -1,4 +1,4 @@
-import { rewriteLegacyRlsFunctions } from "@corabase/types";
+import { rewriteLegacyRlsFunctions, rewriteLegacySchemaRlsFunctions } from "@corabase/types";
 import type { PostgresPolicy, SecurityOperation, SecurityRule, SecurityRuleBase } from "@corabase/types";
 
 /**
@@ -25,8 +25,13 @@ import type { PostgresPolicy, SecurityOperation, SecurityRule, SecurityRuleBase 
  *   back as permissive is OR'd with every grant beside it.
  * - Retired RLS helpers (`auth.uid()`) are respelled, as `sqlToPolicy` does
  *   for what it reads, because this rule is written into the project's config.
+ *   Not with `keepAuthFunctions`: beside Supabase `auth.uid()` is Supabase's,
+ *   and its clients lose their rows on `cora.uid()`. Studio cannot tell which
+ *   it is, and the compiler can: it reads `auth.uid()` as the project's
+ *   `rls.identity` says.
  */
-export function policyToSecurityRule(policy: Partial<PostgresPolicy>): SecurityRule {
+export function policyToSecurityRule(policy: Partial<PostgresPolicy>, options: { keepAuthFunctions?: boolean } = {}): SecurityRule {
+    const respell = options.keepAuthFunctions ? rewriteLegacySchemaRlsFunctions : rewriteLegacyRlsFunctions;
     const operation = toSecurityOperation(policy.cmd);
     const mode = toSecurityMode(policy.permissive);
     const pgRoles = toPgRoles(policy.roles);
@@ -37,8 +42,8 @@ export function policyToSecurityRule(policy: Partial<PostgresPolicy>): SecurityR
         ...(pgRoles ? { pgRoles } : {})
     };
 
-    const using = policy.qual ? rewriteLegacyRlsFunctions(policy.qual) : undefined;
-    const withCheck = policy.with_check ? rewriteLegacyRlsFunctions(policy.with_check) : undefined;
+    const using = policy.qual ? respell(policy.qual) : undefined;
+    const withCheck = policy.with_check ? respell(policy.with_check) : undefined;
     if (using) return withCheck ? { ...base, using, withCheck } : { ...base, using };
     if (withCheck) return { ...base, withCheck };
     return base;

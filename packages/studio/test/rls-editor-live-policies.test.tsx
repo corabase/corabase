@@ -274,3 +274,17 @@ describe("saving a declared policy with nothing changed", () => {
         await waitFor(() => expect(applyTablePatches).toHaveBeenCalled());
     });
 });
+
+describe("a policy of a Supabase app on the same database, imported to the codebase", () => {
+    it("keeps auth.uid(), which its clients are known by", async () => {
+        livePolicies = [live("own rows", { qual: "(author_id = auth.uid())" })];
+        render(<RLSEditor/>);
+
+        fireEvent.click((await screen.findAllByRole("button", { name: label("studio_tables_policy_import") }))[0]);
+
+        await waitFor(() => expect(applyTablePatches).toHaveBeenCalled());
+        const saved = JSON.stringify(applyTablePatches.mock.calls[0][1]);
+        expect(saved).toContain("author_id = auth.uid()");
+        expect(saved).not.toContain("cora.uid()");
+    });
+});

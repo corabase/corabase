@@ -355,7 +355,7 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
             const existingRules: readonly SecurityRule[] = activeDescriptor.rls.rules;
             let newRules: PolicyRule[];
             if (editingPolicy === "new") {
-                newRules = [...existingRules, policyToSecurityRule(newPolicy)];
+                newRules = [...existingRules, policyToSecurityRule(newPolicy, { keepAuthFunctions: true })];
             } else {
                 // Back to the rule the policy compiles from, or a refusal that
                 // says why there is none — never the unchanged rules reported
@@ -427,7 +427,7 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
         // A live policy's `roles` is its `TO` list: database roles, so
         // `pgRoles`. Copied into `roles`, `TO public` became an
         // application-role check nobody passes.
-        const rule = policyToSecurityRule(policy);
+        const rule = policyToSecurityRule(policy, { keepAuthFunctions: true });
         try {
             await saveSecurityRules(activeDescriptor, [...activeDescriptor.rls.rules, rule]);
             snackbarController.open({ type: "success", message: t("studio_tables_policy_imported") });
