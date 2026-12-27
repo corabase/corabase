@@ -30,6 +30,7 @@ import {
     vectorExcludePatternsOf,
     type DdlRenderOptions
 } from "./plan/render-ddl";
+import { quoteIdent } from "./plan/quote-ident";
 import type { ForeignKeyPlan, PlanOptions, PolicyPlan, SchemaPlan, TablePlan } from "./plan/types";
 import type { GeneratedColumnDependency } from "./generated-column-conflicts";
 
@@ -238,9 +239,9 @@ export const planJunctionTables = (tables: readonly CompiledTable[]): JunctionTa
                 legacyName: c.legacyColumn
             })),
             createTable:
-                `CREATE TABLE IF NOT EXISTS "${table.schema}"."${table.table}" (` +
-                table.columns.map(c => `"${c.column}" ${renderPgType(c.type)} NOT NULL`).join(", ") +
-                `, PRIMARY KEY (${table.primaryKey.map(c => `"${c}"`).join(", ")}));`,
+                `CREATE TABLE IF NOT EXISTS ${quoteIdent(table.schema)}.${quoteIdent(table.table)} (` +
+                table.columns.map(c => `${quoteIdent(c.column)} ${renderPgType(c.type)} NOT NULL`).join(", ") +
+                `, PRIMARY KEY (${table.primaryKey.map(quoteIdent).join(", ")}));`,
             foreignKeys: table.columns.map(c => c.foreignKey).filter((fk): fk is ForeignKeyPlan => fk !== undefined)
         }));
 

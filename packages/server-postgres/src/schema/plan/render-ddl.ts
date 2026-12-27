@@ -24,7 +24,7 @@
 import { CORABASE_ADMIN_REQUEST_ROLE, CORABASE_ADMIN_ROLE } from "@corabase/types";
 import { adminRequestPolicyName } from "@corabase/utils";
 import { ADMIN_POLICY_ROLE_SQL } from "../rls-bootstrap-sql";
-import { quoteIdent } from "./quote-ident";
+import { commentText, quoteIdent } from "./quote-ident";
 import {
     fuzzyColumnDefinition,
     searchColumnDefinition,
@@ -361,7 +361,7 @@ export function renderPostgresDdl(plan: SchemaPlan, options: DdlRenderOptions = 
         if (includeVector && table.vector) {
             indexStatements.push(...vectorIndexStatements(table.vector));
             for (const skip of table.vector.skipped) {
-                indexStatements.push(`-- No ANN index on "${skip.schema}"."${skip.table}"."${skip.column}": ${skip.reason}`);
+                indexStatements.push(`-- ${commentText(`No ANN index on "${skip.schema}"."${skip.table}"."${skip.column}": ${skip.reason}`)}`);
             }
         }
         // The collection's own `indexes:` block. Last of the three index
@@ -560,7 +560,7 @@ export function renderVectorDdl(plan: SchemaPlan): string {
         if (table.vector) {
             vectorIndexStatements(table.vector).forEach(s => { ddl += `${s}\n`; });
             for (const skip of table.vector.skipped) {
-                ddl += `-- No ANN index on "${skip.schema}"."${skip.table}"."${skip.column}": ${skip.reason}\n`;
+                ddl += `-- ${commentText(`No ANN index on "${skip.schema}"."${skip.table}"."${skip.column}": ${skip.reason}`)}\n`;
             }
         }
         ddl += "\n";

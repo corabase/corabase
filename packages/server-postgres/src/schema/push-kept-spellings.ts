@@ -308,7 +308,7 @@ export function withLiveSpellings(desiredSql: string, plan: SchemaPlan, live: Li
             let definition = columnDefinition(column, found);
             if (column.primaryKey) definition = definition.replace(" PRIMARY KEY", () => ` ${keyName}PRIMARY KEY`);
             if (column.unique) definition = definition.replace(" UNIQUE", () => uniqueClause(table.table, column.column, keys));
-            replace(`"${column.column}" ${renderColumnDefinition(column)}`, `"${column.column}" ${definition}`);
+            replace(`${ident(column.column)} ${renderColumnDefinition(column)}`, `${ident(column.column)} ${definition}`);
         }
         if (table.primaryKey.length > 1) {
             const clause = renderPrimaryKeyConstraint(table);

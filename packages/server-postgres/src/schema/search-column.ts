@@ -61,7 +61,7 @@ import {
 } from "@corabase/types";
 import { createHash } from "node:crypto";
 import { toSnakeCase, toPostgresIdentifier } from "@corabase/utils";
-import { quoteIdent } from "./plan/quote-ident";
+import { quoteIdent, raiseText } from "./plan/quote-ident";
 
 /** Schema-qualified so a collection outside `public` still resolves them. */
 const HELPER_SCHEMA = "public";
@@ -161,6 +161,9 @@ const rawTextSql = (field: { column: string; jsonPath: string[]; kind: FieldKind
 };
 
 const quote = (v: string): string => `'${v.replace(/'/g, "''")}'`;
+
+/** The table of a spec, as SQL. */
+const relationOf = (spec: { schema: string; table: string }): string => `${quoteIdent(spec.schema)}.${quoteIdent(spec.table)}`;
 
 /**
  * What a `search` field's first segment names, as the spec builder reads it:
@@ -453,11 +456,11 @@ export const searchColumnTypeSql = (expression: string, kind: "tsvector" | "text
 
 /** The column definition as it appears inside `CREATE TABLE`. */
 export const searchColumnDefinition = (spec: SearchColumnSpec): string =>
-    `"${spec.column}" ${searchColumnTypeSql(spec.expression, "tsvector")}`;
+    `${quoteIdent(spec.column)} ${searchColumnTypeSql(spec.expression, "tsvector")}`;
 
 /** The fuzzy column definition, when the spec asks for one. */
 export const fuzzyColumnDefinition = (spec: SearchColumnSpec): string | undefined =>
-    spec.fuzzy ? `"${spec.fuzzy.column}" ${searchColumnTypeSql(spec.fuzzy.expression, "text")}` : undefined;
+    spec.fuzzy ? `${quoteIdent(spec.fuzzy.column)} ${searchColumnTypeSql(spec.fuzzy.expression, "text")}` : undefined;
 
 /**
  * Index statements for the spec.
@@ -470,14 +473,14 @@ export const fuzzyColumnDefinition = (spec: SearchColumnSpec): string | undefine
  */
 export const searchIndexStatements = (spec: SearchColumnSpec): string[] => {
     const statements = [
-        `CREATE INDEX IF NOT EXISTS "${spec.indexName}" ON "${spec.schema}"."${spec.table}" USING GIN ("${spec.column}");`
+        `CREATE INDEX IF NOT EXISTS ${quoteIdent(spec.indexName)} ON ${relationOf(spec)} USING GIN (${quoteIdent(spec.column)});`
     ];
     if (spec.fuzzy) {
         statements.push(
             // The operator class is resolved through `search_path` like any
             // other object, so it is qualified for the same reason the
             // extension is installed explicitly.
-            `CREATE INDEX IF NOT EXISTS "${spec.fuzzy.indexName}" ON "${spec.schema}"."${spec.table}" USING GIN ("${spec.fuzzy.column}" ${HELPER_SCHEMA}.gin_trgm_ops);`
+            `CREATE INDEX IF NOT EXISTS ${quoteIdent(spec.fuzzy.indexName)} ON ${relationOf(spec)} USING GIN (${quoteIdent(spec.fuzzy.column)} ${HELPER_SCHEMA}.gin_trgm_ops);`
         );
     }
     return statements;
@@ -534,7 +537,7 @@ export const searchColumnStamps = (spec: SearchColumnSpec): SearchColumnStamp[] 
             column,
             expression,
             fingerprint,
-            sql: `COMMENT ON COLUMN "${spec.schema}"."${spec.table}"."${column}" IS ${quote(fingerprint)};`
+            sql: `COMMENT ON COLUMN ${relationOf(spec)}.${quoteIdent(column)} IS ${quote(fingerprint)};`
         };
     };
     const stamps = [stamp(spec.column, spec.expression)];
@@ -554,15 +557,15 @@ export const searchColumnStamps = (spec: SearchColumnSpec): SearchColumnStamp[] 
  */
 export const searchStampGuards = (spec: SearchColumnSpec): string[] =>
     searchColumnStamps(spec).map(stamp => {
-        const relation = quote(`"${spec.schema}"."${spec.table}"`);
+        const relation = relationOf(spec);
         return `DO $cora_search$
 DECLARE recorded text;
 BEGIN
     SELECT col_description(a.attrelid, a.attnum) INTO recorded
     FROM pg_attribute a
-    WHERE a.attrelid = ${relation}::regclass AND a.attname = ${quote(stamp.column)} AND NOT a.attisdropped;
+    WHERE a.attrelid = ${quote(relation)}::regclass AND a.attname = ${quote(stamp.column)} AND NOT a.attisdropped;
     IF recorded LIKE ${quote(`${SEARCH_STAMP_PREFIX}%`)} AND recorded <> ${quote(stamp.fingerprint)} THEN
-        RAISE EXCEPTION 'Corabase: the search block for ${spec.schema}.${spec.table} changed after the generated column "${stamp.column}" was built (recorded %, expected ${stamp.fingerprint}). Postgres cannot alter a generated expression in place. Drop the column and re-apply this file — it rewrites the table and rebuilds the index: ALTER TABLE ${relation.slice(1, -1)} DROP COLUMN "${stamp.column}";', recorded;
+        RAISE EXCEPTION 'Corabase: the search block for ${raiseText(`${spec.schema}.${spec.table}`)} changed after the generated column "${raiseText(stamp.column)}" was built (recorded %, expected ${stamp.fingerprint}). Postgres cannot alter a generated expression in place. Drop the column and re-apply this file — it rewrites the table and rebuilds the index: ${raiseText(`ALTER TABLE ${relation} DROP COLUMN ${quoteIdent(stamp.column)}`)};', recorded;
     END IF;
 END
 $cora_search$;`;
@@ -586,7 +589,7 @@ export async function changedSearchColumns(
 ): Promise<ChangedSearchColumn[]> {
     const changed: ChangedSearchColumn[] = [];
     for (const spec of specs) {
-        const relation = `"${spec.schema}"."${spec.table}"`;
+        const relation = relationOf(spec);
         const recorded = new Map((await query(
             "SELECT attname, col_description(attrelid, attnum) AS stamp FROM pg_attribute " +
             `WHERE attrelid = to_regclass(${quote(relation)}) AND attnum > 0 AND NOT attisdropped`
@@ -597,7 +600,7 @@ export async function changedSearchColumns(
             changed.push({
                 table: `${spec.schema}.${spec.table}`,
                 column: stamp.column,
-                drop: `ALTER TABLE ${relation} DROP COLUMN "${stamp.column}";`
+                drop: `ALTER TABLE ${relation} DROP COLUMN ${quoteIdent(stamp.column)};`
             });
         }
     }
@@ -634,14 +637,14 @@ export async function missingSearchIndexes(
 ): Promise<{ table: string; index: string; sql: string }[]> {
     const missing: { table: string; index: string; sql: string }[] = [];
     for (const spec of specs) {
-        const relation = `"${spec.schema}"."${spec.table}"`;
+        const relation = relationOf(spec);
         const there = new Set((await query(
             `SELECT attname AS name FROM pg_attribute WHERE attrelid = to_regclass(${quote(relation)}) AND attnum > 0 AND NOT attisdropped ` +
             `UNION ALL SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indrelid = to_regclass(${quote(relation)})`
         )).map(row => String(row.name)));
         for (const { column, indexName } of [spec, ...(spec.fuzzy ? [spec.fuzzy] : [])]) {
             if (!there.has(column) || there.has(indexName)) continue;
-            missing.push({ table: `${spec.schema}.${spec.table}`, index: indexName, sql: `CREATE INDEX "${indexName}" ON ${relation} ("${column}")` });
+            missing.push({ table: `${spec.schema}.${spec.table}`, index: indexName, sql: `CREATE INDEX ${quoteIdent(indexName)} ON ${relation} (${quoteIdent(column)})` });
         }
     }
     return missing;

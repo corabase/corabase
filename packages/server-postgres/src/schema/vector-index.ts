@@ -46,7 +46,7 @@ import type {
     VectorMetric
 } from "@corabase/types";
 import { toPostgresIdentifier } from "@corabase/utils";
-import { quoteIdent } from "./plan/quote-ident";
+import { quoteIdent, raiseText } from "./plan/quote-ident";
 
 /**
  * A pgvector distance as the index plan names it — one operator class each,
@@ -511,7 +511,7 @@ export const vectorColumnDefinition = (spec: VectorColumnSpec): string =>
  * column was declared as a bare `vector`, which is drift in the same sense.
  */
 export const vectorDimensionGuard = (spec: VectorColumnSpec): string => {
-    const relation = `"${spec.schema}"."${spec.table}"`;
+    const relation = `${quoteIdent(spec.schema)}.${quoteIdent(spec.table)}`;
     return `DO $cora_vector$
 DECLARE actual int;
 BEGIN
@@ -524,7 +524,7 @@ BEGIN
       AND t.typname = 'vector';
     IF actual IS NOT NULL AND actual <> ${spec.dimensions} THEN
         IF EXISTS (SELECT 1 FROM ${relation} WHERE ${quoteIdent(spec.column)} IS NOT NULL) THEN
-            RAISE EXCEPTION 'Corabase: ${spec.schema}.${spec.table}."${spec.column}" declares ${spec.dimensions} dimensions but the column is vector(%), and it already holds values of the old width. pgvector cannot convert them. Re-embed the rows at ${spec.dimensions} dimensions (or clear the column), then re-apply: ALTER TABLE ${relation} ALTER COLUMN ${quoteIdent(spec.column)} TYPE ${vectorColumnType(spec)};', actual;
+            RAISE EXCEPTION 'Corabase: ${raiseText(`${spec.schema}.${spec.table}."${spec.column}"`)} declares ${spec.dimensions} dimensions but the column is vector(%), and it already holds values of the old width. pgvector cannot convert them. Re-embed the rows at ${spec.dimensions} dimensions (or clear the column), then re-apply: ${raiseText(`ALTER TABLE ${relation} ALTER COLUMN ${quoteIdent(spec.column)} TYPE ${vectorColumnType(spec)}`)};', actual;
         END IF;
         ALTER TABLE ${relation} ALTER COLUMN ${quoteIdent(spec.column)} TYPE ${vectorColumnType(spec)};
     END IF;
