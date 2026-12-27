@@ -20,9 +20,13 @@ import { computeSchemaVersion, DEFAULT_DATA_SOURCE_KEY, type CompiledTable, type
 import { compileLoadedSchema, loadBackendSchema } from "@corabase/server";
 import { outWarn } from "../cli-output";
 import { scopedDatabaseTarget, storedByDatabase, tablesStoredByDatabase } from "../database-target";
+import { unknownRelationOptionLines } from "./relation-options";
 
 /** Directories this process has already said are missing. See {@link loadTables}. */
 const warnedMissing = new Set<string>();
+
+/** Relation options this process has already said are ignored: every step of a push reads the tables. */
+const warnedOptions = new Set<string>();
 
 /**
  * The project's compiled tables — the planner's input — in slug order.
@@ -102,6 +106,10 @@ export async function loadTableSchema(schemaDir: string, options: LoadTablesOpti
     }
     const loaded = await loadBackendSchema(resolved);
     const compiled = compileLoadedSchema(loaded);
+    for (const line of unknownRelationOptionLines(compiled.tables)) {
+        if (!warnedOptions.has(line)) outWarn(`  ⚠  ${line}`);
+        warnedOptions.add(line);
+    }
     const bySlug = (a: { slug: string }, b: { slug: string }): number => a.slug.localeCompare(b.slug);
     const target = options.allDatabases ? undefined : scopedDatabaseTarget();
     const descriptors = target ? storedByDatabase(compiled.descriptors, target.key) : compiled.descriptors;
