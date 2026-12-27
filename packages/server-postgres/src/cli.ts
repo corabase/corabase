@@ -369,6 +369,20 @@ function listMigrationFiles(): string[] {
 }
 
 /**
+ * Stop `cora db migrate` where no migration was ever written: Atlas's answer is
+ * that it cannot `stat` a directory the reader has not heard of. A directory
+ * that is there and empty is Atlas's to answer, and is no failure.
+ */
+function refuseWithoutMigrationFiles(): void {
+    if (fs.existsSync(path.resolve(process.cwd(), migrationsDir()))) return;
+    outError(chalk.red(`  ✗ There are no migrations to apply: ${migrationsDir()} does not exist yet.`));
+    outError(chalk.gray("    Write the first one from your tables, then run this again:"));
+    outError(`      ${chalk.bold.green(`cora db generate${targetSuffix()}`)}`);
+    outError(chalk.gray("    `cora db push` applies the tables to a development database without migration files."));
+    throw new CommandStopped("No migration was ever written.");
+}
+
+/**
  * The newest migration's version — the numeric prefix Atlas records.
  *
  * `20260906101530_init.sql` → `20260906101530`. Named in the baseline remedy so
@@ -1888,6 +1902,7 @@ async function dbSchemaCommand(
         } else if (subcommand === "migrate") {
             const databaseUrl = target.url;
             if (databaseUrl) await checkDatabaseConnectivity(databaseUrl);
+            if (!argsList["--baseline"]) refuseWithoutMigrationFiles();
             // 0.40: move a database still on the `rebase` schema first; the
             // revisions table and every migration after this one live in `cora`.
             if (databaseUrl) await moveToCoraSchemaForCli(databaseUrl, { dryRun: false });
