@@ -109,7 +109,7 @@ describe("a generated table", () => {
         compiles(g);
     });
 
-    it("stamps created_at, updated_at and a now() default the way the generator always has", () => {
+    it("stamps a now() default on create, and leaves updated_at without a trigger of Corabase's as it is", () => {
         const g = generate({
             tables: [{
                 name: "posts",
@@ -118,7 +118,7 @@ describe("a generated table", () => {
         });
         const posts = moduleOf(g, "posts");
         expect(posts).toContain("createdAt: col.timestamp({ withTimezone: true }).notNull().onCreateNow()");
-        expect(posts).toContain("updatedAt: col.timestamp({ withTimezone: true }).notNull().onUpdateNow()");
+        expect(posts).toContain("updatedAt: col.timestamp({ withTimezone: true }).notNull().defaultNow()");
         expect(posts).toContain("publishedAt: col.timestamp({ withTimezone: true }).notNull().onCreateNow()");
         compiles(g);
     });

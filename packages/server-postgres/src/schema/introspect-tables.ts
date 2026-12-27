@@ -744,13 +744,19 @@ function applyGeneratedFacts(out: ColumnDescriptor, col: TableColumn, meta: Tabl
     }
     const temporal = out.type.kind === "timestamptz" || out.type.kind === "date" || out.type.kind === "time";
     const nowDefault = out.default?.kind === "sql" && /^(now\(\)|CURRENT_TIMESTAMP)$/i.test(out.default.expression);
-    // A trigger of `cora.set_updated_at` says it for certain; the names are the guess for every other database.
+    // A trigger of `cora.set_updated_at` says it for certain. A name says it
+    // only for a database being left (`--from supabase`): on one adopted as it
+    // is, `.onUpdateNow()` had the first push add a trigger and a default to a
+    // table another app writes, whose own `updated_at` the trigger overwrote.
     const stamped = (context.metadata.stampedOnUpdate ?? []).some(row => row.table_name === meta.name && row.column_name === col.column_name);
     if (temporal && !out.primaryKey && out.generated === undefined) {
-        if (stamped || name === "updated_at" || name === "updatedat") {
+        const updatedName = name === "updated_at" || name === "updatedat";
+        if (stamped || (updatedName && context.supabase)) {
             out.stamp = { on: "update", value: "now" };
             delete out.default;
-        } else if (name === "created_at" || name === "createdat" || nowDefault) {
+        } else if (updatedName) {
+            context.note(meta.name, `nothing Corabase made stamps "${col.column_name}" on update, so it is a plain column; \`.onUpdateNow()\` has the next push add a trigger that does.`, "remark");
+        } else if (nowDefault || (context.supabase && (name === "created_at" || name === "createdat"))) {
             out.stamp = { on: "create", value: "now" };
             delete out.default;
         }

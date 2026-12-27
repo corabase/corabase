@@ -50,4 +50,12 @@ describe("a column stamped on every update", () => {
         const [unmapped] = await describeUnmappedTables(queryable(db), "public", { mapped: new Set() });
         expect(unmapped.descriptor?.columns.filter(column => column.stamp?.on === "update").map(column => column.column)).toEqual(["touched_at", "LastSeen"]);
     });
+
+    it("is not guessed from its name: the first push would add a trigger to a table another app writes", async () => {
+        await db.exec("CREATE TABLE note (id int PRIMARY KEY, created_at timestamptz, updated_at timestamptz NOT NULL, \"updatedAt\" timestamptz DEFAULT now())");
+        const { file, compiled } = await introspectAndPlan(db);
+        expect(file("note")).toContain("nothing Corabase made stamps \"updated_at\" on update");
+        const { actions } = planTableSchemaEnsure(compiled, await readExistingSchema(queryable(db), ["public"]));
+        expect(actions.filter(action => !["enable-rls", "create-function"].includes(action.kind)).map(action => action.sql)).toEqual([]);
+    });
 });
