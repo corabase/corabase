@@ -345,6 +345,17 @@ export const MAX_INCLUDE_DEPTH = 3;
  * than quietly applying one of them. `after` is refused beside either
  * (`CURSOR_WITH_OFFSET`).
  *
+ * ## Keeping it in a variable
+ *
+ * `FindParams<Row>` allows any relation name in `include`, so a client typed by
+ * a generated `Database`, which checks them, does not take it. Name the table's
+ * own relations as the second argument:
+ *
+ * ```ts
+ * const params: FindParams<RowOf<Database["posts"]>, IncludeOf<Database["posts"], Database>> = { limit: 20 };
+ * await client.data.posts.find(params);
+ * ```
+ *
  * @group Data
  */
 export interface FindParams<M extends Record<string, unknown> = Record<string, unknown>, Inc = IncludeSpec> {

@@ -177,6 +177,7 @@ export type {
     AggregateResult,
     AggregateMeta,
     IncludeSpec,
+    IncludeOf,
     IncludeOptions,
     QueryComputedFields,
     RowOf,

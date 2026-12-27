@@ -18,8 +18,11 @@ import type {
     FilterCondition,
     FilterConditionFor,
     FilterValues,
+    FindParams,
+    IncludeOf,
     IncludeOptions,
     IncludeSpec,
+    CreateCorabaseClientResult,
     InsertOf,
     LogicalCondition,
     LogicalConditionFor,
@@ -50,3 +53,27 @@ export type ConsumerCanName = [
     WhereValueFor<"==", string>, WriteOptions,
     RestoreOptions, TrashClient
 ];
+
+interface Generated {
+    posts: {
+        Row: { id: string; title: string; tags?: Generated["tags"]["Row"][] };
+        Insert: { title: string };
+        Update: { title?: string };
+        Relations: { tags: "tags" };
+    };
+    tags: {
+        Row: { id: string; label: string };
+        Insert: { label: string };
+        Update: { label?: string };
+        Relations: Record<never, never>;
+    };
+}
+type PostsQuery = FindParams<RowOf<Generated["posts"]>, IncludeOf<Generated["posts"], Generated>>;
+
+/** Parameters held in a variable reach a typed client, their relations still checked. */
+export const heldParams = (client: CreateCorabaseClientResult<Generated>, params: PostsQuery) => {
+    client.data.posts.listen(params, () => undefined);
+    return client.data.posts.find(params);
+};
+// @ts-expect-error `tag` is not a relation of posts
+export const misspelled: PostsQuery = { include: ["tag"] };
