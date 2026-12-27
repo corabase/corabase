@@ -92,6 +92,16 @@ function isCsvFile(file: File): boolean {
     return file.type === "text/csv" || file.type === "application/csv";
 }
 
+/** Asked of the bytes: a valid file may itself hold `\uFFFD`, left by an earlier conversion. */
+function isValidUtf8(buffer: ArrayBuffer): boolean {
+    try {
+        new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * The text of a CSV file, in the encoding it is written in.
  *
@@ -110,7 +120,7 @@ function decodeCsv(buffer: ArrayBuffer): string {
     if (first === 0xFF && second === 0xFE) return new TextDecoder("utf-16le").decode(buffer);
     if (first === 0xFE && second === 0xFF) return new TextDecoder("utf-16be").decode(buffer);
     const text = new TextDecoder("utf-8").decode(buffer);
-    if (first === 0xEF && second === 0xBB && third === 0xBF) return text;
+    if ((first === 0xEF && second === 0xBB && third === 0xBF) || isValidUtf8(buffer)) return text;
     let read = 0;
     let unread = 0;
     for (let i = 0; i < text.length; i++) {
@@ -118,7 +128,7 @@ function decodeCsv(buffer: ArrayBuffer): string {
         if (code === 0xFFFD) unread++;
         else if (code > 0x7F) read++;
     }
-    return unread === 0 || read > unread ? text : new TextDecoder("windows-1252").decode(buffer);
+    return read > unread ? text : new TextDecoder("windows-1252").decode(buffer);
 }
 
 /** Turn the parsed cells of one sheet/file into the entity-shaped rows the import maps. */

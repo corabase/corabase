@@ -209,6 +209,13 @@ describe("the encoding of a CSV file", () => {
         expect(await read([0xEF, 0xBB, 0xBF, ...bytesOf("name\nZo"), 0xC3])).toEqual([{ name: "Zo\uFFFD" }]);
     });
 
+    test("a valid UTF-8 file that already holds replacement characters is read as it is", async () => {
+        expect(await read(bytesOf("name;city\nJ\uFFFDrgen;M\uFFFDnchen\nZoë;Bonn"))).toEqual([
+            { name: "J\uFFFDrgen", city: "M\uFFFDnchen" },
+            { name: "Zoë", city: "Bonn" }
+        ]);
+    });
+
     test("Excel's Unicode text is read as UTF-16", async () => {
         const utf16 = [...new Uint8Array(Uint16Array.from([..."name\tcity\nJürgen\t東京"].map(c => c.charCodeAt(0))).buffer)];
         expect(await read([0xFF, 0xFE, ...utf16])).toEqual([{ name: "Jürgen",
