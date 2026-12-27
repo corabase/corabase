@@ -1,5 +1,5 @@
 ---
-sourceHash: fb22e75ec66bbb93
+sourceHash: b6dfd5e0fc390139
 title: Tenancy
 sidebar_label: Tenancy
 description: Delimita cada fila de una tabla a un sitio, organización o espacio de trabajo con una sola declaración de tenant, aplicada mediante la seguridad a nivel de fila de Postgres.
@@ -15,6 +15,8 @@ description: Delimita cada fila de una tabla a un sitio, organización o espacio
 - **Un trigger que mantiene las filas en su tenant.** Una actualización que intente mover una fila a otro tenant es rechazada, tanto en la API como en el SQL ejecutado como quien realiza la llamada.
 
 Dado que Postgres lo hace cumplir, el panel de administración, la API REST, el SDK y el SQL ejecutado como quien realiza la llamada ven todos las mismas filas.
+
+**En un proyecto de `cora init`, usa la [tabla de membresías](#varios-tenants-por-usuario-una-tabla-de-membresías)**, aunque haya un solo tenant por usuario: en el runtime gestionado nada puede poner un claim en el token.
 
 ## Un tenant por usuario: un claim
 

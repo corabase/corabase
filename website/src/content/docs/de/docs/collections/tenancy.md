@@ -1,5 +1,5 @@
 ---
-sourceHash: fb22e75ec66bbb93
+sourceHash: b6dfd5e0fc390139
 title: Mandantenfähigkeit
 sidebar_label: Mandantenfähigkeit
 description: Beschränken Sie jede Zeile einer Tabelle mit einer einzigen Tenant-Deklaration auf eine Site, Organisation oder einen Workspace, durchgesetzt durch Postgres-Row-Level-Security.
@@ -25,6 +25,8 @@ des Aufrufers stammt. Aus dieser einzigen Deklaration generiert Corabase:
 
 Da Postgres dies durchsetzt, sehen das Admin-Panel, die REST-API, das SDK und als
 Aufrufer ausgeführtes SQL alle dieselben Zeilen.
+
+**Verwenden Sie in einem Projekt von `cora init` die [Membership-Tabelle](#mehrere-mandanten-pro-benutzer-eine-membership-tabelle)**, auch bei einem Mandanten pro Benutzer: Auf der verwalteten Runtime kann nichts einen Claim auf das Token setzen.
 
 ## Ein Mandant pro Benutzer: ein Claim
 

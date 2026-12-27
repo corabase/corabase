@@ -1,5 +1,5 @@
 ---
-sourceHash: fb22e75ec66bbb93
+sourceHash: b6dfd5e0fc390139
 title: Tenancy
 sidebar_label: Tenancy
 description: Isolez chaque ligne d'une table à un site, une organisation ou un espace de travail avec une seule déclaration de tenant, appliquée par la sécurité au niveau des lignes (RLS) de Postgres.
@@ -28,6 +28,8 @@ provient le tenant de l'appelant. À partir de cette unique déclaration, Coraba
 
 Comme Postgres l'applique, le panneau d'administration, l'API REST, le SDK et le SQL
 exécuté en tant qu'appelant voient tous les mêmes lignes.
+
+**Dans un projet créé par `cora init`, utilisez la [table d'appartenance](#plusieurs-tenants-par-utilisateur--une-table-dappartenance)**, même avec un seul tenant par utilisateur : sur le runtime géré, rien ne peut ajouter de claim au jeton.
 
 ## Un tenant par utilisateur : un claim
 
