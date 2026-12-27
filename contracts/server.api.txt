@@ -584,7 +584,7 @@ function declaredDatabaseExtensions
 function declaredDatabaseRls
 function declaredQueueConsumers
 function declaredResources
-function declaredRlsPolicyShape { adminPolicies, defaultPolicies, policyTarget }
+function declaredRlsPolicyShape { adminPolicies, defaultPolicies, identity, policyTarget }
 function declaredStorageSources
 function declaredSubscriptions
 function defineAuthTable
@@ -1337,11 +1337,11 @@ type WirePrimaryKeys
 type WireRelation
 
 ## @corabase/client
+ExportSpecifier MemoryOfflineStore
 class CorabaseApiError { code, details, requestId, retryAfterSeconds, status }
 class CorabaseClientError { code, details, requestId, retryAfterSeconds, status }
 class CorabasePaginationError { code }
 class CorabaseRealtimeChannel { broadcast, enableHistory, history, join, leave, name, onBroadcast, onBroadcast, onError, onPresence, sequence, track, untrack }
-class MemoryOfflineStore { clear, deleteCache, dequeue, enqueue, getCache, listCache, listCacheEntries, listQueue, setCache, setCacheMany }
 const CORABASE_STORAGE_REFERENCE_SCHEME
 const SCHEMA_UNAVAILABLE
 function and { conditions, type }
@@ -1455,6 +1455,7 @@ type FilterConditionFor
 type FilterValues
 type FindAllParams
 type FindParams
+type IncludeOf
 type IncludeSpec
 type InsertOf
 type IterateParams
@@ -1730,8 +1731,8 @@ interface NormalizedInclude { tree, wildcard }
 interface NumberOperationBounds { kind, lessThan, max, min, moreThan, negative, positive }
 interface PathProbe { exists, join }
 interface PolicyColumn { claimCast, column }
-interface PolicyCompileOptions { resolveTable }
-interface PolicyConditionSite { clause, table }
+interface PolicyCompileOptions { resolveTable, supabaseIdentity }
+interface PolicyConditionSite { clause, supabaseIdentity, table }
 interface PolicyEvalContext { isAnonymous, roles, row, uid }
 interface PolicyTable { auth, columns, database, defaultPolicies, idKey, links, posture, rules, schema, slug, table, tenant }
 interface PrimaryKeyInfo { fieldName, isDay, isUUID, type }
@@ -1751,7 +1752,7 @@ interface ResumableUploadResponse { error, header, status }
 interface RlsCaller { isAnonymous, roles, uid }
 interface RoutedSdkDataParams { defaultData, resolveAccessor, resolveKey, sources }
 interface RuleConditions { usingExpr, withCheckExpr }
-interface RulePolicyCompileOptions { adminRequestRole, adminRole, resolveTable }
+interface RulePolicyCompileOptions { adminRequestRole, adminRole, resolveTable, supabaseIdentity }
 interface RulePolicySwitches { adminRequestRole, adminRole }
 interface SchemaDefinitionProblem { key, message, table }
 interface SdkDataOptions { resolveAccessor, resolveDataPath }

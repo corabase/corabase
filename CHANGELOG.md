@@ -5,6 +5,7 @@
 ### Added
 
 - **`IncludeOf` is exported from `@corabase/client`,** so query parameters held in a variable can be typed when the client has a generated `Database`: `FindParams<RowOf<Database["posts"]>, IncludeOf<Database["posts"], Database>>`.
+- **`refusalReason` is exported from `@corabase/cms`,** for a form of your own: it says why a save was refused, with the field's name and in the panel's language, as the built-in form does.
 
 ### Changed
 
@@ -44,6 +45,7 @@
 - **Escape or a click outside the export dialog stops the export.** It read the table to its end and saved a file. The dialog opens without the last export's error.
 - **A value another record already has is reported by its field,** in the panel's language, in the form, the table and the import. A refusal by another table no longer marks a field of this record.
 - **The dates on a record's page follow the app's date format.**
+- **A screen opened for the first time without a connection says you are offline.** The panel said a new version was available.
 - **`cora upgrade` says when the CLI is older than the release it moves to,** and names the command that checks your code for what the new release renamed.
 - **`cora cloud projects create` says what the project costs a month before it asks,** also in `--json` (`monthlyEur`) and when it refuses without `--yes`. With `--db none` the price includes the database the project still needs.
 - **A production start on a port in use says to stop the other process or set `PORT`.**
@@ -51,6 +53,10 @@
 - **`rls-check` no longer advises dropping the policy of a table that is meant to be public.** That hides every row.
 - **The MCP tool `corabase_db_generate` says what it compares:** the project's tables with the existing migrations.
 - **The agent skills no longer give a signed-in user everybody's totals.** The dashboard example ran as the owner of the database. The skills also name `afterCommit` for calls to other services, and `cora migrate supabase`. If an assistant wrote a dashboard for you from the old skill, check that its route uses `getSql(c)`. The invoice and report examples mailed any address in the request, and now mail the caller's own; the payment example lets only an administrator record a payment.
+
+### Security
+
+- **With `rls.identity: "supabase"`, a Supabase client no longer passes for the server.** Where Corabase cannot create its `cora_admin` role, or `adminPolicies` is `"public"`, its own policies apply to every role, and they took a session without a Corabase user for the server: every Supabase user, signed in or not, could read and write each table Corabase serves that Supabase's API reaches too. If you run Corabase beside Supabase's API, upgrade and run `cora db push`, or start the server, which writes the policies again. The same condition guards the accounts table and tenant tables.
 
 ## [0.44.0] - 2026-12-26
 
