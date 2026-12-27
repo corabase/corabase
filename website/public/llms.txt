@@ -14,25 +14,25 @@
 - [Backend](https://corabase.dev/backend): The backend on its own — REST API, auth, RLS, realtime, storage, functions, cron.
 - [Admin panel (CMS)](https://corabase.dev/cms): The admin UI your non-technical teammates use, generated from the tables.
 - [Studio](https://corabase.dev/studio): The developer half of the admin panel: SQL console, RLS policies, schema diagram, branches, cron and logs.
-- [Pricing](https://corabase.dev/pricing): Open source and self-hosted, plus Corabase Cloud (private beta), priced per resource rather than per seat.
+- [Pricing](https://corabase.dev/pricing): Open source and self-hosted, plus Corabase Cloud, priced per resource rather than per seat.
 - [Security](https://corabase.dev/security): Row-level security compiled from code to real Postgres policies, and how it is enforced.
 - [rls-check (free tool)](https://corabase.dev/rls-check): A free, read-only Row-Level Security audit for ANY Postgres database — Supabase, Neon, RDS, anything. 15 checks, one command, no account, no Corabase required.
 - [For agencies](https://corabase.dev/agencies): Shipping a client-ready admin panel from the backend you were going to build anyway.
 - [CLI](https://corabase.dev/cli): `npm i -g @corabase/cli` — scaffold, run, migrate and deploy a project.
-- [Compare](https://corabase.dev/compare): Side-by-side against the alternatives, including where a competitor is the better call.
+- [Compare](https://corabase.dev/compare): Corabase side by side with the alternatives, feature by feature.
 
 ## Comparisons
 
-- [Corabase vs Supabase](https://corabase.dev/corabase-vs-supabase): Where each one wins, and where the other is the better call.
-- [Corabase vs Firebase](https://corabase.dev/corabase-vs-firebase): Where each one wins, and where the other is the better call.
-- [Corabase vs Appwrite](https://corabase.dev/corabase-vs-appwrite): Where each one wins, and where the other is the better call.
-- [Corabase vs Directus](https://corabase.dev/corabase-vs-directus): Where each one wins, and where the other is the better call.
-- [Corabase vs Strapi](https://corabase.dev/corabase-vs-strapi): Where each one wins, and where the other is the better call.
-- [Corabase vs Payload](https://corabase.dev/corabase-vs-payload): Where each one wins, and where the other is the better call.
-- [Corabase vs Sanity](https://corabase.dev/corabase-vs-sanity): Where each one wins, and where the other is the better call.
-- [Corabase vs Retool](https://corabase.dev/corabase-vs-retool): Where each one wins, and where the other is the better call.
-- [Corabase vs Hasura](https://corabase.dev/corabase-vs-hasura): Where each one wins, and where the other is the better call.
-- [Corabase vs Django](https://corabase.dev/corabase-vs-django): Where each one wins, and where the other is the better call.
+- [Corabase vs Supabase](https://corabase.dev/corabase-vs-supabase): Compare two open-source Postgres BaaS platforms: schema-first row-level security, built-in S3 storage, single-container self-hosting, European Hetzner Cloud, and a generated admin panel.
+- [Corabase vs Firebase](https://corabase.dev/corabase-vs-firebase): Move away from NoSQL document storage and vendor lock-in to relational PostgreSQL.
+- [Corabase vs Appwrite](https://corabase.dev/corabase-vs-appwrite): Appwrite's database sits behind its API. Corabase puts the API, a typed SDK and an admin panel on a Postgres you own, with access enforced by row-level security.
+- [Corabase vs Directus](https://corabase.dev/corabase-vs-directus): Why developer teams prefer code-versioned migrations over database-only configuration models.
+- [Corabase vs Strapi](https://corabase.dev/corabase-vs-strapi): Compare Postgres introspection, modern TypeScript support, and customization flexibility.
+- [Corabase vs Payload](https://corabase.dev/corabase-vs-payload): Compare code-first database models, React integrations, and deployment models between Corabase and Payload.
+- [Corabase vs Sanity](https://corabase.dev/corabase-vs-sanity): Compare where content lives, where permissions are enforced and how much of the backend each one covers, between Corabase and Sanity.
+- [Corabase vs Retool](https://corabase.dev/corabase-vs-retool): Ditch per-seat licensing. Build custom internal tooling using standard React components with Git-based version control.
+- [Corabase vs Hasura](https://corabase.dev/corabase-vs-hasura): An admin panel generated from your schema, REST and a typed TypeScript SDK, and permissions compiled to Postgres row-level security.
+- [Corabase vs Django](https://corabase.dev/corabase-vs-django): Compare Django's server-rendered admin with a Postgres backend that generates REST, a typed SDK and a React panel from one definition.
 
 ## Documentation
 

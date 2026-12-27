@@ -165,12 +165,12 @@ const PRODUCT_PAGES = [
     ["Backend", "https://corabase.dev/backend", "The backend on its own — REST API, auth, RLS, realtime, storage, functions, cron."],
     ["Admin panel (CMS)", "https://corabase.dev/cms", "The admin UI your non-technical teammates use, generated from the tables."],
     ["Studio", "https://corabase.dev/studio", "The developer half of the admin panel: SQL console, RLS policies, schema diagram, branches, cron and logs."],
-    ["Pricing", "https://corabase.dev/pricing", "Open source and self-hosted, plus Corabase Cloud (private beta), priced per resource rather than per seat."],
+    ["Pricing", "https://corabase.dev/pricing", "Open source and self-hosted, plus Corabase Cloud, priced per resource rather than per seat."],
     ["Security", "https://corabase.dev/security", "Row-level security compiled from code to real Postgres policies, and how it is enforced."],
     ["rls-check (free tool)", "https://corabase.dev/rls-check", `A free, read-only Row-Level Security audit for ANY Postgres database — Supabase, Neon, RDS, anything. ${RLS_CHECK_COUNT} checks, one command, no account, no Corabase required.`],
     ["For agencies", "https://corabase.dev/agencies", "Shipping a client-ready admin panel from the backend you were going to build anyway."],
     ["CLI", "https://corabase.dev/cli", "`npm i -g @corabase/cli` — scaffold, run, migrate and deploy a project."],
-    ["Compare", "https://corabase.dev/compare", "Side-by-side against the alternatives, including where a competitor is the better call."]
+    ["Compare", "https://corabase.dev/compare", "Corabase side by side with the alternatives, feature by feature."]
 ];
 
 /** Comparison pages, listed separately because they answer a distinct question. */
@@ -186,6 +186,15 @@ const COMPARISON_PAGES = [
     ["Corabase vs Hasura", "https://corabase.dev/corabase-vs-hasura"],
     ["Corabase vs Django", "https://corabase.dev/corabase-vs-django"]
 ];
+
+const EN = fs.readFileSync(path.join(REPO_ROOT, "website/src/i18n/en.ts"), "utf8");
+
+/** The page's own meta description, so the two cannot disagree. */
+function pageDescription(page) {
+    const found = new RegExp(`^\\s*"${page}\\.meta\\.description":\\s*("(?:[^"\\\\]|\\\\.)*")`, "m").exec(EN);
+    if (!found) throw new Error(`website/src/i18n/en.ts has no "${page}.meta.description"`);
+    return JSON.parse(found[1]);
+}
 
 /**
  * Each docs page is linked by its `.md` twin, which
@@ -222,7 +231,7 @@ function buildIndex(sidebarSlugs, slugMap) {
     lines.push("## Comparisons");
     lines.push("");
     for (const [title, url] of COMPARISON_PAGES) {
-        lines.push(link(title, url, "Where each one wins, and where the other is the better call."));
+        lines.push(link(title, url, pageDescription(new URL(url).pathname.slice(1))));
     }
     lines.push("");
 
