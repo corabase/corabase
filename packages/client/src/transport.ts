@@ -947,7 +947,8 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
      * The server always emits the canonical
      * `{ error: { message, code, details?, requestId? } }` envelope (formatted
      * by the central `errorHandler`), so a field is read strictly from
-     * `body.error.*` and never from the top level.
+     * `body.error.*` and never from the top level. A custom function that
+     * answers for itself has its own shape: see {@link ownErrorText}.
      */
     function getErrorField(obj: Record<string, unknown>, field: string): unknown {
         const err = obj?.error;
@@ -955,6 +956,15 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
             return (err as Record<string, unknown>)[field];
         }
         return undefined;
+    }
+
+    /**
+     * What a custom function said went wrong: `c.json({ error: "A name is
+     * required" }, 400)`, as the guides write it. Dropped, the caller had the
+     * bare "Bad Request" to show.
+     */
+    function ownErrorText(body: Record<string, unknown>): string | undefined {
+        return typeof body?.error === "string" ? body.error : undefined;
     }
 
     /**
@@ -974,7 +984,7 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
             ?? res.headers?.get("X-Request-ID")
             ?? undefined;
         return new CorabaseApiError(
-            String(getErrorField(body, "message") || fallbackMessage || `Request failed with status ${res.status}`),
+            String(getErrorField(body, "message") || ownErrorText(body) || fallbackMessage || `Request failed with status ${res.status}`),
             {
                 status: res.status,
                 code: (getErrorField(body, "code") as string | undefined) || defaultCodeForStatus(res.status),

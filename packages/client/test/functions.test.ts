@@ -200,6 +200,32 @@ describe("functions.invoke — a function that does not answer JSON", () => {
     });
 });
 
+/**
+ * The guides' own functions refuse with `c.json({ error: "A name is required" }, 400)`.
+ * The text was dropped, and the person filling in the form read "Bad Request".
+ */
+describe("functions.invoke — a refusal in the function's own words", () => {
+    async function refusal(body: unknown): Promise<unknown> {
+        const transport = createTransport({
+            baseUrl: "http://api.test",
+            fetch: async () => new Response(JSON.stringify(body), {
+                status: 400, statusText: "Bad Request", headers: { "Content-Type": "application/json" }
+            })
+        });
+        return createFunctionsClient(transport).invoke("orgs", {}).then(() => undefined, (error: unknown) => error);
+    }
+
+    it("is the error's message", async () => {
+        expect(await refusal({ error: "A name is required" })).toMatchObject({
+            message: "A name is required", status: 400, code: "BAD_REQUEST"
+        });
+    });
+
+    it.each([[{ error: "" }], [{ error: 7 }], [{ message: "elsewhere" }], [["a"]], [null]])("%j says nothing, so the status does", async (body) => {
+        expect(await refusal(body)).toMatchObject({ message: "Bad Request", status: 400 });
+    });
+});
+
 describe("functions.invoke — a payload JSON cannot hold", () => {
     it("sends a FormData as it is", async () => {
         const { transport, calls } = transportSpy();
