@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { createMemoryStorage } from "../src/auth";
+import { createMemoryStorage, type AuthStorage } from "../src/auth";
 import { createCorabaseClient } from "../src/index";
 
 /**
@@ -22,36 +22,48 @@ function jwt(claims: Record<string, unknown>): string {
 }
 
 /** A server with the right time, whose access tokens last an hour. */
-function server(options: { timed?: boolean } = {}) {
+function server(options: { timed?: boolean; renewable?: boolean } = {}) {
     const paths: string[] = [];
+    const sent: { path: string; token: number | undefined }[] = [];
     let minted = 0;
     const tokens = () => {
         minted++;
         const iat = Math.floor(realNow() / 1000);
         return {
             accessToken: jwt({ uid: "u1", sid: "s1", n: minted, ...(options.timed === false ? {} : { iat, exp: iat + 3600 }) }),
-            refreshToken: `R${minted}`,
+            ...(options.renewable === false ? {} : { refreshToken: `R${minted}` }),
             accessTokenExpiresAt: realNow() + HOUR
         };
     };
     const user = { uid: "u1", email: "a@example.com" };
-    const fetch = async (input: string | URL | Request): Promise<Response> => {
+    const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
         const path = new URL(String(input)).pathname;
         paths.push(path);
-        const body = path.endsWith("/auth/login") || path.endsWith("/auth/refresh")
+        sent.push({ path, token: numberOf(new Headers(init?.headers).get("Authorization")) });
+        const body = /\/auth\/(login|refresh|change-password)$/.test(path)
             ? { tokens: tokens(), user }
             : { data: [], meta: { total: 0, limit: 20, offset: 0, hasMore: false } };
         return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
     };
-    return { fetch, refreshes: () => paths.filter(path => path.endsWith("/auth/refresh")).length };
+    return { fetch, sent, refreshes: () => paths.filter(path => path.endsWith("/auth/refresh")).length };
 }
 
-function clientOf(fetch: (input: string | URL | Request) => Promise<Response>) {
+/** Which of the server's tokens this is: the first it minted, the second… */
+function numberOf(token: string | null): number | undefined {
+    if (!token) return undefined;
+    const claims: { n: number } = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+    return claims.n;
+}
+
+function clientOf(
+    fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
+    storage: AuthStorage = createMemoryStorage()
+) {
     return createCorabaseClient({
         baseUrl: "http://api.test",
         fetch,
         realtime: false,
-        auth: { storage: createMemoryStorage(), authFlowMode: "json" }
+        auth: { storage, authFlowMode: "json" }
     });
 }
 
@@ -121,5 +133,87 @@ describe("a device clock that is wrong", () => {
         const left = (client.auth.getSession()?.expiresAt ?? 0) - Date.now();
         expect(Math.round(left / HOUR)).toBe(4);
         client.close();
+    });
+});
+
+/**
+ * The clock is put right while a session dated on the wrong one is held. Its
+ * expiry is then hours too late, and the requests that carry the token without
+ * a retry behind them would send a dead one.
+ */
+describe("a device clock put right", () => {
+    let ahead = 0;
+    beforeEach(() => {
+        ahead = 3 * HOUR;
+        jest.spyOn(Date, "now").mockImplementation(() => realNow() + ahead);
+    });
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    async function signedIn(options?: Parameters<typeof server>[0]) {
+        const api = server(options);
+        const storage = createMemoryStorage();
+        const client = clientOf(api.fetch, storage);
+        await client.auth.signInWithEmail("a@example.com", "pw");
+        return { api, storage, client };
+    }
+
+    it("getAccessToken() renews once, then holds", async () => {
+        const { api, client } = await signedIn();
+        ahead = 0;
+        expect(numberOf(await client.auth.getAccessToken())).toBe(2);
+        expect(numberOf(await client.auth.getAccessToken())).toBe(2);
+        expect(api.refreshes()).toBe(1);
+        client.close();
+    });
+
+    it("changePassword() is sent with a renewed token", async () => {
+        const { api, client } = await signedIn();
+        ahead = 0;
+        await client.auth.changePassword("old", "new");
+        expect(api.sent.find(({ path }) => path.endsWith("/change-password"))?.token).toBe(2);
+        client.close();
+    });
+
+    // Half an hour past the moment of sign-in as the wrong clock read it: by
+    // the time of day alone the token is fresh.
+    it.each([0, 3.5 * HOUR])("a reload renews the session (%i ms later)", async (later) => {
+        const { api, storage, client } = await signedIn();
+        client.close();
+        ahead = later;
+        const reloaded = clientOf(api.fetch, storage);
+        expect(numberOf(await reloaded.auth.getAccessToken())).toBe(2);
+        expect(reloaded.auth.restoreOutcome()).toBe("restored");
+        reloaded.close();
+    });
+
+    it("a clock that stays wrong costs one renewal per load, not one per request", async () => {
+        const { api, storage, client } = await signedIn();
+        client.close();
+        const reloaded = clientOf(api.fetch, storage);
+        for (let i = 0; i < 5; i++) await reloaded.data.table("tasks").find();
+        for (let i = 0; i < 5; i++) await reloaded.auth.getAccessToken();
+        await settle();
+        expect(api.refreshes()).toBe(1);
+        reloaded.close();
+    });
+
+    it("a session that cannot be renewed is kept on a reload", async () => {
+        const { api, storage, client } = await signedIn({ renewable: false });
+        client.close();
+        const reloaded = clientOf(api.fetch, storage);
+        await reloaded.auth.isInitialized();
+        expect(reloaded.auth.getSession()?.user.uid).toBe("u1");
+        expect(api.refreshes()).toBe(0);
+        reloaded.close();
+    });
+
+    it("a session stored with the server's expiry, as 0.44.0 did, is used as it is", async () => {
+        ahead = 0;
+        const { api, storage, client } = await signedIn();
+        client.close();
+        const reloaded = clientOf(api.fetch, storage);
+        expect(numberOf(await reloaded.auth.getAccessToken())).toBe(1);
+        expect(api.refreshes()).toBe(0);
+        reloaded.close();
     });
 });
