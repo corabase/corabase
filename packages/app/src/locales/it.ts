@@ -515,6 +515,7 @@ export const it: CorabaseTranslations = {
     save_data: "Salva dati",
     use_column_as_id: "Usa questa colonna come ID",
     do_not_import_property: "Non importare questa proprietà",
+    import_property_stamped: "Compilato automaticamente al salvataggio: i valori del file non vengono conservati.",
     import_problems_title: "Valori che non si possono importare: {{count}}",
     import_problems_description: "Queste celle non si possono convertire nel tipo del campo a cui sono associate, quindi resteranno vuote. Torna indietro per associare la colonna a un campo di testo, oppure correggi il file e caricalo di nuovo.",
     import_problems_column: "{{column}} → {{property}} ({{type}}): {{count}} non importati",

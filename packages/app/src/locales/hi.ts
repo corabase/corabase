@@ -515,6 +515,7 @@ export const hi: CorabaseTranslations = {
     save_data: "डेटा सहेजें",
     use_column_as_id: "इस कॉलम को ID के रूप में उपयोग करें",
     do_not_import_property: "इस प्रॉपर्टी को आयात न करें",
+    import_property_stamped: "सहेजते समय अपने आप भरा जाता है: फ़ाइल के मान नहीं रखे जाते।",
     import_problems_title: "वे मान जिन्हें आयात नहीं किया जा सकता: {{count}}",
     import_problems_description: "ये सेल उस फ़ील्ड के प्रकार में नहीं बदले जा सकते जिससे वे जुड़े हैं, इसलिए ये खाली रहेंगे। कॉलम को किसी टेक्स्ट फ़ील्ड से जोड़ने के लिए वापस जाएँ, या फ़ाइल ठीक करके फिर से अपलोड करें।",
     import_problems_column: "{{column}} → {{property}} ({{type}}): {{count}} आयात नहीं हुए",

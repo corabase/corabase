@@ -520,6 +520,7 @@ export const enStart = {
     save_data: "Save data",
     use_column_as_id: "Use this column as ID",
     do_not_import_property: "Do not import this property",
+    import_property_stamped: "Filled in automatically when a record is saved: the values in the file are not kept.",
     import_problems_title: "Values that cannot be imported: {{count}}",
     import_problems_description: "These cells do not convert to the type of the field they map to, so they will be left empty. Go back to map the column to a text field, or correct the file and upload it again.",
     import_problems_column: "{{column}} → {{property}} ({{type}}): {{count}} not imported",

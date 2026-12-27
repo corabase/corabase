@@ -515,6 +515,7 @@ export const de: CorabaseTranslations = {
     save_data: "Daten speichern",
     use_column_as_id: "Diese Spalte als ID verwenden",
     do_not_import_property: "Diese Eigenschaft nicht importieren",
+    import_property_stamped: "Wird beim Speichern automatisch ausgefüllt: Die Werte aus der Datei werden nicht übernommen.",
     import_problems_title: "Werte, die nicht importiert werden können: {{count}}",
     import_problems_description: "Diese Zellen lassen sich nicht in den Typ des zugeordneten Feldes umwandeln und bleiben daher leer. Gehen Sie zurück, um die Spalte einem Textfeld zuzuordnen, oder korrigieren Sie die Datei und laden Sie sie erneut hoch.",
     import_problems_column: "{{column}} → {{property}} ({{type}}): {{count}} nicht importiert",

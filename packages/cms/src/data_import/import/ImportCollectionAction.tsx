@@ -316,7 +316,7 @@ function PropertyTreeSelect({
         </SelectItem>
     ], [t]);
 
-    return <Select aria-label={column}
+    const select = <Select aria-label={column}
         value={isIdColumn ? internalIDValue : (selectedPropertyKey ?? undefined)}
         fullWidth={true}
         onValueChange={onSelectValueChange}
@@ -324,6 +324,19 @@ function PropertyTreeSelect({
         {fixedItems}
         {propertyItems}
     </Select>;
+
+    if (isIdColumn || !selectedProperty || !isStamped(selectedProperty as Property)) return select;
+    return <>
+        {select}
+        <Typography variant={"caption"} color={"secondary"} component={"p"} className={"mt-1"}>
+            {t("import_property_stamped")}
+        </Typography>
+    </>;
+}
+
+/** Whether the server writes this property itself on every new record, whatever the import sends for it. */
+function isStamped(property: Property): boolean {
+    return (property.type === "date" || property.type === "string") && property.autoValue !== undefined;
 }
 
 type PropertyAndLevel = {
