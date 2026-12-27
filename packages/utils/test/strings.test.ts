@@ -151,6 +151,34 @@ describe("strings utils", () => {
             expect(slugify("")).toBe("");
             expect(slugify(undefined)).toBe("");
         });
+
+        it.each([
+            ["École normale", "ecole_normale"],
+            ["école normale", "ecole_normale"],
+            ["ZÜRICH", "zurich"],
+            ["Zürich", "zurich"],
+            ["Ñandú", "nandu"],
+            ["Straße", "strasse"],
+            ["Åland", "aland"],
+            ["Ærø", "aero"],
+            ["Łódź", "lodz"],
+            ["Œuvre", "oeuvre"],
+            ["İzmir ılıca", "izmir_ilica"],
+            // The same word typed with a separate accent, as macOS file names have it.
+            ["E\u0301cole", "ecole"]
+        ])("writes the letters of %s without their accents, in either case", (text, slug) => {
+            expect(slugify(text)).toBe(slug);
+        });
+
+        it("keeps the case it is asked to keep", () => {
+            expect(slugify("École", "_", false)).toBe("Ecole");
+            expect(slugify("Ærø", "_", false)).toBe("AEro");
+        });
+
+        it("drops a backslash and keeps a hyphen for a separator", () => {
+            expect(slugify("a\\b")).toBe("ab");
+            expect(slugify("a-b", "-")).toBe("a-b");
+        });
     });
 
     describe("unslugify", () => {

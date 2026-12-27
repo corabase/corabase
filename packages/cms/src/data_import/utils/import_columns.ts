@@ -122,18 +122,31 @@ export function wholeMapColumns(rows: object[], properties: Properties | undefin
  * property with its name, or with its name slugged (`First Name` →
  * `first_name`); a column below a map onto that map's field. A column that
  * matches nothing keeps its own name, for the person importing to map.
+ *
+ * One column per property: with `École` and `ecole` in one file, both read as
+ * `ecole`, and the second would overwrite the first in every row. The column
+ * with the property's own name has it, else the first that reads like it.
  */
 export function buildHeadersMappingFromData(rows: object[], properties?: Properties): Record<string, string> {
     const headersMapping: Record<string, string> = {};
+    const targets = new Map<string, string>();
+    const taken = new Set<string>();
     const targetOf: ColumnTarget = (column, key, parent) => {
-        if (Object.hasOwn(headersMapping, column)) return headersMapping[column];
+        const known = targets.get(column);
+        if (known !== undefined) return known;
         const parentProperty = parent && propertyAt(properties, parent.target);
         const siblings = parent === undefined
             ? properties
             : parentProperty?.type === "map" ? parentProperty.properties : undefined;
         const slug = slugify(key);
-        const name = siblings && !Object.hasOwn(siblings, key) && Object.hasOwn(siblings, slug) ? slug : key;
-        return parent === undefined ? name : `${parent.target ?? parent.column}.${name}`;
+        const pathOf = (name: string) => parent === undefined ? name : `${parent.target ?? parent.column}.${name}`;
+        const readsAsField = siblings !== undefined && !Object.hasOwn(siblings, key) && Object.hasOwn(siblings, slug)
+            && !taken.has(pathOf(slug))
+            && !(parent === undefined && rows.some(row => row && Object.hasOwn(row, slug)));
+        const target = pathOf(readsAsField ? slug : key);
+        targets.set(column, target);
+        taken.add(target);
+        return target;
     };
     const whole = wholeMapColumns(rows, properties, targetOf);
     for (const row of rows) {

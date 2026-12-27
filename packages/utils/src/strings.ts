@@ -60,14 +60,20 @@ export function randomColor() {
     return Math.floor(Math.random() * 16777215).toString(16);
 }
 
+/** Latin letters that no accent can be taken off: each is written out. */
+const WRITTEN_OUT: Record<string, string> = {
+    "ß": "ss", "ẞ": "SS", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ø": "o", "Ø": "O",
+    "đ": "d", "Đ": "D", "ð": "d", "Ð": "D", "þ": "th", "Þ": "TH", "ł": "l", "Ł": "L", "ı": "i"
+};
+
 export function slugify(text?: string, separator = "_", lowercase = true) {
     if (!text) return "";
-    const from = "ãàáäâẽèéëêìíïîõòóöôùúüûñç·/_,:;-"
-    const to = `aaaaaeeeeeiiiiooooouuuunc${separator}${separator}${separator}${separator}${separator}${separator}${separator}`;
-
-    for (let i = 0, l = from.length; i < l; i++) {
-        text = text.replace(new RegExp(from.charAt(i), "g"), to.charAt(i));
-    }
+    text = text
+        // "É" is "E" and a separate accent once decomposed, in either case.
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .replace(/[ßẞæÆœŒøØđĐðÐþÞłŁı]/g, letter => WRITTEN_OUT[letter])
+        .replace(/[·/_,:;-]/g, () => separator);
 
     text = text
         .toString() // Cast to string
@@ -75,7 +81,7 @@ export function slugify(text?: string, separator = "_", lowercase = true) {
         .replace(/^\s+|\s+$/g, "")
         .replace(/\s+/g, separator) // Replace spaces with separator
         .replace(/&/g, separator) // Replace & with separator
-        .replace(/[^\w\\-]+/g, "") // Remove all non-word chars
+        .replace(/[^\w-]+/g, "") // Remove all non-word chars
         .replace(new RegExp("\\" + separator + "\\" + separator + "+", "g"),
             separator); // Replace multiple separators with single one
 
