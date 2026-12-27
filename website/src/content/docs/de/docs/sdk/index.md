@@ -1,5 +1,5 @@
 ---
-sourceHash: f939a4441e495eb4
+sourceHash: 6c200910dee276a4
 title: Typisiertes SDK — Erste Schritte
 sidebar_label: Erste Schritte
 description: Installieren und konfigurieren Sie das typisierte Corabase-SDK, um von jeder JavaScript- oder TypeScript-Anwendung aus mit Ihrem Backend zu interagieren.
@@ -102,8 +102,6 @@ Wenn `Database` angegeben ist, gibt `createCorabaseClient` eine `CreateCorabaseC
 Einige Namen auf `client.data` sind bereits belegt: `table` ist die dynamische Funktion `table(slug)`, `batch` ist [`client.batch`](/docs/sdk/writing/#writing-across-tables), und `then`, `toJSON` sowie `$$typeof` bleiben für Promise- und Serialisierungsprüfungen unberührt. Eine Tabelle, deren Accessor `table`, `then`, `toJSON` oder `$$typeof` lauten würde, wird als `<name>Table` generiert — der Slug `table` lautet `client.data.tableTable` — und `generate-sdk` gibt eine Warnung aus, die beide nennt. `client.data.table("table")` erreicht sie ebenfalls und ist der Weg, wie eine Tabelle erreicht wird, deren Accessor `batch` wäre. `data.table(slug)` verweigert einen Slug mit einem `.`- oder `..`-Segment, der `/data` verlassen würde, mit `INVALID_TABLE_PATH`.
 
 ### Abfrageparameter in einer Variablen
-
-<span class="since-badge" data-since="0.45">Since 0.45</span>
 
 Um die Parameter in einer Variablen zu halten, geben Sie ihr den Typ, den `find()` erwartet:
 

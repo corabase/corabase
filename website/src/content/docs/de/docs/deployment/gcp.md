@@ -1,5 +1,5 @@
 ---
-sourceHash: 8baf6b36b7afe8b1
+sourceHash: 32be25b1b3a1d083
 title: Corabase auf der Google Cloud Platform bereitstellen
 description: Stellen Sie Ihre Corabase-Instanz sicher auf der GCP mit Cloud SQL und Cloud Run bereit, mit Fokus auf EU-Rechenzentrumsregionen.
 sidebar_label: Google Cloud
@@ -34,7 +34,7 @@ cora build
 Cloud Run bezieht Images aus einer Registry, betten Sie das Bundle also in ein abgeleitetes Image ein. Drei Zeilen, und es legt exakt fest, was ausgeführt wird:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.44.0
+FROM corabase/server:0.45.0
 COPY dist-bundle /bundle
 ```
 

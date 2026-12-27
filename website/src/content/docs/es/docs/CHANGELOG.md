@@ -11,6 +11,8 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-27
+
 ### Added
 
 - **`IncludeOf` is exported from `@corabase/client`,** so query parameters held in a variable can be typed when the client has a generated `Database`: `FindParams<RowOf<Database["posts"]>, IncludeOf<Database["posts"], Database>>`.

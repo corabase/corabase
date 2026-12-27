@@ -1,5 +1,5 @@
 ---
-sourceHash: f939a4441e495eb4
+sourceHash: 6c200910dee276a4
 title: SDK Tipado — Primeiros Passos
 sidebar_label: Primeiros Passos
 description: Instale e configure o SDK tipado do Corabase para interagir com o seu backend a partir de qualquer aplicação JavaScript ou TypeScript.
@@ -111,8 +111,6 @@ O `tablesDictionary` mapeia cada acessor de volta para o slug usado na comunica�
 Alguns nomes em `client.data` são reservados: `table` é a função dinâmica `table(slug)`, `batch` é [`client.batch`](/docs/sdk/writing/#writing-across-tables), e `then`, `toJSON` e `$$typeof` são preservados para verificações de promises e serialização. Uma tabela cujo acessor seria `table`, `then`, `toJSON` ou `$$typeof` é gerada como `<name>Table` — o slug `table` fica como `client.data.tableTable` — e o `generate-sdk` exibe um aviso mencionando ambos. `client.data.table("table")` também a acessa, e é assim que uma tabela cujo acessor seria `batch` pode ser acessada. O `data.table(slug)` recusa um slug com um segmento `.` ou `..`, que sairia de `/data`, gerando `INVALID_TABLE_PATH`.
 
 ### Parâmetros de consulta em uma variável
-
-<span class="since-badge" data-since="0.45">Since 0.45</span>
 
 Para manter os parâmetros em uma variável, dê a ela o tipo que `find()` recebe:
 

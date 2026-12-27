@@ -676,7 +676,7 @@ interface RenderSchemaOutputsOptions { databaseExtensions }
 interface ReopenedDatabases { failed, reopened }
 interface RequestIdentity { adminRoleFor, roleFor, settingsFor }
 interface RequestRoleMap { anonymous, signedIn }
-interface RlsSettings { adminPolicies, adminRoles, defaultPolicies, defaultRole, grants, inheritRoles, inheritTo, nonDefaults, policyTarget, provisionRole, request, roles, sharedRole }
+interface RlsSettings { adminPolicies, adminRoles, defaultPolicies, defaultRole, grants, identity, inheritRoles, inheritTo, nonDefaults, policyTarget, provisionRole, request, roles, sharedRole }
 interface SchemaRenameLine { databaseUrl, revert, yes }
 interface SearchOptions { databaseId, filter, limit, order, orderBy }
 interface SingleSubscriptionConfig { clientId, id, path }

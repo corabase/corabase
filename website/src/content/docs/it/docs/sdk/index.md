@@ -1,5 +1,5 @@
 ---
-sourceHash: f939a4441e495eb4
+sourceHash: 6c200910dee276a4
 title: Typed SDK — Per iniziare
 sidebar_label: Per iniziare
 description: Installa e configura l'SDK tipizzato di Corabase per interagire con il tuo backend da qualsiasi applicazione JavaScript o TypeScript.
@@ -102,8 +102,6 @@ Quando viene fornito `Database`, `createCorabaseClient` restituisce un'istanza d
 Alcuni nomi su `client.data` sono riservati: `table` è la funzione dinamica `table(slug)`, `batch` è [`client.batch`](/docs/sdk/writing/#writing-across-tables), e `then`, `toJSON` e `$$typeof` vengono lasciati invariati per i controlli sulle promise e sulla serializzazione. Una tabella il cui accessor corrisponderebbe a `table`, `then`, `toJSON` o `$$typeof` viene generata come `<name>Table` — lo slug `table` diventa `client.data.tableTable` — e `generate-sdk` stampa un avviso indicando entrambi i nomi. Anche `client.data.table("table")` consente di raggiungerla, ed è il modo in cui viene raggiunta una tabella il cui accessor sarebbe `batch`. `data.table(slug)` rifiuta con `INVALID_TABLE_PATH` qualsiasi slug contenente un segmento `.` o `..`, che uscirebbe da `/data`.
 
 ### Parametri della query in una variabile
-
-<span class="since-badge" data-since="0.45">Since 0.45</span>
 
 Per tenere i parametri in una variabile, assegnale il tipo che `find()` accetta:
 

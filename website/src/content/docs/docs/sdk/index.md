@@ -112,8 +112,6 @@ A few names on `client.data` are taken: `table` is the dynamic `table(slug)` fun
 
 ### Query parameters in a variable
 
-<span class="since-badge" data-since="0.45">Since 0.45</span>
-
 To keep the parameters in a variable, give it the type `find()` takes:
 
 ```typescript

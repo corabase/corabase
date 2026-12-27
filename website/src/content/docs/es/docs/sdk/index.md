@@ -1,5 +1,5 @@
 ---
-sourceHash: f939a4441e495eb4
+sourceHash: 6c200910dee276a4
 title: SDK tipado — Primeros pasos
 sidebar_label: Primeros pasos
 description: Instala y configura el SDK tipado de Corabase para interactuar con tu backend desde cualquier aplicación JavaScript o TypeScript.
@@ -111,8 +111,6 @@ Cuando se proporciona `Database`, `createCorabaseClient` devuelve una instancia 
 Algunos nombres en `client.data` ya están reservados: `table` es la función dinámica `table(slug)`, `batch` es [`client.batch`](/docs/sdk/writing/#writing-across-tables), y `then`, `toJSON` y `$$typeof` se reservan para comprobaciones de promesas y serialización. Una tabla cuyo accesor sería `table`, `then`, `toJSON` o `$$typeof` se genera como `<name>Table` —el slug `table` es `client.data.tableTable`— y `generate-sdk` imprime una advertencia mencionando ambos. `client.data.table("table")` también permite acceder a ella, y es la forma de acceder a una tabla cuyo accesor sería `batch`. `data.table(slug)` rechaza un slug con un segmento `.` o `..`, que saldría de `/data`, con `INVALID_TABLE_PATH`.
 
 ### Parámetros de consulta en una variable
-
-<span class="since-badge" data-since="0.45">Since 0.45</span>
 
 Para guardar los parámetros en una variable, dale el tipo que recibe `find()`:
 

@@ -1,10 +1,1 @@
-{
-    "cora dev": "starts faster; the command is from 0.1",
-    "cora db push": "reads the schema once; an old command",
-    "cora schema introspect": "writes other names; an old command",
-    "hasOne": "what introspection now writes for a unique foreign key; from 0.1",
-    "updated_at": "a column name",
-    "created_at": "a column name",
-    "rls-check": "an old package, with a shorter report",
-    "corabase_db_generate": "an MCP tool that was there; its description changed"
-}
+{}
