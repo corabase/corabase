@@ -33,9 +33,10 @@ let emitted: string[];
 beforeAll(async () => {
     // Real path: Vite refuses an input it reaches through the /var symlink.
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-vite-hashes-")));
-    // Enough lazily imported modules that some of their hashes hold a `-`,
-    // each over the 1 KB below which nothing is precompressed.
-    const modules = Array.from({ length: 48 }, (_, index) => `page${index}`);
+    // Enough lazily imported modules that some of their hashes hold a `-` (one
+    // in eight does: of 48, none did once in 400 runs), each over the 1 KB
+    // below which nothing is precompressed.
+    const modules = Array.from({ length: 200 }, (_, index) => `page${index}`);
     for (const name of modules) {
         fs.writeFileSync(path.join(root, `${name}.js`), `export const ${name} = ${JSON.stringify(`${name} `.repeat(250))};\n`);
     }
