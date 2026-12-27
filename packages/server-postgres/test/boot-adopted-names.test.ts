@@ -46,6 +46,9 @@ it("builds a table whose columns have a quote, brackets, a dot or a percent sign
         expect((await fresh.query(columns)).rows).toEqual((await db.query(columns)).rows);
         await fresh.close();
     }
+    await db.close();
+});
+
 it("reads an enum type whose name has a space, and declares one `pgEnum` cannot name as a custom type", async () => {
     const db = new PGlite();
     await db.exec(`
