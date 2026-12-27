@@ -115,6 +115,7 @@ type FindParams@client/transport
 type FindResult
 type FunctionInvokeOptions
 type FunctionsClient
+type IncludeOf
 type IncludeOptions
 type IncludeSpec
 type InsertOf

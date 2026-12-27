@@ -1,5 +1,5 @@
 ---
-sourceHash: 1b7a4c5a3b741f61
+sourceHash: 38098ead73d09c22
 title: Skripte und die Konsole
 sidebar_label: Skripte und die Konsole
 description: Öffnen Sie die Daten eines Projekts aus einem Skript, einem Test oder einer REPL mit openCorabase oder aus dem Terminal mit cora console. Kein Server, keine Schemaänderungen.
@@ -90,7 +90,7 @@ import { tables } from "./tables";
 
 const corabase = await openCorabase({ databaseUrl: process.env.DATABASE_URL!, tables });
 
-const { data: drafts } = await corabase.dataAsAdmin.posts.find({ where: { status: ["==", "draft"] } });
+const drafts = await corabase.dataAsAdmin.posts.findAll({ where: { status: ["==", "draft"] } });
 console.log(`${drafts.length} drafts`);
 for (const draft of drafts) {
     await corabase.dataAsAdmin.posts.update(String(draft.id), { status: "published" });

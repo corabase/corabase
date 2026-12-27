@@ -1,5 +1,5 @@
 ---
-sourceHash: be12ecdc70c01f1a
+sourceHash: 788a45c097bf7e49
 title: Tarefas Cron
 sidebar_label: Tarefas Cron
 description: Agende tarefas recorrentes em segundo plano com o sistema de cron jobs integrado do Corabase. Defina tarefas como arquivos TypeScript, monitore-as no Studio e gerencie-as por meio da API REST.
@@ -251,7 +251,7 @@ cora_user` com `app.uid = 'service'`, e **suas políticas são avaliadas** —
 contra essa identidade. Ela passa pelas políticas padrão integradas por meio do
 braço `rolesOverlap(['admin'])`, motivo pelo qual a diferença raramente aparece. Ela
 aparece quando você escreve as suas próprias: `policy.serverContext()` compila para
-`cora.uid() IS NULL` e, portanto, é **falso** aqui, de modo que uma tabela com
+`cora.uid() IS NULL` (com `rls.identity: "supabase"`, também com a condição de que a sessão não tenha mudado para nenhuma role) e, portanto, é **falso** aqui, de modo que uma tabela com
 `defaultPolicies: false` cuja única regra seja `serverContext()` negará essas
 gravações e retornará zero linhas — HTTP 200, vazio — para essas leituras.
 
@@ -281,7 +281,8 @@ export default defineCron({
             status: string;
         }>("users");
 
-        const { data: trials } = await users.find({
+        // Every match: find() answers one page, 50 rows by default.
+        const trials = await users.findAll({
             where: {
                 trial_status: ["==", "active"],
                 trial_ends_at: ["<", new Date().toISOString()]
@@ -443,16 +444,13 @@ const job: CronJobDefinition = {
 
         // Admin-scoped data access — see `ctx.corabase` above.
         const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-        const expired = await ctx.corabase.dataAsAdmin.sessions.findAll({
+        const deletedSessions = await ctx.corabase.dataAsAdmin.sessions.deleteWhere({
             where: { last_seen_at: ["<", cutoff] }
         });
-        for (const session of expired) {
-            await ctx.corabase.dataAsAdmin.sessions.delete(session.id as string);
-        }
 
-        ctx.log(`Cleaned up ${expired.length} expired sessions`);
+        ctx.log(`Cleaned up ${deletedSessions} expired sessions`);
 
-        return { deletedSessions: expired.length };
+        return { deletedSessions };
     },
 };
 

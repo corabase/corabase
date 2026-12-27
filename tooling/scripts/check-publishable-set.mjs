@@ -22,7 +22,7 @@
  * found them all. This file asks that question, on every PR rather than at
  * release time — a release-time check is discovered during a release.
  *
- * Eight invariants:
+ * Nine invariants:
  *
  *  1. **Lockstep.** Every publishable package carries the same version. The one
  *     that would have caught this, on the first PR after the bump commit landed.
@@ -45,6 +45,9 @@
  *  8. **A Claude plugin manifest agrees with its package** — installs are
  *     cached by the plugin's `version`, so one left behind stops every install
  *     picking up the skills the package ships.
+ *
+ *  9. **Built at the version it is published under** — a release that bumps
+ *     after its last build ships packages that name the previous version.
  *
  * Exit 1 on a finding, 2 if the check could not run.
  *
@@ -171,6 +174,28 @@ export function checkPublishableSet({ root = ROOT, sources } = {}) {
                 `${file} never consults publishable-packages.mjs.`,
                 "A release must derive its contents from the workspace, not restate them."
             );
+        }
+    }
+
+    /* ── 2a. What is published was built at the version it carries ─── */
+
+    // `@corabase/client` inlines its version when it is built, and the server
+    // bundles the client. publish.yml built first and bumped after, so 0.44.0
+    // on npm introduced itself to every server as 0.43.1.
+    for (const file of RELEASE_FILES) {
+        const text = (sources?.[file] ?? readRelease(root, file)).replace(/^\s*#.*$/gm, "");
+        let stale = false;
+        for (const [step] of text.matchAll(/publishable-packages\.mjs --set-version|\bpnpm run build\b|\bpnpm\b[^\n]*\s-r publish\b/g)) {
+            if (step.endsWith("--set-version")) stale = true;
+            else if (step.endsWith("run build")) stale = false;
+            else if (stale) {
+                fail(
+                    `${file} publishes what was built before the version changed.`,
+                    "Run `pnpm run build` after `publishable-packages.mjs --set-version` and before"
+                    + "\n      `pnpm -r publish`: a package that inlines its version names the last"
+                    + "\n      release otherwise."
+                );
+            }
         }
     }
 

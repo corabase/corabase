@@ -1,5 +1,5 @@
 ---
-sourceHash: bc986d6d1670245c
+sourceHash: aed1f4d2afab2fe9
 slug: pt/docs/upgrading
 title: Atualização
 description: O que quebra ao migrar um aplicativo existente para a versão atual e o que fazer em cada caso.
@@ -42,6 +42,12 @@ Em seguida, independentemente da etapa percorrida:
   vale a pena executar em seguida, em um único bloco.
 
 ## Upgrade checklist
+
+Nas 24 horas seguintes a um release, o pnpm 11 ainda pode entregar o anterior: por padrão ele ignora versões com menos de um dia. Informe a versão que você quer:
+
+```bash
+pnpm dlx @corabase/cli@<version> upgrade
+```
 
 ```
 [ ] grep for authenticated() and (auth|rebase).uid() IS NOT NULL in config/collections/

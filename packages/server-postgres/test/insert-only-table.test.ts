@@ -81,7 +81,19 @@ const reviews = defineTable("reviews", {
     rls: [...INSERT_OWN, { operation: "select", using: "published" }]
 });
 
-const TABLES = compileSchema([feedback, messages, reviews]);
+/** A `beforeSave` may fill any column, so the API leaves what is required to the database, which asks the policies first. */
+const orders = defineTable("orders", {
+    columns: {
+        id: col.uuid().primaryKey().defaultRandom(),
+        userId: col.text().notNull(),
+        quantity: col.integer().notNull().default(1),
+        body: col.text()
+    },
+    rls: [{ operation: "all", ownerField: "userId" }],
+    hooks: { beforeSave: ({ values }) => values }
+});
+
+const TABLES = compileSchema([feedback, messages, reviews, orders]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MINIMAL = { Prefer: "return=minimal" };
 
@@ -298,5 +310,22 @@ describe("a table its caller may add rows to and not read", () => {
         expect((await post("feedback", { id, userId: "u1", body: "a" }, MINIMAL)).status).toBe(204);
         expect((await stored("feedback"))[0].id).toBe(id);
         expect((await post("feedback", { id, userId: "u1", body: "b" }, MINIMAL)).status).toBe(409);
+    });
+});
+
+describe("a refused insert that leaves the owner out", () => {
+    it("names the required column with no value, which the policy found empty", async () => {
+        const response = await post("orders", { body: "two, please" });
+        expect(response.status).toBe(403);
+        const { code, message } = await errorOf(response);
+        expect(code).toBe("WRITE_DENIED");
+        expect(message).toContain('The row has no value for "userId", which is required.');
+    });
+
+    it("says nothing of the kind when every required column has one", async () => {
+        const response = await post("orders", { userId: "u2", body: "for somebody else" });
+        expect(response.status).toBe(403);
+        expect((await errorOf(response)).message).not.toContain("has no value for");
+        expect((await post("orders", { userId: "u1", body: "mine" })).status).toBe(201);
     });
 });

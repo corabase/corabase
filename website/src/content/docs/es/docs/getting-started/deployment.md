@@ -1,5 +1,5 @@
 ---
-sourceHash: e439a9a6019b05ce
+sourceHash: b92390cea583dc29
 title: Despliegue
 sidebar_label: Despliegue
 description: Despliega tu proyecto Corabase en producción usando Docker, plataformas en la nube o configuraciones manuales.
@@ -126,7 +126,7 @@ esquema y aplica la seguridad a nivel de fila (RLS) con él. Un primer `docker c
 contra una base de datos vacía se iniciará sirviendo tus tablas.
 
 Lo que el arranque nunca hace es modificar algo que ya existe: no altera
-el tipo de una columna, no elimina nada ni edita las etiquetas de un enum existente, ya que
+el tipo de una columna, no elimina nada ni renombra ni quita las etiquetas de un enum existente (una etiqueta nueva sí se añade), ya que
 un reinicio del contenedor no debe remodelar un esquema como efecto secundario de un despliegue. Esos cambios
 se realizan mediante la CLI, desde un clon local o un trabajo de CI apuntando a la
 base de datos de producción:

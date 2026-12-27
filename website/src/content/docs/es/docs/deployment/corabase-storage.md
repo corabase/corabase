@@ -1,11 +1,11 @@
 ---
-sourceHash: 6cadd5db4067889a
+sourceHash: a8e7fc7ef42da4e2
 title: Corabase Storage
 sidebar_label: Corabase Storage
 description: "Almacenamiento de objetos compatible con S3 en Corabase Cloud: el endpoint, buckets y claves, las operaciones S3 compatibles, límites, precios, dónde se almacenan los datos y cómo conectar aws-cli, rclone, boto3 y el AWS SDK para JavaScript."
 ---
 
-Corabase Storage es el almacenamiento de objetos en Corabase Cloud. Utiliza la API de S3, por lo que cualquier cliente o SDK de S3 funciona con él una vez que le proporciones el endpoint y una clave. Una aplicación de Corabase en Corabase Cloud lo utiliza sin necesidad de configuración previa; cualquier otra cosa —un script, una tarea de respaldo, otro servicio— se conecta con una clave que tú crees.
+Corabase Storage es el almacenamiento de objetos en Corabase Cloud. Utiliza la API de S3, por lo que cualquier cliente o SDK de S3 funciona con él una vez que le proporciones el endpoint y una clave. Una aplicación de Corabase en Corabase Cloud recibe ambos en cuanto su proyecto tiene un bucket; cualquier otra cosa —un script, una tarea de respaldo, otro servicio— se conecta con una clave que tú crees.
 
 ## Endpoint y región
 
@@ -45,7 +45,7 @@ La consola hace lo mismo. El secreto se muestra una sola vez, cuando se crea o s
 
 ## Aplicaciones Corabase en Corabase Cloud
 
-Una aplicación Corabase desplegada en Corabase Cloud obtiene su bucket y una clave automáticamente. La plataforma establece estas variables de entorno en la aplicación:
+Una aplicación Corabase no tiene bucket hasta que le das uno ([Almacenamiento de archivos](/docs/deployment/cloud/#file-storage)). A partir de ahí, cada despliegue establece estas variables de entorno en la aplicación:
 
 | Variable | Valor |
 |---|---|

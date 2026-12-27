@@ -1,5 +1,5 @@
 ---
-sourceHash: 82e8be2f34c9c756
+sourceHash: 666220d9c1fd369d
 title: Déployer Corabase sur Fly.io
 description: Découvrez comment déployer Corabase mondialement ou restreindre son déploiement aux centres de données européens avec Fly.io.
 sidebar_label: Fly.io
@@ -97,7 +97,7 @@ Puis `fly open`.
 
 **Le runtime crée les tables manquantes au démarrage, y compris celles déclarées par `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` a pour valeur par défaut `ensure`, qui est additif sur l'ensemble du schéma — il crée les tables, colonnes et types enum manquants et applique leur sécurité au niveau des lignes (row-level security) — de sorte que le premier démarrage sur une base de données vide est directement prêt à servir vos tables.
 
-Ce que `ensure` ne fait jamais, en revanche, c'est modifier quelque chose qui existe déjà : il ne modifie pas le type d'une colonne, ne supprime rien et n'édite pas les étiquettes d'un enum existant, car le redémarrage d'une machine ne doit pas altérer un schéma en tant qu'effet secondaire d'un déploiement.
+Ce que `ensure` ne fait jamais, en revanche, c'est modifier quelque chose qui existe déjà : il ne modifie pas le type d'une colonne, ne supprime rien et ne renomme ni ne retire les étiquettes d'un enum existant (une nouvelle étiquette est ajoutée), car le redémarrage d'une machine ne doit pas altérer un schéma en tant qu'effet secondaire d'un déploiement.
 
 Une chose nécessite donc toujours la CLI, exécutée depuis un checkout local ou un job de CI :
 

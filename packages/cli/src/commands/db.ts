@@ -7,6 +7,7 @@ import fs from "fs";
 import inquirer from "inquirer";
 import os from "os";
 import path from "path";
+import { pathToFileURL } from "url";
 import { execa, type Options } from "execa";
 import {
     requireProjectRoot,
@@ -41,6 +42,7 @@ import { declaredAdditionalKeys } from "../dev-db/declared-databases";
 import { runSchemaRenameAnywhere } from "./db-schema-rename-anywhere";
 
 import { ExitCode } from "../cli-contract";
+import { resolveRuntimeFile } from "../utils/runtime-file";
 /**
  * The connection string a prepared database actually answers on.
  *
@@ -593,7 +595,12 @@ export async function spawnDriverCli(
         throw new Error(dependenciesNotInstalled(projectRoot));
     }
 
-    const [command, ...prefix] = tsxLoader ? [process.execPath, "--import", tsxLoader] : [tsxBin ?? "node"];
+    // Imported after tsx's loader, so it is asked before it: it answers the
+    // imports between a package's own files and leaves TypeScript to tsx.
+    const resolveCache = resolveRuntimeFile("esm-resolve-cache.mjs");
+    const [command, ...prefix] = tsxLoader
+        ? [process.execPath, "--import", tsxLoader, ...(resolveCache ? ["--import", pathToFileURL(resolveCache).href] : [])]
+        : [tsxBin ?? "node"];
     const serve = options.atlasDevDatabase;
     // One spawn: the interpreter rule above must not be copied (see the
     // driver-cli-surface gate). Offering Atlas a dev database only adds the

@@ -26,7 +26,7 @@ pnpm exec corabase-mcp
 
 `@corabase/mcp` implements the [Model Context Protocol](https://modelcontextprotocol.io) over stdio, allowing AI assistants (Gemini, Claude, Cursor, etc.) to interact with a Corabase project. It provides tools and exposes collection definitions and generated schemas as MCP resources. It has native support for managing multiple local and remote projects.
 
-It also serves the 24 Corabase agent skills (from `@corabase/agent-skills`) over the MCP skills extension (`io.modelcontextprotocol/skills`). A client on protocol revision 2026-07-28 or later lists them and loads one when it needs it; Claude Code names them `/rebase:rebase-tables` and so on. The server speaks 2026-07-28 and the 2025 revisions over stdio.
+It also serves the 24 Corabase agent skills (from `@corabase/agent-skills`) over the MCP skills extension (`io.modelcontextprotocol/skills`). A client on protocol revision 2026-07-28 or later lists them and loads one when it needs it; Claude Code names them `/corabase:corabase-tables` and so on. The server speaks 2026-07-28 and the 2025 revisions over stdio.
 
 ## Multi-Project Support
 
@@ -106,7 +106,7 @@ Spawn the Corabase CLI in the active project directory.
 | `corabase_schema_generate` | — | Generate the Drizzle schema (schema.generated.ts) from the project's table definitions in backend/schema |
 | `corabase_db_push` ⚠ | — | Apply the current Drizzle schema directly to the database (development shortcut, skips migration files) |
 | `corabase_schema_introspect` | — | Read the live database and write a defineTable definition into backend/schema for each table it holds (tables without row-level security are refused) |
-| `corabase_db_generate` | — | Generate SQL migration files from schema changes (compares current Drizzle schema against the last entity) |
+| `corabase_db_generate` | — | Generate SQL migration files from schema changes (compares the project's tables with what the existing migrations create) |
 | `corabase_db_migrate` ⚠ | — | Run all pending SQL migrations against the database |
 | `corabase_generate_sdk` | — | Generate a fully-typed JavaScript/TypeScript SDK from the project's table definitions |
 | `corabase_doctor` | — | Detect schema drift between the table definitions in backend/schema, the generated Drizzle schema, and the live PostgreSQL database |

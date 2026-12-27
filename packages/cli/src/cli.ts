@@ -201,7 +201,7 @@ export async function entry(args: string[]) {
     // "Corabase X is out", printed as the process exits — see release-notice.ts.
     // A notice is never worth a failed command, so nothing here may throw.
     try {
-        installReleaseNotice({ command, current: cliVersion(), inProject: findProjectRoot() !== null });
+        installReleaseNotice({ command, current: cliVersion(), projectRoot: findProjectRoot() });
     } catch {
         // ignored
     }

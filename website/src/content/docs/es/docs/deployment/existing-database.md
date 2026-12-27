@@ -1,5 +1,5 @@
 ---
-sourceHash: fb029dec63827066
+sourceHash: b8c3f142cd40983f
 title: Ejecución en una base de datos existente o compartida
 sidebar_label: Base de datos existente o compartida
 description: Ejecuta Corabase en una base de datos PostgreSQL que no le pertenece — un clúster compartido con otras aplicaciones, un segundo proyecto de Corabase, Supabase o una base de datos restringida por un DBA — con la configuración de rls, cora doctor --database y cora db request-role migrate.
@@ -123,7 +123,7 @@ el nombre del rol cuando staging y producción comparten un clúster.
 
 Las formas de función de `requestRole` e `identity` solo se aceptan en el
 propio bloque `rls` del driver, que admite las mismas configuraciones.
-`policyTarget`, `adminPolicies` y `defaultPolicies` modifican el SQL de
+`policyTarget`, `adminPolicies`, `defaultPolicies` y la `identity` con nombre modifican el SQL de
 políticas que escribe `cora db generate`, y la CLI no puede leer el código
 del driver, así que defínelos en la declaración o en el entorno. Un arranque que
 solo los encuentre en el código del driver se negará a iniciar.
@@ -186,7 +186,8 @@ que no le pertenece.
 
 Un esquema existente de Supabase ya cuenta con `anon` y `authenticated`, además
 de políticas escritas para ellos usando `auth.uid()`. Para que esas políticas se
-apliquen a las solicitudes de Corabase sin cambios:
+apliquen a las solicitudes de Corabase sin cambios, declara esto antes del primer
+`cora dev`, `cora db push` o despliegue:
 
 ```ts
 import { database } from "@corabase/server/schema";
@@ -206,8 +207,23 @@ export const main = database({
   `auth.uid()`. Sin ellos, cualquier comprobación `auth.uid() = owner_id`
   fallará, o se superará cuando no debería.
 - `policyTarget: "requestRole"` evita que las políticas propias de Corabase se
-  apliquen a sesiones que no son solicitudes de Corabase, como la Data API de
-  Supabase.
+  apliquen a otros logins de la base de datos. La Data API de Supabase también se
+  ejecuta como `anon` y `authenticated`, así que tus reglas permisivas se aplican
+  también a sus sesiones: escríbelas con `auth.uid()`.
+
+Sin esa identidad, una regla que llama a `auth.uid()` se compila como
+`cora.uid()`, que está vacío para los clientes propios de Supabase. Por eso
+`cora db push`, `cora db migrate` y un arranque se detienen antes de reemplazar una
+política así, e imprimen esta declaración. Si los clientes de Supabase ya no usan la
+base de datos, el mensaje también dice cómo reemplazar las políticas.
+
+Con ella, `auth.uid()` se queda como lo escribiste. Es un `uuid`: junto a una
+columna `text`, escribe `auth.uid()::text`. La base de servidor o admin y
+`policy.serverContext()` exigen entonces además que la sesión no haya cambiado a
+ningún rol, porque la API de Supabase tampoco define un usuario de Corabase.
+
+Deja `defaultPolicies` activado. `false` también deja fuera a los admins: solo
+alcanzan entonces las filas que les dan tus propias políticas.
 
 Dado que las solicitudes se ejecutan como `anon` y `authenticated`, las
 políticas escritas `TO anon` o `TO authenticated` se aplican tal cual, y no se

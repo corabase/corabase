@@ -1,5 +1,5 @@
 ---
-sourceHash: b56352fde064421a
+sourceHash: 4f2180ce2cff30a6
 title: Importation et exportation de données
 sidebar_label: Importation et exportation de données
 description: Importez des données depuis des fichiers CSV, JSON et Excel dans vos collections, et exportez les données de vos collections au format CSV ou JSON avec des champs calculés optionnels.
@@ -55,7 +55,7 @@ Une date sans heure correspond à ce jour en UTC. Pour les dates écrites sous l
 
 Une cellule vide équivaut à aucune valeur : elle ne définit rien. Dans une nouvelle ligne, la valeur par défaut choisie pour cette propriété s'applique ; une ligne existante garde ce qu'elle a.
 
-Un fichier exporté depuis une collection se réimporte avec les mêmes valeurs, qu'il s'agisse d'un CSV ou d'un JSON. Une map avec des champs déclarés est lue à raison d'une colonne par champ (`address.street`), telle que générée par l'exportation ; toute autre valeur, y compris un geopoint ou une map clé-valeur, correspond à une seule colonne. Un nombre epoch compris entre -10 000 000 000 et 10 000 000 000 est lu comme des secondes, sauf si la colonne contient au moins deux nombres différents hors de cette plage, qui sont des millisecondes : toute la colonne l'est alors. Une date comprise entre le 7 septembre 1969 et le 26 avril 1970 exportée sous forme d'horodatage revient donc à l'identique quand d'autres dates de la colonne révèlent l'unité. Exportez sous forme de texte une colonne qui ne contient que de telles dates. Un champ d'heure de la journée lit un nombre inférieur à un jour (86 400 000) comme le nombre de millisecondes depuis minuit tel qu'écrit par l'exportation.
+Un fichier exporté depuis une collection se réimporte avec les mêmes valeurs, qu'il s'agisse d'un CSV ou d'un JSON. Font exception les colonnes que le serveur horodate (`.onCreateNow()`, `.onUpdateNow()`), en général `created_at` et `updated_at` : les valeurs du fichier ne sont pas conservées, et l'étape de correspondance l'indique. Une map avec des champs déclarés est lue à raison d'une colonne par champ (`address.street`), telle que générée par l'exportation ; toute autre valeur, y compris un geopoint ou une map clé-valeur, correspond à une seule colonne. Un nombre epoch compris entre -10 000 000 000 et 10 000 000 000 est lu comme des secondes, sauf si la colonne contient au moins deux nombres différents hors de cette plage, qui sont des millisecondes : toute la colonne l'est alors. Une date comprise entre le 7 septembre 1969 et le 26 avril 1970 exportée sous forme d'horodatage revient donc à l'identique quand d'autres dates de la colonne révèlent l'unité. Exportez sous forme de texte une colonne qui ne contient que de telles dates. Un champ d'heure de la journée lit un nombre inférieur à un jour (86 400 000) comme le nombre de millisecondes depuis minuit tel qu'écrit par l'exportation.
 
 ### Valeurs ne pouvant pas être importées
 

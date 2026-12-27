@@ -5,6 +5,7 @@ import { ImportConfig } from "../types";
 import type { AdminCollection } from "@corabase/cms-types";
 import { downloadDataAsCsv } from "../../data_export/export/export";
 import { IMPORT_BATCH_SIZE, ImportSaveError, saveImportedRows } from "../utils/save_entities";
+import { refusalReason } from "../../util/error_reason";
 
 /** Codes of a write that may be stored: no answer to it came, or the server could not say. */
 const UNANSWERED = new Set<unknown>(["NETWORK_ERROR", "REQUEST_TIMEOUT", "WRITE_OUTCOME_UNKNOWN"]);
@@ -99,7 +100,7 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
                 snackbarController.open({
                     type: "error",
                     title: t("error_saving_data"),
-                    message: [error.message, rowsDone(), unanswered(error)].filter(Boolean).join(" ")
+                    message: [refusalReason(error, collection.properties, t), rowsDone(), unanswered(error)].filter(Boolean).join(" ")
                 });
             }
         });
@@ -126,7 +127,7 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
                 </Typography>
 
                 <Typography variant={"body2"} color={"error"}>
-                    {errorSaving.message}
+                    {refusalReason(errorSaving, collection.properties, t)}
                 </Typography>
 
                 <Typography variant={"body2"}>

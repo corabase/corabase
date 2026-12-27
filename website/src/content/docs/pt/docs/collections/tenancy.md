@@ -1,5 +1,5 @@
 ---
-sourceHash: fb22e75ec66bbb93
+sourceHash: b6dfd5e0fc390139
 title: Tenancy
 sidebar_label: Tenancy
 description: Defina o escopo de cada linha de uma tabela para um site, organização ou workspace com uma única declaração de tenant, aplicada pelo row-level security do Postgres.
@@ -25,6 +25,8 @@ chamador é originado. A partir dessa única declaração, o Corabase gera:
 
 Como o Postgres aplica essas restrições, o painel de administração, a API REST, o SDK e o SQL
 executado como o chamador veem todos as mesmas linhas.
+
+**Em um projeto do `cora init`, use a [tabela de membros](#vários-tenants-por-usuário-uma-tabela-de-membros)**, mesmo com um tenant por usuário: no runtime gerenciado, nada pode colocar uma claim no token.
 
 ## Um tenant por usuário: uma claim
 

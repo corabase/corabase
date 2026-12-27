@@ -646,6 +646,8 @@ export interface SchemaGenerationInput {
     cms?: { tableImport: (file: string) => string };
     /** `schema introspect --from supabase`: see `DescribeTablesOptions.from`. */
     from?: "supabase";
+    /** See `DescribeTablesOptions.supabaseAuth`. */
+    supabaseAuth?: boolean;
     /** Where the builders are imported from. `@corabase/server/schema` when omitted. */
     specifier?: string;
     /** The last word on a table's descriptor before it is printed (`cora migrate supabase` sets its rules, checks and links here). */
@@ -885,7 +887,9 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
         joinTables,
         leaveOut: new Set([...(input.leaveOut ?? []), ...inaccessible, ...unsayable, ...keyless.map(meta => meta.name), ...leaveOut]),
         checkFacts: input.checkFacts,
-        ...(input.from ? { from: input.from } : {})
+        ...(input.from ? { from: input.from } : {}),
+        ...(input.supabaseAuth ? { supabaseAuth: true } : {}),
+        ownRules: input.adjust !== undefined
     });
     // A key column a row cannot be addressed by — an instant, a document, a
     // list, a type Corabase does not create — cannot be declared either; the

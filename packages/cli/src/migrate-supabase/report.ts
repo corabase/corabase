@@ -114,8 +114,8 @@ function reachOf(report: MigrationReport): string {
         (report.exposedSchemasAssumed ? " This is assumed: the source does not say which schemas its API served, and Supabase's default is `public`. Check it under API settings in the Supabase dashboard; if `public` was not served there, its tables are more open here than they were." : "");
 }
 
-/** Text in a Markdown list item: no line of it can start a new block. */
-const inline = (text: string): string => text.replace(/\s*\n\s*/g, " ").replace(/</g, "&lt;");
+/** Text in a Markdown list item: no line of it can start a new block. Code between backticks is shown as typed, so it is left alone. */
+const inline = (text: string): string => text.replace(/\s*\n\s*/g, " ").replace(/`[^`]*`|</g, found => found === "<" ? "&lt;" : found);
 
 /** A fence longer than any run of backticks in the code. */
 function fence(sql: string): string {

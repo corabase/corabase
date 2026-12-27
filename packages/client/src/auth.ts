@@ -36,11 +36,12 @@ const EMPTY_USER: User = { uid: "", email: null, displayName: null, photoURL: nu
 
 /**
  * Whose access token this is: the server writes `uid` in it, and `sid`, the
- * sign-in it belongs to, which every refresh of that sign-in keeps. Read
+ * sign-in it belongs to, which every refresh of that sign-in keeps, and when
+ * it was issued and ends, on the server's clock. Read
  * without verifying it, to compare with what this client holds, never to grant
  * anything. Empty for a token that is not a JWT, or does not say.
  */
-function tokenIdentity(accessToken: string | undefined): { uid?: string; sid?: string } {
+function tokenIdentity(accessToken: string | undefined): { uid?: string; sid?: string; issuedAt?: number; endsAt?: number } {
     const segments = accessToken?.split(".") ?? [];
     if (segments.length !== 3) return {};
     try {
@@ -50,11 +51,46 @@ function tokenIdentity(accessToken: string | undefined): { uid?: string; sid?: s
         if (typeof claims !== "object" || claims === null) return {};
         return {
             ...("uid" in claims && typeof claims.uid === "string" ? { uid: claims.uid } : {}),
-            ...("sid" in claims && typeof claims.sid === "string" ? { sid: claims.sid } : {})
+            ...("sid" in claims && typeof claims.sid === "string" ? { sid: claims.sid } : {}),
+            ...("iat" in claims && typeof claims.iat === "number" && "exp" in claims && typeof claims.exp === "number"
+                ? { issuedAt: claims.iat * 1000, endsAt: claims.exp * 1000 } : {})
         };
     } catch {
         return {};
     }
+}
+
+/** How far the server's clock and this device's may be apart before it counts. */
+const CLOCK_TOLERANCE_MS = 60_000;
+
+/**
+ * When a token just received ends, on this device's clock.
+ *
+ * The server states it on its own. On a device whose clock is hours ahead,
+ * such a token had always expired, so every request refreshed the session
+ * first; on one hours behind it was used long after it had ended.
+ * The token says when it was issued, which was just now: that is how far apart
+ * the clocks are. The stated time is kept where they agree, and where the token
+ * does not say.
+ */
+function expiryOnThisDevice(tokens: AuthTokens): number {
+    const stated = tokens.accessTokenExpiresAt;
+    const { issuedAt } = tokenIdentity(tokens.accessToken);
+    if (!Number.isFinite(stated) || issuedAt === undefined) return stated;
+    const ahead = Date.now() - issuedAt;
+    return Math.abs(ahead) > CLOCK_TOLERANCE_MS ? stated + ahead : stated;
+}
+
+/** Whether {@link expiryOnThisDevice} moved this session's expiry off the server's clock. */
+function datedOnThisDevice(session: CorabaseSession): boolean {
+    const { endsAt } = tokenIdentity(session.accessToken);
+    return endsAt !== undefined && Math.abs(session.expiresAt - endsAt) > CLOCK_TOLERANCE_MS;
+}
+
+/** The time of day beside a clock that nobody can set, to tell when the first was. */
+function readClocks(): { day: number; steady: number } {
+    const day = Date.now();
+    return { day, steady: typeof performance === "undefined" ? day : performance.now() };
 }
 
 
@@ -155,10 +191,10 @@ function detectStorage(): AuthStorage {
 }
 
 export interface CreateAuthOptions {
-    storage?: AuthStorage;
-    authPath?: string;
-    autoRefresh?: boolean;
-    persistSession?: boolean;
+    storage?: AuthStorage | undefined;
+    authPath?: string | undefined;
+    autoRefresh?: boolean | undefined;
+    persistSession?: boolean | undefined;
     /**
      * Where the refresh token lives.
      * - `"cookie"`: in an HttpOnly cookie the server sets (its `auth.cookieAuth`),
@@ -169,7 +205,7 @@ export interface CreateAuthOptions {
      * Defaults to `"cookie"` in a browser and `"json"` anywhere else, or when
      * `storage` is passed: see {@link resolveAuthFlowMode}.
      */
-    authFlowMode?: "json" | "cookie";
+    authFlowMode?: "json" | "cookie" | undefined;
 }
 
 /**
@@ -738,16 +774,48 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      */
     const SPENT_TOKEN_MARGIN_MS = 10_000;
 
+    /** The token this page last received, and the clocks as it did. */
+    let received: { accessToken: string; day: number; steady: number } | null = null;
+
+    /** The expiry to hold a token just received under. See {@link expiryOnThisDevice}. */
+    function receiveToken(tokens: AuthTokens): number {
+        received = { accessToken: tokens.accessToken, ...readClocks() };
+        return expiryOnThisDevice(tokens);
+    }
+
+    /**
+     * Whether the session's expiry can no longer be read against this device's
+     * clock: it was dated on that clock while it was wrong, and the clock may
+     * have been put right since. In the page that received the token a steady
+     * clock tells; a session from storage does not say, so it is renewed once,
+     * which dates it anew. One dated on the server's clock is never doubted.
+     */
+    function expiryInDoubt(session: CorabaseSession): boolean {
+        if (!datedOnThisDevice(session)) return false;
+        if (received?.accessToken !== session.accessToken) return true;
+        const { day, steady } = readClocks();
+        return Math.abs((day - received.day) - (steady - received.steady)) > CLOCK_TOLERANCE_MS;
+    }
+
+    /** Whether the session's token has ended, or will within `marginMs`, as far as this device can tell. */
+    function isSpent(session: CorabaseSession, marginMs: number): boolean {
+        // An expiry nobody stated is not one that has passed (see
+        // `scheduleRefresh`): read as spent, it refreshed before every request.
+        if (!Number.isFinite(session.expiresAt)) return false;
+        return session.expiresAt <= Date.now() + marginMs || expiryInDoubt(session);
+    }
+
+    /** Whether this client can ask for the session's next token. */
+    function canRenew(session: CorabaseSession): boolean {
+        return authFlowMode === "cookie" || !!session.refreshToken;
+    }
+
     /**
      * Whether a request about to carry this session's token should first get a
      * fresh one: the token has expired or is about to, and can be renewed.
      */
     function needsFreshToken(session: CorabaseSession): boolean {
-        // An expiry nobody stated is not one that has passed (see
-        // `scheduleRefresh`): read as spent, it refreshed before every request.
-        if (!Number.isFinite(session.expiresAt)) return false;
-        if (session.expiresAt > Date.now() + SPENT_TOKEN_MARGIN_MS) return false;
-        return authFlowMode === "cookie" || !!session.refreshToken;
+        return canRenew(session) && isSpent(session, SPENT_TOKEN_MARGIN_MS);
     }
 
     /**
@@ -929,12 +997,13 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         }
         sessionEpoch++;
         forgetSignOut();
-        reportFlowMismatch(data.tokens.refreshToken, data.tokens.accessTokenExpiresAt);
+        const expiresAt = receiveToken(data.tokens);
+        reportFlowMismatch(data.tokens.refreshToken, expiresAt);
         const user: User = mapRawUser(data.user);
         const session: CorabaseSession = {
             accessToken: data.tokens.accessToken,
             refreshToken: heldRefreshToken(data.tokens.refreshToken),
-            expiresAt: data.tokens.accessTokenExpiresAt,
+            expiresAt,
             user
         };
         currentSession = session;
@@ -1320,7 +1389,7 @@ redirectUri });
      */
     function adoptSibling(sibling: CorabaseSession): CorabaseSession | null {
         currentSession = sibling;
-        if (sibling.expiresAt - REFRESH_BUFFER_MS <= Date.now()) return null;
+        if (isSpent(sibling, REFRESH_BUFFER_MS)) return null;
         transport.setToken(sibling.accessToken);
         scheduleRefresh(sibling.expiresAt);
         emit("TOKEN_REFRESHED", sibling);
@@ -1440,6 +1509,7 @@ redirectUri });
         // account's session. It is a sign-in, not a refresh. Everything this
         // tab asked for as the account it held ends here, before the new token
         // is on the transport.
+        const expiresAt = receiveToken(body.tokens);
         const heldUid = currentSession?.user.uid;
         const uid = named?.uid ?? tokenIdentity(accessToken).uid;
         const switched = !!heldUid && !!uid && uid !== heldUid;
@@ -1449,7 +1519,7 @@ redirectUri });
             currentSession = {
                 accessToken,
                 refreshToken: heldRefreshToken(body.tokens.refreshToken),
-                expiresAt: body.tokens.accessTokenExpiresAt,
+                expiresAt,
                 user: named ?? { ...EMPTY_USER, uid }
             };
         }
@@ -1478,7 +1548,7 @@ redirectUri });
         const session: CorabaseSession = {
             accessToken,
             refreshToken: heldRefreshToken(body.tokens.refreshToken),
-            expiresAt: body.tokens.accessTokenExpiresAt,
+            expiresAt,
             user: user ?? EMPTY_USER
         };
         currentSession = session;
@@ -1559,7 +1629,7 @@ password })
         // Sent with this client's own fetch rather than the transport, so that
         // in cookie mode the new refresh cookie the answer sets is kept — so
         // the transport's refresh-on-401 is done here, before the call.
-        if (currentSession && currentSession.expiresAt <= Date.now() + 10_000) {
+        if (currentSession && isSpent(currentSession, SPENT_TOKEN_MARGIN_MS)) {
             const uid = currentSession.user.uid;
             await refreshSession().catch(() => undefined);
             if (currentSession && currentSession.user.uid !== uid) throw accountChangedError();
@@ -2300,12 +2370,12 @@ refreshToken: session.refreshToken };
     if (persistSession) {
         const stored = loadStoredSession();
         if (stored && stored.accessToken) {
-            if (stored.expiresAt > Date.now()) {
+            if (stored.expiresAt > Date.now() && !(canRenew(stored) && expiryInDoubt(stored))) {
                 currentSession = stored;
                 transport.setToken(stored.accessToken);
                 scheduleRefresh(stored.expiresAt);
                 settleRestore("restored");
-            } else if (authFlowMode === "cookie" || stored.refreshToken) {
+            } else if (canRenew(stored)) {
                 currentSession = stored;
                 const epoch = sessionEpoch;
                 refreshSession().then(() => {
@@ -2456,11 +2526,11 @@ refreshToken: session.refreshToken };
 export type SessionRestoreOutcome = "pending" | "restored" | "none" | "refused" | "unreachable";
 
 export interface CookieStorageOptions {
-    path?: string;
-    domain?: string;
-    secure?: boolean;
-    sameSite?: "Lax" | "Strict" | "None";
-    maxAge?: number;
+    path?: string | undefined;
+    domain?: string | undefined;
+    secure?: boolean | undefined;
+    sameSite?: "Lax" | "Strict" | "None" | undefined;
+    maxAge?: number | undefined;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { adminRequestRoleFor, ANONYMOUS_USER_IDS, declaredDatabaseRls, CORABASE_ADMIN_ROLE } from "@corabase/types";
+import { adminRequestRoleFor, ANONYMOUS_USER_IDS, declaredDatabaseRls, CORABASE_ADMIN_ROLE, reservedUserIdProblem } from "@corabase/types";
 import { CORABASE_USER_ROLE, warnDeprecated } from "@corabase/common";
 import type { AuthContext } from "./rls-enforcement";
 
@@ -190,6 +190,8 @@ export interface RlsSettings {
      */
     adminRoles: ReadonlyMap<string, string>;
     defaultPolicies: boolean;
+    /** The named `identity`; `"function"` when the driver's code gives one, which no compiler can read. */
+    identity: "corabase" | "supabase" | "function";
     inheritRoles: readonly string[];
     /**
      * The request roles {@link inheritRoles} are granted to: the one role, or
@@ -229,14 +231,20 @@ function oneOf<T extends string>(value: string | undefined, allowed: readonly T[
 const isAnonymousCaller = (auth: AuthContext): boolean =>
     typeof auth.uid !== "string" || auth.uid.trim() === "" || ANONYMOUS_USER_IDS.includes(auth.uid);
 
+/** The service key, an API key, a platform token: signed in, and no account. */
+const isNoAccount = (auth: AuthContext): boolean => reservedUserIdProblem(auth.uid) !== undefined;
+
 /**
  * Supabase's request settings, as PostgREST sets them: `auth.uid()` reads
  * `request.jwt.claim.sub` (or `request.jwt.claims ->> 'sub'`), `auth.role()` the
  * role claim, `auth.jwt()` the claims. A caller with no session has no subject,
- * so `auth.uid()` is NULL for it, as it is for Supabase's `anon`.
+ * so `auth.uid()` is NULL for it, as it is for Supabase's `anon`. Nor has the
+ * service key or an API key, as Supabase's `service_role` has none: `auth.uid()`
+ * casts the subject to uuid, and `service` failed every statement on a table
+ * whose policies call it.
  */
 function supabaseSettings(auth: AuthContext, role: string): [string, string][] {
-    const sub = isAnonymousCaller(auth) ? "" : auth.uid;
+    const sub = isAnonymousCaller(auth) || isNoAccount(auth) ? "" : auth.uid;
     const claims = {
         ...(auth.claims ?? {}),
         sub: sub || undefined,
@@ -384,11 +392,14 @@ export function resolveRlsSettings(config: PostgresRlsConfig | undefined): RlsSe
 
     const identity = config?.identity ?? "corabase";
     let settingsFor: RequestIdentity["settingsFor"];
+    let identityMode: RlsSettings["identity"];
     if (typeof identity === "function") {
         settingsFor = identity;
+        identityMode = "function";
         nonDefaults.push("identity=(function)");
     } else {
         const mode = currentIdentityMode(oneOf(identity, ["corabase", "supabase", "rebase"] as const, "rls.identity") ?? "corabase", "rls.identity");
+        identityMode = mode;
         settingsFor = mode === "supabase" ? supabaseSettings : () => [];
         if (mode !== "corabase") nonDefaults.push(`identity=${mode}`);
     }
@@ -411,6 +422,7 @@ export function resolveRlsSettings(config: PostgresRlsConfig | undefined): RlsSe
         adminPolicies,
         adminRoles,
         defaultPolicies,
+        identity: identityMode,
         inheritRoles,
         inheritTo,
         sharedRole,

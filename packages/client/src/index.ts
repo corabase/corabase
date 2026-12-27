@@ -177,6 +177,7 @@ export type {
     AggregateResult,
     AggregateMeta,
     IncludeSpec,
+    IncludeOf,
     IncludeOptions,
     QueryComputedFields,
     RowOf,
@@ -193,11 +194,11 @@ export type { QueuedMutation } from "./queued-mutation";
 export { MemoryOfflineStore } from "./offline-store";
 
 export interface CreateCorabaseClientOptions extends CorabaseClientConfig {
-    auth?: CreateAuthOptions;
-    admin?: CreateAdminOptions;
-    cron?: CreateCronOptions;
-    apiKeys?: CreateApiKeysOptions;
-    personalKeys?: CreatePersonalKeysOptions;
+    auth?: CreateAuthOptions | undefined;
+    admin?: CreateAdminOptions | undefined;
+    cron?: CreateCronOptions | undefined;
+    apiKeys?: CreateApiKeysOptions | undefined;
+    personalKeys?: CreatePersonalKeysOptions | undefined;
     /**
      * Declared storage sources for multi-backend support. Server-transport
      * entries are auto-wired into `client.storageRegistry`; `direct` sources
@@ -205,7 +206,7 @@ export interface CreateCorabaseClientOptions extends CorabaseClientConfig {
      * source (`storage`) is always registered under
      * {@link DEFAULT_STORAGE_SOURCE_KEY}.
      */
-    storageSources?: StorageSourceDefinition[];
+    storageSources?: StorageSourceDefinition[] | undefined;
     /**
      * Maps each `client.data` accessor to the table slug the server
      * serves (e.g. `{ companyMembers: "company-members" }`): the generated
@@ -219,7 +220,7 @@ export interface CreateCorabaseClientOptions extends CorabaseClientConfig {
      * throws `UNKNOWN_TABLE` with a suggestion. A later version will make
      * it required in the types when `Database` is supplied.
      */
-    tables?: Record<string, string>;
+    tables?: Record<string, string> | undefined;
     /**
      * Local-first sync for the data layer.
      *
@@ -234,7 +235,7 @@ export interface CreateCorabaseClientOptions extends CorabaseClientConfig {
      * Local rows and queued writes are partitioned per signed-in user, and
      * shared across tabs. Off by default.
      */
-    offline?: boolean | OfflineConfig;
+    offline?: boolean | OfflineConfig | undefined;
     /**
      * Log the realtime connection's progress — opened, signed in, closed,
      * redialling — with `console.debug`. Off by default, so a public page says
@@ -246,7 +247,7 @@ export interface CreateCorabaseClientOptions extends CorabaseClientConfig {
      * any runtime with `globalThis.__CORABASE_DEBUG__ = true`. The names from
      * before the rename (`rebase_debug`, `__REBASE_DEBUG__`) still work.
      */
-    debug?: boolean;
+    debug?: boolean | undefined;
 }
 
 // ─── Typed Data Proxy ────────────────────────────────────────────────────────

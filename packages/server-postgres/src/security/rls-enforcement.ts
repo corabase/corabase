@@ -2295,7 +2295,7 @@ export function rawSqlIn(condition: PolicyCondition | undefined): string[] {
  * (`policy.authUid()`, `policy.rolesOverlap(...)`) compile from the model and
  * were never affected.
  */
-export function warnOnLegacyRlsFunctions(tables: readonly TableRules[]): void {
+export function warnOnLegacyRlsFunctions(tables: readonly TableRules[], options: { supabaseIdentity?: boolean } = {}): void {
     const sites: string[] = [];
 
     for (const table of tables) {
@@ -2308,7 +2308,8 @@ export function warnOnLegacyRlsFunctions(tables: readonly TableRules[]): void {
             // `condition` / `check` as `{ kind: "raw" }` nodes, nested or not.
             for (const sql of [rule.using, rule.withCheck, ...rawSqlIn(rule.condition), ...rawSqlIn(rule.check)]) {
                 if (typeof sql !== "string") continue;
-                if (usesLegacyRlsFunctions(sql)) found.auth = true;
+                // Under `identity: "supabase"` that name is Supabase's, and stays.
+                if (!options.supabaseIdentity && usesLegacyRlsFunctions(sql)) found.auth = true;
                 for (const name of legacySchemaReferences(sql)) if (!found.corabase.includes(name)) found.corabase.push(name);
             }
             if (!found.auth && found.corabase.length === 0) continue;

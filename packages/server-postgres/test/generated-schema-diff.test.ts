@@ -256,6 +256,9 @@ describe("diffGeneratedSchemaAgainstCatalogue", () => {
 describe("typeFamily", () => {
     it("groups the string types, and keeps the numeric ones apart", () => {
         expect(typeFamily("varchar(255)")).toBe("text");
+        // As Prisma and Rails declare theirs, against the catalogue's `timestamp`.
+        expect(typeFamily("timestamp(3) without time zone")).toBe(typeFamily("timestamp"));
+        expect(typeFamily("timestamp(6) with time zone")).toBe(typeFamily("timestamptz"));
         expect(typeFamily("bpchar")).toBe("text");
         expect(typeFamily("character varying")).toBe("text");
         expect(typeFamily("numeric")).not.toBe(typeFamily("double precision"));

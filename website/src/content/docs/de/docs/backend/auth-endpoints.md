@@ -1,5 +1,5 @@
 ---
-sourceHash: b21308e7028552d3
+sourceHash: cdc28dd7d0c0a6dd
 title: Auth-Endpunkte und Tokens
 sidebar_label: Auth-Endpunkte
 description: Die Authentifizierungs-Routen, die das Corabase-Backend bereitstellt, ihre Antwortformate, Multi-Faktor-Authentifizierung, der Datenbankkontext für Policies, JWKS und Service-Keys.
@@ -63,7 +63,7 @@ selbst. Siehe [Rollen und Scopes](/docs/backend/roles-and-scopes/).
 | Methode | Pfad | Beschreibung |
 |--------|------|-------------|
 | `GET` | `/api/admin/users` | Benutzer auflisten (paginiert). `?search=` gleicht einen Teil der E-Mail oder des Anzeigenamens ohne Berücksichtigung der Groß-/Kleinschreibung ab. Es gleicht auch jede Rolle ab, die der Benutzer innehat, sowie die uid |
-| `GET` | `/api/admin/users/pick` | Der Lesezugriff der Benutzerauswahl: `uid`, `displayName`, `email` und `photoURL` pro Benutzer, sonst nichts. Akzeptiert `?search=`, `?limit=` (standardmäßig 25) und `?offset=`, oder `?ids=a,b` für Benutzer, die ein gespeicherter Wert benennt. Antwortet bei `users:read` und auch für jeden, der in eine Collection mit einem [`userSelect`](/docs/collections/properties/)-Feld schreiben darf – damit ein Editor dieses ausfüllen kann. Eine als rohes SQL geschriebene Regel (`using` / `withCheck`, die das Policy-Modell nicht lesen kann) kann nicht im Voraus beurteilt werden und gilt hier als Verweigerung: In einer solchen Collection können nur Inhaber von `users:read` auswählen. Jeder andere erhält `403 SCOPE_MISSING` |
+| `GET` | `/api/admin/users/pick` | Der Lesezugriff der Benutzerauswahl: `uid`, `displayName`, `email` und `photoURL` pro Benutzer, sonst nichts. Akzeptiert `?search=`, `?limit=` (standardmäßig 25) und `?offset=`, oder `?ids=a,b` für Benutzer, die ein gespeicherter Wert benennt. Antwortet bei `users:read` und auch für jeden, der in eine Tabelle mit einer [`.userId()`](/docs/schema/columns/#user-columns)-Spalte schreiben darf – damit ein Editor diese ausfüllen kann. Eine als rohes SQL geschriebene Regel (`using` / `withCheck`, die das Policy-Modell nicht lesen kann) kann nicht im Voraus beurteilt werden und gilt hier als Verweigerung: In einer solchen Tabelle können nur Inhaber von `users:read` auswählen. Jeder andere erhält `403 SCOPE_MISSING` |
 | `POST` | `/api/admin/users` | Einen Benutzer erstellen. `invite: false` ohne `password` erstellt ihn ohne Passwort und sendet nichts. `roles` ist ein eigenes Feld: Ein Schlüssel von `metadata`, der eine Spalte nennt, die Auth führt, oder eine, die der Aufrufer nicht schreiben darf, ergibt einen 400, der ihn nennt |
 | `POST` | `/api/admin/users/import` | Konten aus einem anderen System importieren und deren IDs beibehalten. Siehe [Konten importieren](#konten-importieren) |
 | `GET` | `/api/admin/users/:uid` | Einen Benutzer lesen |

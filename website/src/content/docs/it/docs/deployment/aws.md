@@ -1,5 +1,5 @@
 ---
-sourceHash: e40d3f53ff231ecd
+sourceHash: 9ecc37c205a695c7
 title: Distribuzione di Corabase su AWS
 description: Distribuisci la tua istanza Corabase in modo sicuro su Amazon Web Services utilizzando RDS e AWS App Runner con una forte attenzione all'Europa.
 sidebar_label: AWS
@@ -83,7 +83,7 @@ AWS gestisce la terminazione TLS, fornendo un URL `https` pronto all'uso.
 
 **Il runtime crea le tabelle mancanti all'avvio, incluse quelle dichiarate in `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` è impostato per impostazione predefinita su `ensure`, che ha un comportamento additivo sull'intero schema — crea tabelle, colonne e tipi enum mancanti e applica la relativa row-level security — in modo che il primo avvio su un'istanza RDS vuota sia subito pronto a gestire le tue tabelle.
 
-Ciò che `ensure` non fa mai è modificare qualcosa che esiste già: non altera il tipo di una colonna, non elimina nulla né modifica le etichette di un enum esistente, poiché il riavvio di un container non deve rimodellare lo schema come effetto collaterale di un deploy.
+Ciò che `ensure` non fa mai è modificare qualcosa che esiste già: non altera il tipo di una colonna, non elimina nulla né rinomina o rimuove le etichette di un enum esistente (una nuova etichetta viene aggiunta), poiché il riavvio di un container non deve rimodellare lo schema come effetto collaterale di un deploy.
 
 Di conseguenza, una cosa richiede ancora l'uso della CLI, eseguita da un checkout locale o da un job di CI con `DATABASE_URL` puntato su RDS:
 

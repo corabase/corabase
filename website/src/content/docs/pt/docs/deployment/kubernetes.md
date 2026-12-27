@@ -1,5 +1,5 @@
 ---
-sourceHash: d8c68d568ae619c3
+sourceHash: b3424086d0e49810
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Faça o deploy do Corabase em um cluster Kubernetes com o Helm chart oficial — um ou vários Deployments, um Job de migração proprietário do schema e apps estáticos no mesmo host.
@@ -152,6 +152,10 @@ próprio framework (autenticação, chaves de API, jobs, cron) atualizadas na in
 [execução de provisionamento](/docs/deployment/self-hosting/#when-only-your-change-process-may-change-the-database)
 sob seu próprio processo de mudanças.
 
+O Job é executado com um ServiceAccount próprio, `<release>-corabase-migrate`: uma role de
+nuvem que confia em um ServiceAccount exato (IRSA, Workload Identity) também precisa confiar
+nesse.
+
 `mode: ensure` cria o que está faltando, de forma cumulativa, e é o único modo que a
 imagem de runtime aceita. `push` é recusado na inicialização: aplicar alterações no
 schema das tabelas é destrutivo, e o comando `cora db push` executado a partir de um
@@ -184,12 +188,16 @@ o `helm install` falha, indicando qual valor deve ser alterado:
 
 **Transmissão e presença em tempo real (Realtime) entre réplicas.** O barramento de
 canais padrão do runtime é em memória, portanto, com mais de uma réplica da API, um
-assinante em um pod não verá uma transmissão publicada em outro. A correção está na
-configuração do seu projeto, e não no chart:
+assinante em um pod não verá uma transmissão publicada em outro. Defina o barramento
+compartilhado pelo chart:
 
-```ts
-realtime: { bus: { type: "postgres" } }
+```yaml
+config:
+  env:
+    REALTIME_CHANNEL_BUS: postgres
 ```
+
+Em um servidor escrito por você, `realtime: { bus: { type: "postgres" } }` é a mesma configuração.
 
 Defina `sharedState.channelBusConfigured: true` para confirmar que configurou — o
 chart usa isso apenas para decidir se deve emitir um aviso. Assinaturas normais

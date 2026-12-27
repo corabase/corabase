@@ -1,5 +1,5 @@
 ---
-sourceHash: 451aa48b3aa64e9e
+sourceHash: 0d94baab48e1b06f
 title: Suscripciones en tiempo real
 sidebar_label: Tiempo real
 description: Suscríbase a los cambios de datos en vivo con el SDK tipado de Corabase mediante listeners en tiempo real basados en WebSocket.
@@ -171,7 +171,7 @@ const unsubscribe = client.data.products
 
 Una suscripción admite una ordenación multicolumna como cualquier otra consulta — ya sea `orderBy: [["category", "asc"], ["createdAt", "desc"]]` en los parámetros, o una segunda llamada a `.orderBy()`, la cual añade un criterio de desempate en lugar de reemplazar al primero. Consulte [Ordenación](/docs/sdk/querying#sorting).
 
-El servidor verifica la *forma* del `orderBy` de una suscripción al recibirlo y rechaza uno mal formado con un frame de error en lugar de suscribirse. De lo contrario, una ordenación que no pudiera leer transmitiría filas sin ningún orden sin reportar ningún problema — y un frame `collection_update` transporta filas y nada más, por lo que un suscriptor no tendría forma de darse cuenta.
+El servidor verifica la *forma* del `orderBy` de una suscripción al recibirlo y rechaza uno mal formado con un frame de error en lugar de suscribirse. De lo contrario, una ordenación que no pudiera leer transmitiría filas sin ningún orden, y nada en el frame lo indicaría.
 
 ## Cancelar la suscripción
 

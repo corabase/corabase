@@ -1,5 +1,5 @@
 ---
-sourceHash: b8b0ce53ece5b24c
+sourceHash: b952107365e73fca
 title: Globale Backend-Hooks
 sidebar_label: Globale Hooks
 description: "Wenden Sie übergreifende Lifecycle-Hooks auf Serverebene auf jede Tabelle an: Exportieren Sie Hooks aus backend/hooks.ts in derselben TableHooks-Struktur, die auch die tabelleneigenen Hooks verwenden."
@@ -127,6 +127,8 @@ Jeder Hook empfängt ein einzelnes Props-Objekt. Gemeinsame Felder:
        │
  [Realtime notifications flushed — after the commit, never before]
        │
+ [Global, then table hook: afterCommit — awaited; a throw is only logged]
+       │
        ▼
 [Client Response]
 ```
@@ -135,12 +137,13 @@ Jeder Hook empfängt ein einzelnes Props-Objekt. Gemeinsame Felder:
 
 ## Blockierende vs. Asynchrone Semantik
 
-**Jeder Hook in der folgenden Liste wird mit `await` abgewartet, und alle außer `afterSaveError` laufen innerhalb der Transaktion, die den Schreibvorgang ausführt.** Es gibt keine "Fire-and-Forget"-Ebene: Die Zeile und alles, was ihre Hooks getan haben, werden gemeinsam committet oder gar nicht.
+**Jeder Hook in der folgenden Liste wird mit `await` abgewartet. Alle außer `afterSaveError` und `afterCommit` laufen innerhalb der Transaktion, die den Schreibvorgang ausführt**: Die Zeile und alles, was diese Hooks getan haben, werden gemeinsam committet oder gar nicht.
 
 - **`beforeSave`, `beforeDelete`** — Wenn der Hook einen Fehler wirft, wird die Operation mit einem HTTP 400 abgelehnt, der Ihre Nachricht und den Code `CALLBACK_REJECTED` enthält, und der Schreibvorgang in der Datenbank findet niemals statt. Werfen Sie einen `CorabaseApiError` aus `@corabase/types`, um den Status selbst zu wählen — siehe [Tabellen-Hooks](/docs/collections/callbacks#beforesave). Ein `beforeDelete`, das `false` *zurückgibt*, ist dieselbe Ablehnung ohne Nachricht und antwortet mit **403** und diesem Code.
 - **`afterRead`** — Die zurückgegebene (oder transformierte) Zeile ist das, was der Aufrufer erhält, und zwar ausschließlich der Aufrufer: Bei einem Schreibvorgang formt sie die Antwort, während `afterSave`, `beforeDelete`, `afterDelete` und der Verlauf die Zeile davor erhalten, sodass ein hier maskierter Wert niemals aufgezeichnet oder in die Spalte zurückgesetzt wird. Eine Spalte, die der Aufrufer nicht lesen darf, sehen die Hooks so wie er (maskiert oder gar nicht); der Verlauf zeichnet ihren gespeicherten Wert auf. Seine Transaktion ist `READ ONLY` — siehe [unten](#afterread-kann-nicht-schreiben).
 - **`afterSave`, `afterDelete`** — Werden *vor* dem Commit ausgeführt und abgewartet. Ein Fehler hier rollt die Zeile zurück und liefert denselben Fehler **400 `CALLBACK_REJECTED`**, wobei `details.stage` den Hook benennt. Sie halten die Transaktion während ihrer Ausführung offen, ein langsamer Hook blockiert also mit einem Lock.
 - **`afterSaveError`** — Wird ausgeführt, wenn das Speichern fehlgeschlagen ist, auf dem Rückweg. Bei einer Anfrage läuft er, nachdem die Transaktion des fehlgeschlagenen Schreibvorgangs zurückgerollt wurde, mit einem `context`, bei dem jeder Aufruf eine eigene Transaktion darstellt, sodass ein Job, den er zur Meldung des Fehlers einreiht, erhalten bleibt. Ein von ihm geworfener Fehler wird protokolliert; der Aufrufer erhält den eigentlichen Fehler des Speichervorgangs.
+- **`afterCommit`** — läuft nach dem Commit und vor der Antwort, und nie für einen Schreibvorgang, der zurückgerollt wurde. Er ist der Hook für einen Aufruf bei einem Drittanbieter. Ein Fehler wird protokolliert, und der Schreibvorgang bleibt bestehen. Best Effort: Ein Absturz direkt nach dem Commit verliert den Aufruf.
 
 :::caution[Auf dieser Seite stand früher das Gegenteil]
 In früheren Versionen hieß es, dass `afterSave` und `afterDelete` "nach dem Commit der Transaktion ausgeführt werden" und "die HTTP-Antwort nicht blockieren". Beides war nie der Fall. Code, der basierend auf diesem Satz geschrieben wurde – beispielsweise ein Webhook-Aufruf in `afterSave` –, hielt eine Datenbanktransaktion für die Dauer eines HTTP-Roundtrips offen und rollte die Zeile jedes Mal zurück, wenn die Gegenseite nicht erreichbar war.
@@ -168,7 +171,7 @@ Alles, was langsam ist oder nicht rückgängig gemacht werden kann, wenn die Tra
 
 | Anwendungsfall | Stattdessen tun |
 |---|---|
-| Drittanbieter aufrufen, E-Mails senden, Dateien generieren | [Einen Job in die Warteschlange einreihen](/docs/backend/jobs). Ein Job, der in einer zurückgerollten Transaktion eingereiht wurde, wurde nie eingereiht — genau das gewünschte Verhalten. |
+| Drittanbieter aufrufen, E-Mails senden, Dateien generieren | In `afterCommit` erledigen, mit einem Timeout: [ein Beispiel](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Arbeit, die einen Absturz überstehen muss, gehört in [einen Job](/docs/backend/jobs) (Backend nach `cora eject`). Ein Job, der in einer zurückgerollten Transaktion eingereiht wurde, wurde nie eingereiht — genau das gewünschte Verhalten. |
 | Andere Prozesse über ein Ereignis informieren | Nach Rückkehr des Schreibvorgangs auf einem [Realtime-Kanal](/docs/backend/realtime) veröffentlichen, nicht innerhalb des Hooks. |
 | Arbeiten in einer [Custom Function](/docs/backend/custom-functions), auf die der Aufrufer nicht warten muss | `waitUntil(c, promise)` aus `@corabase/server/functions` — läuft nach der Antwort, und der Host wartet darauf, bevor er herunterfährt. |
 

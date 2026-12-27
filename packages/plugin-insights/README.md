@@ -26,11 +26,13 @@ to show or where: you write a component that loads some numbers with
 the admin (`<Corabase slots>`, a page in `views`, a collection view).
 
 The numbers come from wherever you like. The usual shape is a backend function
-that runs the `GROUP BY` in SQL, one route per figure or series, called as the
-signed-in user so permissions and row-level security apply. The demo app's
-`app/backend/functions/insights.ts` and `app/frontend/src/InsightSlots.tsx` are
-a complete example: KPI tiles, revenue per day, top products, and bars that
-open the collection filtered to what they count.
+that runs the `GROUP BY` in SQL, one route per figure or series. Run it with
+`getSql(c)`, so row-level security decides which rows each caller's figures count;
+`corabase.sql()` runs as the database's owner and counts everybody's.
+[Custom dashboard](https://corabase.dev/docs/recipes/custom-dashboard/) is a
+complete example. The demo app's `app/frontend/src/InsightSlots.tsx` shows KPI
+tiles, revenue per day, top products, and bars that open the table filtered to
+what they count.
 
 ## Exports
 

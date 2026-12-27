@@ -12,7 +12,7 @@ import * as fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
 import chalk from "chalk";
-import { DEFAULT_DATA_SOURCE_KEY, LEGACY_SCHEMA_VERSION_PREFIX, type ColumnDescriptor, type ColumnType, type CompiledTable, type TableDescriptor } from "@corabase/types";
+import { CORABASE_SCHEMA, DEFAULT_DATA_SOURCE_KEY, LEGACY_SCHEMA_VERSION_PREFIX, type ColumnDescriptor, type ColumnType, type CompiledTable, type TableDescriptor } from "@corabase/types";
 import { CATALOGUE_COLUMNS, CATALOGUE_FOREIGN_KEYS } from "./catalogue-columns";
 import { generateSchema } from "./generate-drizzle-schema-logic";
 import { readCatalogueSchema } from "./catalogue-schema";
@@ -22,6 +22,7 @@ import { DECLARE_TO_SERVE } from "./undeclared-columns";
 import { compareGeneratedDeclarations, describeDeclarationDifferences } from "./generated-schema-staleness";
 import { describeSchemaDifference, readGeneratedSchemaDrift, type SchemaDifference } from "./generated-schema-diff";
 import { pgTypeOf, planSchema } from "./plan/plan-schema";
+import { quoteIdent } from "./plan/quote-ident";
 import { renderPgType } from "./plan/render-ddl";
 import type { PgType, SchemaPlan, TablePlan } from "./plan/types";
 import { generateTypedefs } from "@corabase/codegen";
@@ -473,7 +474,7 @@ export function typeMismatchFix(
     if (!planned) return `${back} run a migration that converts the column.`;
     const type = renderPgType(planned);
     return `${back} convert the column when you can watch it (every value must convert): `
-        + `ALTER TABLE ${quotedTable(schema, table)} ALTER COLUMN "${column}" TYPE ${type} USING "${column}"::${type};`;
+        + `ALTER TABLE ${quotedTable(schema, table)} ALTER COLUMN ${quoteIdent(column)} TYPE ${type} USING ${quoteIdent(column)}::${type};`;
 }
 
 /**
@@ -528,7 +529,9 @@ export function junctionKeyIssues(
     junctionPlan: TablePlan,
     dbColumns: DbColumn[],
     dbPk: string[],
-    displayName: string
+    displayName: string,
+    uniques: readonly string[][] = [],
+    unfilled: readonly string[] = []
 ): DoctorIssue[] {
     const issues: DoctorIssue[] = [];
     const byName = new Map(dbColumns.map(c => [c.column_name, c]));
@@ -559,7 +562,24 @@ export function junctionKeyIssues(
             });
         }
     }
-    issues.push(...primaryKeyIssues(junctionPlan, dbPk, displayName));
+    // Django keys a join table on an `id` of its own, Prisma on nothing: what
+    // it has to do is hold a pair once, and a unique index does that.
+    const pair = [...junctionPlan.primaryKey].sort().join("\u0000");
+    if (!uniques.some(columns => [...columns].sort().join("\u0000") === pair)) {
+        issues.push(...primaryKeyIssues(junctionPlan, dbPk, displayName));
+    }
+    for (const column of unfilled) {
+        if (junctionPlan.columns.some(own => own.column === column)) continue;
+        const uuid = byName.get(column)?.data_type === "uuid";
+        issues.push({
+            severity: "warning",
+            category: "nullability_mismatch",
+            table: displayName,
+            column,
+            message: `Junction table "${displayName}" requires "${column}" and has no default for it. Corabase writes a link with its two keys only, so adding one fails.`,
+            fix: `ALTER TABLE ${quotedTable(junctionPlan.schema, junctionPlan.table)} ALTER COLUMN ${quoteIdent(column)} ${uuid ? "SET DEFAULT gen_random_uuid()" : "SET DEFAULT …"};`
+        });
+    }
     return issues;
 }
 
@@ -760,20 +780,25 @@ export async function checkTablesVsDatabase(
         }
 
         // Every table's primary key, its columns in key order.
-        const pksResult = await pool.query<{ table_schema: string; table_name: string; columns: string[] }>(
-            `SELECT n.nspname AS table_schema, c.relname AS table_name,
+        // Its unique indexes too: one over a join table's pair keeps each link once.
+        const pksResult = await pool.query<{ table_schema: string; table_name: string; is_primary?: boolean; columns: string[] }>(
+            `SELECT n.nspname AS table_schema, c.relname AS table_name, i.indisprimary AS is_primary,
                     array_agg(a.attname::text ORDER BY array_position(i.indkey::int2[], a.attnum)) AS columns
+             -- The key's own columns: those of an INCLUDE stand after them in indkey, and are not unique.
              FROM pg_index i
              JOIN pg_class c ON c.oid = i.indrelid
              JOIN pg_namespace n ON n.oid = c.relnamespace
-             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey::int2[])
-             WHERE i.indisprimary AND n.nspname = ANY($1)
-             GROUP BY n.nspname, c.relname`,
+             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY((i.indkey::int2[])[0:i.indnkeyatts - 1])
+             WHERE (i.indisprimary OR (i.indisunique AND i.indisvalid AND i.indimmediate AND i.indpred IS NULL AND i.indexprs IS NULL)) AND n.nspname = ANY($1)
+             GROUP BY n.nspname, c.relname, i.indexrelid, i.indisprimary`,
             [schemas]
         );
         const pksByTable = new Map<string, string[]>();
+        const uniquesByTable = new Map<string, string[][]>();
         for (const row of pksResult.rows) {
-            pksByTable.set(row.table_schema === "public" ? row.table_name : `${row.table_schema}.${row.table_name}`, row.columns);
+            const key = row.table_schema === "public" ? row.table_name : `${row.table_schema}.${row.table_name}`;
+            if (row.is_primary === false) uniquesByTable.set(key, [...uniquesByTable.get(key) ?? [], row.columns]);
+            else pksByTable.set(key, row.columns);
         }
 
         // Fetch foreign key constraints in the defined schemas
@@ -804,6 +829,22 @@ export async function checkTablesVsDatabase(
 
         // Where boot and `db push` create each junction table.
         const junctions = resolveTableJunctions(sortTablesBySlug(tables).map(t => t.descriptor));
+
+        // The columns an insert has to name: a link names only its two keys.
+        const unfilledByTable = new Map<string, string[]>();
+        if (junctions.size > 0) {
+            const unfilled = await pool.query<{ table_schema: string; table_name: string; columns: string[] }>(
+                `SELECT n.nspname AS table_schema, c.relname AS table_name, array_agg(a.attname::text ORDER BY a.attnum) AS columns
+                 FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = ANY($1) AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+                   AND a.attnotnull AND NOT a.atthasdef AND a.attidentity = '' AND a.attgenerated = ''
+                 GROUP BY n.nspname, c.relname`,
+                [schemas]
+            );
+            for (const row of unfilled.rows) {
+                unfilledByTable.set(row.table_schema === "public" ? row.table_name : `${row.table_schema}.${row.table_name}`, row.columns);
+            }
+        }
 
         // What push and boot build, read once. The key and the junction checks
         // compare against it rather than against a fifth reading of the
@@ -893,7 +934,10 @@ export async function checkTablesVsDatabase(
                         table: fullTableName,
                         column: fkColName,
                         message: `Column "${fkColName}" exists but has no FOREIGN KEY constraint referencing "${targetSchemaName === "public" ? targetTableName : `${targetSchemaName}.${targetTableName}`}".`,
-                        fix: "Run `cora db push` or add the constraint manually"
+                        // Push keeps off Corabase's own schema; boot adds the keys into it.
+                        fix: targetSchemaName === CORABASE_SCHEMA
+                            ? "Start the server: it adds this constraint when it boots. `cora db push` leaves keys to Corabase's own tables to it"
+                            : "Run `cora db push` or add the constraint manually"
                     });
                 }
             }
@@ -1015,7 +1059,9 @@ export async function checkTablesVsDatabase(
                             junctionPlan,
                             columnsByTable.get(fullJunctionTable) ?? [],
                             pksByTable.get(fullJunctionTable) ?? [],
-                            fullJunctionTable
+                            fullJunctionTable,
+                            uniquesByTable.get(fullJunctionTable),
+                            unfilledByTable.get(fullJunctionTable)
                         ));
                     }
                 }

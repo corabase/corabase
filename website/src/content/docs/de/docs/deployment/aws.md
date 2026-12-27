@@ -1,5 +1,5 @@
 ---
-sourceHash: e40d3f53ff231ecd
+sourceHash: 9ecc37c205a695c7
 title: Bereitstellung von Corabase auf AWS
 description: Stellen Sie Ihre Corabase-Instanz sicher auf Amazon Web Services bereit, indem Sie RDS und AWS App Runner mit einem starken europäischen Fokus nutzen.
 sidebar_label: AWS
@@ -83,7 +83,7 @@ AWS übernimmt die TLS-Terminierung, sodass Sie direkt eine `https`-URL erhalten
 
 **Die Runtime erstellt fehlende Tabellen beim Start automatisch, einschließlich derer, die `backend/schema` deklariert.** `CORABASE_MIGRATE_ON_BOOT` steht standardmäßig auf `ensure`, was sich im gesamten Schema additiv verhält – es erstellt fehlende Tabellen, Spalten und Enum-Typen und wendet deren Row-Level Security an –, sodass der erste Start gegen eine leere RDS-Instanz direkt Ihre Tabellen bereitstellt.
 
-Was `ensure` niemals tut, ist das Ändern bereits vorhandener Elemente: Es ändert keine Spaltentypen, löscht nichts und bearbeitet keine bestehenden Enum-Werte, da ein Container-Neustart ein Schema niemals als Nebeneffekt eines Deployments umstrukturieren darf.
+Was `ensure` niemals tut, ist das Ändern bereits vorhandener Elemente: Es ändert keine Spaltentypen, löscht nichts und benennt keine bestehenden Enum-Werte um und entfernt keine (ein neuer Wert wird hinzugefügt), da ein Container-Neustart ein Schema niemals als Nebeneffekt eines Deployments umstrukturieren darf.
 
 Für einen Fall wird daher weiterhin das CLI benötigt, ausgeführt aus einem Checkout oder einem CI-Job mit auf RDS ausgerichteter `DATABASE_URL`:
 

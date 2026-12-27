@@ -1,5 +1,5 @@
 ---
-sourceHash: e439a9a6019b05ce
+sourceHash: b92390cea583dc29
 title: Implantação
 sidebar_label: Implantação
 description: Implante seu projeto Corabase em produção usando Docker, plataformas em nuvem ou configurações manuais.
@@ -102,7 +102,7 @@ Altere o e-mail do admin para o seu, faça login e altere a senha. Consulte [Seu
 
 O runtime cria as tabelas ausentes na inicialização, **incluindo aquelas declaradas em `backend/schema`** — `CORABASE_MIGRATE_ON_BOOT` tem como padrão `ensure`, que atua de forma aditiva em todo o schema e aplica segurança em nível de linha (RLS) junto a ele. Uma primeira execução de `docker compose up` em um banco de dados vazio já inicializa disponibilizando suas tabelas.
 
-O que a inicialização nunca faz é alterar algo que já existe: ela não altera o tipo de uma coluna, não remove nada e não edita os rótulos de um enum existente, pois o reinício de um contêiner não deve remodelar um schema como efeito colateral de um deploy. Essas alterações são feitas por meio da CLI, a partir de um checkout local ou de um job de CI apontado para o banco de dados de produção:
+O que a inicialização nunca faz é alterar algo que já existe: ela não altera o tipo de uma coluna, não remove nada e não renomeia ou remove rótulos de um enum existente (um rótulo novo é adicionado), pois o reinício de um contêiner não deve remodelar um schema como efeito colateral de um deploy. Essas alterações são feitas por meio da CLI, a partir de um checkout local ou de um job de CI apontado para o banco de dados de produção:
 
 ```bash
 pnpm exec cora db push --dry-run --database-url '<the production database>'

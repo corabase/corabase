@@ -354,11 +354,11 @@ export interface BackupsAPI {
  */
 export interface FunctionInvokeOptions {
     /** HTTP method — defaults to `"POST"`. */
-    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | undefined;
     /** Sub-path appended after the function name. */
-    path?: string;
+    path?: string | undefined;
     /** Extra headers merged into the request. */
-    headers?: Record<string, string>;
+    headers?: Record<string, string> | undefined;
     /**
      * How to read the function's answer — defaults to `"json"`.
      *
@@ -367,7 +367,7 @@ export interface FunctionInvokeOptions {
      * `"response"` (the `Response` itself, body unread, for streaming or
      * headers). An error status is thrown as a `CorabaseApiError` in every mode.
      */
-    responseType?: "json" | "text" | "blob" | "response";
+    responseType?: "json" | "text" | "blob" | "response" | undefined;
 }
 
 /**

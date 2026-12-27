@@ -38,7 +38,7 @@ The failures that make a Postgres database leak in practice, rather than the one
 A scan of a Supabase project, `--no-color`:
 
 ```
-rls-check 0.17.3  ·  read-only Row-Level Security audit
+rls-check 0.44.0  ·  read-only Row-Level Security audit
 ────────────────────────────────────────────────────────────────────────────────────────
 
 Database  db.hjklqwertyuiop.supabase.co:5432/postgres
@@ -67,9 +67,7 @@ CRITICAL  ·  3 findings
           -- Replace the constant with the scoping you intended, e.g.:
           ALTER POLICY "anyone can write" ON "public"."contact_messages"
               WITH CHECK ("user_id" = auth.uid());
-          -- or, if unconditional access really is intended, drop the policy and say so
-          -- with an explicit grant instead:
-          -- DROP POLICY "anyone can write" ON "public"."contact_messages";
+          -- or, if anyone really may do this, keep the policy.
       Docs    https://corabase.dev/docs/rls-check#policy-always-true
 
   [critical] rls-disabled  public.profiles

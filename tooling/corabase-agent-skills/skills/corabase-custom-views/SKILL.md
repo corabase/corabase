@@ -46,7 +46,8 @@ The frontend is wherever `corabase.json` mounts the CMS (the static app with a
 project has no admin and the command refuses.
 
 Open the generated file and replace the body. It already imports the kit and
-the hooks and compiles as written.
+the hooks. The first view may add `@corabase/cms-types` to
+`frontend/package.json`: run `pnpm install` before you typecheck.
 
 ## A screen (`AppView`)
 

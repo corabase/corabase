@@ -108,6 +108,8 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
     const [open, setOpen] = React.useState(false);
 
     const handleClickOpen = useCallback(() => {
+        // What failed the last time is not about the export to come.
+        setDataLoadingError(undefined);
         setOpen(true);
     }, [setOpen]);
 
@@ -262,7 +264,9 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
 
         <Dialog
             open={open}
-            onOpenChange={setOpen}
+            // Escape and a click outside are Cancel: closing alone left the
+            // export reading on, to save a file nobody was waiting for.
+            onOpenChange={(nextOpen) => nextOpen ? handleClickOpen() : handleCancel()}
             maxWidth={"xl"}>
 
             <DialogTitle variant={"h6"}>{t("export_data")}</DialogTitle>

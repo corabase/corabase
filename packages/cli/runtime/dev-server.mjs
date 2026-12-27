@@ -13,6 +13,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import dotenv from "dotenv";
+import { installEsmResolveCache } from "@corabase/server/esm-resolve-cache";
 
 const projectRoot = process.env.CORABASE_DEV_PROJECT_ROOT || process.cwd();
 
@@ -21,6 +22,9 @@ if (envFile && fs.existsSync(envFile)) {
     dotenv.config({ path: envFile });
 }
 
+// `runFromBundle` installs this too, but by then the server's own imports, most
+// of them Drizzle's files, are resolved. This process starts on every save.
+installEsmResolveCache();
 const { createSourceBundle, runFromBundle } = await import("@corabase/server");
 
 const optional = (value) => (value && value.length > 0 ? value : undefined);

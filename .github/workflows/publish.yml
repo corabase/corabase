@@ -225,6 +225,15 @@ jobs:
           git add -A
           git commit -m "chore: canary version $CANARY_VERSION" --no-verify
 
+      # Again, now that the packages carry the version they are published under:
+      # `@corabase/client` inlines its own, and tells every server it
+      # (`x-corabase-client`). Built once, before the version was set, 0.44.0 on
+      # npm called itself 0.43.1. `check:publishable-set` holds the order.
+      - name: Build at the canary's version
+        run: pnpm run build
+        env:
+          NODE_OPTIONS: "--max_old_space_size=4096"
+
       # Fail here rather than at the registry. `check:publishable-set` re-derives
       # the set from the workspace and refuses to go on unless every publishable
       # package sits at the version this release claims — which is precisely what
@@ -625,6 +634,16 @@ jobs:
           # diffs those copies against a fresh render on every PR, so the
           # release commit fails its own gate without this.
           pnpm -C website run generate-all
+
+      # Again, now that the packages carry the release's version:
+      # `@corabase/client` inlines its own, and tells every server it
+      # (`x-corabase-client`). Built only before the bump, 0.44.0 on npm called
+      # itself 0.43.1. The build above stays: the API surface is banked from it,
+      # before the bump. `check:publishable-set` holds the order.
+      - name: Build at the release's version
+        run: pnpm run build
+        env:
+          NODE_OPTIONS: "--max_old_space_size=4096"
 
       # The docs gate, on the tree this release is about to commit. Nothing else
       # ever runs it there: the bump commit is `[skip ci]`, and `verify-stable`

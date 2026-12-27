@@ -6,6 +6,7 @@ DO $cora_views$
 DECLARE
     kind "char";
     note text;
+    grantee name;
 BEGIN
     SELECT c.relkind, obj_description(c.oid, 'pg_class') INTO kind, note FROM pg_class c WHERE c.oid = to_regclass('"public"."product_titles"');
     IF kind IS NOT NULL AND (kind NOT IN ('v', 'm') OR note IS NULL OR note NOT LIKE 'rebase:view:%') THEN
@@ -34,7 +35,9 @@ SELECT rows.*, rows.xmin AS xmin FROM "public"."product_rollups_rebase_rows" row
 WHERE NULLIF(current_setting('app.uid', true), '') IS NULL
    OR string_to_array(COALESCE(current_setting('app.user_roles', true), ''), ',') && ARRAY['admin']::text[]$cora_view$;
         EXECUTE $cora_view$COMMENT ON VIEW "public"."product_rollups" IS 'rebase:view:9ea72fc849dd2352'$cora_view$;
-        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cora_user') THEN EXECUTE 'REVOKE ALL ON "public"."product_rollups_rebase_rows" FROM cora_user'; END IF;
+        FOR grantee IN SELECT DISTINCT r.rolname FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee WHERE c.oid = to_regclass('"public"."product_rollups_rebase_rows"') AND a.grantee <> c.relowner LOOP
+            EXECUTE format('REVOKE ALL ON %s FROM %I', to_regclass('"public"."product_rollups_rebase_rows"'), grantee);
+        END LOOP;
     END IF;
     IF to_regclass('"public"."product_titles"') IS NULL THEN
         EXECUTE $cora_view$CREATE VIEW "public"."product_titles" WITH (security_invoker = true) AS

@@ -34,6 +34,8 @@ const GOOD_WORKFLOW = `
           LATEST_TAG=$(${DERIVATION})
       - name: Bump versions
         run: node tooling/scripts/publishable-packages.mjs --set-version "$VERSION"
+      - name: Build at the release's version
+        run: pnpm run build
       - name: Pack
         run: for pkg_dir in $(node tooling/scripts/publishable-packages.mjs --dirs); do :; done
       - name: Publish
@@ -290,6 +292,29 @@ test("a workflow that never derives the set at all is a finding", () => {
     const root = workspace({ "packages/cli": ok("@corabase/cli") });
     const found = messages(root, "        run: pnpm -r publish\n");
     assert.deepEqual(found, [`${WORKFLOW} never consults publishable-packages.mjs.`]);
+});
+
+test("a release that builds before it bumps publishes packages that name the previous version", () => {
+    // `@corabase/client` inlines its version when it is built. publish.yml built,
+    // then bumped, so 0.44.0 on npm told every server it was js/0.43.1.
+    const root = workspace({ "packages/a": ok("@corabase/a") });
+    const early = GOOD_WORKFLOW
+        .replace("      - name: Build at the release's version\n        run: pnpm run build\n", "")
+        .replace("      - name: Bump versions", "      - name: Build\n        run: pnpm run build\n      - name: Bump versions");
+    const found = checkPublishableSet({ root, sources: { [WORKFLOW]: early } });
+    assert.equal(found.length, 1, found.map(f => f.message).join(" | "));
+    assert.match(found[0].message, /publish\.yml publishes what was built before the version changed/);
+
+    // A comment that mentions the build is not a build.
+    const commented = early.replace("      - name: Pack", "      # then pnpm run build\n      - name: Pack");
+    assert.equal(checkPublishableSet({ root, sources: { [WORKFLOW]: commented } }).length, 1);
+});
+
+test("every job of one workflow is held to the build order, not only the first", () => {
+    const root = workspace({ "packages/a": ok("@corabase/a") });
+    const late = GOOD_WORKFLOW.replace("      - name: Build at the release's version\n        run: pnpm run build\n", "");
+    const found = checkPublishableSet({ root, sources: { [WORKFLOW]: `${GOOD_WORKFLOW}${late}` } });
+    assert.equal(found.length, 1, found.map(f => f.message).join(" | "));
 });
 
 test("release.sh is held to the same rule as the workflow", () => {

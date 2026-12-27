@@ -92,6 +92,45 @@ function isCsvFile(file: File): boolean {
     return file.type === "text/csv" || file.type === "application/csv";
 }
 
+/** Asked of the bytes: a valid file may itself hold `\uFFFD`, left by an earlier conversion. */
+function isValidUtf8(buffer: ArrayBuffer): boolean {
+    try {
+        new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * The text of a CSV file, in the encoding it is written in.
+ *
+ * Excel's plain "CSV" on Windows is written in Windows-1252, not UTF-8: read as
+ * UTF-8, every accented letter became `\uFFFD`, and `J\uFFFDrgen` was imported
+ * without a word. "Unicode text" is UTF-16, which says so in its first two
+ * bytes, as a UTF-8 file may in its first three.
+ *
+ * A byte that is no valid UTF-8 does not make a file Windows-1252 by itself: a
+ * UTF-8 export can cut a cell in the middle of a letter, and the rest of its
+ * letters are right. It is Windows-1252 when what UTF-8 cannot read is not
+ * outnumbered by the letters beyond ASCII it can.
+ */
+function decodeCsv(buffer: ArrayBuffer): string {
+    const [first, second, third] = new Uint8Array(buffer, 0, Math.min(3, buffer.byteLength));
+    if (first === 0xFF && second === 0xFE) return new TextDecoder("utf-16le").decode(buffer);
+    if (first === 0xFE && second === 0xFF) return new TextDecoder("utf-16be").decode(buffer);
+    const text = new TextDecoder("utf-8").decode(buffer);
+    if ((first === 0xEF && second === 0xBB && third === 0xBF) || isValidUtf8(buffer)) return text;
+    let read = 0;
+    let unread = 0;
+    for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i);
+        if (code === 0xFFFD) unread++;
+        else if (code > 0x7F) read++;
+    }
+    return read > unread ? text : new TextDecoder("windows-1252").decode(buffer);
+}
+
 /** Turn the parsed cells of one sheet/file into the entity-shaped rows the import maps. */
 function toImportRows(rows: Array<Record<string, unknown>>): object[] {
     return rows.map(mapJsonParse).map(unflattenObject);
@@ -108,7 +147,7 @@ export function convertFileToJson(file: File, t: Translate = inEnglish): Promise
             const reader = new FileReader();
             reader.onload = function (e) {
                 try {
-                    const { headers, data } = parseCsvToObjects(e.target?.result as string, t);
+                    const { headers, data } = parseCsvToObjects(decodeCsv(e.target?.result as ArrayBuffer), t);
                     if (headers.length === 0) {
                         reject(new Error(t("import_csv_empty")));
                         return;
@@ -123,10 +162,9 @@ export function convertFileToJson(file: File, t: Translate = inEnglish): Promise
                 }
             };
             reader.onerror = () => reject(reader.error ?? new Error(t("import_file_unreadable")));
-            // Explicit UTF-8: the pre-ExcelJS implementation passed
-            // `codepage: 65001` for the same reason, and the browser's default
-            // guess mangles accented and CJK text.
-            reader.readAsText(file, "utf-8");
+            // Decoded by hand: `readAsText` replaces what is no UTF-8, and
+            // the browser's default guess mangles accented and CJK text.
+            reader.readAsArrayBuffer(file);
         } else if (file.type === "application/json") {
             console.debug("Converting JSON file to JSON", file.name);
             const reader = new FileReader();

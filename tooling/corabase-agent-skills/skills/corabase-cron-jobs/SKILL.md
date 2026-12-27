@@ -38,8 +38,7 @@ const { db, connectionString } = createPostgresDatabaseConnection({ connectionSt
 const nightlyReport = defineCron({
     schedule: "0 3 * * *",
     async handler(ctx) {
-        const { data } = await ctx.corabase.dataAsAdmin.table("orders").find({ limit: 100 });
-        return { orders: data.length };
+        return { orders: await ctx.corabase.dataAsAdmin.table("orders").count() };
     }
 });
 
@@ -111,24 +110,18 @@ const job: CronJobDefinition = {
     timeoutSeconds: 60,            // max execution time (default: 300)
 
     async handler(ctx) {
-        ctx.log("Starting session cleanup...");
+        const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-        // ✅ Use ctx.corabase.dataAsAdmin to interact with your data
-        const { data: oldSessions } = await ctx.corabase.dataAsAdmin
+        // ✅ ctx.corabase.dataAsAdmin reads and writes your data. One statement
+        // for all of them: a find() then a delete per row stops at its limit.
+        const deleted = await ctx.corabase.dataAsAdmin
             .table("sessions")
-            .find({
-                where: { createdAt: ["<", new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()] },
-                limit: 500,
-            });
+            .deleteWhere({ where: { createdAt: ["<", cutoff] } });
 
-        for (const session of oldSessions) {
-            await ctx.corabase.dataAsAdmin.table("sessions").delete(String(session.id));
-        }
-
-        ctx.log(`Cleaned up ${oldSessions.length} expired sessions`);
+        ctx.log("Deleted sessions older than", cutoff);
 
         // Return value is stored in the log and shown in Studio
-        return { deletedSessions: oldSessions.length };
+        return { deleted };
     },
 };
 
@@ -157,27 +150,12 @@ const job: CronJobDefinition = {
 
         ctx.log("Fetched rates for", Object.keys(data.rates).length, "currencies");
 
-        // Upsert into your table using ctx.corabase.dataAsAdmin
-        for (const [currency, rate] of Object.entries(data.rates)) {
-            const existing = await ctx.corabase.dataAsAdmin
-                .table("exchange_rates")
-                .find({
-                    where: { currency: ["==", currency] },
-                    limit: 1,
-                });
-
-            if (existing.data.length > 0) {
-                await ctx.corabase.dataAsAdmin.table("exchange_rates").update(String(existing.data[0].id), {
-                    rate,
-                    updatedAt: new Date().toISOString(),
-                });
-            } else {
-                await ctx.corabase.dataAsAdmin.table("exchange_rates").create({
-                    currency,
-                    rate,
-                });
-            }
-        }
+        // Insert, or update the row with that currency: one call, not a find and
+        // a write per row. `currency` needs `.unique()` on the table.
+        await ctx.corabase.dataAsAdmin.table("exchange_rates").createMany(
+            Object.entries(data.rates).map(([currency, rate]) => ({ currency, rate })),
+            { upsert: true, onConflict: ["currency"] }
+        );
 
         return { currenciesUpdated: Object.keys(data.rates).length };
     },
@@ -186,7 +164,49 @@ const job: CronJobDefinition = {
 export default job;
 ```
 
+#### Import a CSV Every Night
+
+The file is one an admin, or another system, uploads to the project's storage.
+
+```typescript
+// backend/crons/import-products.ts
+import type { CronJobDefinition } from "@corabase/types";
+import { parse } from "csv-parse/sync"; // pnpm --filter ./backend add csv-parse
+
+const job: CronJobDefinition = {
+    schedule: "0 3 * * *",
+    timezone: "Europe/Madrid",     // without it, the server's own zone
+    name: "Import Products",
+    timeoutSeconds: 900,           // a large file can pass the default, 300
+
+    async handler(ctx) {
+        const file = await ctx.corabase.storage?.getObject("imports/products.csv");
+        // Throw, don't return: a run that found no file should show as failed.
+        if (!file) throw new Error("imports/products.csv is not in storage");
+
+        // A real parser: splitting on "," breaks the first quoted value.
+        const rows: { sku: string; name: string; price: string }[] =
+            parse(await file.text(), { columns: true, bom: true, skip_empty_lines: true });
+
+        // `sku` is `.unique()` on the table, so a second run updates the rows.
+        for (let i = 0; i < rows.length; i += 1000) {
+            ctx.signal.throwIfAborted();
+            await ctx.corabase.dataAsAdmin.table("products").createMany(
+                rows.slice(i, i + 1000).map(({ sku, name, price }) => ({ sku, name, price: Number(price) })),
+                { upsert: true, onConflict: ["sku"] }
+            );
+        }
+        return { imported: rows.length };
+    },
+};
+
+export default job;
+```
+
 #### Send Daily Digest Emails
+
+`find()` answers **one page, 50 rows unless you pass `limit`**. A job that must
+reach every row uses `iterate()`:
 
 ```typescript
 // backend/crons/daily-digest.ts
@@ -196,31 +216,24 @@ const job: CronJobDefinition = {
     schedule: "0 8 * * 1-5",      // 8 AM weekdays
     name: "Daily Digest",
     description: "Sends a summary email to all users with unread notifications",
-    timeoutSeconds: 120,
+    timeoutSeconds: 600,
 
     async handler(ctx) {
-        const { data: users } = await ctx.corabase.dataAsAdmin
-            .table("users")
-            .find({
-                where: { digestEnabled: ["==", true] },
-            });
-
+        const { dataAsAdmin, email } = ctx.corabase;
         let sent = 0;
-        for (const user of users) {
-            const { data: notifications } = await ctx.corabase.dataAsAdmin
-                .table("notifications")
-                .find({
-                    where: { userId: ["==", user.id], read: ["==", false] },
-                });
-
-            if (notifications.length > 0) {
-                ctx.log(`Sending digest to ${user.email} (${notifications.length} unread)`);
-                // Send email via your preferred method
-                sent++;
-            }
+        for await (const user of dataAsAdmin.table("users").iterate({ where: { digestEnabled: ["==", true] } })) {
+            const unread = await dataAsAdmin.table("notifications").count({
+                where: { userId: ["==", user.id], read: ["==", false] },
+            });
+            if (unread === 0) continue;
+            await email.send({
+                to: String(user.email),
+                subject: `You have ${unread} unread notifications`,
+                html: `<p>You have ${unread} unread notifications.</p>`,
+            });
+            sent++;
         }
-
-        return { emailsSent: sent, usersChecked: users.length };
+        return { emailsSent: sent };
     },
 };
 

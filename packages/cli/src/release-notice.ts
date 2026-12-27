@@ -2,6 +2,7 @@ import { spawn } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { getPMCommands, type PackageManager } from "./utils/package-manager";
 import { userConfigWritePath } from "./utils/project-files";
 
 /**
@@ -126,11 +127,12 @@ export function newerRelease(current: string, distTags: Record<string, string>):
 }
 
 /** The line itself: what is out, and the command that gets it. */
-export function releaseNoticeLines(current: string, newer: string, inProject: boolean): string[] {
+export function releaseNoticeLines(current: string, newer: string, inProject: boolean, packageManager: PackageManager): string[] {
     const head = `Corabase ${newer} is out; this CLI is ${current}.`;
     return inProject
         ? [
-            `${head} \`cora upgrade\` moves this project to it and refreshes its agent skills.`,
+            // The new release's own `upgrade`: this CLI's cannot say what changed after it was made.
+            `${head} \`${getPMCommands(packageManager).dlx(`@corabase/cli@${newer}`, ["upgrade"]).join(" ")}\` moves this project to it and refreshes its agent skills.`,
             "Read the changelog first: https://corabase.dev/docs/changelog/. (CORABASE_NO_UPDATE_CHECK=1 hides this.)"
         ]
         : [
@@ -202,7 +204,7 @@ export function refreshReleaseCheckInBackground(file: string = releaseCheckPath(
  * Exported pieces carry the logic; this is the one place that touches
  * `process`.
  */
-export function installReleaseNotice(opts: { command: string | undefined; current: string; inProject: boolean }): void {
+export function installReleaseNotice(opts: { command: string | undefined; current: string; projectRoot: string | null }): void {
     if (!releaseNoticeEnabled(process.env, opts.command)) return;
     // Children of this command inherit it, so a CLI run for itself stays quiet.
     process.env[RELEASE_NOTICE_SHOWN_ENV] = "1";
@@ -211,7 +213,8 @@ export function installReleaseNotice(opts: { command: string | undefined; curren
     if (releaseCheckStale(check)) refreshReleaseCheckInBackground(file);
     const newer = check ? newerRelease(opts.current, check.distTags) : null;
     if (!newer) return;
-    const lines = releaseNoticeLines(opts.current, newer, opts.inProject);
+    const lines = releaseNoticeLines(opts.current, newer, opts.projectRoot !== null,
+        opts.projectRoot !== null && fs.existsSync(path.join(opts.projectRoot, "pnpm-lock.yaml")) ? "pnpm" : "npm");
     process.once("exit", () => {
         try {
             process.stderr.write(`\n${lines.join("\n")}\n`);

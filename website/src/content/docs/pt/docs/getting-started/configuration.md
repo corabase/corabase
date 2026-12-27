@@ -1,5 +1,5 @@
 ---
-sourceHash: 533856a770107e61
+sourceHash: 2a44f4efd7e51edc
 title: Ambiente & Configuração
 sidebar_label: Configuração
 description: Todas as variáveis de ambiente e opções de configuração para projetos Corabase.
@@ -362,8 +362,8 @@ sem credenciais válidas recusa o boot. Consulte
 
 | Variável | Descrição | Padrão |
 |----------|-----------|--------|
-| `BACKUP_SCHEDULE` | Expressão cron para backups agendados. Não definida significa backups agendados desativados. | — |
-| `BACKUP_DESTINATION` | Caminho local ou uma URL `s3://bucket/prefix` / `gs://bucket/prefix`. Obrigatória junto com `BACKUP_SCHEDULE`, que não é executado sem ela. O comando `cora db backup` usa por padrão `./backups` no local de execução. | — |
+| `BACKUP_SCHEDULE` | Expressão cron para backups agendados. Sozinha, não faz nada: o projeto também precisa do [arquivo cron de backup](/docs/deployment/backups/#scheduled-backups) em `backend/crons/`. Não definida, essa tarefa fica desativada. | — |
+| `BACKUP_DESTINATION` | Caminho local ou uma URL `s3://bucket/prefix` / `gs://bucket/prefix` (`gs://` [não funciona na imagem oficial](/docs/deployment/backups/#scheduled-backups)). Obrigatória junto com `BACKUP_SCHEDULE`, que não é executado sem ela. O comando `cora db backup` usa por padrão `./backups` no local de execução. | — |
 | `BACKUP_RETENTION_DAYS` | Exclui backups com mais de N dias. Não definido ou `0` mantém todos os backups. | — |
 | `BACKUP_KEEP_MINIMUM` | Mantém sempre pelo menos N dos backups mais recentes, independentemente da retenção configurada. | — |
 | `PG_DUMP_PATH` | Sobrescreve o binário `pg_dump` — deve corresponder à versão principal do servidor ou mais recente. | — |
@@ -568,8 +568,8 @@ function Widget() {
 ### Permissão Negada no Editor SQL (`permission denied for table <name>`)
 
 * **Sintomas:** Queries personalizadas executadas no editor SQL do Corabase Studio falham com `cause: error: permission denied for table <name>`, mesmo que a visualização de planilha do CMS carregue os dados normalmente.
-* **Causa:** Por padrão, o Corabase tenta executar consultas no Editor SQL alternando temporariamente os papéis do banco de dados para corresponder ao papel da aplicação do usuário ativo (por exemplo, `SET LOCAL ROLE "admin"`). Se você utiliza autenticação customizada onde os papéis existem somente em tabelas do banco em vez de papéis reais do PostgreSQL, a alternância de papel falha ou faltam privilégios no banco. A visão de planilha do CMS roda sob o usuário proprietário da conexão padrão, contornando essa exigência.
-* **Solução:** Adicione `DISABLE_DB_ROLE_SWITCHING=true` à configuração do seu `.env` no backend. Isso força o Corabase a executar as consultas do Editor SQL usando os privilégios do proprietário da conexão (geralmente um superuser/owner). O Editor SQL passa a exibir, acima dos resultados, que eles foram lidos como o proprietário da conexão, e desabilita o seletor de papéis.
+* **Causa:** O editor executa cada instrução com o papel do banco escolhido em seu seletor de papéis, e esse papel não tem privilégio na tabela. O CMS segue outro caminho: suas requisições são executadas com o papel de requisição do Corabase, sob a segurança em nível de linha.
+* **Solução:** Escolha um papel que possa ler a tabela, ou conceda a ele o privilégio. Para executar cada instrução como o proprietário da conexão, o que ignora a segurança em nível de linha nas tabelas que pertencem a ele, defina `DISABLE_DB_ROLE_SWITCHING=true` no `.env` do backend. O Editor SQL passa a exibir, acima dos resultados, que eles foram lidos como o proprietário da conexão, e desabilita o seletor de papéis.
 
 ### Falha ao Carregar o Esquema no Editor SQL (`Cross-database execution requires adminConnectionString`)
 

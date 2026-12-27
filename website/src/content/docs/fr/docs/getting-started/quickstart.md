@@ -1,9 +1,17 @@
 ---
-sourceHash: f5cd9aeb412faa26
+sourceHash: 20d5287fd8de365b
 title: Démarrage rapide
 sidebar_label: Démarrage rapide
 description: Créez un nouveau projet Corabase et lancez-le localement en moins de 2 minutes.
 ---
+
+## Prérequis
+
+- **Node.js** 22.22+ — chaque modèle généré, y compris headless, déclare `"node": ">=22.22.0"`
+- **pnpm** (recommandé) ou npm
+- **Sous Windows**, lisez d'abord [Windows](/docs/getting-started/windows/) : un outil, Atlas, a besoin de son propre binaire Windows
+
+Aucune base de données à installer, et aucun Docker requis. `cora dev` exécute un PostgreSQL managé pour le projet, avec ses données stockées sous `.corabase/`. Consultez [Variante : utiliser votre propre PostgreSQL](#variante--utiliser-votre-propre-postgresql) si vous préférez en fournir une — une installation locale, Neon, Supabase, ou le conteneur fourni avec ce modèle.
 
 ## Créer un nouveau projet
 
@@ -19,14 +27,6 @@ la page [Structure du projet](/docs/getting-started/project-structure/) les déf
 |---------|-------------|
 | `backend/` | Vos tables (`backend/schema/`), ce que le runtime lit à leurs côtés (`resources.ts`, `storage.ts`), vos fonctions et tâches planifiées (crons), ainsi que le schéma Drizzle généré. Il n'y a aucun fichier serveur — le runtime publié démarre le projet |
 | `frontend/` | SPA React — Vite + TypeScript avec l'interface d'administration Corabase, et les personnalisations de tables dans `src/cms/` |
-
-## Prérequis
-
-- **Node.js** 22.22+ — chaque modèle généré, y compris headless, déclare `"node": ">=22.22.0"`
-- **pnpm** (recommandé) ou npm
-- **Sous Windows**, lisez d'abord [Windows](/docs/getting-started/windows/) : un outil, Atlas, a besoin de son propre binaire Windows
-
-Aucune base de données à installer, et aucun Docker requis. `cora dev` exécute un PostgreSQL managé pour le projet, avec ses données stockées sous `.corabase/`. Consultez [Variante : utiliser votre propre PostgreSQL](#variante--utiliser-votre-propre-postgresql) si vous préférez en fournir une — une installation locale, Neon, Supabase, ou le conteneur fourni avec ce modèle.
 
 ## Votre environnement est déjà configuré
 
@@ -71,53 +71,6 @@ Fixez un port avec `cora dev --port 3001`.
 | `--install` / `--no-install` | `init` | Exécuter le gestionnaire de paquets à votre place, ou l'ignorer |
 | `--docker` | `dev` | Utiliser PostgreSQL dans un conteneur au lieu de l'instance managée. Les autres commandes suivent cette option jusqu'à ce que `cora dev` soit exécuté sans elle. Une variable `DATABASE_URL` est prioritaire : dans ce cas, aucun conteneur n'est démarré, et un message l'indique |
 | `--no-db` | `dev` | Ne démarrer aucune base de données — ni le conteneur ni l'instance managée. Vous devez définir `DATABASE_URL` vous-même |
-
-## Variante : utiliser votre propre PostgreSQL
-
-La base de données managée est une commodité, pas une obligation. Pour pointer le projet vers
-un PostgreSQL que vous administrez, décommentez `DATABASE_URL` dans `.env` :
-
-```bash
-DATABASE_URL=postgresql://username:password@localhost:5432/your_database
-```
-
-Puis démarrez les serveurs de développement comme ci-dessus. Une variable `DATABASE_URL` définie n'est jamais
-modifiée, et si elle pointe ailleurs que sur cette machine, elle est laissée
-totalement intacte.
-
-Les commandes de migration planifient les modifications avec [Atlas](https://atlasgo.io/), le
-moteur de migration de schéma utilisé par Corabase, qui nécessite une seconde base de données vide pour
-effectuer la comparaison. Sur votre propre base de données, Corabase en crée une à côté ; sur la base
-managée, qui ne dessert qu'une seule base de données, il démarre une instance temporaire PGlite pour la
-durée de la commande.
-Dans les deux cas :
-
-```bash
-pnpm run db:push
-```
-
-Le démarrage crée déjà les tables manquantes — ainsi que leurs
-politiques [RLS](/docs/collections/security-rules/) (sécurité au niveau des lignes de PostgreSQL,
-mécanisme par lequel Corabase contrôle qui peut lire une ligne) — de manière additive.
-`db push` sert donc pour ce qui est délibérément ignoré au démarrage : tout changement qui n'est pas
-purement additif — un type restreint ou un champ supprimé.
-
-Le template fournit également un fichier `docker-compose.yml` avec un service PostgreSQL, si vous
-préférez un conteneur plutôt qu'un PostgreSQL installé :
-
-```bash
-docker compose up -d db
-```
-
-## Introspecter une base de données existante (Optionnel)
-
-Si vous vous connectez à une base de données existante contenant déjà des tables, vous pouvez l'introspecter pour générer un fichier `defineTable` pour chacune d'elles :
-
-```bash
-pnpm cora schema introspect
-```
-
-Cette commande lit chaque table, colonne, clé étrangère et politique de sécurité au niveau des lignes, puis génère `backend/schema/<table>.ts` ainsi que le fichier `index.ts` qui les exporte, vous évitant de les écrire à la main. Voir [`schema introspect`](/docs/cli/schema/#cora-schema-introspect).
 
 ## Première connexion
 
@@ -208,6 +161,53 @@ Elle fonctionne aussi bien sur la
 base de données managée que sur la vôtre.
 
 Une colonne renommée serait supprimée puis ajoutée à nouveau, sans ses données : [comment la renommer](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
+
+## Variante : utiliser votre propre PostgreSQL
+
+La base de données managée est une commodité, pas une obligation. Pour pointer le projet vers
+un PostgreSQL que vous administrez, décommentez `DATABASE_URL` dans `.env` :
+
+```bash
+DATABASE_URL=postgresql://username:password@localhost:5432/your_database
+```
+
+Puis démarrez les serveurs de développement comme ci-dessus. Une variable `DATABASE_URL` définie n'est jamais
+modifiée, et si elle pointe ailleurs que sur cette machine, elle est laissée
+totalement intacte.
+
+Les commandes de migration planifient les modifications avec [Atlas](https://atlasgo.io/), le
+moteur de migration de schéma utilisé par Corabase, qui nécessite une seconde base de données vide pour
+effectuer la comparaison. Sur votre propre base de données, Corabase en crée une à côté ; sur la base
+managée, qui ne dessert qu'une seule base de données, il démarre une instance temporaire PGlite pour la
+durée de la commande.
+Dans les deux cas :
+
+```bash
+pnpm run db:push
+```
+
+Le démarrage crée déjà les tables manquantes — ainsi que leurs
+politiques [RLS](/docs/collections/security-rules/) (sécurité au niveau des lignes de PostgreSQL,
+mécanisme par lequel Corabase contrôle qui peut lire une ligne) — de manière additive.
+`db push` sert donc pour ce qui est délibérément ignoré au démarrage : tout changement qui n'est pas
+purement additif — un type restreint ou un champ supprimé.
+
+Le template fournit également un fichier `docker-compose.yml` avec un service PostgreSQL, si vous
+préférez un conteneur plutôt qu'un PostgreSQL installé :
+
+```bash
+docker compose up -d db
+```
+
+## Introspecter une base de données existante (Optionnel)
+
+Si vous vous connectez à une base de données existante contenant déjà des tables, vous pouvez l'introspecter pour générer un fichier `defineTable` pour chacune d'elles :
+
+```bash
+pnpm cora schema introspect
+```
+
+Cette commande lit chaque table, colonne, clé étrangère et politique de sécurité au niveau des lignes, puis génère `backend/schema/<table>.ts` ainsi que le fichier `index.ts` qui les exporte, vous évitant de les écrire à la main. Voir [`schema introspect`](/docs/cli/schema/#cora-schema-introspect).
 
 ## Référence des commandes de base de données
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: a1952b6b50c7ac95
+sourceHash: 67e45a6d04937d7b
 title: Scrittura tramite REST
 sidebar_label: Scrittura tramite REST
 description: Chiavi di idempotenza, scritture condizionali con ETag e If-Match, operazioni sui campi, upsert su chiave naturale, return=minimal e batch cross-tabella.
@@ -316,7 +316,7 @@ nuove chiavi, e la lettura della tabella resta vuota. Sul server:
 - **I sottoscrittori realtime vengono avvisati come al solito.** Ognuno rilegge la tabella secondo
   le proprie regole, quindi l'elenco aperto di un amministratore mostra la nuova riga.
 
-Un upsert (`?on_conflict=`, `upsert: true`) deve leggere la riga che potrebbe sostituire,
+Un upsert (`?onConflict=`, `upsert: true`) deve leggere la riga che potrebbe sostituire,
 quindi resta rifiutato in entrambe le forme.
 
 ## Batch cross-tabella

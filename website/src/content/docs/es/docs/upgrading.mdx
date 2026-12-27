@@ -1,5 +1,5 @@
 ---
-sourceHash: bc986d6d1670245c
+sourceHash: aed1f4d2afab2fe9
 slug: es/docs/upgrading
 title: Actualización
 description: Qué deja de funcionar al trasladar una aplicación existente a la versión actual y qué hacer en cada caso.
@@ -39,6 +39,12 @@ Después, independientemente del salto realizado:
 - [La lista de verificación de actualización](#upgrade-checklist) a continuación — los greps y comandos que conviene ejecutar al terminar, reunidos en un solo bloque.
 
 ## Upgrade checklist
+
+Durante las 24 horas siguientes a una versión, pnpm 11 puede seguir dándote la anterior: por defecto omite las versiones con menos de un día. Indica la versión que quieres:
+
+```bash
+pnpm dlx @corabase/cli@<version> upgrade
+```
 
 ```
 [ ] grep for authenticated() and (auth|rebase).uid() IS NOT NULL in config/collections/

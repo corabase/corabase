@@ -1,13 +1,19 @@
 import type { Transport } from "./transport";
 import { CorabaseClientError } from "@corabase/types";
 
+// The browser's own types where the project has the DOM library, `unknown` where
+// it does not. Named outright, they were errors in this package's declarations
+// for every Node or edge project that checks its libraries.
+type BrowserPushSubscription = typeof globalThis extends { PushSubscription: { prototype: infer T } } ? T : unknown;
+type BrowserServiceWorkerRegistration = typeof globalThis extends { ServiceWorkerRegistration: { prototype: infer T } } ? T : unknown;
+
 /** Where the subscription is made: a service worker registration. */
 export interface PushRegistrationOptions {
     /**
      * The service worker registration to subscribe through. Default: the one
      * controlling this page (`navigator.serviceWorker.getRegistration()`).
      */
-    registration?: ServiceWorkerRegistration;
+    registration?: BrowserServiceWorkerRegistration | undefined;
 }
 
 export interface PushSubscribeOptions extends PushRegistrationOptions {
@@ -16,7 +22,7 @@ export interface PushSubscribeOptions extends PushRegistrationOptions {
      * to the server's payload function as `subscription.lang`. Default
      * `navigator.language`.
      */
-    lang?: string;
+    lang?: string | undefined;
 }
 
 /**
@@ -39,14 +45,14 @@ export interface PushClient {
      * from the browser side, and the server's `PUSH_NOT_CONFIGURED` when push is
      * off there.
      */
-    subscribe(options?: PushSubscribeOptions): Promise<{ id: string; subscription: PushSubscription }>;
+    subscribe(options?: PushSubscribeOptions): Promise<{ id: string; subscription: BrowserPushSubscription }>;
     /**
      * Stop notifications to this browser: removed on the server, then
      * unsubscribed in the browser. `false` when it was not subscribed.
      */
     unsubscribe(options?: PushRegistrationOptions): Promise<boolean>;
     /** This browser's current subscription, or `null`. */
-    getSubscription(options?: PushRegistrationOptions): Promise<PushSubscription | null>;
+    getSubscription(options?: PushRegistrationOptions): Promise<BrowserPushSubscription | null>;
 }
 
 /** A VAPID key, as base64url, in the form `PushManager.subscribe` takes. */

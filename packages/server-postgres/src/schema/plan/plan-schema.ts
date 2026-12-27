@@ -20,6 +20,7 @@
  */
 import {
     CORABASE_SCHEMA,
+    declaredRlsPolicyShape,
     LEGACY_CORABASE_SCHEMA,
     legacySchemaReferences,
     rewriteLegacySchemaReferences,
@@ -66,6 +67,7 @@ import {
     authUsersColumnDefinition,
     authUsersColumnSql
 } from "../auth-users-columns";
+import { plannedOnce } from "../command-schema";
 import {
     buildTableSearchColumnSpec,
     searchColumnTypeSql,
@@ -89,6 +91,7 @@ import {
 import { createHash } from "node:crypto";
 import { servedKeyOf, tableRelationName } from "../relation-names";
 import { SET_UPDATED_AT_FN, setUpdatedAtFunction } from "./updated-at-trigger";
+import { quoteIdent } from "./quote-ident";
 import { keepTenantFunction, keepTenantTriggerName } from "./tenant-keep-trigger";
 import { planRollups } from "./rollup-trigger";
 import { DEFAULT_VIEW_ROLES, viewRowsName } from "./view-names";
@@ -158,9 +161,9 @@ const foreignKeyPlan = (
         ...args,
         constraintName,
         sql:
-            `ALTER TABLE "${args.schema}"."${args.table}" ADD CONSTRAINT "${constraintName}" ` +
-            `FOREIGN KEY ("${args.column}") REFERENCES "${args.targetSchema}"."${args.targetTable}" ` +
-            `("${args.targetColumn}") ON DELETE ${args.onDelete.toUpperCase()}${onUpdate}`
+            `ALTER TABLE "${args.schema}"."${args.table}" ADD CONSTRAINT ${quoteIdent(constraintName)} ` +
+            `FOREIGN KEY (${quoteIdent(args.column)}) REFERENCES "${args.targetSchema}"."${args.targetTable}" ` +
+            `(${quoteIdent(args.targetColumn)}) ON DELETE ${args.onDelete.toUpperCase()}${onUpdate}`
     };
 };
 
@@ -726,6 +729,10 @@ const withoutLiveSupersededNames = (policies: PolicyPlan[]): PolicyPlan[] => {
  * @param options the planner's world: the extensions it may install.
  */
 export function planSchema(compiledTables: readonly CompiledTable[], options: PlanOptions = {}): SchemaPlan {
+    return plannedOnce(compiledTables, options, () => makePlan(compiledTables, options));
+}
+
+function makePlan(compiledTables: readonly CompiledTable[], options: PlanOptions): SchemaPlan {
     const descriptors = compiledTables.map(table => table.descriptor);
     const descriptorOf = new Map(descriptors.map(descriptor => [descriptor.slug, descriptor]));
     const targetOf = (slug: string): TableDescriptor => {
@@ -950,6 +957,7 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
             legacyReferences: legacySchemaReferences(authored),
             materialized,
             roles: materialized ? [...(view.roles ?? DEFAULT_VIEW_ROLES)] : [],
+            supabaseIdentity: materialized && declaredRlsPolicyShape(descriptor.database).identity === "supabase",
             idColumns,
             // A materialized view's own `indexes`, on its stored rows.
             indexes: materialized
@@ -1008,8 +1016,10 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
         createHash("sha256")
             // `gated`: a materialized view is its stored rows behind a view
             // that serves them to its roles (0.29.0 created the bare matview).
+            // `supabase`: that view also keeps Supabase's own users out.
             .update(JSON.stringify([qualified, authored, view.materialized, view.idColumns,
-                ...(view.materialized ? ["gated", view.roles, indexes] : [])]))
+                ...(view.materialized ? ["gated", view.roles, indexes] : []),
+                ...(view.supabaseIdentity ? ["supabase"] : [])]))
             .digest("hex")
             .slice(0, 16);
     return ordered.map(planned => {

@@ -197,7 +197,9 @@ rule anyone has to remember. The pods still keep the framework's own tables
 
 Helm runs that Job before it creates anything else of the release, so the Job
 has its own ServiceAccount and Secret, `<release>-corabase-migrate`, created for
-it and removed when it succeeds. With `existingSecret` it reads yours.
+it and removed when it succeeds. With `existingSecret` it reads yours. A cloud
+role that trusts one exact ServiceAccount (IRSA, Workload Identity) has to trust
+that one too.
 
 `provision: false` is for a database whose schema may only change through your
 own change process. Every pod boots with `CORABASE_PROVISION=false` and changes
@@ -233,12 +235,15 @@ with the value to change:
 
 **Realtime broadcast and presence across replicas.** The runtime's default
 channel bus is in-memory. With more than one API replica, a subscriber on one
-pod will not see a broadcast published on another. The fix lives in your
-project's config, not here:
+pod will not see a broadcast published on another. Set the shared bus through the chart:
 
-```ts
-realtime: { bus: { type: "postgres" } }
+```yaml
+config:
+  env:
+    REALTIME_CHANNEL_BUS: postgres
 ```
+
+In a server you write, `realtime: { bus: { type: "postgres" } }` is the same setting.
 
 Set `sharedState.channelBusConfigured: true` to assert you have — the chart uses
 it only to decide whether to warn. Ordinary collection subscriptions are

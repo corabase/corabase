@@ -153,6 +153,10 @@ renders no Job, and leaves the schema to a
 [provisioning run](/docs/deployment/self-hosting/#when-only-your-change-process-may-change-the-database)
 under your own change process.
 
+The Job runs as a ServiceAccount of its own, `<release>-corabase-migrate`: a cloud
+role that trusts one exact ServiceAccount (IRSA, Workload Identity) has to trust
+that one too.
+
 `mode: ensure` creates what is missing, additively, and is the only mode the
 runtime image accepts. `push` is refused at boot: applying table schema
 changes is destructive, and `cora db push` from a checkout or CI dry-runs the
@@ -185,12 +189,15 @@ instead, naming the value to change:
 
 **Realtime broadcast and presence across replicas.** The runtime's default
 channel bus is in-memory, so with more than one API replica a subscriber on one
-pod will not see a broadcast published on another. The fix lives in your
-project's config, not in the chart:
+pod will not see a broadcast published on another. Set the shared bus through the chart:
 
-```ts
-realtime: { bus: { type: "postgres" } }
+```yaml
+config:
+  env:
+    REALTIME_CHANNEL_BUS: postgres
 ```
+
+In a server you write, `realtime: { bus: { type: "postgres" } }` is the same setting.
 
 Set `sharedState.channelBusConfigured: true` to assert that you have — the chart
 uses it only to decide whether to warn. Ordinary table subscriptions are

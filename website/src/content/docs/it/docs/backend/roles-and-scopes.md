@@ -1,5 +1,5 @@
 ---
-sourceHash: bc9989e045f0927b
+sourceHash: b77baf7f15b56d7e
 title: Ruoli e scope
 sidebar_label: Ruoli e scope
 description: "Cosa può fare un chiamante: il data plane posseduto da ogni persona, l'admin plane concesso dai ruoli, gli scope che un'app dichiara per se stessa e come ogni credenziale li trasporta."
@@ -223,7 +223,9 @@ export default defineFunction((app) => {
 
 Una chiave che possiede `project:deploy:p1` supera la verifica per `p1` e riceve `403 SCOPE_MISSING`
 per qualsiasi altro progetto. Ha inoltre bisogno di `functions:invoke`, o di
-`functions:invoke:<name>` per questa funzione, per poter accedere alla funzione stessa.
+`functions:invoke:<name>` per questa funzione, per poter accedere alla funzione stessa. Una
+funzione che nomina lo scope in `admitScopes` lascia entrare una chiave simile anche senza: vedi
+[Funzioni personalizzate](/docs/backend/custom-functions/#scopes-and-app-scopes).
 `hasScope(c, scope, target)` e `getScopes(c)` rispondono alla stessa domanda all'interno di un gestore.
 
 `requireScope`

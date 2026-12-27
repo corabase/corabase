@@ -24,17 +24,75 @@ this skill may not: `useInsightData` in
 types under `node_modules/@corabase/ui` (the "Metrics and charts" section of
 the UI reference shows each one).
 
-The Corabase repository's demo app is the complete reference: its
-`app/backend/functions/insights.ts` (the routes) and
-`app/frontend/src/InsightSlots.tsx` (the components and places).
+`@corabase/plugin-insights` is not in a new project. Add it to the frontend at
+the version the other `@corabase/*` packages there have:
+`pnpm --filter ./frontend add @corabase/plugin-insights@<version>`.
 
 ## 1. Compute in SQL, on the server
 
 Never pull rows into the browser to count them: a page of rows is not the
 table, and the number is wrong past it. Write a backend function (see the
-`corabase-custom-functions` skill) with `defineFunction` and `requireAuth` from
-`@corabase/server/functions`, and answer each request with exactly what a
-block draws:
+`corabase-custom-functions` skill) that runs the query with **`getSql(c)`**, so
+row-level security decides which rows each caller's figures count.
+**Never `corabase.sql()` here**: it runs as the database owner, and behind
+`requireAuth` it gives every signed-in user the totals of everybody's rows. If
+the figures are for staff only, guard with `requireAdmin` or `requireScope`.
+
+```ts
+// backend/functions/insights.ts
+import { defineFunction, getSql, requireAuth } from "@corabase/server/functions";
+
+const MAX_WINDOW_MS = 366 * 86_400_000;
+
+function readWindow(query: (name: string) => string | undefined) {
+    const [previousFrom, from, to] = ["previousFrom", "from", "to"].map((name) => new Date(query(name) ?? ""));
+    // An invalid date fails every comparison.
+    if (!(previousFrom < from && from < to && to.getTime() - previousFrom.getTime() <= 2 * MAX_WINDOW_MS)) return null;
+    return { previousFrom: previousFrom.toISOString(), from: from.toISOString(), to: to.toISOString() };
+}
+
+const BAD_WINDOW = { error: "Pass previousFrom, from and to as ISO dates, in order, at most two years in all." };
+
+export default defineFunction((app) => {
+    app.use("/*", requireAuth);
+
+    // GET /api/functions/insights/orders?previousFrom=…&from=…&to=…
+    app.get("/orders", async (c) => {
+        const range = readWindow((name) => c.req.query(name));
+        if (!range) return c.json(BAD_WINDOW, 400);
+        const [row] = await getSql(c)(`
+            SELECT
+                COALESCE(SUM(total) FILTER (WHERE created_at >= $2::timestamptz), 0) AS revenue,
+                COALESCE(SUM(total) FILTER (WHERE created_at <  $2::timestamptz), 0) AS previous_revenue
+            FROM orders
+            WHERE created_at >= $1::timestamptz AND created_at < $3::timestamptz
+        `, { params: [range.previousFrom, range.from, range.to] });
+        return c.json({ revenue: Number(row.revenue), previousRevenue: Number(row.previous_revenue) });
+    });
+
+    // Every UTC day of the window is present; the first and last are cut to it.
+    app.get("/orders/daily", async (c) => {
+        const range = readWindow((name) => c.req.query(name));
+        if (!range) return c.json(BAD_WINDOW, 400);
+        const rows = await getSql(c)(`
+            SELECT to_char(days.day, 'YYYY-MM-DD') AS day, COALESCE(SUM(o.total), 0) AS revenue
+            FROM generate_series(
+                date_trunc('day', $1::timestamptz AT TIME ZONE 'UTC'),
+                date_trunc('day', $2::timestamptz AT TIME ZONE 'UTC'),
+                interval '1 day'
+            ) AS days(day)
+            LEFT JOIN orders o
+                ON o.created_at >= GREATEST(days.day AT TIME ZONE 'UTC', $1::timestamptz)
+               AND o.created_at <  LEAST((days.day + interval '1 day') AT TIME ZONE 'UTC', $2::timestamptz)
+            GROUP BY days.day
+            ORDER BY days.day
+        `, { params: [range.from, range.to] });
+        return c.json(rows.map((row) => ({ day: String(row.day), revenue: Number(row.revenue) })));
+    });
+});
+```
+
+Answer each request with exactly what a block draws:
 
 - **A KPI record** — `{ revenue, previousRevenue, orders, previousOrders }`.
   Take the window from the request (`previousFrom`, `from`, `to` as ISO
@@ -52,17 +110,19 @@ block draws:
 - **A top N** — `[{ id, name, revenue }]`, `ORDER BY … DESC LIMIT 5`, with the
   record's id so a bar can open it.
 
-`corabase.sql(text, { params })` runs it; convert `numeric` and `COUNT` results
-with `Number(…)` before answering.
+Convert `numeric` and `COUNT` results with `Number(…)` before answering.
 
 ## 2. Load once, draw with the blocks
 
 ```tsx
+// frontend/src/views/RevenueView.tsx
 import { useCorabaseClient } from "@corabase/app";
 import type { createCorabaseClient } from "@corabase/client";
 import { useInsightData } from "@corabase/plugin-insights";
+import { ChartCard, Container, KpiGrid, KpiTile, TimeSeriesChart } from "@corabase/ui";
 
 type CorabaseClient = ReturnType<typeof createCorabaseClient>;
+type Totals = { revenue: number; previousRevenue: number };
 type DailyRow = { day: string; revenue: number };
 
 /** The window the routes read: the last 30 days and the 30 before them. */
@@ -76,12 +136,33 @@ function windowQuery(): string {
     }).toString();
 }
 
-function useDailyRevenue() {
+function useInsight<T>(path: string) {
     const client = useCorabaseClient<CorabaseClient>();
-    return useInsightData("orders/daily", () => {
+    return useInsightData(path, () => {
         if (!client) throw new Error("No Corabase client");
-        return client.functions.invoke<DailyRow[]>("insights", undefined, { method: "GET", path: `orders/daily?${windowQuery()}` });
+        return client.functions.invoke<T>("insights", undefined, { method: "GET", path: `${path}?${windowQuery()}` });
     });
+}
+
+const USD: Intl.NumberFormatOptions = { style: "currency", currency: "USD" };
+
+export function RevenueView() {
+    const totals = useInsight<Totals>("orders");
+    const daily = useInsight<DailyRow[]>("orders/daily");
+    return (
+        <Container maxWidth="6xl" className="py-8 flex flex-col gap-4">
+            <KpiGrid periodDays={30}>
+                <KpiTile label="Revenue" icon="DollarSign" format={USD}
+                    value={totals.data?.revenue} previous={totals.data?.previousRevenue}
+                    loading={totals.loading} error={totals.error}/>
+            </KpiGrid>
+            <ChartCard title="Revenue per day">
+                <TimeSeriesChart variant="area" format={USD}
+                    series={[{ id: "revenue", label: "Revenue", points: (daily.data ?? []).map((d) => ({ at: d.day, value: d.revenue })) }]}
+                    loading={daily.loading} error={daily.error}/>
+            </ChartCard>
+        </Container>
+    );
 }
 ```
 
@@ -100,9 +181,7 @@ Pick the block by the job the number does:
 | Two measures of different scale | Two charts. Never a second y-axis. |
 | More than eight series | Fold the tail into "Other", or a table |
 
-Import the blocks from `@corabase/ui`:
-`import { BarChart, ChartCard, KpiGrid, KpiTile, TimeSeriesChart } from "@corabase/ui";`.
-Wrap each chart in a `ChartCard` with a short title. Pass `loading` and
+Import the blocks from `@corabase/ui`. Wrap each chart in a `ChartCard` with a short title. Pass `loading` and
 `error` from `useInsightData` to every block: they draw their own pulse, error
 and "no data" states, so nothing jumps when the numbers land. Pass number
 formats as `Intl.NumberFormatOptions` (`{ style: "currency", currency: "USD" }`).
@@ -119,7 +198,7 @@ so with container variants: `className="col-span-2 @4xl:col-span-3"`, never
 | Top of the home page | `{ slot: "home.children.start", Component }` | |
 | Above a collection's list | `{ slot: "collection.widgets", Component }` | Shown in list view. The component receives `collection`, `path` and `parentRowIds`: check `collection.slug`, and return `null` when `parentRowIds` is not empty — a figure for the whole table above one record's tab reads as that record's. |
 | On a collection's home card | `{ slot: "home.card.widget", Component }` | Receives `slug`. Use `KpiReadout`. |
-| A page of its own | `<CorabaseCMS views={[{ slug, name, icon, view }]}>` | For a dashboard bigger than a row. |
+| A page of its own | `cora generate view revenue`, then replace the generated component | For a dashboard bigger than a row. It registers the page in `<CorabaseCMS views>`. |
 
 Pass the slots as one module-level array, `<Corabase slots={insightSlots}>`, so
 its identity is stable.
@@ -140,7 +219,8 @@ plain click goes to `onClick` (navigate there). Never wrap a tile in a
 
 ## Check it
 
-- Every number on screen is computed by SQL on the server, as the user.
+- Every number on screen is computed by SQL on the server, with `getSql(c)`:
+  sign in as a user who may see fewer rows, and the figures are smaller.
 - The KPI and the series that explains it add up (sum the days).
 - The bar counts equal the list each bar opens.
 - Look at it in both themes and at phone width, and hover the chart.

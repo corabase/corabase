@@ -32,6 +32,7 @@ import { useCollectionRegistryController } from "../hooks/navigation/contexts/Co
 import { useSidePanel } from "../hooks/useSidePanel";
 import { useAdminContext } from "../hooks/useAdminContext";
 import { AdminRowForm } from "./EntityForm";
+import { refusalReason } from "../util/error_reason";
 import { adminRowOfRow, idOfRow, rowOfAdminRow } from "@corabase/app";
 import {
     getInitialRowValues,
@@ -302,7 +303,7 @@ export function RowFormBinding<M extends Record<string, unknown>>(given: RowForm
                         type: "error",
                         title: t("error_saving_entity"),
                         message: changedElsewhere ? t("error_record_changed_elsewhere")
-                            : unreached ? t("error_server_unreachable") : e?.message
+                            : unreached ? t("error_server_unreachable") : e && refusalReason(e, collection.properties, t)
                     });
                     console.error("Error saving entity", path, entityId, e);
                 }

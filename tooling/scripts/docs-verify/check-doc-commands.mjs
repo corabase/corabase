@@ -19,7 +19,11 @@
  *   - `pnpm run dev:backend` as the first command in an example's README, for a
  *     script `app/package.json` does not have.
  *
- * Four checks, all derived from source (see `cli-commands.mjs`) so that a
+ * And the other way round: a command no skill names is one an agent never
+ * runs. `cora migrate supabase` shipped in 0.43 and the skills went on
+ * describing the by-hand introspection it replaced.
+ *
+ * The checks are derived from source (see `cli-commands.mjs`) so that a
  * renamed subcommand, a removed flag or a renamed script starts failing on the
  * commit that does it, rather than the day someone reads the doc.
  */
@@ -27,6 +31,9 @@ import { readFileSync, existsSync, globSync } from "node:fs";
 import path from "node:path";
 import { CLI_INVOCATIONS, NPX_LOCAL_ONLY_FLAGS, loadCliCommands, loadCliFlags, loadWorkspaceBins } from "./cli-commands.mjs";
 import { AGENT_INSTRUCTION_GLOBS, PACKAGE_README_GLOBS } from "./extract.mjs";
+
+/** The skills' list of every `cora` command. */
+const CLI_SKILL = "tooling/corabase-agent-skills/skills/corabase-basics/references/cli-commands.md";
 
 /**
  * Everything outside `website/` that a reader copies a shell command from.
@@ -614,8 +621,9 @@ export function checkDocCommands(root) {
         //
         // Unless the runner cannot reach the registry: `npx --no rebase-mcp`
         // (or `--no-install`) runs the project's own `@corabase/mcp` or fails,
-        // and `pnpm exec rebase-mcp` is not an install shape at all.
-        const INSTALLS = /(npm\s+(?:install|i|add)|pnpm\s+(?:add|install|dlx)|yarn\s+(?:global\s+)?add|npx|bunx)\s+((?:-{1,2}[\w-]+\s+)*)([@\w][\w@/.-]*)/g;
+        // and `pnpm exec rebase-mcp` is not an install shape at all. The name is
+        // on the same line: `pnpm install` and `cora db push` below it are two.
+        const INSTALLS = /(npm\s+(?:install|i|add)|pnpm\s+(?:add|install|dlx)|yarn\s+(?:global\s+)?add|npx|bunx)[^\S\n]+((?:-{1,2}[\w-]+[^\S\n]+)*)([@\w][\w@/.-]*)/g;
         for (const m of text.matchAll(INSTALLS)) {
             const [, runner, runnerFlags, pkg] = m;
             const owner = bins.get(pkg);
@@ -653,6 +661,17 @@ export function checkDocCommands(root) {
         // 5. Example READMEs: every `pnpm run <script>` must exist.
         if (runScriptFiles.has(rel)) {
             checkRunScripts(root, rel, text, findings, rootCwdFiles.has(rel) ? "" : undefined);
+        }
+    }
+
+    // 7. Every command, and every `cora migrate` one, is named in the skills.
+    if (existsSync(path.join(root, CLI_SKILL))) {
+        const skills = globSync("tooling/corabase-agent-skills/**/*.md", { cwd: root })
+            .map(rel => readFileSync(path.join(root, rel), "utf8")).join("\n");
+        const migrations = [...(cli.sub.get("migrate") ?? [])].filter(name => name !== "help").map(name => `migrate ${name}`);
+        for (const command of [...cli.top, ...migrations]) {
+            if (new RegExp(`\\bcora ${command}(?![\\w-])`).test(skills)) continue;
+            findings.push({ file: CLI_SKILL, line: 1, message: `\`cora ${command}\` is in no skill — an agent will not know it exists. Add it to this list.` });
         }
     }
 

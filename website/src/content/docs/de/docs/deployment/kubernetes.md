@@ -1,5 +1,5 @@
 ---
-sourceHash: d8c68d568ae619c3
+sourceHash: b3424086d0e49810
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Bereitstellung von Corabase auf einem Kubernetes-Cluster mit dem offiziellen Helm-Chart – ein Deployment oder mehrere, ein Migrations-Job, der das Schema verwaltet, und statische Apps auf demselben Host.
@@ -98,6 +98,8 @@ Die Bereitstellung des Admins ist dann lediglich eine Erhöhung des Image-Tags a
 
 `migrationJob.enabled` (Standard) führt einen `pre-install,pre-upgrade`-Job aus, der die Bereitstellung vornimmt und sich beendet; jeder Pod startet mit `CORABASE_MIGRATE_ON_BOOT=none`. Nichts im Request-Pfad besitzt das Tabellenschema, was die sauberste Lösung für „genau ein Prozess provisioniert das Schema“ darstellt – es ist keine Regel mehr, an die man aktiv denken muss. Die Pods halten beim Booten weiterhin die Framework-eigenen Tabellen (Auth, API-Keys, Jobs, Cron) aktuell; `provision: false` unterbindet auch das, rendert keinen Job und überlässt das Schema einem [Bereitstellungslauf](/docs/deployment/self-hosting/#when-only-your-change-process-may-change-the-database) im Rahmen Ihres eigenen Change-Prozesses.
 
+Der Job läuft unter einem eigenen ServiceAccount, `<release>-corabase-migrate`: Eine Cloud-Rolle, die genau einem ServiceAccount vertraut (IRSA, Workload Identity), muss auch diesem vertrauen.
+
 `mode: ensure` erstellt additiv, was fehlt, und ist der einzige Modus, den das Runtime-Image akzeptiert. `push` wird beim Booten verweigert: Das Anwenden von Änderungen am Tabellenschema ist destruktiv, und ein `cora db push` aus einem Checkout oder der CI simuliert die Änderung vorab (Dry-Run), verweigert destruktive Änderungen ohne Bestätigung und kann vorher ein Backup erstellen – all das kann ein unbeaufsichtigt startender Pod nicht leisten.
 
 ## Was das Chart verweigert zu rendern
@@ -116,11 +118,15 @@ Jeder dieser Fälle ist eine Konfiguration, die zur Laufzeit keinen Fehler erzeu
 
 ## Was das Chart nicht für Sie tun kann
 
-**Echtzeit-Broadcast und Presence über mehrere Replikate hinweg.** Der Standard-Channel-Bus der Runtime liegt im Arbeitsspeicher (In-Memory). Bei mehr als einem API-Replikat sieht ein Abonnent auf einem Pod daher keinen Broadcast, der auf einem anderen veröffentlicht wurde. Die Lösung liegt in der Konfiguration Ihres Projekts, nicht im Chart:
+**Echtzeit-Broadcast und Presence über mehrere Replikate hinweg.** Der Standard-Channel-Bus der Runtime liegt im Arbeitsspeicher (In-Memory). Bei mehr als einem API-Replikat sieht ein Abonnent auf einem Pod daher keinen Broadcast, der auf einem anderen veröffentlicht wurde. Setzen Sie den gemeinsamen Bus über das Chart:
 
-```ts
-realtime: { bus: { type: "postgres" } }
+```yaml
+config:
+  env:
+    REALTIME_CHANNEL_BUS: postgres
 ```
+
+In einem Server, den Sie selbst schreiben, ist `realtime: { bus: { type: "postgres" } }` dieselbe Einstellung.
 
 Setzen Sie `sharedState.channelBusConfigured: true`, um zu bestätigen, dass Sie dies konfiguriert haben – das Chart verwendet diesen Wert nur, um zu entscheiden, ob eine Warnung ausgegeben werden soll. Normale Tabellen-Abonnements sind davon unberührt; diese laufen über Postgres CDC.
 

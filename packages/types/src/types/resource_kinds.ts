@@ -223,18 +223,24 @@ export function declaredDatabaseRls(key: string = DEFAULT_DATA_SOURCE_KEY): Data
  * are what Corabase compiled before these existed, except `adminPolicies`, whose
  * default (`"adminRole"`) changed what the server-or-admin policies are `TO`.
  *
+ * `identity: "supabase"` (`CORABASE_RLS_IDENTITY`) is among them: `auth.uid()` in
+ * a rule is then Supabase's own function, which the policy keeps, and not the
+ * pre-1.0 name of `cora.uid()`.
+ *
  * Browser-safe: where there is no `process`, only the declaration counts.
  */
 export function declaredRlsPolicyShape(dataSource: string = DEFAULT_DATA_SOURCE_KEY): {
     policyTarget: "public" | "requestRole";
     adminPolicies: "adminRole" | "public";
     defaultPolicies: boolean;
+    identity: "corabase" | "supabase";
 } {
     const declared = declaredDatabaseRls(dataSource);
     const env = typeof process !== "undefined" ? process.env : undefined;
     const envTarget = env?.CORABASE_RLS_POLICY_TARGET?.trim();
     const envAdmin = env?.CORABASE_RLS_ADMIN_POLICIES?.trim();
     const envDefaults = env?.CORABASE_RLS_DEFAULT_POLICIES?.trim().toLowerCase();
+    const identity = env?.CORABASE_RLS_IDENTITY?.trim() || declared.identity;
     return {
         policyTarget: envTarget === "requestRole" || envTarget === "public"
             ? envTarget
@@ -242,7 +248,8 @@ export function declaredRlsPolicyShape(dataSource: string = DEFAULT_DATA_SOURCE_
         adminPolicies: envAdmin === "adminRole" || envAdmin === "public"
             ? envAdmin
             : declared.adminPolicies === "public" ? "public" : "adminRole",
-        defaultPolicies: envDefaults === "false" ? false : envDefaults === "true" ? true : declared.defaultPolicies !== false
+        defaultPolicies: envDefaults === "false" ? false : envDefaults === "true" ? true : declared.defaultPolicies !== false,
+        identity: identity === "supabase" ? "supabase" : "corabase"
     };
 }
 

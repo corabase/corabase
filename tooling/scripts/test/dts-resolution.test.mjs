@@ -128,6 +128,27 @@ describe("the defect", () => {
     });
 });
 
+describe("an error that is not about resolution", () => {
+    test("a class that lost an @internal member its interface asks for fails", () => {
+        // `stripInternal` removes the method and keeps the clause. The names
+        // resolve and nothing is `any`, so only the diagnostic itself says it.
+        const dir = stagePackage("@fixture/stripped-member", {
+            "index.d.ts": "export interface Shared { change(): void }\nexport declare class Store implements Shared { read(): void }\n"
+        });
+        const result = run(dir);
+        assert.equal(result.code, 1, result.out);
+        assert.match(result.out, /TS2420/);
+    });
+
+    test("a name only @types/node declares passes", () => {
+        const dir = stagePackage("@fixture/node-names", {
+            "index.d.ts": "export declare function read(env: NodeJS.ProcessEnv): Buffer;\n"
+        });
+        const result = run(dir);
+        assert.equal(result.code, 0, result.out);
+    });
+});
+
 describe("subpaths", () => {
     const withSubpath = (subpathSpecifier) => ({
         files: {

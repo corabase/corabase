@@ -1,5 +1,5 @@
 ---
-sourceHash: 07d1b3b939596e86
+sourceHash: e1ceccb810251230
 title: Sauvegardes et restauration
 sidebar_label: Sauvegardes
 description: Effectuez, planifiez, listez et restaurez des sauvegardes de base de données avec pg_dump — ce qu'une sauvegarde contient, le fichier de rôles associé, et le seul élément non couvert, vos fichiers téléversés.
@@ -164,6 +164,12 @@ fichiers de votre application.
 | `BACKUP_DESTINATION` | Un chemin local, ou `s3://bucket/prefix` / `gs://bucket/prefix`. |
 | `BACKUP_RETENTION_DAYS` | Supprime les sauvegardes antérieures à ce nombre de jours. Non définie ou `0`, elle conserve tout. |
 | `BACKUP_KEEP_MINIMUM` | Conserve toujours au moins ce nombre de sauvegardes récentes, quel que soit leur âge — pour qu'une panne prolongée ne supprime pas tout. |
+
+L'image officielle n'inclut pas `@google-cloud/storage` : une destination `gs://`
+y échoue donc. Utilisez plutôt l'endpoint compatible S3 du bucket :
+`BACKUP_DESTINATION=s3://bucket/prefix`, `S3_ENDPOINT=https://storage.googleapis.com`
+et des clés HMAC dans `S3_ACCESS_KEY_ID` et `S3_SECRET_ACCESS_KEY`. `gs://` fonctionne depuis
+la CLI, ou sur votre propre serveur, avec ce package installé.
 
 Chaque nouveau dump est validé **avant** que toute purge ne soit effectuée, afin qu'un dump corrompu
 ne puisse jamais être la cause de la suppression de votre dernière sauvegarde valide. La purge ne concerne

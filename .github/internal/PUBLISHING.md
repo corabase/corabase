@@ -110,8 +110,9 @@ and in order:
 5. stamps the changelog with `prepare-changelog.mjs` and extracts the notes,
    failing if there are none
 6. bumps the versions, the Helm chart, the documented version pins and the
-   website mirrors, then checks the publishable set and that no `workspace:`
-   reference survives packing
+   website mirrors, builds again so what is published carries the new version,
+   then checks the publishable set and that no `workspace:` reference survives
+   packing
 7. publishes to npm over **OIDC** — there is no `NODE_AUTH_TOKEN`; pnpm exchanges
    the job's id-token for a short-lived token against each package's trusted
    publisher

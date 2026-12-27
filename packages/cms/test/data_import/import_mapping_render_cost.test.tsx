@@ -80,8 +80,14 @@ function collectionOf(propertyCount: number) {
 
 /** Opens the import on a file whose columns are named after the first `columns` properties. */
 async function openMapping(columns: number, properties: number) {
-    rows = [Object.fromEntries(Array.from({ length: columns }, (_, i) => [`prop_${i}`, `value ${i}`]))];
-    render(<ImportCollectionAction collection={collectionOf(properties)}
+    await openImportOf(collectionOf(properties),
+        Object.fromEntries(Array.from({ length: columns }, (_, i) => [`prop_${i}`, `value ${i}`])));
+}
+
+/** Opens the import on a file with one row, whose columns are named after properties. */
+async function openImportOf(collection: ReturnType<typeof collectionOf>, row: Record<string, unknown>) {
+    rows = [row];
+    render(<ImportCollectionAction collection={collection}
         path={"items"}
         relativePath={"items"}
         parentCollectionSlugs={[]}
@@ -100,7 +106,7 @@ async function openMapping(columns: number, properties: number) {
     });
     jest.useRealTimers();
     // The id picker and one picker per column.
-    expect(screen.getAllByRole("combobox")).toHaveLength(columns + 1);
+    expect(screen.getAllByRole("combobox")).toHaveLength(Object.keys(row).length + 1);
 }
 
 /** Remaps the first column by typing on its closed picker: "Field 1" takes it over from column 2. */
@@ -132,5 +138,30 @@ describe("the import mapping step", () => {
         // Two pickers changed (the column remapped, and the one that held the
         // property before); every other list stays as it was drawn.
         expect(entryRenders).toBeLessThanOrEqual(2 * 22);
+    });
+});
+
+describe("a column the server fills in itself", () => {
+
+    afterEach(cleanup);
+
+    const collection = {
+        slug: "items",
+        name: "Items",
+        properties: {
+            title: { type: "string", name: "Title" },
+            due_at: { type: "date", name: "Due at" },
+            created_at: { type: "date", name: "Created at", autoValue: "on_create" },
+            updated_by: { type: "string", name: "Updated by", autoValue: "user_on_update" }
+        } satisfies PostgresProperties
+    };
+
+    it("says so at the mapping: the import showed the file's dates, and the records got today's", async () => {
+        await openImportOf(collection, { title: "Lamp", due_at: "2024-02-01", created_at: "2024-02-01", updated_by: "ana" });
+        const notes = screen.getAllByText(/^Filled in automatically/);
+        expect(notes.map(note => note.closest("tr")?.textContent)).toEqual([
+            expect.stringContaining("created_at"),
+            expect.stringContaining("updated_by")
+        ]);
     });
 });

@@ -1,6 +1,7 @@
 import { PolicyExpression, SecurityRule, isRedactedSecurityRule, policy } from "@corabase/types";
 import { sqlToPolicy } from "./sqlToPolicy";
 import { policyConditionToExpression, type PolicyConditionSite } from "./policyCondition";
+import { callsSupabaseAuth } from "./policyToPostgres";
 
 /**
  * The normalized `USING` / `WITH CHECK` conditions for a single security rule,
@@ -42,7 +43,7 @@ export interface RuleConditions {
  * it answers a raw rule. No policy is ever compiled from one:
  * `compileTableRulePolicies` refuses it before it gets here.
  */
-export function securityRuleToConditions(rule: SecurityRule, site: Pick<PolicyConditionSite, "table"> = {}): RuleConditions {
+export function securityRuleToConditions(rule: SecurityRule, site: Pick<PolicyConditionSite, "table" | "supabaseIdentity"> = {}): RuleConditions {
     return {
         usingExpr: withRoles(baseUsing(rule, site), rule),
         withCheckExpr: withRoles(baseWithCheck(rule, site), rule)
@@ -86,6 +87,14 @@ function conjoin(access: unknown, terms: readonly PolicyExpression[]): PolicyExp
 /** What a withheld clause desugars to: SQL nobody here can evaluate. */
 const REDACTED_CLAUSE_SQL = "/* withheld by the server */";
 
+/**
+ * A clause written in SQL. Parsed, so that the API can judge it too, but for
+ * one that calls Supabase's own `auth.uid()` where that is what the name means
+ * (`rls.identity: "supabase"`): parsing it would read the pre-1.0 `cora.uid()`.
+ */
+const sqlTerm = (sql: string, site: Pick<PolicyConditionSite, "supabaseIdentity">): PolicyExpression =>
+    site.supabaseIdentity && callsSupabaseAuth(sql) ? policy.raw(sql) : sqlToPolicy(sql);
+
 function ownerTerm(rule: SecurityRule): PolicyExpression[] {
     return rule.ownerField ? [policy.compare(policy.field(rule.ownerField), "eq", policy.authUid())] : [];
 }
@@ -95,11 +104,11 @@ function ownerTerm(rule: SecurityRule): PolicyExpression[] {
  * carries — `ownerField`, `condition`, raw `using`. Total: no clause is
  * dropped because another one is present, whatever the order of the checks.
  */
-function baseUsing(rule: SecurityRule, site: Pick<PolicyConditionSite, "table">): PolicyExpression | null {
+function baseUsing(rule: SecurityRule, site: Pick<PolicyConditionSite, "table" | "supabaseIdentity">): PolicyExpression | null {
     if (isRedactedSecurityRule(rule)) return conjoin(rule.access, [policy.raw(REDACTED_CLAUSE_SQL)]);
     const terms: PolicyExpression[] = [...ownerTerm(rule)];
     if (rule.condition != null) terms.push(policyConditionToExpression(rule.condition, { ...site, clause: "condition" }));
-    if (rule.using != null) terms.push(sqlToPolicy(rule.using));
+    if (rule.using != null) terms.push(sqlTerm(rule.using, site));
     return conjoin(rule.access, terms);
 }
 
@@ -109,14 +118,14 @@ function baseUsing(rule: SecurityRule, site: Pick<PolicyConditionSite, "table">)
  * neither, the clause is the `USING` clause. Like {@link baseUsing}, every
  * clause present is ANDed under the `access` test.
  */
-function baseWithCheck(rule: SecurityRule, site: Pick<PolicyConditionSite, "table">): PolicyExpression | null {
+function baseWithCheck(rule: SecurityRule, site: Pick<PolicyConditionSite, "table" | "supabaseIdentity">): PolicyExpression | null {
     if (isRedactedSecurityRule(rule)) return conjoin(rule.access, [policy.raw(REDACTED_CLAUSE_SQL)]);
     if (rule.check == null && rule.withCheck == null) return baseUsing(rule, site);
     const terms: PolicyExpression[] = [...ownerTerm(rule)];
     if (rule.check != null) terms.push(policyConditionToExpression(rule.check, { ...site, clause: "check" }));
     else if (rule.condition != null) terms.push(policyConditionToExpression(rule.condition, { ...site, clause: "condition" }));
-    if (rule.withCheck != null) terms.push(sqlToPolicy(rule.withCheck));
-    else if (rule.using != null) terms.push(sqlToPolicy(rule.using));
+    if (rule.withCheck != null) terms.push(sqlTerm(rule.withCheck, site));
+    else if (rule.using != null) terms.push(sqlTerm(rule.using, site));
     return conjoin(rule.access, terms);
 }
 

@@ -19,10 +19,15 @@ import path from "path";
 import { computeSchemaVersion, DEFAULT_DATA_SOURCE_KEY, type CompiledTable, type TableDescriptor } from "@corabase/types";
 import { compileLoadedSchema, loadBackendSchema } from "@corabase/server";
 import { outWarn } from "../cli-output";
-import { scopedDatabaseTarget, storedByDatabase, tablesStoredByDatabase } from "../database-target";
+import { scopedDatabaseTarget, storedByDatabase, tablesStoredByDatabase, type DatabaseTarget } from "../database-target";
+import { loadedOnce } from "./command-schema";
+import { unknownRelationOptionLines } from "./relation-options";
 
 /** Directories this process has already said are missing. See {@link loadTables}. */
 const warnedMissing = new Set<string>();
+
+/** Relation options this process has already said are ignored: every step of a push reads the tables. */
+const warnedOptions = new Set<string>();
 
 /**
  * The project's compiled tables — the planner's input — in slug order.
@@ -100,10 +105,18 @@ export async function loadTableSchema(schemaDir: string, options: LoadTablesOpti
             "     Run the command from backend/, or pass --schema-dir <dir>."
         );
     }
+    const target = options.allDatabases ? undefined : scopedDatabaseTarget();
+    return loadedOnce(JSON.stringify([resolved, target?.key ?? null]), () => readTableSchema(resolved, target));
+}
+
+async function readTableSchema(resolved: string, target: DatabaseTarget | undefined): Promise<LoadedTables> {
     const loaded = await loadBackendSchema(resolved);
     const compiled = compileLoadedSchema(loaded);
+    for (const line of unknownRelationOptionLines(compiled.tables)) {
+        if (!warnedOptions.has(line)) outWarn(`  ⚠  ${line}`);
+        warnedOptions.add(line);
+    }
     const bySlug = (a: { slug: string }, b: { slug: string }): number => a.slug.localeCompare(b.slug);
-    const target = options.allDatabases ? undefined : scopedDatabaseTarget();
     const descriptors = target ? storedByDatabase(compiled.descriptors, target.key) : compiled.descriptors;
     const tables = target ? tablesStoredByDatabase(compiled.tables, target.key) : compiled.tables;
     return {

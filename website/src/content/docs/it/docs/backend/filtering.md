@@ -1,5 +1,5 @@
 ---
-sourceHash: d4ab4c2c9b81e3c0
+sourceHash: 95b66c4ae8536870
 title: Filtraggio API REST
 sidebar_label: Filtraggio
 description: Filtra le richieste di elenco REST con operatori in stile PostgREST, gruppi or/and e il dialetto JSON where, e scopri come si combinano i filtri.
@@ -96,8 +96,8 @@ GET /api/data/products?not=(discontinued.eq.true,stock.gt.0)
 `not(a,b)` a `NOT (a AND b)`. Viene compilato in un vero `NOT (...)` SQL anziché
 in operatori invertiti: la logica SQL è a tre valori, quindi `NOT (a AND b)` e
 `(NOT a) OR (NOT b)` cessano di coincidere non appena è coinvolto un NULL. Una negazione
-quindi **include le righe la cui colonna è NULL**, che è ciò che significa `NOT`; aggiungi
-un `notnull` in AND insieme a esso se non è questo il comportamento desiderato.
+quindi **esclude le righe la cui colonna è NULL**; per mantenerle, aggiungi in OR un
+test `isnull` su quella colonna.
 
 **Ogni gruppo inviato si applica**, unito con AND: `?or=(…)&not=(…)` mantiene le righe
 che soddisfano il primo e non il secondo. Se un parametro è inviato due volte, contano entrambi.

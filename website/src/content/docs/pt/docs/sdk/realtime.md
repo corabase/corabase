@@ -1,5 +1,5 @@
 ---
-sourceHash: 451aa48b3aa64e9e
+sourceHash: 0d94baab48e1b06f
 title: Inscrições em Tempo Real
 sidebar_label: Tempo Real
 description: Inscreva-se em alterações de dados em tempo real com o SDK tipado do Corabase usando listeners em tempo real baseados em WebSocket.
@@ -212,9 +212,8 @@ primeira. Veja [Ordenação](/docs/sdk/querying#sorting).
 
 O servidor verifica o *formato* do `orderBy` de uma inscrição ao recebê-lo e
 recusa um formato malformado com um frame de erro em vez de se inscrever. Caso contrário,
-uma ordenação ilegível transmitiria linhas sem ordem alguma sem reportar
-nenhum erro — e um frame `collection_update` carrega linhas e nada mais,
-de modo que o assinante não teria como notar.
+uma ordenação ilegível transmitiria linhas sem ordem alguma, e nada no
+frame indicaria isso.
 
 ## Cancelando a Inscrição
 

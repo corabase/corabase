@@ -33,7 +33,8 @@ export const authors = defineTable("authors", {
     columns: {
         id:     col.uuid().primaryKey().defaultRandom(),
         name:   col.text().notNull(),
-        email:  col.text().notNull().unique().validate({ email: true }),
+        // The table is public to read; the address is for staff.
+        email:  col.text().notNull().unique().validate({ email: true }).access({ read: ["editor", "writer"] }),
         avatar: col.storage({ path: "avatars/", accept: ["image/*"], maxBytes: "2MB" }),
         bio:    col.text(),
     },
@@ -204,7 +205,7 @@ export const authorsCms = customizeTable<typeof authors>("authors", {
    `backend/schema/index.ts` — a `defineTable` the index does not export
    refuses the boot.
 2. Save the customization files in `frontend/src/cms/` and add them to
-   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]}>` in `App.tsx`.
+   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]} uiConfig={uiConfig} />` in `App.tsx`.
 3. With `cora dev` running, that is all: saving regenerates the schema,
    restarts the backend, and boot creates the tables, the junction table and
    their row-level security policies. Outside `cora dev`, against your own

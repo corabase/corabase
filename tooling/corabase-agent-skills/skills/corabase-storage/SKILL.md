@@ -363,13 +363,12 @@ GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
 > choice** (`STORAGE_TYPE`), not something you wire up per feature.
 
 `corabase.storage` is the `StorageSource` part of the controller documented above
-(`putObject`, `getObject`, `getSignedUrl`, `deleteObject`, `listObjects`). It is `undefined` only if no `storage` is configured — guard for that.
+(`putObject`, `getObject`, `getSignedUrl`, `deleteObject`, `listObjects`). It is always present: with no `storage` configured, its calls are refused with `STORAGE_NOT_CONFIGURED`.
 
 ```typescript
 import { corabase } from "@corabase/server";
 
 // Store bytes (e.g. a generated report, an uploaded build context, a thumbnail)
-if (!corabase.storage) throw new Error("Object storage is not configured");
 const file = new File([buffer], "report.pdf", { type: "application/pdf" });
 const { key, bucket, storageUrl } = await corabase.storage.putObject({
     key: "reports/2026/q1.pdf",   // your object key

@@ -1,5 +1,5 @@
 ---
-sourceHash: 0f4bf7d5f3bd0242
+sourceHash: af0ad1d1155893e8
 title: Estrutura do Projeto
 sidebar_label: Estrutura do Projeto
 description: "A estrutura de um projeto Corabase — as tabelas em backend/schema, os módulos de backend que o runtime lê e as personalizações do painel administrativo em frontend/src/cms — com e sem o painel."
@@ -248,9 +248,8 @@ o console SQL, o navegador de políticas de RLS, o diagrama de schema — e est�
 no alternador dentro da barra lateral (drawer), não como uma implantação separada. Consulte [Studio](/docs/studio/).
 
 Para assumir o controle total do processo — seus próprios middlewares, rotas e configuração
-de autenticação —, execute `cora eject`. **Tudo abaixo deste parágrafo aplica-se apenas a projetos ejetados**:
-um projeto criado via scaffold não possui nenhum desses arquivos, e nada nele invoca
-`initializeCorabaseBackend`. Ele gera um ponto de entrada que chama
+de autenticação —, execute `cora eject`.
+Ele gera um ponto de entrada que chama
 `initializeCorabaseBackend` diretamente, além de um Dockerfile e um arquivo compose que
 o compila; a partir daí, você mantém o servidor e as atualizações do runtime da plataforma
 não chegam mais ao projeto. Essa interface está documentada em

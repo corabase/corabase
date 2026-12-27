@@ -68,8 +68,9 @@ export function typeFamily(sqlType: string | undefined): string {
     let type = sqlType.trim().toLowerCase();
     const isArray = type.endsWith("[]") || type.startsWith("_");
     type = type.replace(/\[\]$/, "").replace(/^_/, "");
-    // Strip the modifier: varchar(255), numeric(10,2), vector(1536), char(2).
-    type = type.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    // Strip the modifier: varchar(255), numeric(10,2), vector(1536), and the
+    // one inside `timestamp(3) without time zone`.
+    type = type.replace(/\s*\([^)]*\)/, "").trim();
 
     const family = FAMILIES[type] ?? type;
     return isArray ? `${family}[]` : family;

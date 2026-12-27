@@ -493,6 +493,24 @@ describe("the mapping step", () => {
         });
     });
 
+    test("two headers that read as one field do not both fill it", () => {
+        const fields = { ecole: { type: "string" }, first_name: { type: "string" } } satisfies Properties;
+        // The header that is the field's own name has it, wherever it stands.
+        expect(buildHeadersMappingFromData([{ "École": "A", ecole: "B" }], fields)).toEqual({ "École": "École", ecole: "ecole" });
+        expect(buildHeadersMappingFromData([{ "École": "A" }, { ecole: "B" }], fields)).toEqual({ "École": "École", ecole: "ecole" });
+        // Of two that only read like it, the first.
+        expect(buildHeadersMappingFromData([{ "First Name": "A", "first-name": "B" }], fields))
+            .toEqual({ "First Name": "first_name", "first-name": "first-name" });
+        expect(buildHeadersMappingFromData([{ "École": "A" }], fields)).toEqual({ "École": "ecole" });
+        // Below a map too, in whichever row the exact name first appears.
+        const nested = { address: { type: "map", properties: { street: { type: "string" } } } } satisfies Properties;
+        const expected = { address: "address", "address.Street": "address.Street", "address.street": "address.street" };
+        expect(buildHeadersMappingFromData([{ address: { Street: "A", street: "B" } }], nested)).toEqual(expected);
+        expect(buildHeadersMappingFromData([{ address: { Street: "A" } }, { address: { street: "B" } }], nested)).toEqual(expected);
+        expect(buildHeadersMappingFromData([{ address: { Street: "A" } }], nested))
+            .toEqual({ address: "address", "address.Street": "address.street" });
+    });
+
     // Only a value the export writes as an object is taken whole. An object
     // that lands on a text property is still read key by key, so its keys
     // can be mapped onto properties of their own.

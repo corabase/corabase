@@ -49,7 +49,7 @@ const client = createCorabaseClient({
 
 // Subscribe to all products
 const unsubscribe = client.data.products.listen(
-    undefined, // FindParams — pass undefined for all records
+    undefined, // FindParams; undefined is the first 50 rows
     (response) => {
         console.log("Products updated:", response.data);   // M[] — flat rows
         console.log("Total:", response.meta.total);

@@ -62,9 +62,12 @@ import { policyTableFromDescriptor } from "@corabase/common";
 import { toPostgresIdentifier } from "@corabase/utils";
 import { planTablePolicies, type PolicyPlanOptions, type TablePolicyPlan } from "./generate-postgres-ddl-logic";
 import { isGeneratedPolicyName, isPolicyStamp, isWrittenByCorabase, POLICY_STAMP_PREFIX } from "../security/policy-drift";
+import { ensureSupabaseAuth, refusedSupabasePolicies, refusedSupabasePolicyLines } from "./supabase-auth-functions";
+import { rewrittenSupabasePolicies, rewrittenSupabasePolicyLines } from "./supabase-policies-kept";
 import { describeDriverError, type Queryable } from "./ensure-tables";
 import { extractPgError } from "../utils/pg-error-utils";
 import { assertSafeIdentifier } from "./plan/diff-plan";
+import { quoteIdent } from "./plan/quote-ident";
 import { quoteSqlLiteral } from "./generate-postgres-ddl-logic";
 import { revokeUserRoleSql } from "../security/rls-enforcement";
 import { ensureAdminPolicyRole } from "./rls-bootstrap-sql";
@@ -211,8 +214,8 @@ const isCreatePolicy = (statement: string): boolean => /^\s*CREATE POLICY/i.test
  * grants beside it to answer alone.
  */
 const createdPolicyName = (statement: string): string | undefined => {
-    const match = /^\s*CREATE POLICY\s+"([^"]+)"/i.exec(statement);
-    return match ? toPostgresIdentifier(match[1]) : undefined;
+    const match = /^\s*CREATE POLICY\s+"((?:[^"]|"")+)"/i.exec(statement);
+    return match ? toPostgresIdentifier(match[1].replace(/""/g, "\"")) : undefined;
 };
 
 /** The policy names a plan creates, as Postgres stores them. */
@@ -253,7 +256,7 @@ const isInjectedPolicyName = (name: string, table: string): boolean => name.star
     && /^(default_|require_admin_write_|tenant_scope)/.test(name.slice(table.length + 1));
 
 const dropPolicySql = (plan: TablePolicyPlan, name: string): string =>
-    `DROP POLICY IF EXISTS "${name}" ON "${plan.schema}"."${plan.table}"`;
+    `DROP POLICY IF EXISTS ${quoteIdent(name)} ON "${plan.schema}"."${plan.table}"`;
 
 const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -541,7 +544,7 @@ export async function probePolicies(
         const key = `${policy.schema}.${policy.table}.${policy.name}`;
         const statement = statements.get(key);
         if (!statement) continue;
-        const probe = statement.replace(/^(\s*CREATE POLICY\s+)"[^"]+"/i, `$1"${PROBE_POLICY}"`);
+        const probe = statement.replace(/^(\s*CREATE POLICY\s+)"(?:[^"]|"")+"/i, `$1"${PROBE_POLICY}"`);
         const target = `"${policy.schema.replace(/"/g, '""')}"."${policy.table.replace(/"/g, '""')}"`;
         // Literals rather than parameters: a boot's `Queryable` takes none.
         const read =
@@ -875,6 +878,11 @@ export async function ensureTablePolicies(
     let written: PolicyPlanOptions = { adminRequestRoleAvailable: options.adminRequestRoleAvailable };
     let plans = planTablePolicies(compiledTables, written);
     if (plans.length === 0) return result;
+    const theirs = await rewrittenSupabasePolicies(client, compiledTables);
+    if (theirs.length > 0) throw new Error(`No policy was changed. ${rewrittenSupabasePolicyLines(theirs).join("\n")}`);
+    const refused = await refusedSupabasePolicies(client, compiledTables);
+    if (refused.length > 0) throw new Error(`No policy was changed. ${refusedSupabasePolicyLines(refused).join("\n")}`);
+    await ensureSupabaseAuth(client, compiledTables);
     // The server-or-admin policies are written `TO cora_admin`
     // (`rls.adminPolicies: "adminRole"`), and CREATE POLICY refuses a role that
     // does not exist; nothing guarantees this step runs after the one that

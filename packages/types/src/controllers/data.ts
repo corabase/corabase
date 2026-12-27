@@ -345,6 +345,17 @@ export const MAX_INCLUDE_DEPTH = 3;
  * than quietly applying one of them. `after` is refused beside either
  * (`CURSOR_WITH_OFFSET`).
  *
+ * ## Keeping it in a variable
+ *
+ * `FindParams<Row>` allows any relation name in `include`, so a client typed by
+ * a generated `Database`, which checks them, does not take it. Name the table's
+ * own relations as the second argument:
+ *
+ * ```ts
+ * const params: FindParams<RowOf<Database["posts"]>, IncludeOf<Database["posts"], Database>> = { limit: 20 };
+ * await client.data.posts.find(params);
+ * ```
+ *
  * @group Data
  */
 export interface FindParams<M extends Record<string, unknown> = Record<string, unknown>, Inc = IncludeSpec> {
@@ -360,18 +371,18 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * {@link SDKTableClient.iterate} / {@link SDKTableClient.findAll}
      * do it for you.
      */
-    limit?: number;
+    limit?: number | undefined;
     /**
      * Number of items to skip. Not with {@link FindParams.page}: the pair is
      * refused with `PAGE_WITH_OFFSET`.
      */
-    offset?: number;
+    offset?: number | undefined;
     /**
      * Page number (1-indexed), alternative to {@link FindParams.offset}: it
      * skips `(page - 1) * (limit ?? DEFAULT_LIST_LIMIT)` rows. Sent with
      * `offset`, the read is refused with `PAGE_WITH_OFFSET`.
      */
-    page?: number;
+    page?: number | undefined;
     /**
      * Filter conditions keyed by field name.
      * Each value is a `[WhereFilterOp, value]` tuple or an array of tuples
@@ -385,13 +396,13 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * { role: ["in", ["admin", "editor"]] }
      * { age: [[">=", 18], ["<", 65]] }
      */
-    where?: WhereFor<M>;
+    where?: WhereFor<M> | undefined;
     /**
      * Logical grouping conditions (AND/OR). Use this for anything `where`
      * can't express — notably OR-ing conditions. AND-ed with `where` and
      * `searchString` when present (see the interface docs).
      */
-    logical?: LogicalConditionFor<M>;
+    logical?: LogicalConditionFor<M> | undefined;
     /**
      * Sort order as a `[field, direction]` tuple, or a list of them applied in
      * order of significance — the second key breaks ties on the first, and so on.
@@ -399,7 +410,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * @example orderBy: ["created_at", "desc"]
      * @example orderBy: [["roles", "asc"], ["created_at", "desc"]]
      */
-    orderBy?: OrderBySpec<FieldPath<M> | ComputedSortField>;
+    orderBy?: OrderBySpec<FieldPath<M> | ComputedSortField> | undefined;
     /**
      * Relations to load into the response — see {@link IncludeSpec}.
      *
@@ -414,7 +425,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      *
      * An unknown name is a 400 `UNKNOWN_RELATION`. It used to be ignored.
      */
-    include?: Inc;
+    include?: Inc | undefined;
 
     /**
      * Columns to return, instead of all of them.
@@ -429,7 +440,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * whether it appears here; use {@link IncludeOptions.fields} to narrow the
      * columns *within* an included relation.
      */
-    fields?: string[];
+    fields?: string[] | undefined;
 
     /**
      * Collapse rows that are identical over the columns being returned.
@@ -444,7 +455,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * end of the page — as for {@link FindParams.count} `"none"`. `hasMore`
      * is exact either way.
      */
-    distinct?: boolean;
+    distinct?: boolean | undefined;
 
     /**
      * Continue from where a previous page ended — keyset ("seek") pagination.
@@ -462,7 +473,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * Multi-key sorts and nullable keys both work — the comparison is built
      * over every key, in order, with the NULL placement the sort declared.
      */
-    after?: string;
+    after?: string | undefined;
     /**
      * Text search string, AND-ed with `where`/`logical`. This is the value
      * behind the query builder's `.search()` method.
@@ -477,7 +488,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * ranked full-text match over exactly the fields it named, and rows come
      * back with a {@link FindParams.orderBy}-able `_score`.
      */
-    searchString?: string;
+    searchString?: string | undefined;
 
     /**
      * Nearest-neighbour search over a `vector` property.
@@ -491,7 +502,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * Supplying the query vector is the caller's job: Corabase stores and
      * searches embeddings, it does not compute them.
      */
-    vectorSearch?: VectorSearch;
+    vectorSearch?: VectorSearch | undefined;
 
     /**
      * Ask each returned row to explain itself: which declared search fields
@@ -504,7 +515,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * Ignored unless the table declares a `search` block and the query
      * carries a `searchString`; there is nothing to explain otherwise.
      */
-    searchExplain?: boolean;
+    searchExplain?: boolean | undefined;
 
     /**
      * Whether to count the whole matching set for `meta.total`.
@@ -522,7 +533,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * (`offset` + the page), the figure a driver that cannot count reports.
      * Sent as `?count=none`.
      */
-    count?: "exact" | "none";
+    count?: "exact" | "none" | undefined;
 }
 
 
@@ -912,7 +923,7 @@ export interface PageWalkOptions<M extends Record<string, unknown> = Record<stri
      * This is the request size, not a result cap — the iteration keeps going
      * until the server says there is nothing left.
      */
-    pageSize?: number;
+    pageSize?: number | undefined;
     /**
      * **Require** seeking: fail rather than fall back to offset paging.
      *
@@ -935,13 +946,13 @@ export interface PageWalkOptions<M extends Record<string, unknown> = Record<stri
      * @example
      * for await (const job of client.data.jobs.iterate({ cursor: "id" })) { … }
      */
-    cursor?: CursorSpec<M>;
+    cursor?: CursorSpec<M> | undefined;
     /**
      * Hard ceiling on the number of requests one walk may make, so a server
      * that never stops saying `hasMore` cannot spin forever. Defaults to
      * 10 000 pages; hitting it throws.
      */
-    maxPages?: number;
+    maxPages?: number | undefined;
 }
 
 /**
@@ -972,7 +983,7 @@ export type FindAllParams<M extends Record<string, unknown> = Record<string, unk
          * kind of quiet wrong that shows up months later in a report. Pass
          * `Infinity` to opt out deliberately, or use `iterate()` to stream.
          */
-        maxRows?: number;
+        maxRows?: number | undefined;
     };
 
 /**

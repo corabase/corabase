@@ -1,5 +1,5 @@
 ---
-sourceHash: 42a6650d6f0725d4
+sourceHash: e4aae5bcc44c0cbb
 title: Connecter Claude à Corabase
 sidebar_label: Connecteur Corabase
 description: Le connecteur MCP Corabase, un seul pour tous vos projets Corabase, sur Corabase Cloud ou auto-hébergés — ajoutez-le une fois dans Claude, connectez-vous avec votre compte Corabase, et lisez, déployez et modifiez vos projets avec les accès dont vous disposez dans la console, chaque modification étant préalablement confirmée.
@@ -69,7 +69,7 @@ Les quatre autres modifient la production, et chacun demande d'abord confirmatio
 | Outil | Description |
 |---|---|
 | `write` | Crée, met à jour ou supprime une ligne (utilisateurs inclus : ce sont des lignes de votre table d'utilisateurs) |
-| `deploy` | Déploie une branche Git, effectue un rollback vers un déploiement antérieur, ou annule un déploiement en cours |
+| `deploy` | Redéploie la dernière version avec les variables d'environnement du jour, ou une branche Git si vous en nommez une (seulement dans une région qui compile les sources), effectue un rollback vers un déploiement antérieur, ou annule un déploiement en cours |
 | `env` | Définit ou supprime des variables d'environnement ; une modification s'applique au prochain déploiement |
 | `cron` | Exécute une tâche cron immédiatement, ou en active/désactive une |
 

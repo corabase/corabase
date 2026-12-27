@@ -1,5 +1,5 @@
 ---
-sourceHash: 1b7a4c5a3b741f61
+sourceHash: 38098ead73d09c22
 title: Script e la console
 sidebar_label: Script e la console
 description: Apri i dati di un progetto da uno script, un test o un REPL con openCorabase, oppure dal terminale con cora console. Nessun server, nessuna modifica allo schema.
@@ -90,7 +90,7 @@ import { tables } from "./tables";
 
 const corabase = await openCorabase({ databaseUrl: process.env.DATABASE_URL!, tables });
 
-const { data: drafts } = await corabase.dataAsAdmin.posts.find({ where: { status: ["==", "draft"] } });
+const drafts = await corabase.dataAsAdmin.posts.findAll({ where: { status: ["==", "draft"] } });
 console.log(`${drafts.length} drafts`);
 for (const draft of drafts) {
     await corabase.dataAsAdmin.posts.update(String(draft.id), { status: "published" });

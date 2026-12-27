@@ -39,6 +39,7 @@ import type {
 } from "@corabase/types";
 import { columnByKey, columnNameOf } from "@corabase/common";
 import { sha1Hex, truncateToBytes } from "@corabase/utils";
+import { quoteIdent } from "./plan/quote-ident";
 
 export type IndexMethod = "btree" | "gin" | "brin";
 
@@ -200,11 +201,11 @@ export const renderPredicate = (predicate: ResolvedPredicate): string => {
     switch (predicate.op) {
         case "is null":
         case "is not null":
-            return `"${predicate.column}" ${predicate.op.toUpperCase()}`;
+            return `${quoteIdent(predicate.column)} ${predicate.op.toUpperCase()}`;
         case "in":
-            return `"${predicate.column}" IN (${predicate.value.map(quoteLiteral).join(", ")})`;
+            return `${quoteIdent(predicate.column)} IN (${predicate.value.map(quoteLiteral).join(", ")})`;
         default:
-            return `"${predicate.column}" ${predicate.op} ${quoteLiteral(predicate.value)}`;
+            return `${quoteIdent(predicate.column)} ${predicate.op} ${quoteLiteral(predicate.value)}`;
     }
 };
 
@@ -227,22 +228,22 @@ export const tableIndexStatement = (
     const using = spec.method === "btree" ? "" : ` USING ${spec.method}`;
 
     const keys = spec.keys.map(k => {
-        if (!isOrderedMethod(spec.method)) return `"${k.column}"`;
+        if (!isOrderedMethod(spec.method)) return quoteIdent(k.column);
         const direction = k.direction === "desc" ? " DESC" : "";
         // Emitted only when it is not what the direction already implies, so
         // the rendered SQL matches what `pg_get_indexdef` reads back and a
         // re-plan finds no difference.
         const impliedNulls = k.direction === "desc" ? "first" : "last";
         const nulls = k.nulls === impliedNulls ? "" : ` NULLS ${k.nulls.toUpperCase()}`;
-        return `"${k.column}"${direction}${nulls}`;
+        return `${quoteIdent(k.column)}${direction}${nulls}`;
     }).join(", ");
 
     const include = spec.include.length > 0
-        ? ` INCLUDE (${spec.include.map(c => `"${c}"`).join(", ")})`
+        ? ` INCLUDE (${spec.include.map(quoteIdent).join(", ")})`
         : "";
     const where = spec.predicate ? ` WHERE ${renderPredicate(spec.predicate)}` : "";
 
-    return `CREATE ${unique}INDEX ${concurrently}${ifNotExists}"${spec.indexName}" ` +
+    return `CREATE ${unique}INDEX ${concurrently}${ifNotExists}${quoteIdent(spec.indexName)} ` +
         `ON "${spec.schema}"."${spec.table}"${using} (${keys})${include}${where};`;
 };
 

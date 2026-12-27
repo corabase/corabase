@@ -109,8 +109,9 @@ export function readStorageListResponse(response: StorageListResponse): StorageL
 }
 
 export function createStorage(transport: Transport, storageId?: string): ClientStorageSource {
-    // Keyed by `[bucket/]keyOrUrl`; an entry lives until its download token
-    // expires (public URLs: until evicted), is dropped by `deleteObject`, and
+    // Keyed by the object's path, whichever way it was spelled; an entry lives
+    // until its download token expires (public URLs: until evicted), is dropped
+    // when `putObject` or `deleteObject` changes the object, and
     // is bounded LRU. One per source instance, i.e. per client, and owned by
     // the credential its URLs were minted with (see `getSignedUrl`), so a
     // sign-out or another user's sign-in empties it. Concurrent lookups of one
@@ -118,6 +119,9 @@ export function createStorage(transport: Transport, storageId?: string): ClientS
     // DOWNLOAD_URL_CONCURRENCY of those are open at once.
     const urlsCache = createDownloadUrlCache();
     const limitMetadata = createConcurrencyLimit(DOWNLOAD_URL_CONCURRENCY);
+    /** `default/x` and `x` are one object: the routes read that first segment as the bucket. */
+    const cacheKeyOf = (keyOrUrl: string, bucket?: string): string =>
+        storageObjectPath(keyOrUrl, bucket).replace(/^default\//i, "");
 
     /**
      * A private file's metadata and download token. The lookups a page starts
@@ -184,7 +188,19 @@ export function createStorage(transport: Transport, storageId?: string): ClientS
         }
     };
 
-    async function putObject({
+    async function putObject(props: ClientUploadFileProps): Promise<UploadFileResult> {
+        const stored = await upload(props);
+        // The object may have replaced one whose URL is held: the browser has
+        // the old file for that URL (`max-age=60`), and the metadata beside it
+        // is the old file's.
+        for (const spelling of [stored.key, stored.storageUrl]) {
+            if (spelling) urlsCache.delete(cacheKeyOf(spelling));
+        }
+        if (props.key) urlsCache.delete(cacheKeyOf(props.key, props.bucket));
+        return stored;
+    }
+
+    async function upload({
         file,
         key,
         metadata,
@@ -267,7 +283,6 @@ export function createStorage(transport: Transport, storageId?: string): ClientS
         keyOrUrl: string,
         bucket?: string
     ): Promise<DownloadConfig> {
-        const cacheKey = bucket ? `${bucket}/${keyOrUrl}` : keyOrUrl;
         // A private file's URL carries a download token the server minted for
         // whoever asked, and this source outlives them: after a sign-out, or
         // another user signing in in the same tab, the next preview of the
@@ -277,7 +292,7 @@ export function createStorage(transport: Transport, storageId?: string): ClientS
         // the cache first. A token refresh empties it as well, which costs one
         // request per file shown afterwards, once per access-token lifetime.
         urlsCache.claim((await transport.resolveToken()) ?? "");
-        return urlsCache.get(cacheKey, () => resolveDownload(keyOrUrl, bucket));
+        return urlsCache.get(cacheKeyOf(keyOrUrl, bucket), () => resolveDownload(keyOrUrl, bucket));
     }
 
     async function resolveDownload(
@@ -389,7 +404,7 @@ export function createStorage(transport: Transport, storageId?: string): ClientS
             if (!(e instanceof Error && "status" in e && (e as { status: number }).status === 404)) throw e;
         }
 
-        urlsCache.delete(bucket ? `${bucket}/${key}` : key);
+        urlsCache.delete(cacheKeyOf(key, bucket));
     }
 
     async function listObjects(

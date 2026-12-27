@@ -212,10 +212,11 @@ export const orders = defineTable("orders", {
 });
 ```
 
-Work that leaves the database — an e-mail, a webhook — does not belong in the
-hook body: it holds the transaction open for a network round trip, and nothing
-takes it back if the write rolls back. Enqueue a [job](/docs/backend/jobs/)
-instead; a job enqueued from a hook commits with the write.
+Work that leaves the database — an e-mail, a webhook — does not belong here: it
+holds the transaction open for a network round trip, and nothing takes it back
+if the write rolls back. Do it in `afterCommit`
+([an example](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created)), or
+enqueue a [job](/docs/backend/jobs/) in an ejected backend.
 
 `afterSaveError` runs when a save failed at the database or after it, once the
 failed write's transaction has rolled back. It does not run for a `beforeSave`
@@ -239,8 +240,8 @@ column holds. History
 masked as the row does.
 
 Rows embedded in another table's response — an `include`, a relation ref's
-values, the rows a realtime frame carries for a relation — are masked one
-level deep with the **target** table's `afterRead`. The order is global, then
+values, the rows a realtime frame carries for a relation — are masked at
+every level the include loaded, each with the **target** table's `afterRead`. The order is global, then
 table, then column `.transform({ afterRead })`. A realtime service with no
 driver to run the hooks refuses frames for a table that has them, rather than
 send them unmasked.
@@ -410,7 +411,7 @@ combines its global and table tiers:
 | `beforeQuery` | ANDed: every set sees the caller's query, and a row must pass every narrowing |
 | `beforeDelete` | Any `false` vetoes the delete; every set still runs |
 | `afterSave`, `afterDelete` | Run in order, each awaited; a throw stops the rest |
-| `afterSaveError` | Run in order; a throw does not stop the next set, and the first error is rethrown at the end |
+| `afterSaveError`, `afterCommit` | Run in order; a throw does not stop the next set. Once all have run, the first error is rethrown, or an `AggregateError` when more than one threw |
 
 A hook is in the result only if some set has it, and an `undefined` set is
 skipped. A set written apart from its table, like `auditTrail` above, is typed

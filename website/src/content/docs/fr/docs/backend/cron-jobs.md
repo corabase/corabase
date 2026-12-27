@@ -1,5 +1,5 @@
 ---
-sourceHash: be12ecdc70c01f1a
+sourceHash: 788a45c097bf7e49
 title: Tâches Cron
 sidebar_label: Tâches Cron
 description: Planifiez des tâches d'arrière-plan récurrentes avec le système de tâches cron intégré de Corabase. Définissez des tâches sous forme de fichiers TypeScript, surveillez-les dans Studio et gérez-les via l'API REST.
@@ -230,7 +230,7 @@ Il s'agissait d'un second nom pour `ctx.corabase`, et son type réexposait `clie
 `ctx.corabase.dataAsAdmin` est le plan de données sous privilèges administrateur. Un cron n'a pas d'utilisateur par requête, il n'y a donc pas d'alternative délimitée à l'utilisateur ici — délimitez vous-même les filtres de chaque requête.
 
 :::caution[La portée admin ne contourne pas le RLS]
-`dataAsAdmin` est délimité une seule fois, au démarrage, sous la forme `{ uid: "service", roles: ["admin"] }`. Chaque lecture et écriture s'exécute toujours dans une transaction qui a exécuté `SET LOCAL ROLE cora_user` avec `app.uid = 'service'`, et **vos politiques sont évaluées** — par rapport à cette identité. Cela valide les politiques par défaut intégrées grâce à leur branche `rolesOverlap(['admin'])`, raison pour laquelle la différence est rarement visible. Elle apparaît lorsque vous écrivez vos propres politiques : `policy.serverContext()` se compile en `cora.uid() IS NULL` et est donc **faux** ici, de sorte qu'une table avec `defaultPolicies: false` dont la seule règle est `serverContext()` refusera ces écritures et renverra zéro ligne — HTTP 200, vide — pour ces lectures.
+`dataAsAdmin` est délimité une seule fois, au démarrage, sous la forme `{ uid: "service", roles: ["admin"] }`. Chaque lecture et écriture s'exécute toujours dans une transaction qui a exécuté `SET LOCAL ROLE cora_user` avec `app.uid = 'service'`, et **vos politiques sont évaluées** — par rapport à cette identité. Cela valide les politiques par défaut intégrées grâce à leur branche `rolesOverlap(['admin'])`, raison pour laquelle la différence est rarement visible. Elle apparaît lorsque vous écrivez vos propres politiques : `policy.serverContext()` se compile en `cora.uid() IS NULL` (avec `rls.identity: "supabase"`, à condition aussi que la session n'ait basculé vers aucun rôle) et est donc **faux** ici, de sorte qu'une table avec `defaultPolicies: false` dont la seule règle est `serverContext()` refusera ces écritures et renverra zéro ligne — HTTP 200, vide — pour ces lectures.
 
 `corabase.sql()` *est* un contournement inconditionnel : connexion propriétaire, aucune politique.
 :::
@@ -258,7 +258,8 @@ export default defineCron({
             status: string;
         }>("users");
 
-        const { data: trials } = await users.find({
+        // Every match: find() answers one page, 50 rows by default.
+        const trials = await users.findAll({
             where: {
                 trial_status: ["==", "active"],
                 trial_ends_at: ["<", new Date().toISOString()]
@@ -412,16 +413,13 @@ const job: CronJobDefinition = {
 
         // Admin-scoped data access — see `ctx.corabase` above.
         const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-        const expired = await ctx.corabase.dataAsAdmin.sessions.findAll({
+        const deletedSessions = await ctx.corabase.dataAsAdmin.sessions.deleteWhere({
             where: { last_seen_at: ["<", cutoff] }
         });
-        for (const session of expired) {
-            await ctx.corabase.dataAsAdmin.sessions.delete(session.id as string);
-        }
 
-        ctx.log(`Cleaned up ${expired.length} expired sessions`);
+        ctx.log(`Cleaned up ${deletedSessions} expired sessions`);
 
-        return { deletedSessions: expired.length };
+        return { deletedSessions };
     },
 };
 

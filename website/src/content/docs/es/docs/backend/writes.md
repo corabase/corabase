@@ -1,5 +1,5 @@
 ---
-sourceHash: a1952b6b50c7ac95
+sourceHash: 67e45a6d04937d7b
 title: Escritura a través de REST
 sidebar_label: Escritura a través de REST
 description: Claves de idempotencia, escrituras condicionales con ETag e If-Match, operaciones de campo, upserts sobre una clave natural, return=minimal y lotes entre tablas.
@@ -313,7 +313,7 @@ claves nuevas, y la lectura de la tabla sigue vacía. En el servidor:
 - **Los suscriptores de realtime reciben el aviso habitual.** Cada uno vuelve a leer la tabla con
   sus propias reglas, así que la lista abierta de un administrador muestra la fila nueva.
 
-Un upsert (`?on_conflict=`, `upsert: true`) tiene que leer la fila que podría reemplazar,
+Un upsert (`?onConflict=`, `upsert: true`) tiene que leer la fila que podría reemplazar,
 por lo que sigue rechazándose en ambas formas.
 
 ## Lotes entre tablas

@@ -1,5 +1,5 @@
 ---
-sourceHash: e4cce0496c44a24b
+sourceHash: 42602567cdf5fadd
 title: Corabase auf Microsoft Azure bereitstellen
 description: Stellen Sie Ihre Corabase-Instanz sicher auf Azure mithilfe von Azure Database for PostgreSQL und Azure Container Apps bereit.
 sidebar_label: Azure
@@ -84,7 +84,7 @@ Azure Container Apps bietet eine serverlose Container-Umgebung mit integriertem 
 
 **Die Runtime erstellt beim Start fehlende Tabellen, einschließlich jener, die in `backend/schema` deklariert sind.** `CORABASE_MIGRATE_ON_BOOT` ist standardmäßig auf `ensure` gesetzt, was über das gesamte Schema hinweg additiv wirkt – es erstellt fehlende Tabellen, Spalten und Enum-Typen und wendet deren Row-Level Security an – sodass der erste Start gegen einen leeren Server direkt mit der Bereitstellung Ihrer Tabellen hochfährt.
 
-Was `ensure` niemals tut, ist etwas zu ändern, das bereits existiert: Es ändert keinen Spaltentyp, löscht nichts und bearbeitet keine bestehenden Enum-Werte, da ein Container-Neustart ein Schema niemals als Nebeneffekt eines Deployments umstrukturieren darf.
+Was `ensure` niemals tut, ist etwas zu ändern, das bereits existiert: Es ändert keinen Spaltentyp, löscht nichts und benennt keine bestehenden Enum-Werte um und entfernt keine (ein neuer Wert wird hinzugefügt), da ein Container-Neustart ein Schema niemals als Nebeneffekt eines Deployments umstrukturieren darf.
 
 Für eine Sache ist daher weiterhin die CLI erforderlich, ausgeführt aus einem Checkout oder einem CI-Job, wobei `DATABASE_URL` auf Ihren Flexible Server verweist (fügen Sie bei Bedarf eine Firewall-Regel hinzu, die Ihre Client-IP erlaubt):
 

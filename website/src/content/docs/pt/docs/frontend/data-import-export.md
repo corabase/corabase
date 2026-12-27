@@ -1,5 +1,5 @@
 ---
-sourceHash: b56352fde064421a
+sourceHash: 4f2180ce2cff30a6
 title: Importação e Exportação de Dados
 sidebar_label: Importação e Exportação de Dados
 description: Importe dados de arquivos CSV, JSON e Excel para suas coleções e exporte dados de coleções para CSV ou JSON com campos computados opcionais.
@@ -55,7 +55,7 @@ Uma data sem horário corresponde àquele dia em UTC. Para datas escritas como `
 
 Uma célula vazia equivale a nenhum valor: ela não define nada. Em uma linha nova, o valor padrão escolhido para essa propriedade é aplicado; uma linha que já existe mantém o que tem.
 
-Um arquivo exportado de uma coleção é importado novamente com os mesmos valores, seja CSV ou JSON. Um map com campos declarados é lido como uma coluna por campo (`address.street`), conforme a exportação o grava; qualquer outro valor, incluindo um geopoint ou um map chave-valor, é uma coluna. Um número de época entre -10.000.000.000 e 10.000.000.000 é lido como segundos, a menos que a coluna contenha pelo menos dois números diferentes fora desse intervalo, que são milissegundos: nesse caso, toda a coluna é. Assim, uma data entre 7 de setembro de 1969 e 26 de abril de 1970 exportada como timestamp é restaurada quando outras datas da coluna revelam a unidade. Exporte como texto uma coluna que só tenha datas assim. Um campo de hora do dia lê um número menor que um dia (86.400.000) como os milissegundos desde a meia-noite gravados pela exportação.
+Um arquivo exportado de uma coleção é importado novamente com os mesmos valores, seja CSV ou JSON. A exceção são as colunas que o servidor carimba (`.onCreateNow()`, `.onUpdateNow()`), em geral `created_at` e `updated_at`: os valores do arquivo não são mantidos, e a etapa de mapeamento avisa disso. Um map com campos declarados é lido como uma coluna por campo (`address.street`), conforme a exportação o grava; qualquer outro valor, incluindo um geopoint ou um map chave-valor, é uma coluna. Um número de época entre -10.000.000.000 e 10.000.000.000 é lido como segundos, a menos que a coluna contenha pelo menos dois números diferentes fora desse intervalo, que são milissegundos: nesse caso, toda a coluna é. Assim, uma data entre 7 de setembro de 1969 e 26 de abril de 1970 exportada como timestamp é restaurada quando outras datas da coluna revelam a unidade. Exporte como texto uma coluna que só tenha datas assim. Um campo de hora do dia lê um número menor que um dia (86.400.000) como os milissegundos desde a meia-noite gravados pela exportação.
 
 ### Valores que não podem ser importados
 

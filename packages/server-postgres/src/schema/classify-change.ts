@@ -72,6 +72,7 @@ import { plannedColumnEntries } from "./plan/column-order";
 import { renderPgType } from "./plan/render-ddl";
 import { typesAgree } from "./column-type-drift";
 import type { ColumnPlan, ForeignKeyPlan, SchemaPlan, TablePlan, ViewPlan } from "./plan/types";
+import { quoteIdent } from "./plan/quote-ident";
 
 /**
  * The vocabulary lives in `@corabase/types` so that `@corabase/server`, which
@@ -195,7 +196,7 @@ function orphanedNotNullWarning(table: string, column: string, facts: SchemaFact
     if (!facts?.notNullColumns?.has(key) || facts.columnDefaults?.has(key)) return "";
     const [schema, bare] = table.split(".");
     return ` "${column}" is NOT NULL with no default, so every insert into "${table}" fails until it is ` +
-        `dropped or made nullable — ALTER TABLE "${schema}"."${bare}" ALTER COLUMN "${column}" DROP NOT NULL.`;
+        `dropped or made nullable — ALTER TABLE "${schema}"."${bare}" ALTER COLUMN ${quoteIdent(column)} DROP NOT NULL.`;
 }
 
 /** `products.sku`: the bare table and column, the way a commit subject names it. */
@@ -241,7 +242,7 @@ const keyMoveText = (before: TablePlan | undefined, after: TablePlan | undefined
 const keyMoveRemedy = (before: TablePlan | undefined, after: TablePlan | undefined): string =>
     "A primary key change rewrites the table and every foreign key into it. Migration only" +
     (before && after && keyText(before) !== keyText(after)
-        ? `: ALTER TABLE "${after.schema}"."${after.table}" DROP CONSTRAINT "${after.table}_pkey", ` +
+        ? `: ALTER TABLE "${after.schema}"."${after.table}" DROP CONSTRAINT ${quoteIdent(`${after.table}_pkey`)}, ` +
           `ADD PRIMARY KEY ${keyText(after)} — after checking that no two rows share the new key.`
         : ".");
 
@@ -1338,7 +1339,7 @@ export function defaultChangeStatements(
             const from = defaultText(old);
             const to = defaultText(column);
             if (from === to) continue;
-            const target = `ALTER TABLE "${table.schema}"."${table.table}" ALTER COLUMN "${column.column}"`;
+            const target = `ALTER TABLE "${table.schema}"."${table.table}" ALTER COLUMN ${quoteIdent(column.column)}`;
             statements.push(to ? `${target} SET DEFAULT ${to};` : `${target} DROP DEFAULT;`);
         }
     }

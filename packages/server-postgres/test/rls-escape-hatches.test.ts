@@ -229,6 +229,12 @@ describe("a request's identity", () => {
         const signedIn = authContextStatement({ uid: "u1", roles: ["editor"] }, request);
         expect(setting(signedIn, "request.jwt.claim.sub")).toBe("u1");
         expect(JSON.parse(setting(signedIn, "request.jwt.claims") ?? "{}")).toMatchObject({ sub: "u1", role: "cora_user" });
+        // Nor has a key: auth.uid() casts the subject to uuid, and "service" failed every read.
+        for (const uid of ["service", "api-key:7c3f"]) {
+            const key = authContextStatement({ uid, roles: ["admin"] }, request);
+            expect(setting(key, "request.jwt.claim.sub")).toBe("");
+            expect(JSON.parse(setting(key, "request.jwt.claims") ?? "{}")).not.toHaveProperty("sub");
+        }
         // A caller with no session has no subject, as Supabase's anon has none.
         expect(setting(authContextStatement({ uid: "anon", roles: [] }, request), "request.jwt.claim.sub")).toBe("");
     });

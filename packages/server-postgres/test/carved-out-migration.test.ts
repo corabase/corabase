@@ -9,7 +9,7 @@
 import { compileSchema } from "@corabase/common";
 import { col, defineTable, policy } from "@corabase/types";
 
-import { parseExcludePatterns, stripCarvedOutStatements } from "../src/schema/carved-out-migration";
+import { parseExcludePatterns, stripCarvedOutStatements, withoutStatements } from "../src/schema/carved-out-migration";
 import { generatePostgresChecksDdl, migratedCheckPatterns } from "../src/schema/plan/check-constraints";
 
 const SEARCH = ["public.talents.search_vector", "public.talents.talents_search_vector_gin"];
@@ -352,5 +352,18 @@ describe("the vector carve-out goes through the same door", () => {
         expect(result.removed).toEqual([]);
         expect(result.unhandled).toEqual([]);
         expect(result.sql).toBe(appended);
+    });
+});
+
+describe("withoutStatements", () => {
+    const DROP = "DROP TYPE \"public\".\"mood\"";
+    const written = `-- Modify "posts" table\nALTER TABLE "public"."posts" DROP COLUMN "mood";\n-- Drop enum type "mood"\n${DROP};\n`;
+
+    it("takes out the drop of a type another table uses, with its comment, and nothing else", () => {
+        expect(withoutStatements(written, statement => statement === DROP)).toEqual({
+            sql: "-- Modify \"posts\" table\nALTER TABLE \"public\".\"posts\" DROP COLUMN \"mood\";\n", empty: false
+        });
+        expect(withoutStatements(`${DROP};\n`, () => true).empty).toBe(true);
+        expect(withoutStatements(written, () => false)).toEqual({ sql: written, empty: false });
     });
 });

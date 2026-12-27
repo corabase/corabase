@@ -95,9 +95,10 @@ describe("a boot that changes nothing", () => {
             const second = await ensureTablePolicies(h.queryable, compileSet([tiers(), customers]));
 
             expect(h.ddl()).toEqual([]);
-            // Three catalogue reads — whether `cora_admin` exists, the
+            // Four catalogue reads — the policies on Supabase's `auth.uid()`
+            // that must not be replaced, whether `cora_admin` exists, the
             // tables, their policies — nothing else.
-            expect(h.ran).toHaveLength(3);
+            expect(h.ran).toHaveLength(4);
             expect(second).toMatchObject({
                 policiesApplied: 0, tablesSecured: 2, unchanged: 2, orphansDropped: 0,
                 failures: [], unsecured: [], deferred: [], skipped: []

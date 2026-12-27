@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e2b92fd3c3b8bd7
+sourceHash: 63f872c46ec7a9d3
 title: Deploy di Corabase su Scaleway
 description: Scopri come distribuire Corabase su Scaleway per un'infrastruttura cloud sicura basata in Francia utilizzando i Serverless Containers.
 sidebar_label: Scaleway
@@ -82,7 +82,7 @@ Scaleway effettuerà il provisioning del container e fornirà un endpoint pubbli
 
 **Il runtime crea le tabelle mancanti all'avvio, incluse quelle dichiarate da `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` è impostato di default su `ensure`, che è additivo per l'intero schema: crea le tabelle, le colonne e i tipi enum mancanti e applica la loro sicurezza a livello di riga (row-level security), consentendo al primo avvio su un database vuoto di iniziare subito a servire le tue tabelle.
 
-Ciò che `ensure` non fa mai è modificare elementi già esistenti: non altera il tipo di una colonna, non elimina nulla e non modifica le etichette di un enum esistente, poiché il riavvio di un container non deve rimodellare uno schema come effetto collaterale di un deploy.
+Ciò che `ensure` non fa mai è modificare elementi già esistenti: non altera il tipo di una colonna, non elimina nulla e non rinomina o rimuove le etichette di un enum esistente (una nuova etichetta viene aggiunta), poiché il riavvio di un container non deve rimodellare uno schema come effetto collaterale di un deploy.
 
 C'è quindi un aspetto che richiede ancora l'uso della CLI, eseguita da un checkout locale o da un job di CI con `DATABASE_URL` puntato verso il tuo Managed Database:
 

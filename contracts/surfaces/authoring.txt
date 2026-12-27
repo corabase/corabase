@@ -3877,6 +3877,7 @@ TableTenant.field: Keys
 TableTenant.from: TenantSource
 TableTenant<Keys extends string = string>
 TableThunk(): void
+TableThunk<_NoContext>(): void
 TemporalColumnKind | "date"
 TemporalColumnKind | "time"
 TemporalColumnKind | "timestamptz"

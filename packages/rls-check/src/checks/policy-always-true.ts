@@ -123,9 +123,12 @@ export const policyAlwaysTrue: Check = {
                                 "Replace the constant with the scoping you intended, naming the column\n" +
                                 "-- that holds the row's owner"
                         }) +
-                        `-- or, if unconditional access really is intended, drop the policy and say so\n` +
-                        `-- with an explicit grant instead:\n` +
-                        `-- DROP POLICY ${qi(policy.name)} ON ${qrel(policy.schema, policy.table)};`
+                        (policy.command === "SELECT"
+                            // Not "drop it and grant SELECT instead": with row-level
+                            // security on, a table without a policy shows no rows.
+                            ? `-- or, if every row really is public, keep the policy, and check the columns:\n` +
+                              `-- a policy hides rows, never a column such as an email address.`
+                            : `-- or, if anyone really may do this, keep the policy.`)
                 })
             );
         }

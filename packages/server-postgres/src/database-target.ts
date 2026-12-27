@@ -25,6 +25,7 @@ import {
     resourceEnvSuffix,
     type TableDescriptor
 } from "@corabase/types";
+import { sharingSchemaWork } from "./schema/command-schema";
 
 /** The default database's migration directory, relative to the backend. POSIX: it is also a URL path. */
 export const DEFAULT_MIGRATIONS_DIR = "drizzle/migrations";
@@ -190,10 +191,11 @@ const currentTarget = new AsyncLocalStorage<DatabaseTarget>();
 /**
  * Run `command` with `target` as the database every step acts on: the table
  * loader returns only its tables, Atlas connects to its URL, and the migration
- * steps read its directory.
+ * steps read its directory. Its steps share one reading and one plan of the
+ * schema ({@link sharingSchemaWork}).
  */
 export function withDatabaseTarget<T>(target: DatabaseTarget, command: () => Promise<T>): Promise<T> {
-    return currentTarget.run(target, command);
+    return currentTarget.run(target, () => sharingSchemaWork(command));
 }
 
 /**

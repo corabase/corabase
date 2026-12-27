@@ -1,5 +1,5 @@
 ---
-sourceHash: 1a4eefddcbe2d2ab
+sourceHash: 03952eff6cb595cb
 title: Sincronización offline y local-first
 sidebar_label: Offline
 description: Habilite el motor de sincronización local-first del SDK tipado de Corabase — una base de datos local de filas, escrituras offline instantáneas con rollback y consultas en vivo reactivas.
@@ -119,6 +119,8 @@ const stop = client.data.posts.observeById(postId, (post) => render(post), undef
 Ambos vinculan la suscripción en tiempo real cuando el cliente dispone de una, de modo que los cambios realizados por otros usuarios también se transmiten. Pase `{ realtime: false }` para obtener una suscripción que solo refleje el estado local y las actualizaciones explícitas.
 
 Sin `offline` activado, `observe()` sigue existiendo: realiza una obtención inicial y se mantiene activo mediante tiempo real, con las tres banderas en `false`.
+
+`listen()` solo avisa cuando el servidor envía algo. Una escritura encolada sin conexión no aparece ahí hasta entonces, así que usa `observe()` para las filas que edita el usuario.
 
 ## Estado de sincronización
 

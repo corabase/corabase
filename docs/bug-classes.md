@@ -4548,3 +4548,16 @@ the changelog of the release, each with its test.
 something other than UTC, in the database and in the process. For the second,
 list what happens before the check that refuses, and ask what each step already
 tells the outside.
+
+### Audit — 2026-12-26, the schema pipeline's backlog and the docs
+
+| finding | class | fix |
+|---|---|---|
+| Thirty places that write DDL put a name between bare quotes. An adopted column called `size 5"` gave a `schema.sql` that did not parse, and one with SQL after the quote ran it. Nine modules had an escaping helper of their own beside the bare spelling. | 35 (a generator that writes a name instead of quoting it) | One `quoteIdent` (`schema/plan/quote-ident.ts`) in every writer of a column, constraint or policy under `schema/`; a table, schema or enum with a quote in its name is refused before. `quoted-identifiers.test.ts` builds a database from such names, and reads the sources for one between bare quotes; `policy-names-in-sql.test.ts` and `declared-names-in-sql.test.ts` hold policies and search columns. |
+| Introspection wrote `pgEnum("Order Status", …)`, which `pgEnum` refused when the file was loaded. | 69 (an encoder and its decoder written apart) | `pgEnum` takes the names a table may have, and introspection asks the same rule. `boot-adopted-names.test.ts`. |
+| A `backend/sql` file with a `COMMIT` of its own was reported "rolled back" while half of it stayed. | 3's neighbour: a failure described by what was meant to happen | A savepoint set before the file says afterwards whether its transaction is still the one it was given. `sql-files-pglite.test.ts`. |
+| Two skills and a recipe taught a function that mails, or books a payment for, whatever the request names. An agent copies the first example it reads. | an example is code that runs in somebody's project | Rewritten. No guard: a check that reads intent in a snippet does not exist. |
+| Two pages and a JSDoc said `NOT` keeps the rows whose column is NULL. The OpenAPI text, the server's comment and the offline evaluator said the opposite, and were right. | 55 (a contract documented in the opposite direction from the code) | The pages. `read-query-language.test.ts` holds the SQL. |
+
+**Checked and stale:** six of the thirteen schema-pipeline findings left open on 2026-12-19 had been fixed by the
+hardening round. **Not covered:** `studio/` and `frontend/` pages, and most of `cli/cloud.md`.

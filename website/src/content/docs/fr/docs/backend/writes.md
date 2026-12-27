@@ -1,5 +1,5 @@
 ---
-sourceHash: a1952b6b50c7ac95
+sourceHash: 67e45a6d04937d7b
 title: Écriture via REST
 sidebar_label: Écriture via REST
 description: Clés d'idempotence, écritures conditionnelles avec ETag et If-Match, opérations de champ, upserts sur clé naturelle, return=minimal et lots multi-tables.
@@ -157,7 +157,7 @@ L'appelant ne reçoit jamais une telle ligne. Une création simple répond `204`
 - **Les hooks et l'historique reçoivent la ligne telle qu'elle a été insérée** : les valeurs envoyées, complétées par les valeurs par défaut et la clé. Une colonne générée en est absente, et une modification effectuée par un trigger de la base de données n'apparaît pas, car rien ne relit la ligne enregistrée. `afterRead` ne s'exécute pas.
 - **Les abonnés temps réel sont prévenus comme d'habitude.** Chacun relit la table selon ses propres règles, si bien que la liste ouverte d'un administrateur affiche la nouvelle ligne.
 
-Un upsert (`?on_conflict=`, `upsert: true`) doit lire la ligne qu'il pourrait remplacer ; il reste donc refusé sous les deux formes.
+Un upsert (`?onConflict=`, `upsert: true`) doit lire la ligne qu'il pourrait remplacer ; il reste donc refusé sous les deux formes.
 
 ## Lots multi-tables
 

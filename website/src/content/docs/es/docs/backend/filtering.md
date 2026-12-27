@@ -1,5 +1,5 @@
 ---
-sourceHash: d4ab4c2c9b81e3c0
+sourceHash: 95b66c4ae8536870
 title: Filtrado de la API REST
 sidebar_label: Filtrado
 description: Filtra solicitudes de listas REST con operadores al estilo de PostgREST, grupos or/and y el dialecto JSON where, y descubre cómo se combinan los filtros.
@@ -83,7 +83,7 @@ GET /api/data/products?and=(active.eq.true,price.gt.0)
 GET /api/data/products?not=(discontinued.eq.true,stock.gt.0)
 ```
 
-`not` niega la **conjunción** de sus condiciones: `not(a)` es `NOT a`, y `not(a,b)` es `NOT (a AND b)`. Se compila a un `NOT (...)` real de SQL en lugar de a operadores invertidos; dado que la lógica de SQL es trivaluada, `NOT (a AND b)` y `(NOT a) OR (NOT b)` dejan de coincidir en cuanto interviene un NULL. Por lo tanto, una negación **incluye las filas cuya columna es NULL**, que es lo que significa `NOT`; añade un `notnull` junto a ella con un AND si eso no es lo que deseas.
+`not` niega la **conjunción** de sus condiciones: `not(a)` es `NOT a`, y `not(a,b)` es `NOT (a AND b)`. Se compila a un `NOT (...)` real de SQL en lugar de a operadores invertidos; dado que la lógica de SQL es trivaluada, `NOT (a AND b)` y `(NOT a) OR (NOT b)` dejan de coincidir en cuanto interviene un NULL. Por lo tanto, una negación **deja fuera las filas cuya columna es NULL**; para conservarlas, añade con un OR una comprobación `isnull` sobre esa columna.
 
 **Se aplican todos los grupos que envíe**, unidos con AND: `?or=(…)&not=(…)` conserva las filas que cumplen el primero y no el segundo. Si envía un parámetro dos veces, cuentan ambos. Los grupos también se anidan:
 

@@ -129,6 +129,14 @@ describe("resolveRelativeModule", () => {
         expect(resolveRelativeModule(specifier, { parentURL: pathToFileURL(entry).href, ...IMPORT }, new Map())).toBeUndefined();
     });
 
+    it("leaves an import in a TypeScript file to the loader that runs it: ./b.js may mean b.ts", () => {
+        writeFixture();
+        for (const file of ["pkg/a.ts", "pkg/a.tsx", "pkg/a.mts", "pkg/a.ts?tsx-namespace=1"]) {
+            const parentURL = pathToFileURL(scratch).href + "/" + file;
+            expect(resolveRelativeModule("./b.js", { parentURL, ...IMPORT }, new Map())).toBeUndefined();
+        }
+    });
+
     it("leaves require() and non-file parents to Node", () => {
         const entry = writeFixture();
         const parentURL = pathToFileURL(entry).href;
@@ -235,7 +243,9 @@ describe("the runtime's entrypoints", () => {
      */
     it.each([
         ["the corabase-server bin", path.join(PACKAGE_ROOT, "bin/corabase-server.js"), "../dist/index.es.js"],
-        ["the container entrypoint", path.join(REPO_ROOT, "infra/docker/entrypoint.mjs"), "\"@corabase/server\""]
+        ["the container entrypoint", path.join(REPO_ROOT, "infra/docker/entrypoint.mjs"), "\"@corabase/server\""],
+        ["cora dev's runtime, started again on every save", path.join(REPO_ROOT, "packages/cli/runtime/dev-server.mjs"), "\"@corabase/server\""],
+        ["the cora bin", path.join(REPO_ROOT, "packages/cli/bin/cora.js"), "../dist/index.es.js"]
     ])("%s installs the cache before importing the server", (_name, file, serverImport) => {
         const source = fs.readFileSync(file, "utf8");
         const install = source.indexOf("installEsmResolveCache();");

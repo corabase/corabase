@@ -1,5 +1,5 @@
 ---
-sourceHash: d9d70d1764cc7cda
+sourceHash: 859e1679ad69c960
 title: Columnas
 sidebar_label: Columnas
 description: "Cada constructor col.* y modificador: el tipo de Postgres que crea cada uno, el tipo que un cliente lee y escribe, y lo que la API impone: nulabilidad, valores por defecto, stamps, validación, conjuntos cerrados de valores, acceso y almacenamiento."
@@ -75,7 +75,7 @@ snake_case de la clave.
 | `col.numeric({ precision?, scale? })` | `NUMERIC`, `NUMERIC(p)`, `NUMERIC(p, s)` | `number` | una escala requiere una precisión; `col.decimal()` es el mismo constructor |
 | `col.boolean()` | `BOOLEAN` | `boolean` | |
 | `col.timestamp({ withTimezone: true })` | `TIMESTAMPTZ` | `string` (ISO 8601) | una escritura también acepta un `Date`; un timestamp sin zona horaria es `col.custom({ dataType: "timestamp" })` |
-| `col.date()` | `DATE` | `string` (`YYYY-MM-DD`) | una escritura también acepta un `Date` |
+| `col.date()` | `DATE` | `string` (`YYYY-MM-DD`) | una escritura también acepta un `Date`, guardado como su día **UTC**: la medianoche local en Madrid es el día anterior. Pasa `"YYYY-MM-DD"` |
 | `col.time()` | `TIME` | `string` (`HH:MM:SS`) | una escritura también acepta un `Date` |
 | `col.jsonb()` / `col.jsonb(shape)` | `JSONB` | `unknown` (`.$type<T>()` le asigna tipo), o el tipo de la estructura | consulte [Documentos JSON](/docs/schema/json/) |
 | `col.json()` / `col.json(shape)` | `JSON` | igual que `jsonb` | conserva el texto exacto que recibió; prefiera `jsonb` |

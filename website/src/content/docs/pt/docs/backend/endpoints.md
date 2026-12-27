@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d59ed00e84f043a
+sourceHash: 441dd6c8853cebda
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada rota HTTP que um backend Corabase monta — dados, autenticação, armazenamento, administração, meta — com o controle de acesso de cada uma e a página que a explica.
@@ -281,9 +281,9 @@ O que é servido ao chamador depende de quem ele é:
 | Chamador | Tabelas | Ocultado / Redigido |
 |---|---|---|
 | Um administrador, um portador de `schema:read` ou a chave de serviço | todas as tabelas, incluindo views simples | Colunas `.private()`, para todos |
-| Qualquer outra pessoa autenticada, incluindo convidados | apenas as tabelas que uma regra permissiva alcança para seus papéis (mais a tabela de autenticação e views materializadas cujos `roles` ela possui) | colunas e relações para as quais seus papéis falham em `access.read`; colunas `.private()`; apenas as regras que podem se aplicar aos seus papéis; relações com tabelas que não lhes são servidas; flags de hooks; SQL bruto em regras, políticas compiladas, consultas de views e índices |
-| Uma credencial (chave de API, token MCP ou de plataforma) | as tabelas nomeadas por seus escopos `data:*`, ou todas elas com `schema:read` | como acima, avaliado com base nos escopos que possui |
-| Ninguém autenticado | nenhuma — `401` — a menos que o backend defina `schemaTables: { public: true }` | nesse caso, as tabelas com uma regra `select` pública, redigidas como para o chamador de menor privilégio: nenhuma coluna com lista `access.read`, sem SQL bruto, sem políticas |
+| Qualquer outra pessoa autenticada, incluindo convidados | apenas as tabelas que uma regra permissiva alcança para seus papéis (mais a tabela de autenticação e views materializadas cujos `roles` ela possui) | colunas e relações para as quais seus papéis falham em `access.read`; colunas `.private()`; apenas as regras que podem se aplicar aos seus papéis; relações com tabelas que não lhes são servidas; flags de hooks; SQL bruto em regras; políticas compiladas; consultas de views; índices; checks de tabela; a expressão de uma coluna gerada (servida como `""`) e o `where` de um rollup; os papéis e escopos declarados da tabela de autenticação, sem `users:read` |
+| Uma credencial (chave de API, token MCP ou de plataforma) | as tabelas nomeadas por seus escopos `data:*`, ou todas elas com `schema:read` | como acima, avaliado com base nos escopos e papéis que possui, exceto que as flags de hooks são servidas e as regras não são restringidas aos seus papéis. Com `schema:read`, como um administrador |
+| Ninguém autenticado | nenhuma — `401` — a menos que o backend defina `schemaTables: { public: true }` | nesse caso, as tabelas com uma regra `select` pública, redigidas como para o chamador de menor privilégio: nenhuma coluna com lista `access.read`, sem SQL bruto, políticas, índices, checks, expressões geradas, filtros de rollup ou flags de hooks |
 
 Uma pessoa mantém `metadata`, `softDelete`, `tenant`, `history` e `search` nas
 tabelas que lhe são servidas. `schemaTables: { persons: "all" }` nas opções do backend

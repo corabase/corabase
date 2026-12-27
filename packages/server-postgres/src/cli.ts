@@ -97,7 +97,7 @@ import {
     describeConflict
 } from "./schema/generated-column-conflicts";
 import { draftSqlFiles, sqlFilesDir, type SqlFilesPlan } from "./schema/sql-files";
-import { stripCarvedOutStatements } from "./schema/carved-out-migration";
+import { stripCarvedOutStatements, withoutStatements } from "./schema/carved-out-migration";
 import type { ExistingConstraint } from "./schema/undeclarable-constraints";
 import { addsLabel, splitOffLabels } from "./schema/enum-labels";
 import { finishNewMigration, makeAuthTableCreateIdempotent } from "./schema/migration-post-process";
@@ -369,6 +369,20 @@ function listMigrationFiles(): string[] {
 }
 
 /**
+ * Stop `cora db migrate` where no migration was ever written: Atlas's answer is
+ * that it cannot `stat` a directory the reader has not heard of. A directory
+ * that is there and empty is Atlas's to answer, and is no failure.
+ */
+function refuseWithoutMigrationFiles(): void {
+    if (fs.existsSync(path.resolve(process.cwd(), migrationsDir()))) return;
+    outError(chalk.red(`  ✗ There are no migrations to apply: ${migrationsDir()} does not exist yet.`));
+    outError(chalk.gray("    Write the first one from your tables, then run this again:"));
+    outError(`      ${chalk.bold.green(`cora db generate${targetSuffix()}`)}`);
+    outError(chalk.gray("    `cora db push` applies the tables to a development database without migration files."));
+    throw new CommandStopped("No migration was ever written.");
+}
+
+/**
  * The newest migration's version — the numeric prefix Atlas records.
  *
  * `20260906101530_init.sql` → `20260906101530`. Named in the baseline remedy so
@@ -513,6 +527,35 @@ async function stripCarvedOutFromNewestMigration(schemaDir: string): Promise<boo
 
     await runAtlas("migrate", ["hash", "--dir", migrationsDirArg()], schemaDir);
     return !result.empty;
+}
+
+/**
+ * Take out of the newest migration the `DROP TYPE` of an enum a table this
+ * project does not declare is of too, as `db push` does (`planAmended`).
+ * `db migrate` stopped at it, since Postgres refuses to drop a type in use.
+ * Returns false when nothing else was in the file, which is then removed.
+ * A database that cannot be asked leaves the file as Atlas wrote it.
+ */
+async function keepTypesInUse(databaseUrl: string, schemaDir: string): Promise<boolean> {
+    const newest = listMigrationFiles().at(-1);
+    if (!newest) return false;
+    const file = path.resolve(process.cwd(), migrationsDir(), newest);
+    const written = fs.readFileSync(file, "utf-8");
+    const drops: string[] = [];
+    withoutStatements(written, statement => {
+        drops.push(statement);
+        return false;
+    });
+    const inUse = await readTypesInUse(databaseUrl, schemaDir, drops).catch(() => []);
+    if (inUse.length === 0) return true;
+    const { sql, empty } = withoutStatements(written, statement => inUse.some(kept => kept.statement === statement));
+    for (const { type, tables } of inUse) {
+        out(chalk.gray(`  ✓ Left the drop of the type ${type} out of ${newest}: ${tables.map(name => name.replace(/^public\./, "")).join(", ")}, which this project does not declare, uses it.`));
+    }
+    if (empty) fs.rmSync(file);
+    else fs.writeFileSync(file, sql, "utf-8");
+    await runAtlas("migrate", ["hash", "--dir", migrationsDirArg()], schemaDir);
+    return !empty;
 }
 
 /**
@@ -703,6 +746,29 @@ async function refuseRetypedVectors(databaseUrl: string, schemaDir: string): Pro
     for (const { schema, table, column, type } of retyped) outError(`    ${schema}.${table}.${column} is a ${type} in the database.`);
     outError("    Take it out of the table and push, which drops it with its values, then declare it again and push.");
     throw new CommandStopped("A vector column is declared as another type.");
+}
+
+/** Stop, before anything is written, over a Supabase app's policies the rules would take from it. See `schema/supabase-policies-kept.ts`. */
+async function refuseRewrittenSupabasePolicies(databaseUrl: string, schemaDir: string, command: "push" | "migrate"): Promise<void> {
+    const { rewrittenSupabasePolicies, rewrittenSupabasePolicyLines } = await import("./schema/supabase-policies-kept");
+    const { loadTables } = await import("./schema/load-tables");
+    const tables = await loadTables(schemaDir);
+    const rewritten = await withAppClient(databaseUrl, client => rewrittenSupabasePolicies(
+        { query: async (text, values) => ({ rows: (await client.query(text, values)).rows }) },
+        tables
+    ));
+    if (rewritten.length === 0) return;
+    outError(chalk.red("  ✗ Aborting: this would take policies from the Supabase app on this database. Nothing was applied."));
+    for (const line of rewrittenSupabasePolicyLines(rewritten, command)) outError(`    ${line}`);
+    throw new CommandStopped("Policies of a Supabase app would be rewritten.");
+}
+
+/** What makes Supabase's functions, for a migration whose policies call them: it is replayed on databases without them. */
+async function supabaseAuthFor(policies: string): Promise<string> {
+    const { callsSupabaseAuth } = await import("./schema/introspect-foreign");
+    if (!callsSupabaseAuth(policies)) return "";
+    const { SUPABASE_AUTH_STAND_IN_SQL } = await import("./schema/supabase-auth-functions");
+    return `${SUPABASE_AUTH_STAND_IN_SQL}\n\n`;
 }
 
 /** Search columns whose block was edited, and what to run: nothing rebuilds one unasked, because it rewrites the table. */
@@ -1071,6 +1137,7 @@ async function dbSchemaCommand(
         if (wroteNewMigration) {
             wroteNewMigration = await stripCarvedOutFromNewestMigration(schemaDir);
         }
+        if (wroteNewMigration && target.url) wroteNewMigration = await keepTypesInUse(target.url, schemaDir);
         if (wroteNewMigration) await makeDeclaredIndexesAdoptable(schemaDir);
         const newestWritten = wroteNewMigration ? listMigrationFiles().at(-1) : undefined;
         if (newestWritten) {
@@ -1228,7 +1295,7 @@ async function dbSchemaCommand(
                 // not otherwise exist.
                 if (fs.existsSync(policiesFile)) {
                     const policiesContent = fs.readFileSync(policiesFile, "utf-8");
-                    fs.appendFileSync(newestMigrationFile, "\n\n" + rlsBootstrapSql() + "\n" + policiesContent);
+                    fs.appendFileSync(newestMigrationFile, "\n\n" + rlsBootstrapSql() + "\n" + await supabaseAuthFor(policiesContent) + policiesContent);
                     if (aroundDependents) {
                         fs.appendFileSync(newestMigrationFile, `\n-- Corabase: drops what the start of this migration refused to everybody and no rule declares any more.\n${finishDependentsSql()}\n`);
                     }
@@ -1335,6 +1402,7 @@ async function dbSchemaCommand(
             if (databaseUrl) await refuseUnsupportedViews(databaseUrl, schemaDir);
             if (databaseUrl) await refuseTakenNames(databaseUrl, schemaDir);
             if (databaseUrl) await refuseRetypedVectors(databaseUrl, schemaDir);
+            if (databaseUrl && argsList["--allow-destructive"] !== true) await refuseRewrittenSupabasePolicies(databaseUrl, schemaDir, "push");
             // From the first write to the last, no other push, migrate or boot
             // provisions this database. A dry run writes nothing.
             if (databaseUrl && !dryRun && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");
@@ -1345,7 +1413,7 @@ async function dbSchemaCommand(
             // functions, which is a write. "Show me what would happen" that
             // changes something on the way is not a plan.
             if (databaseUrl && !dryRun) {
-                await ensureAuthSchemaAndFunctions(databaseUrl);
+                await ensureAuthSchemaAndFunctions(databaseUrl, schemaDir);
             }
 
             // First of all: relation columns a pre-0.13 Corabase named the old
@@ -1842,6 +1910,9 @@ async function dbSchemaCommand(
         } else if (subcommand === "migrate") {
             const databaseUrl = target.url;
             if (databaseUrl) await checkDatabaseConnectivity(databaseUrl);
+            if (!argsList["--baseline"]) refuseWithoutMigrationFiles();
+            // Before the first write, and under --baseline too: the policies are settled there as well.
+            if (databaseUrl && schemaDir) await refuseRewrittenSupabasePolicies(databaseUrl, schemaDir, "migrate");
             // 0.40: move a database still on the `rebase` schema first; the
             // revisions table and every migration after this one live in `cora`.
             if (databaseUrl) await moveToCoraSchemaForCli(databaseUrl, { dryRun: false });
@@ -1891,7 +1962,8 @@ async function dbSchemaCommand(
                 out("");
             }
             if (databaseUrl) {
-                await ensureAuthSchemaAndFunctions(databaseUrl);
+                await ensureAuthSchemaAndFunctions(databaseUrl, schemaDir);
+                await recordRequestRolesForMigration(databaseUrl);
                 // An index made by hand that is identical to a declared one
                 // takes the declared name first, and the migration's
                 // `CREATE INDEX IF NOT EXISTS` then finds it.
@@ -2252,7 +2324,9 @@ async function dropUnfinishedIndexes(databaseUrl: string, schemaDir: string, dry
     }
 }
 
-async function ensureAuthSchemaAndFunctions(databaseUrl: string): Promise<void> {
+async function ensureAuthSchemaAndFunctions(databaseUrl: string, schemaDir: string): Promise<void> {
+    // Unreadable tables are reported by the step that needs them.
+    const tables = await import("./schema/load-tables").then(({ loadTables }) => loadTables(schemaDir)).catch(() => []);
     try {
         await withAppClient(databaseUrl, async client => {
             // Creates the `cora` schema as its first statement, which also
@@ -2264,6 +2338,8 @@ async function ensureAuthSchemaAndFunctions(databaseUrl: string): Promise<void> 
             // generator now always declares `cora` in the desired schema, so there is
             // nothing to keep out.
             await client.query(rlsBootstrapSql());
+            const { ensureSupabaseAuth } = await import("./schema/supabase-auth-functions");
+            await ensureSupabaseAuth({ query: async (text, values) => ({ rows: (await client.query(text, values)).rows }) }, tables);
         });
     } catch (err) {
         // A database that cannot be reached is the whole answer, in the banner
@@ -2275,6 +2351,18 @@ async function ensureAuthSchemaAndFunctions(databaseUrl: string): Promise<void> 
             process.exit(1);
         }
         outWarn(chalk.yellow(`  ⚠️  Failed to bootstrap the RLS helper functions: ${err instanceof Error ? err.message : String(err)}`));
+    }
+}
+
+/** See `recordRequestRolesBeforePolicies`. Never fatal: `ensureRlsUserRole` records them too, and says what is wrong. */
+async function recordRequestRolesForMigration(databaseUrl: string): Promise<void> {
+    try {
+        const { recordRequestRolesBeforePolicies } = await import("./security/record-request-roles");
+        await withAppClient(databaseUrl, client => recordRequestRolesBeforePolicies(
+            async (text) => (await client.query(text)).rows as Record<string, unknown>[]
+        ));
+    } catch (err) {
+        outWarn(chalk.yellow(`  ⚠️  The request roles could not be recorded before the migration: ${err instanceof Error ? err.message : String(err)}`));
     }
 }
 

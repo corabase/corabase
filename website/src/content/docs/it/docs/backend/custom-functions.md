@@ -1,5 +1,5 @@
 ---
-sourceHash: 3aa72443c010f59a
+sourceHash: 4970def57cacfe94
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Aggiungi endpoint API Hono personalizzati insieme alle tue route CRUD di Corabase. Individuazione automatica da una directory, con accesso completo all'istanza backend.
@@ -362,7 +362,7 @@ export default defineFunction((app, { corabase }) => {
 
 Nella maggior parte dei progetti questa distinzione non si nota, poiché i criteri predefiniti iniettati da Corabase su ciascuna tabella ammettono `serverContext() OR rolesOverlap(['admin'])`, e l'identità di servizio soddisfa la seconda condizione. La differenza emerge nel momento in cui definisci criteri personalizzati:
 
-- **`policy.serverContext()` risulta falso.** Tale helper viene compilato in `cora.uid() IS NULL`, mentre l'`uid` di questo accessor è `'service'`. Una tabella con `defaultPolicies: false` la cui unica regola di scrittura sia `serverContext()` rifiuterà una scrittura da `dataAsAdmin` con errore Postgres `42501`, e una lettura su tale tabella restituirà **zero righe con codice HTTP 200** — fallendo in modo silenzioso. Usa `rolesOverlap(["admin"])` (o aggiungilo in parallelo) quando intendi indicare "il mio backend".
+- **`policy.serverContext()` risulta falso.** Tale helper viene compilato in `cora.uid() IS NULL` (con `rls.identity: "supabase"`, anche a condizione che la sessione non sia passata a nessun ruolo), mentre l'`uid` di questo accessor è `'service'`. Una tabella con `defaultPolicies: false` la cui unica regola di scrittura sia `serverContext()` rifiuterà una scrittura da `dataAsAdmin` con errore Postgres `42501`, e una lettura su tale tabella restituirà **zero righe con codice HTTP 200** — fallendo in modo silenzioso. Usa `rolesOverlap(["admin"])` (o aggiungilo in parallelo) quando intendi indicare "il mio backend".
 - **Il suo raggio d'azione coincide con quello di un utente `admin`.** Assegnare il ruolo `admin` a un utente dell'applicazione gli consente di visualizzare esattamente le stesse righe a cui ha accesso questo accessor. Non si tratta di un canale privato.
 
 ### 3. `getSql(c)` — SQL come chiamante

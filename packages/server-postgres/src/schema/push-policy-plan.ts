@@ -27,7 +27,8 @@
  *   push's reconcile step decides. With `--prune-policies`, the kept ones on
  *   declared tables are dropped too ({@link prunablePolicies}).
  */
-import type { CompiledTable } from "@corabase/types";
+import { CORABASE_USER_ROLE } from "@corabase/common";
+import { CORABASE_ADMIN_REQUEST_ROLE, CORABASE_ADMIN_ROLE, type CompiledTable } from "@corabase/types";
 import {
     checkPolicyDrift,
     expectedPolicies,
@@ -43,6 +44,8 @@ import { describePrunedPolicy, prunablePolicies } from "./prune-policies";
 export interface PolicyPushPlan {
     /** Declared tables in the database with row-level security off, as `schema.table`: the push switches it on. */
     enableRls: string[];
+    /** Logins that read or write a table of {@link enableRls} without owning it, and so get only the rows a policy gives them once it is on. */
+    restricted: { login: string; tables: string[] }[];
     /** Declared policies the database does not have: the push creates them. */
     create: PolicyRef[];
     /** Declared policies the database has under the same name, defined otherwise: the push replaces them. */
@@ -132,6 +135,7 @@ export async function planPolicyPush(
     const drift = await checkPolicyDrift(client, compiledTables, { adminRoleAvailable });
     const { dropped, kept } = partitionOrphans(drift, compiledTables);
     const enableRls = await tablesRlsWouldEnable(client, compiledTables);
+    const restricted = await loginsRlsWouldRestrict(client, enableRls);
 
     // One that only leaves its check unsaid may do just what the rule does.
     const unsaid = new Map(drift.diverged.filter(({ expected, actual, differences }) => differences.length === 1 && expected.checkRepeatsUsing
@@ -150,9 +154,51 @@ export async function planPolicyPush(
     const prunable = prunablePolicies(kept, compiledTables);
     if (options.prunePolicies) {
         const pruned = new Set(prunable.map(keyOf));
-        return { enableRls, create: drift.missing, replace, drop: dropped, keep: kept.filter(p => !pruned.has(keyOf(p))), prunable: [], prune: prunable, unstamped };
+        return { enableRls, restricted, create: drift.missing, replace, drop: dropped, keep: kept.filter(p => !pruned.has(keyOf(p))), prunable: [], prune: prunable, unstamped };
     }
-    return { enableRls, create: drift.missing, replace, drop: dropped, keep: kept, prunable, prune: [], unstamped };
+    return { enableRls, restricted, create: drift.missing, replace, drop: dropped, keep: kept, prunable, prune: [], unstamped };
+}
+
+/**
+ * The logins row-level security on `tables` would apply to: another app's own
+ * role, a reporting tool's. Its owner, a member of it, a superuser and a role
+ * with BYPASSRLS read past it, as Postgres has it.
+ */
+async function loginsRlsWouldRestrict(client: Queryable, tables: readonly string[]): Promise<PolicyPushPlan["restricted"]> {
+    if (tables.length === 0) return [];
+    const { rows } = await client.query<{ login: string; name: string }>(
+        `SELECT r.rolname AS login, n.nspname || '.' || c.relname AS name
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           JOIN pg_roles r ON r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolbypassrls
+          WHERE c.relkind IN ('r', 'p') AND n.nspname || '.' || c.relname = ANY($1::text[])
+            AND NOT pg_has_role(r.oid, c.relowner, 'USAGE')
+            AND EXISTS (
+                -- As itself, or as a role it can switch to: Supabase's API signs in as "authenticator", which inherits nothing.
+                SELECT 1 FROM pg_roles m
+                 WHERE (m.oid = r.oid OR (pg_has_role(r.oid, m.oid, 'MEMBER') AND m.rolname <> ALL($2::text[])))
+                   AND NOT m.rolsuper AND NOT m.rolbypassrls AND NOT pg_has_role(m.oid, c.relowner, 'USAGE')
+                   AND has_schema_privilege(m.oid, n.oid, 'USAGE')
+                   AND (has_table_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE') OR has_any_column_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE'))
+            )
+          ORDER BY 1, 2`,
+        [[...tables], [CORABASE_USER_ROLE, CORABASE_ADMIN_ROLE, CORABASE_ADMIN_REQUEST_ROLE]]
+    );
+    const byLogin = new Map<string, string[]>();
+    for (const { login, name } of rows) byLogin.set(login, [...byLogin.get(login) ?? [], name]);
+    return [...byLogin].map(([login, names]) => ({ login, tables: names }));
+}
+
+/** What {@link PolicyPushPlan.restricted} means for whoever runs those logins; empty when there are none. */
+function restrictedLines(plan: PolicyPushPlan): string[] {
+    if (plan.restricted.length === 0) return [];
+    const named = (tables: string[]): string => tables.length > 5 ? `${tables.slice(0, 5).join(", ")} and ${tables.length - 5} more` : tables.join(", ");
+    return [
+        "  ⚠️  Other logins use tables this switches row-level security on for. They then get only the",
+        "  rows a policy gives them, which is none where every policy is for Corabase's own requests:",
+        ...plan.restricted.map(({ login, tables }) => `       ${login}: ${named(tables)}`),
+        "  To leave a table as it is for them, declare `rls: \"unmanaged\"` on it: Corabase then enforces no rows on it either."
+    ];
 }
 
 /** Whether the push would change any row-level security. Kept and unstamped policies are not changes. */
@@ -180,6 +226,7 @@ export function formatPolicyPushPlan(plan: PolicyPushPlan): { changes: string[];
             changes.push("  Dropping a policy changes who can read and write the table's rows: the push asks first,");
             changes.push("  and without a terminal it needs --allow-destructive.");
         }
+        changes.push(...restrictedLines(plan));
     }
 
     const notes: string[] = [];
@@ -200,7 +247,7 @@ export function formatPolicyPushPlan(plan: PolicyPushPlan): { changes: string[];
     return { changes, notes };
 }
 
-/** One line for the push itself: the counts, or `null` when it changes no row-level security. */
+/** What the push itself says: the counts in one line, and {@link PolicyPushPlan.restricted}; or `null` when it changes no row-level security. */
 export function summarizePolicyPushPlan(plan: PolicyPushPlan): string | null {
     if (!policyPlanChanges(plan)) return null;
     const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
@@ -211,7 +258,7 @@ export function summarizePolicyPushPlan(plan: PolicyPushPlan): string | null {
         plan.prune.length > 0 ? `${plan.prune.length} no table declares to drop (--prune-policies)` : "",
         plan.enableRls.length > 0 ? `RLS to switch on for ${count(plan.enableRls.length, "table", "tables")}` : ""
     ].filter(Boolean);
-    return `  Row-level security: ${parts.join(", ")}. \`cora db push --dry-run\` lists them.`;
+    return [`  Row-level security: ${parts.join(", ")}. \`cora db push --dry-run\` lists them.`, ...restrictedLines(plan)].join("\n");
 }
 
 /**

@@ -113,6 +113,7 @@ cora_policy_probe
 cora_schema_change_ddl
 cora_schema_changed
 cora_sql_export
+cora_sql_file
 cora_user
 rebase (legacy)
 rebase_admin (legacy)

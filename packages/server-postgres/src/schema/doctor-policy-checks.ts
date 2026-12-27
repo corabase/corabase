@@ -9,11 +9,13 @@ import path from "path";
 import chalk from "chalk";
 import { connectTimeoutMs } from "../cli-helpers";
 import { loadTables } from "./load-tables";
-import type { CompiledTable } from "@corabase/types";
+import { CORABASE_USER_ROLE } from "@corabase/common";
+import { CORABASE_ADMIN_REQUEST_ROLE, CORABASE_ADMIN_ROLE, type CompiledTable } from "@corabase/types";
 import { comparePolicyDefinitions } from "./push-policy-plan";
 import { pinSearchPath, setValueFormatsOnPool } from "../connection";
 import { checkPolicyDrift, formatPolicyDrift, hasDrift, resolveAdminPolicies, type PolicyDrift, type PolicyRef, type Queryable } from "../security/policy-drift";
-import { validatePolicyPgRoles, warnOnAnonymousGrants } from "../security/rls-enforcement";
+import { readRecordedRequestRoles, validatePolicyPgRoles, warnOnAnonymousGrants } from "../security/rls-enforcement";
+import { cliRlsSettings } from "../security/rls-settings";
 
 /**
  * What the RLS checks concluded.
@@ -75,6 +77,41 @@ export async function addDefinitionDrift(
 }
 
 /**
+ * The other roles that pass a server-or-admin policy, as `role → tables`.
+ *
+ * Where the database has no live admin switch those policies are `TO public`,
+ * and true for a session that sets no Corabase identity. That is the server;
+ * it is also any other role with a grant on the table, a Supabase client's
+ * `authenticated` among them. The policies are the declared ones, so comparing
+ * them finds nothing.
+ */
+export async function rolesPastAdminPolicies(client: Queryable, tables: readonly CompiledTable[]): Promise<Map<string, string[]>> {
+    const names = tables.map(({ descriptor: d }) => `${d.schema ?? "public"}.${d.table}`);
+    const { rows } = await client.query<{ role: string; name: string }>(
+        `SELECT DISTINCT r.rolname AS role, n.nspname || '.' || c.relname AS name
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           JOIN pg_policy p ON p.polrelid = c.oid AND p.polpermissive AND p.polroles = '{0}'
+                AND pg_get_expr(p.polqual, p.polrelid) ~ '(^|[^.])(cora\\.)?uid\\(\\)( AS uid\\))? IS NULL'
+          CROSS JOIN LATERAL aclexplode(c.relacl) a
+           JOIN pg_roles r ON r.oid = a.grantee
+          WHERE n.nspname || '.' || c.relname = ANY($1::text[])
+            AND a.privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+            AND NOT r.rolsuper AND NOT r.rolbypassrls AND NOT pg_has_role(r.oid, c.relowner, 'USAGE')
+            AND r.rolname <> ALL($2::text[]) AND r.rolname <> current_user
+            -- Beside Supabase the policy also asks that no role was switched to: only a login that inherits the grant passes it.
+            AND (pg_get_expr(p.polqual, p.polrelid) !~ 'current_setting' OR EXISTS (
+                SELECT 1 FROM pg_roles l WHERE l.rolcanlogin AND NOT l.rolsuper AND NOT l.rolbypassrls AND l.rolname <> current_user
+                   AND pg_has_role(l.oid, r.oid, 'USAGE') AND NOT pg_has_role(l.oid, c.relowner, 'USAGE')))
+          ORDER BY 1, 2`,
+        [names, [CORABASE_USER_ROLE, CORABASE_ADMIN_ROLE, CORABASE_ADMIN_REQUEST_ROLE]]
+    );
+    const byRole = new Map<string, string[]>();
+    for (const { role, name } of rows) byRole.set(role, [...byRole.get(role) ?? [], name]);
+    return byRole;
+}
+
+/**
  * Policies actually deployed vs the ones the tables describe, plus policy
  * roles this server could never satisfy.
  *
@@ -128,7 +165,8 @@ export async function runPolicyChecks(schemaDir: string, databaseUrl?: string): 
         // A policy naming a role the server never runs as filters every row, so
         // the table reads as empty. Report it without booting a server.
         try {
-            await validatePolicyPgRoles(runSql, descriptors);
+            const { roles } = cliRlsSettings(await readRecordedRequestRoles(runSql));
+            await validatePolicyPgRoles(runSql, descriptors, roles);
             console.log(chalk.green("  ✓ Policy roles are usable by this server"));
         } catch (err) {
             problems = true;
@@ -164,6 +202,13 @@ export async function runPolicyChecks(schemaDir: string, databaseUrl?: string): 
             console.log(chalk.green(`  ✓ RLS policies match your tables (${descriptors.length} table(s) checked)`));
         } else {
             console.log(chalk.green(`  ✓ RLS policies match your tables by name, roles and command (${descriptors.length} table(s) checked)`));
+        }
+        const past = await rolesPastAdminPolicies(pool, tables);
+        if (past.size > 0) {
+            console.log(chalk.yellow("  ⚠ These roles reach every row of the tables named when they connect past Corabase:"));
+            for (const [role, names] of past) console.log(chalk.yellow(`    • ${role}: ${names.slice(0, 5).join(", ")}${names.length > 5 ? `, and ${names.length - 5} more` : ""}`));
+            console.log(chalk.gray("    The server's own policies apply to every role here. Set rls.policyTarget to \"requestRole\", or revoke what they do not need."));
+            console.log(chalk.gray("    `cora doctor --database` says more."));
         }
         if (uncomparable.length > 0) {
             console.log(chalk.yellow(`  ⚠ Cannot compare what ${uncomparable.length} ${uncomparable.length === 1 ? "policy says" : "policies say"} with the rules:`));

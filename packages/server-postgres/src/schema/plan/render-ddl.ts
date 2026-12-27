@@ -24,6 +24,7 @@
 import { CORABASE_ADMIN_REQUEST_ROLE, CORABASE_ADMIN_ROLE } from "@corabase/types";
 import { adminRequestPolicyName } from "@corabase/utils";
 import { ADMIN_POLICY_ROLE_SQL } from "../rls-bootstrap-sql";
+import { commentText, quoteIdent } from "./quote-ident";
 import {
     fuzzyColumnDefinition,
     searchColumnDefinition,
@@ -49,7 +50,6 @@ import { quoteSqlLiteral } from "./plan-schema";
 import { triggerStatements } from "./updated-at-trigger";
 import { rollupStatements, rollupSweepSql } from "./rollup-trigger";
 import { VIEW_ROWS_COMMENT_PREFIX, viewRowsName } from "./view-names";
-import { CORABASE_USER_ROLE } from "@corabase/common";
 import type { ColumnPlan, PgType, PolicyPlan, SchemaPlan, TablePlan, ViewPlan } from "./types";
 
 /** What `schema.sql` may leave out, because another file owns it. */
@@ -145,11 +145,11 @@ export const renderColumnDefinition = (column: ColumnPlan): string => {
  * the two cannot list the columns differently.
  */
 export const renderPrimaryKeyConstraint = (table: Pick<TablePlan, "primaryKey">): string =>
-    `PRIMARY KEY (${table.primaryKey.map(c => `"${c}"`).join(", ")})`;
+    `PRIMARY KEY (${table.primaryKey.map(quoteIdent).join(", ")})`;
 
 /** `"col" TYPE …`, as it appears inside a `CREATE TABLE`. */
 const renderColumn = (column: ColumnPlan): string =>
-    `"${column.column}" ${renderColumnDefinition(column)}`;
+    `${quoteIdent(column.column)} ${renderColumnDefinition(column)}`;
 
 // ── Policies ─────────────────────────────────────────────────────────────────
 
@@ -165,14 +165,14 @@ export const renderPolicyStatements = (
     policy: PolicyPlan
 ): string[] => {
     const target = `"${table.schema}"."${table.table}"`;
-    let create = `CREATE POLICY "${policy.name}" ON ${target} AS ${policy.mode.toUpperCase()} ` +
-        `FOR ${policy.operation.toUpperCase()} TO ${policy.roles.map(r => `"${r}"`).join(", ")}`;
+    let create = `CREATE POLICY ${quoteIdent(policy.name)} ON ${target} AS ${policy.mode.toUpperCase()} ` +
+        `FOR ${policy.operation.toUpperCase()} TO ${policy.roles.map(quoteIdent).join(", ")}`;
     if (policy.using) create += ` USING (${policy.using})`;
     if (policy.withCheck) create += ` WITH CHECK (${policy.withCheck})`;
     // The one policy an older naming stored this rule's operations under —
     // see `PolicyPlan.supersedes`. In the same per-table transaction, so a
     // request sees the old policy or the new ones, never neither.
-    const superseded = (policy.supersedes ?? []).map(name => `DROP POLICY IF EXISTS "${name}" ON ${target};`);
+    const superseded = (policy.supersedes ?? []).map(name => `DROP POLICY IF EXISTS ${quoteIdent(name)} ON ${target};`);
     // The admin-request companion a boot may have written beside this policy
     // (`USING (true)` for every admin) goes with it unless the policy, as
     // written now, still earns one: a rule narrowed to `admin AND owner`, moved
@@ -192,8 +192,8 @@ export const renderPolicyStatements = (
         ? []
         : keepsCompanion
             ? [mismatchedCompanionDropSql(table, companionName, policy.operation)]
-            : [`DROP POLICY IF EXISTS "${companionName}" ON ${target};`];
-    return [...superseded, ...companion, `DROP POLICY IF EXISTS "${policy.name}" ON ${target};`, `${create};`];
+            : [`DROP POLICY IF EXISTS ${quoteIdent(companionName)} ON ${target};`];
+    return [...superseded, ...companion, `DROP POLICY IF EXISTS ${quoteIdent(policy.name)} ON ${target};`, `${create};`];
 };
 
 /**
@@ -230,11 +230,11 @@ export const renderDenyingPolicyStatements = (
     policy: PolicyPlan
 ): string[] => {
     const target = `"${table.schema}"."${table.table}"`;
-    let create = `CREATE POLICY "${policy.name}" ON ${target} AS RESTRICTIVE ` +
-        `FOR ${policy.operation.toUpperCase()} TO ${policy.roles.map(r => `"${r}"`).join(", ")}`;
+    let create = `CREATE POLICY ${quoteIdent(policy.name)} ON ${target} AS RESTRICTIVE ` +
+        `FOR ${policy.operation.toUpperCase()} TO ${policy.roles.map(quoteIdent).join(", ")}`;
     if (policy.operation !== "insert") create += " USING (false)";
     if (policy.operation !== "select" && policy.operation !== "delete") create += " WITH CHECK (false)";
-    return [`DROP POLICY IF EXISTS "${policy.name}" ON ${target};`, `${create};`];
+    return [`DROP POLICY IF EXISTS ${quoteIdent(policy.name)} ON ${target};`, `${create};`];
 };
 
 /** `ALTER TABLE … ENABLE ROW LEVEL SECURITY;` — every generated table is locked. */
@@ -360,7 +360,7 @@ export function renderPostgresDdl(plan: SchemaPlan, options: DdlRenderOptions = 
         if (includeVector && table.vector) {
             indexStatements.push(...vectorIndexStatements(table.vector));
             for (const skip of table.vector.skipped) {
-                indexStatements.push(`-- No ANN index on "${skip.schema}"."${skip.table}"."${skip.column}": ${skip.reason}`);
+                indexStatements.push(`-- ${commentText(`No ANN index on "${skip.schema}"."${skip.table}"."${skip.column}": ${skip.reason}`)}`);
             }
         }
         // The collection's own `indexes:` block. Last of the three index
@@ -559,7 +559,7 @@ export function renderVectorDdl(plan: SchemaPlan): string {
         if (table.vector) {
             vectorIndexStatements(table.vector).forEach(s => { ddl += `${s}\n`; });
             for (const skip of table.vector.skipped) {
-                ddl += `-- No ANN index on "${skip.schema}"."${skip.table}"."${skip.column}": ${skip.reason}\n`;
+                ddl += `-- ${commentText(`No ANN index on "${skip.schema}"."${skip.table}"."${skip.column}": ${skip.reason}`)}\n`;
             }
         }
         ddl += "\n";
@@ -632,8 +632,6 @@ export const triggerExcludePatternsOf = (plan: SchemaPlan): string[] => [
     ...(plan.rollups ?? []).flatMap(rollup => rollup.triggers.map(t => atlasExcludePattern(rollup.child.schema, rollup.child.table, t.name)))
 ];
 
-const quoteIdentifier = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
-
 /**
  * The comment a view Corabase created carries: `rebase:view:<hash>`. Frozen:
  * it is how a boot tells its own view from the user's, and an instance of the
@@ -657,25 +655,27 @@ function dollarTag(text: string): string {
  * under {@link viewRowsName} with a unique index on the id columns (which
  * `REFRESH … CONCURRENTLY` needs), and the gate under the collection's name —
  * a `security_barrier` view that reads them with the owner's rights and serves
- * them to the collection's roles and to the server (no uid). It reads the
+ * them to the collection's roles and to the server (no uid, and beside
+ * Supabase no switched role: its users have no Corabase uid either). It reads the
  * settings directly rather than through `cora.roles()`, which a first boot
  * creates after the views. It carries each row's `xmin`, for `fingerprint()`;
  * the catalogue reader leaves that column out of the collection.
  */
 export function viewCreateStatements(view: ViewPlan): string[] {
-    const qualified = `${quoteIdentifier(view.schema)}.${quoteIdentifier(view.name)}`;
+    const qualified = `${quoteIdent(view.schema)}.${quoteIdent(view.name)}`;
     if (!view.materialized) {
         return [
             `CREATE VIEW ${qualified} WITH (security_invoker = true) AS\n${view.query}`,
             `COMMENT ON VIEW ${qualified} IS '${viewComment(view)}'`
         ];
     }
-    const stored = `${quoteIdentifier(view.schema)}.${quoteIdentifier(viewRowsName(view.name))}`;
+    const stored = `${quoteIdent(view.schema)}.${quoteIdent(viewRowsName(view.name))}`;
     const roles = view.roles.map(role => `'${role.replace(/'/g, "''")}'`).join(", ");
+    const noUid = "NULLIF(current_setting('app.uid', true), '') IS NULL";
     const statements = [`CREATE MATERIALIZED VIEW ${stored} AS\n${view.query}\nWITH DATA`];
     if (view.idColumns.length > 0) {
         // A frozen derived name, like the table's.
-        statements.push(`CREATE UNIQUE INDEX ${quoteIdentifier(`${view.name}_rebase_id`)} ON ${stored} (${view.idColumns.map(quoteIdentifier).join(", ")})`);
+        statements.push(`CREATE UNIQUE INDEX ${quoteIdent(`${view.name}_rebase_id`)} ON ${stored} (${view.idColumns.map(quoteIdent).join(", ")})`);
     }
     statements.push(...view.indexes);
     statements.push(
@@ -683,7 +683,7 @@ export function viewCreateStatements(view: ViewPlan): string[] {
         `REVOKE ALL ON ${stored} FROM PUBLIC`,
         `CREATE VIEW ${qualified} WITH (security_barrier = true) AS\n` +
         `SELECT rows.*, rows.xmin AS xmin FROM ${stored} rows\n` +
-        "WHERE NULLIF(current_setting('app.uid', true), '') IS NULL\n" +
+        `WHERE ${view.supabaseIdentity ? `(${noUid} AND current_setting('role', true) = 'none')` : noUid}\n` +
         `   OR string_to_array(COALESCE(current_setting('app.user_roles', true), ''), ',') && ARRAY[${roles || "NULL"}]::text[]`,
         `COMMENT ON VIEW ${qualified} IS '${viewComment(view)}'`
     );
@@ -706,7 +706,7 @@ export function viewCreateStatements(view: ViewPlan): string[] {
 export function renderViewsDdl(plan: SchemaPlan): string {
     if (plan.views.length === 0) return "";
     const literal = (text: string) => `'${text.replace(/'/g, "''")}'`;
-    const regclass = (view: ViewPlan) => `to_regclass(${literal(`${quoteIdentifier(view.schema)}.${quoteIdentifier(view.name)}`)})`;
+    const regclass = (view: ViewPlan) => `to_regclass(${literal(`${quoteIdent(view.schema)}.${quoteIdent(view.name)}`)})`;
     // A comment a release before wrote for the same view is current too
     // (`legacyHashes`): recognised, never rewritten.
     const stale = (view: ViewPlan) => view.legacyHashes.length === 0
@@ -725,9 +725,9 @@ export function renderViewsDdl(plan: SchemaPlan): string {
     let ddl = "-- This file is auto-generated by the Corabase DDL generator. Do not edit manually.\n";
     ddl += "--\n";
     ddl += "-- The views of the collections that declare `view`. Applied by Corabase, not by Atlas.\n\n";
-    ddl += "DO $cora_views$\nDECLARE\n    kind \"char\";\n    note text;\nBEGIN\n";
+    ddl += "DO $cora_views$\nDECLARE\n    kind \"char\";\n    note text;\n    grantee name;\nBEGIN\n";
     for (const view of [...plan.views].reverse()) {
-        const qualified = `${quoteIdentifier(view.schema)}.${quoteIdentifier(view.name)}`;
+        const qualified = `${quoteIdent(view.schema)}.${quoteIdent(view.name)}`;
         const reasons = [view, ...readsOf(view)].map(stale).join("\n        OR ");
         ddl += `    SELECT c.relkind, obj_description(c.oid, 'pg_class') INTO kind, note FROM pg_class c WHERE c.oid = ${regclass(view)};\n`;
         ddl += "    IF kind IS NOT NULL AND (kind NOT IN ('v', 'm') OR note IS NULL OR note NOT LIKE 'rebase:view:%') THEN\n";
@@ -738,7 +738,7 @@ export function renderViewsDdl(plan: SchemaPlan): string {
         ddl += "    END IF;\n";
     }
     for (const view of plan.views) {
-        const rows = `${quoteIdentifier(view.schema)}.${quoteIdentifier(viewRowsName(view.name))}`;
+        const rows = `${quoteIdent(view.schema)}.${quoteIdent(viewRowsName(view.name))}`;
         ddl += `    IF ${regclass(view)} IS NULL THEN\n`;
         // A gate that is gone leaves its rows: they are this view's, recomputed below.
         if (view.materialized) {
@@ -749,7 +749,11 @@ export function renderViewsDdl(plan: SchemaPlan): string {
             ddl += `        EXECUTE ${tag}${statement}${tag};\n`;
         }
         if (view.materialized) {
-            ddl += `        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${literal(CORABASE_USER_ROLE)}) THEN EXECUTE ${literal(`REVOKE ALL ON ${rows} FROM ${CORABASE_USER_ROLE}`)}; END IF;\n`;
+            // Whoever the schema's default privileges gave them to (`cora_user`,
+            // Supabase's `anon`) reads the gate, never the rows behind it.
+            ddl += "        FOR grantee IN SELECT DISTINCT r.rolname FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee " +
+                `WHERE c.oid = to_regclass(${literal(rows)}) AND a.grantee <> c.relowner LOOP\n`;
+            ddl += `            EXECUTE format('REVOKE ALL ON %s FROM %I', to_regclass(${literal(rows)}), grantee);\n        END LOOP;\n`;
         }
         ddl += "    END IF;\n";
     }

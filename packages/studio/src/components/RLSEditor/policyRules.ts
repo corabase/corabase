@@ -136,7 +136,7 @@ export function applyPolicyEdit(
  * replaces the rule's condition whole — the forms are exclusive.
  */
 function editedRule(rule: SecurityRule, original: PostgresPolicy, edited: Partial<PostgresPolicy>): PolicyRule {
-    const next = policyToSecurityRule(edited);
+    const next = policyToSecurityRule(edited, { keepAuthFunctions: true });
     const result: PolicyRule = { ...rule };
 
     if ((edited.policyname ?? "") !== original.policyname) {

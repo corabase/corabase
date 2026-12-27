@@ -5,6 +5,7 @@
  */
 import path from "path";
 import chalk from "chalk";
+import { loadDeclaredResources } from "./declared-resources";
 import { runDoctor } from "./doctor";
 import { exitCodeForPolicyGate, runPolicyChecks, type PolicyCheckStatus } from "./doctor-policy-checks";
 import { runSearchScaleCheck } from "./doctor-search-scale";
@@ -43,6 +44,11 @@ async function main() {
     } catch {
         // dotenv may not be installed
     }
+
+    // What the project declares of its database (`rls`, extensions) decides
+    // which policies push and boot write, so it is read here as they read it:
+    // beside Supabase, doctor called every policy they had written wrong.
+    await loadDeclaredResources(path.dirname(path.resolve(process.cwd(), schemaDir)));
 
     const databaseUrl = process.env.DATABASE_URL || process.env.ADMIN_CONNECTION_STRING;
 

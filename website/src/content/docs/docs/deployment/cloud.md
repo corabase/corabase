@@ -362,8 +362,8 @@ work:
 
 | How it deployed | What is restored |
 |---|---|
-| `cora cloud deploy` (a source build) | The image that build published |
-| `cora cloud deploy --bundle` (the platform runtime) | The bundle that deploy shipped, on the runtime version the project is running now |
+| A container build (`--source`, `--git`, or a `custom` runtime) | The image that build published |
+| A bundle (`cora cloud deploy` on a managed backend) | The bundle that deploy shipped, on the runtime version the project is running now |
 
 Static apps folded into the backend's bundle (a plain `cora cloud deploy` on a
 project with a backend) are part of that bundle, so they roll back with it.

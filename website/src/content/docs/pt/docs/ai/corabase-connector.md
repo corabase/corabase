@@ -1,5 +1,5 @@
 ---
-sourceHash: 42a6650d6f0725d4
+sourceHash: e4aae5bcc44c0cbb
 title: Conectar o Claude ao Corabase
 sidebar_label: Conector do Corabase
 description: O conector MCP do Corabase, um para todos os seus projetos Corabase, no Corabase Cloud ou auto-hospedados — adicione-o uma vez no Claude, faça login com sua conta Corabase e leia, implante e altere seus projetos com o acesso que você tem no console, com cada alteração confirmada primeiro.
@@ -69,7 +69,7 @@ As outras quatro alteram a produção, e cada uma delas pede confirmação prime
 | Ferramenta | O que faz |
 |---|---|
 | `write` | Cria, atualiza ou exclui uma linha (incluindo usuários: eles são linhas da sua tabela de usuários) |
-| `deploy` | Implanta uma branch git, reverte para uma implantação anterior ou cancela uma implantação em andamento |
+| `deploy` | Implanta novamente a última versão com as variáveis de ambiente de hoje, ou uma branch git se você indicar uma (somente em uma região que compile o código-fonte), reverte para uma implantação anterior ou cancela uma implantação em andamento |
 | `env` | Define ou remove variáveis de ambiente; a alteração é aplicada na próxima implantação |
 | `cron` | Executa uma tarefa cron agora, ou ativa/desativa uma tarefa |
 

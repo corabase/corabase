@@ -92,6 +92,29 @@ describe("a stale tab reaching for a chunk that is gone", () => {
         consoleError.mockRestore();
     });
 
+    it.each([false, true])("says there is no connection when there is none (full page: %s)", async fullPage => {
+        const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const online = jest.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+        const Missing = lazyChunk(async () => {
+            throw new Error("Failed to fetch dynamically imported module: /assets/View-new.js");
+        });
+
+        render(
+            <ErrorBoundary fullPage={fullPage}>
+                <Suspense fallback={<div>loading</div>}>
+                    <Missing/>
+                </Suspense>
+            </ErrorBoundary>
+        );
+
+        await waitFor(() => expect(screen.getByText("You are offline")).toBeInTheDocument());
+        expect(screen.queryByText("New version available")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /reload/i })).toBeInTheDocument();
+
+        online.mockRestore();
+        consoleError.mockRestore();
+    });
+
     it("still reports an ordinary failure as an error", async () => {
         const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
 

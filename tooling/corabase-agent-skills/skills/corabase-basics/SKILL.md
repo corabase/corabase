@@ -129,9 +129,9 @@ section is background; this is the actual sequence.
 **Add an RLS rule**
 
 Rules live on the table in `rls` and become Postgres policies at boot, or when
-`cora db push` (or a migration) runs. Declaring one is not applying it — the
-rule takes effect on the next start, not on the next save — junction tables of
-many-to-many relations included.
+`cora db push` (or a migration) runs, junction tables of many-to-many relations
+included. Under `cora dev` a save restarts the backend, so the rule is live a
+moment later. Anywhere else, declaring one is not applying it.
 
 ```typescript
 import { defineTable, col } from "@corabase/server/schema";
@@ -160,6 +160,16 @@ export const posts = defineTable("posts", {
 ```
 
 Every rule form is in `corabase-security`.
+
+**The other common requests, and where each is worked through**
+
+| Asked for | Go to |
+|---|---|
+| Rows visible only to the caller's company or team | `corabase-security`, "Tenant Isolation" |
+| Comments, reviews or posts that wait for approval | `corabase-security`, "Moderation" |
+| Something every night: an import, a cleanup, an email | `corabase-cron-jobs` |
+| Revenue, counts, charts | `corabase-dashboards` |
+| Moving a Supabase project here | `corabase-backend-postgres`, `cora migrate supabase` |
 
 **Deploy**
 

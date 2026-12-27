@@ -1,5 +1,5 @@
 ---
-sourceHash: fe8e7c395f3c19ff
+sourceHash: d9dab87bd9df72db
 title: Desplegar Corabase en Railway
 description: Despliega Corabase en Railway a partir de la imagen de runtime publicada y el bundle de tu proyecto. Mantén el enfoque en la UE.
 sidebar_label: Railway
@@ -71,7 +71,7 @@ Railway establece `PORT` y el runtime se vincula a él, por lo que no hay ningú
 
 **El runtime crea las tablas que falten al arrancar, incluidas las que declara `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` tiene como valor predeterminado `ensure`, el cual es aditivo en todo el esquema: crea las tablas, columnas y tipos enum faltantes y aplica su seguridad a nivel de fila, por lo que el primer inicio con una base de datos vacía arranca sirviendo tus tablas.
 
-Lo que `ensure` nunca hace es modificar algo que ya existe: no altera el tipo de una columna, no elimina nada ni edita las etiquetas de un enum existente, ya que el reinicio de un contenedor no debe remodelar un esquema como efecto secundario de un despliegue.
+Lo que `ensure` nunca hace es modificar algo que ya existe: no altera el tipo de una columna, no elimina nada ni renombra ni quita las etiquetas de un enum existente (una etiqueta nueva sí se añade), ya que el reinicio de un contenedor no debe remodelar un esquema como efecto secundario de un despliegue.
 
 Por lo tanto, hay algo que todavía requiere la CLI, ejecutada desde una copia local o un job de CI:
 

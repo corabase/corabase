@@ -1,5 +1,5 @@
 ---
-sourceHash: bc9989e045f0927b
+sourceHash: b77baf7f15b56d7e
 title: Rôles et scopes
 sidebar_label: Rôles et scopes
 description: "Ce qu'un appelant peut faire : le plan de données dont chaque personne dispose, le plan d'administration octroyé par les rôles, les scopes qu'une application déclare pour elle-même et comment chaque identifiant les transporte."
@@ -223,7 +223,9 @@ export default defineFunction((app) => {
 
 Une clé détenant `project:deploy:p1` est acceptée pour `p1` et reçoit `403 SCOPE_MISSING`
 pour tout autre projet. Elle nécessite également `functions:invoke`, ou
-`functions:invoke:<name>` pour cette fonction, pour pouvoir simplement atteindre la fonction.
+`functions:invoke:<name>` pour cette fonction, pour pouvoir simplement atteindre la fonction. Une
+fonction qui nomme le scope dans `admitScopes` laisse entrer une telle clé sans lui : voir
+[Fonctions personnalisées](/docs/backend/custom-functions/#scopes-and-app-scopes).
 `hasScope(c, scope, target)` et `getScopes(c)` répondent à la même question au sein d'un
 gestionnaire.
 

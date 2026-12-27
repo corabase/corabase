@@ -241,6 +241,7 @@ const EXTERNAL_PACKAGES = new Set([
     // Express's CORS middleware, for a custom server that exposes the headers
     // the SDK reads (`backend/custom-server.md`).
     "cors",
+    "csv-parse",
     "dotenv",
     "drizzle-kit",
     "express",
@@ -332,7 +333,8 @@ function derivedPaths() {
 /** Rewrites unresolvable import/export specifiers in place, preserving line count. */
 function rewriteImports(code, root, where) {
     return code.replace(
-        /(\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)(["'])([^"'\n]+)\2/gm,
+        // Not `["from", "to"]`: that `from` is the end of a string.
+        /((?<!["'])\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)(["'])([^"'\n]+)\2/gm,
         (match, lead, quote, spec) =>
             isStubbable(spec, root, where) ? `${lead}${quote}docsverify-stub:${spec}${quote}` : match
     );

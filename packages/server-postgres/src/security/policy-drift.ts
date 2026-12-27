@@ -140,7 +140,7 @@ export interface Queryable {
 
 // The trailing group captures whichever clause follows the TO list, which is
 // what tells us the clause is present.
-const CREATE_POLICY = /CREATE POLICY "([^"]+)" ON "([^"]+)"\."([^"]+)"\s+AS (\w+)\s+FOR (\w+)\s+TO ([^\n]+?)(\s+USING\s*\(|\s+WITH CHECK\s*\(|;)/gi;
+const CREATE_POLICY = /CREATE POLICY "((?:[^"]|"")+)" ON "([^"]+)"\."([^"]+)"\s+AS (\w+)\s+FOR (\w+)\s+TO ([^\n]+?)(\s+USING\s*\(|\s+WITH CHECK\s*\(|;)/gi;
 
 const WITH_CHECK_NEXT = /^\s+WITH CHECK\s*\(/i;
 
@@ -212,7 +212,7 @@ export function parseExpectedPolicies(ddl: string): PolicyRef[] {
         const [, name, schema, table, modeRaw, command, rolesRaw, clause] = m;
         const roles = rolesRaw
             .split(",")
-            .map((r) => r.trim().replace(/^"|"$/g, ""))
+            .map((r) => r.trim().replace(/^"|"$/g, "").replace(/""/g, "\""))
             .filter(Boolean);
 
         // The generator emits USING before WITH CHECK, so what follows the TO
@@ -227,7 +227,7 @@ export function parseExpectedPolicies(ddl: string): PolicyRef[] {
             && ddl.slice(usingStart, usingEnd) === ddl.slice(checkStart, clauseEnd(syntax, checkStart));
 
         found.push({
-            schema, table, name: toPostgresIdentifier(name), roles,
+            schema, table, name: toPostgresIdentifier(name.replace(/""/g, "\"")), roles,
             command: command.toUpperCase(),
             hasUsing, hasWithCheck,
             ...(checkRepeatsUsing ? { checkRepeatsUsing } : {}),

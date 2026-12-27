@@ -1,5 +1,5 @@
 ---
-sourceHash: fb22e75ec66bbb93
+sourceHash: b6dfd5e0fc390139
 title: Tenancy
 sidebar_label: Tenancy
 description: Limita ogni riga di una tabella a un sito, a un'organizzazione o a un workspace con una sola dichiarazione di tenant, applicata tramite la row-level security di Postgres.
@@ -25,6 +25,8 @@ il tenant del chiamante. Da questa singola dichiarazione Corabase genera:
 
 Poiché è Postgres ad applicarlo, il pannello di amministrazione, l'API REST, l'SDK e l'SQL
 eseguito come chiamante vedono tutti le stesse righe.
+
+**In un progetto di `cora init`, usa la [tabella di appartenenza](#diversi-tenant-per-utente-una-tabella-di-appartenenza)**, anche con un solo tenant per utente: sul runtime gestito nulla può aggiungere un claim al token.
 
 ## Un tenant per utente: un claim
 

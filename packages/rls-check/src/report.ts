@@ -528,8 +528,8 @@ function renderFindingSections(
             out.push("");
         }
 
-        for (const finding of group) {
-            out.push(...renderFinding(finding, style, width));
+        for (const alike of groupAlike(group)) {
+            out.push(...renderFinding(alike, style, width));
             out.push("");
         }
     }
@@ -537,13 +537,48 @@ function renderFindingSections(
     return out;
 }
 
-function renderFinding(finding: Finding, style: Style, width: number): string[] {
+/**
+ * Findings of one check that say the same thing about different objects, in
+ * the order the first of each came.
+ *
+ * On a database of forty tables, `rls-enabled-not-forced` is one fact about
+ * the owning role and was forty copies of the same thirteen lines, with the
+ * tables that are open to anyone somewhere in between.
+ */
+function groupAlike(findings: readonly Finding[]): Finding[][] {
+    const groups = new Map<string, Finding[]>();
+    for (const finding of findings) {
+        // The advice, with what is particular to the object taken out.
+        const advice = sharedFixLines(finding);
+        const key = JSON.stringify([finding.id, finding.detail, finding.impact, finding.docs, advice ?? groups.size]);
+        const group = groups.get(key);
+        if (group) group.push(finding);
+        else groups.set(key, [finding]);
+    }
+    return [...groups.values()];
+}
+
+/**
+ * The comment lines of a fix whose statements each stand on a line of their
+ * own, which is the kind several of can be printed under one explanation.
+ * `null` for any other: its lines only mean something together.
+ */
+function sharedFixLines(finding: Finding): string[] | null {
+    const lines = (finding.fix ?? "").trimEnd().split("\n");
+    const comments = lines.filter((line) => line.startsWith("--"));
+    const statements = lines.filter((line) => line.length > 0 && !line.startsWith("--"));
+    return statements.every((line) => /^\S.*;\s*(--.*)?$/.test(line)) ? comments : null;
+}
+
+function renderFinding(alike: readonly Finding[], style: Style, width: number): string[] {
+    const [finding] = alike;
     const out: string[] = [];
     const paint = severityPaint(style, finding.severity);
     const body = width - 6;
 
-    out.push(`  ${paint(`[${finding.severity}]`)} ${style.bold(finding.id)}  ${style.cyan(formatTarget(finding.target))}`);
-    out.push(...indent(wrap(finding.title, body), "      "));
+    const target = alike.length > 1 ? `${alike.length} objects` : formatTarget(finding.target);
+    out.push(`  ${paint(`[${finding.severity}]`)} ${style.bold(finding.id)}  ${style.cyan(target)}`);
+    for (const { title } of alike) out.push(...indent(wrap(title, body), "      "));
 
     if (finding.detail.trim().length > 0) {
         // A blank line, because without colour the title and the detail are the
@@ -561,7 +596,11 @@ function renderFinding(finding: Finding, style: Style, width: number): string[] 
     if (finding.fix && finding.fix.trim().length > 0) {
         out.push(`      ${style.bold("Fix")}`);
         // Never wrapped: the point of this block is that it survives a copy.
-        for (const line of finding.fix.replace(/\s+$/, "").split("\n")) {
+        const lines = finding.fix.trimEnd().split("\n");
+        for (const other of alike.slice(1)) {
+            lines.push(...(other.fix ?? "").trimEnd().split("\n").filter((line) => !lines.includes(line)));
+        }
+        for (const line of lines) {
             out.push(line.length === 0 ? "" : `          ${style.green(line)}`);
         }
     }

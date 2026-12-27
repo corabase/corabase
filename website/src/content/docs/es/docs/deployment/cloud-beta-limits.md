@@ -1,5 +1,5 @@
 ---
-sourceHash: 5a7fb24684d96191
+sourceHash: 4ec0877c156f9ef5
 title: Lo que la beta de Corabase Cloud no incluye
 sidebar_label: Límites de Cloud Beta
 description: Lo que la beta privada de Corabase Cloud aún no ofrece — regiones, acceso de autoservicio, un SLA, despliegues por rama, identidades de máquina, un endpoint público de base de datos — y qué significa desplegar con secretos de producción.
@@ -16,8 +16,9 @@ description: Lo que la beta privada de Corabase Cloud aún no ofrece — regione
 - **Sin autoservicio.** El acceso se concede por lotes; no existe la opción de registrarse y pagar.
 - **Sin SLA publicado**, ni SOC 2. Si necesitas alguno de ellos, indícalo al solicitar
   acceso en lugar de darlo por sentado.
-- **Sin despliegues por rama**, y sin GitHub App oficial. Los hooks de despliegue —URLs
-  secretas a las que apuntas un webhook del repositorio— son la automatización admitida. Los [despliegues
+- **Sin despliegues por rama**, y sin GitHub App oficial. Para desplegar
+  con cada push, ejecuta `cora cloud deploy` [en tu CI](/docs/deployment/cloud-agents/#ci-and-agents).
+  Los hooks de despliegue y `deploy --git` compilan a partir del código fuente, algo que la región actual no hace. Los [despliegues
   de previsualización](/docs/deployment/cloud/#preview-a-change) se están implementando progresivamente y se inician desde la CLI.
 - **Los tokens actúan como una persona.** Una cuenta genera un [token](/docs/deployment/cloud-agents/#ci-and-agents)
   y este actúa en su nombre; todavía no existen identidades de máquina pertenecientes a la organización. Si

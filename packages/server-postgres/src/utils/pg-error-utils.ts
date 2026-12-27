@@ -403,12 +403,26 @@ export function pgFieldViolations(
     // column carrying an explicit SQL name — and a form pointed at an input
     // that does not exist is worse off than one shown the raw column.
     if (!table) return [];
+    if (isOfAnotherTable(pgError, table)) return [];
     const columns = offendingColumns(pgError, table);
     if (columns.length === 0) return [];
     return columns.filter(column => !isUndeclared(pgError, table, column)).map(column => ({
         field: keyForColumn(table, column) ?? toWireKey(column),
         code
     }));
+}
+
+/**
+ * Whether the refused row is of another table than the one being written: a
+ * trigger's, or a related row's. Its columns are no fields of this write, and
+ * one of the same name (`email`) sent the reader to a value that was fine.
+ *
+ * A row that others still reference is the written one, though Postgres names
+ * the table that references it.
+ */
+function isOfAnotherTable(pgError: PostgresError, table: TableDescriptor): boolean {
+    return pgError.table !== undefined && pgError.table !== table.table
+        && !/^update or delete on table/i.test(pgError.message ?? "");
 }
 
 /** Whether `column` is one the failing table has and its definition does not declare: no field a caller could send. */

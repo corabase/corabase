@@ -1,5 +1,5 @@
 ---
-sourceHash: b8b0ce53ece5b24c
+sourceHash: b952107365e73fca
 title: Hooks globales del backend
 sidebar_label: Hooks globales
 description: "Aplica hooks de ciclo de vida transversales a cada tabla a nivel de servidor: exporta hooks desde backend/hooks.ts, con la misma estructura TableHooks que usan los propios hooks de una tabla."
@@ -126,6 +126,8 @@ Cada hook recibe un único objeto de propiedades (props). Campos comunes:
        │
  [Realtime notifications flushed — after the commit, never before]
        │
+ [Global, then table hook: afterCommit — awaited; a throw is only logged]
+       │
        ▼
 [Client Response]
 ```
@@ -134,12 +136,13 @@ Cada hook recibe un único objeto de propiedades (props). Campos comunes:
 
 ## Semántica bloqueante vs. asíncrona
 
-**Todos los hooks en la lista a continuación son esperados (`await`), y todos ellos excepto `afterSaveError` se ejecutan dentro de la transacción que realiza la escritura.** No existe un nivel de tipo "disparar y olvidar": la fila y todo lo que hicieron sus hooks se confirman (commit) juntos o no se confirma nada.
+**Todos los hooks de la lista a continuación son esperados (`await`). Todos excepto `afterSaveError` y `afterCommit` se ejecutan dentro de la transacción que realiza la escritura**: la fila y todo lo que hicieron esos hooks se confirman (commit) juntos o no se confirma nada.
 
 - **`beforeSave`, `beforeDelete`** — si el hook lanza un error (`throw`), la operación es rechazada con un HTTP 400 que incluye tu mensaje y el código `CALLBACK_REJECTED`, y la escritura en la base de datos nunca ocurre. Lanza un `CorabaseApiError` de `@corabase/types` para elegir el código de estado tú mismo — consulta [Hooks de tabla](/docs/collections/callbacks#beforesave). Un `beforeDelete` que *devuelve* `false` es el mismo rechazo pero sin mensaje, y responde **403** con ese código.
 - **`afterRead`** — la fila devuelta (o fila transformada) es lo que recibe el llamador, y solo el llamador: en una escritura da forma a la respuesta, mientras que `afterSave`, `beforeDelete`, `afterDelete` y el historial reciben la fila anterior a él, por lo que un valor enmascarado aquí nunca se registra ni se restaura en la columna. Los hooks ven una columna que el llamador no puede leer igual que él (enmascarada o ausente); el historial registra su valor almacenado. Su transacción es `READ ONLY` — consulta [más abajo](#afterread-no-puede-escribir).
 - **`afterSave`, `afterDelete`** — se ejecutan *antes* del commit, de forma esperada (`await`). Un error lanzado aquí revierte la fila y responde con el mismo **400 `CALLBACK_REJECTED`**, con `details.stage` indicando el hook. Mantienen la transacción abierta mientras se ejecutan, por lo que uno lento mantendrá un bloqueo activo.
 - **`afterSaveError`** — se ejecuta cuando el guardado falló, al salir. En una solicitud, se ejecuta después de que la transacción de la escritura fallida haya sido revertida, con un `context` cuyas llamadas son cada una una transacción propia, de modo que cualquier trabajo que encole para reportar el fallo se conserva. Si este hook lanza un error, se registra en el log; el llamador recibe el error original del guardado.
+- **`afterCommit`** — se ejecuta después del commit y antes de la respuesta, y nunca para una escritura que se revirtió. Es el hook para llamar a un tercero. Un error se registra en el log y la escritura se mantiene. No ofrece garantías: una caída justo después del commit pierde la llamada.
 
 :::caution[Esta página solía decir lo contrario]
 Versiones anteriores decían que `afterSave` y `afterDelete` "se ejecutan después de que la transacción se confirma" y "no bloquean la respuesta HTTP". Nunca hicieron ninguna de las dos cosas. El código escrito en base a esa afirmación —como una llamada a un webhook en `afterSave`— ha estado manteniendo abierta una transacción de base de datos durante el tiempo que dura un viaje de ida y vuelta HTTP, y revirtiendo la fila cada vez que el extremo remoto estaba caído.
@@ -167,7 +170,7 @@ Cualquier cosa lenta, o cualquier cosa que no se pueda deshacer si la transacci�
 
 | Necesidad | Haz esto en su lugar |
 |---|---|
-| Llamar a un tercero, enviar un correo, generar un archivo | [Encola un job](/docs/backend/jobs). Un job encolado en una transacción que se revierte nunca fue encolado — que es el comportamiento deseado. |
+| Llamar a un tercero, enviar un correo, generar un archivo | Hazlo en `afterCommit`, con un tiempo límite: [un ejemplo](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). El trabajo que debe sobrevivir a una caída va en [un job](/docs/backend/jobs) (backend con `cora eject`). Un job encolado en una transacción que se revierte nunca fue encolado — que es el comportamiento deseado. |
 | Notificar a otros procesos que algo ocurrió | Publica en un [canal de tiempo real](/docs/backend/realtime) después de que la escritura retorne, no desde dentro del hook. |
 | Trabajar en una [función personalizada](/docs/backend/custom-functions) que el llamador no necesita esperar | `waitUntil(c, promise)` de `@corabase/server/functions` — se ejecuta después de la respuesta y el host espera a que termine antes de apagarse. |
 

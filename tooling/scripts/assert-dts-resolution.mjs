@@ -197,6 +197,9 @@ function stageConsumer(packageDir, manifest) {
     return dir;
 }
 
+/** "Cannot find name 'Buffer'. Do you need to install type definitions for node?", without and with a `types` hint. */
+const NODE_NAME_CODES = [2580, 2591];
+
 /** Symbol flags that mean "this export exists at runtime and has a type". */
 // eslint-disable-next-line no-bitwise
 const VALUE_FLAGS = ts.SymbolFlags.Function | ts.SymbolFlags.Variable | ts.SymbolFlags.Class | ts.SymbolFlags.Enum;
@@ -279,18 +282,25 @@ function inspect(consumerDir, specifier, mode, packageDir) {
             // every test of this gate.
             if (!diagnostic.file.fileName.startsWith(realPackageDir)) return false;
 
-            const text = ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
-            // 2834/2835: a relative import needs an explicit extension — the
-            // nodenext rule, and the whole reason this probe exists.
-            if (diagnostic.code === 2834 || diagnostic.code === 2835) return true;
-            // 2307 counts only for a *relative* specifier. For a bare one it is
+            // Any error counts, whatever its code: a project without
+            // `skipLibCheck` stops on all of them. (Only the resolution codes
+            // were read here, and a class whose `@internal` method had been
+            // stripped, while its `implements` clause still asked for it, was
+            // published.)
+            //
+            // Except 2307 for a bare specifier, which is
             // an artifact of how the probe stages the package: symlinking means
             // TypeScript resolves from the real repository path, so an upward
             // lookup for a sibling `@corabase/*` never reaches the staged
             // node_modules — while a real install, where the whole closure is
             // flat, resolves it without trouble. Counting those would fail
             // every package for something no consumer can experience.
-            return diagnostic.code === 2307 && /Cannot find module '\.{1,2}\//.test(text);
+            const text = ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
+            // Nor a name `@types/node` declares: the probe installs none, and
+            // a project that runs a Node package has them. Any other missing
+            // name counts: `stripInternal` can remove one that is still used.
+            if (NODE_NAME_CODES.includes(diagnostic.code) || /Cannot find namespace 'NodeJS'/.test(text)) return false;
+            return diagnostic.code !== 2307 || /Cannot find module '\.{1,2}\//.test(text);
         });
 
     if (declarationErrors.length > 0) {

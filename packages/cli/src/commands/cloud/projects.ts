@@ -33,7 +33,7 @@ import {
     cloudRows,
     requireCloudRow
 } from "./context";
-import { buildDialPatch } from "./resources";
+import { buildDialPatch, quoteDials } from "./resources";
 import { organizationLabel, requireOrg } from "./org-scope";
 import { findProjectRoot } from "../../utils/project";
 import { detectPackageManager, getPMCommands } from "../../utils/package-manager";
@@ -402,11 +402,23 @@ message: "Subdomain:" });
     // and off a terminal without it the command refuses rather than assume.
     const databaseLabel = dbChoice === "managed" ? "a managed database" : dbChoice === "byodb" ? "your own database" : "no database";
     const orgLabel = await organizationLabel(client, org);
+    // `none` is quoted with the managed database: the project cannot deploy
+    // without one, and is billed as managed until it brings its own.
+    const quote = await quoteDials(client, { ...dials.patch, region, databaseType: dbChoice === "byodb" ? "byodb" : "managed" });
+    const price = quote
+        ? `€${quote.totalEur.toFixed(2)} a month${dbChoice === "none" ? " with the managed database it needs before it can deploy" : ""}`
+        : undefined;
+    const cost = price
+        ? `At this size it costs ${price}, billed from its first deploy.`
+        : `Its compute${dbChoice === "byodb" ? " is" : " and managed database are"} billed from its first deploy; the price could not be read.`;
+    const yes = Boolean(args["--yes"]);
     await confirmDestructive({
-        yes: Boolean(args["--yes"]),
-        prompt: `Create project ${name} at ${subdomain} in org ${orgLabel}, with ${databaseLabel}? `
-            + "Its compute and managed database are billed from its first deploy."
+        yes,
+        prompt: `Create project ${name} at ${subdomain} in org ${orgLabel}, with ${databaseLabel}? ${cost}`,
+        refusal: `Creating project ${name} at ${subdomain} in org ${orgLabel}, with ${databaseLabel}, needs confirmation. ${cost}`
     });
+    // Nobody was asked, so nobody has read it.
+    if (yes && !price) warn(cost);
 
     try {
         const user = await client.auth.getUser();
@@ -459,6 +471,7 @@ orgId: String(org) });
                     ["Provider", provider],
                     ["Branch", gitBranch],
                     ["Database", database.line],
+                    ["Price", price ? `${price}, from its first deploy` : "could not be read"],
                     // A new project has no bucket, so uploads answer 501 until
                     // one is attached. Said here, where the project is first
                     // described, not only after a deploy has shipped without it.
@@ -484,6 +497,8 @@ orgId: String(org) });
                 provider,
                 region,
                 dials: dials.patch,
+                // What this size is quoted at; null when the price could not be read.
+                monthlyEur: quote?.totalEur ?? null,
                 branch: gitBranch,
                 org: String(org),
                 linked,

@@ -125,15 +125,15 @@ function defaultBucketPath(key: string): string {
 export interface UploadFileProps {
     file: File,
     key: string,
-    metadata?: Record<string, unknown>,
-    bucket?: string,
+    metadata?: Record<string, unknown> | undefined,
+    bucket?: string | undefined,
     /**
      * Store this object as **public**: it is placed under
      * {@link PUBLIC_STORAGE_PREFIX} and served via a stable, token-less,
      * permanent URL (safe to persist in a database and cache on a CDN).
      * Defaults to `false` (private, short-lived signed URLs).
      */
-    public?: boolean,
+    public?: boolean | undefined,
     /**
      * Which column this file is being uploaded *for* — the table's slug and
      * the path within its row (`coverImage`, `meta.avatar`, `gallery` for an
@@ -149,7 +149,7 @@ export interface UploadFileProps {
      * own registry by slug, so naming a property can make an upload *stricter*;
      * it can never widen anything.
      */
-    context?: UploadPropertyContext
+    context?: UploadPropertyContext | undefined
 }
 
 /**
@@ -418,9 +418,9 @@ export interface StorageSource {
  */
 export interface ClientUploadFileProps extends Omit<UploadFileProps, "key" | "file" | "context"> {
     file: Blob;
-    key?: string;
+    key?: string | undefined;
     /** Which column the file is for: see {@link UploadFileProps.context}. */
-    context?: UploadColumnContext | UploadPropertyContext;
+    context?: UploadColumnContext | UploadPropertyContext | undefined;
 }
 
 /**

@@ -1,5 +1,5 @@
 ---
-sourceHash: 32a1be549f7d535e
+sourceHash: a28e7f8bd5fbebad
 title: Histórico de Entidades
 sidebar_label: Histórico de Entidades
 description: Rastreie cada alteração em suas entidades com uma trilha de auditoria completa — quem alterou o quê, quando e a entidade completa antes/depois.
@@ -197,7 +197,9 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 Grava os `values` da entrada de volta na linha por meio do fluxo normal de salvamento, de modo que a
 reversão é ela própria registrada como um `update`. Ela grava somente os campos que diferem da linha atual. Ela responde a linha salva sob `data`
 e `meta.reverted_from`, o id da entrada. Uma reversão nunca grava uma coluna que o chamador
-não possa ler: essas mantêm seu valor atual.
+não possa ler: essas mantêm seu valor atual. Se a entrada altera uma coluna que o chamador
+pode ler, mas cujo `access.write` ele não satisfaz, toda a reversão é recusada com
+`400 FIELD_NOT_WRITABLE` e nada é gravado.
 
 Uma entrada contém um `numeric` como a API o serve: um número exato até cerca de 15 dígitos
 significativos. Reverter um valor mais longo grava o valor arredondado: para restaurá-lo com exatidão, grave

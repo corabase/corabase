@@ -1,79 +1,62 @@
 ---
 title: "Recipe: Migrating from Supabase"
 sidebar_label: Migrating from Supabase
-description: "Move a Supabase project to Corabase: introspect the schema, apply the SQL objects that are not tables, copy the data keeping user ids, port edge functions, and deploy, all from the CLI."
+description: "Move a Supabase project to Corabase: convert the schema with one command, copy the accounts, rows and files keeping user ids, port edge functions, and deploy, all from the CLI."
 ---
 
 ## Overview
 
 This moves a Supabase project (tables, row-level security, SQL functions and
-triggers, users, a storage bucket, edge functions) to a Corabase project,
-locally first and then on [Corabase Cloud](/docs/deployment/cloud/). Everything
-is a CLI command. To keep running on the Supabase database instead of leaving
-it, see [Supabase](/docs/deployment/existing-database/#supabase) on the
+triggers, users, storage buckets, edge functions) to a Corabase project,
+locally first and then on [Corabase Cloud](/docs/deployment/cloud/). To keep
+running on the Supabase database instead of leaving it, see
+[Supabase](/docs/deployment/existing-database/#supabase) on the
 existing-database page.
 
-The order matters: generate the tables from the **source**, then point the
-project at the **target** before anything writes.
+## 1. Convert the schema
 
-## 1. Generate the tables
-
-Introspect the Supabase database, or a local copy of it. `SUPABASE_DB_URL`
-below is its direct connection string, as the `postgres` role (Supabase's
-dashboard: Connect → Direct connection); set it in your shell first:
+`cora migrate supabase` reads your `supabase` folder and writes a new Corabase
+project in `my-app`:
 
 ```bash
-SUPABASE_DB_URL="postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres"
-cora schema introspect --database-url "$SUPABASE_DB_URL" --from supabase
+cora migrate supabase ./supabase my-app --dry-run   # the report only
+cora migrate supabase ./supabase my-app
 ```
 
-`--from supabase` translates what a Corabase database does not have:
+If the database has changes that no migration holds, give its connection string
+instead of the folder (Supabase's dashboard: Connect → Direct connection, as the
+`postgres` role). Either way the source is only read. The
+[command's page](/docs/cli/migrate-supabase/) lists what it converts and how.
 
-| In Supabase | Written as |
-|---|---|
-| `owner_id uuid default auth.uid()` | `col.text().onCreateUser().userId()`: the server writes the caller's id |
-| `owner_id uuid references auth.users(id)` | `col.text().userId()`, and the foreign key listed under "Not carried over" |
-| `auth.uid()` in a policy | `cora.uid()` |
-| `TO authenticated` / `TO anon` | the role is dropped and the rule requires a signed-in / signed-out caller |
-| a policy only `TO service_role` | dropped: server code runs in the server's own context |
-| plain indexes | the table's `indexes` |
+Ids stay `uuid`, and accounts keep theirs. No table ends up more open than it
+was: one whose policy could not be translated exactly is closed to everyone but
+administrators.
 
-User-id columns become `text` because `cora.users.id` and `cora.uid()` are
-text: a `uuid` column compared with `cora.uid()` in a policy fails.
+## 2. Read the report
 
-The run ends with a list of what it did **not** carry over (functions,
-triggers, extensions, CHECK constraints, other indexes, composite foreign keys)
-and writes the SQL for each to `backend/sql/_introspected-left-behind.sql`, a
-draft that `cora db push` does not apply until you rename it.
+`my-app/SUPABASE-MIGRATION.md` lists under "Needs a person" what is closed or
+switched off until you decide: write the rules those tables should have, and port the functions that
+used Supabase's own schemas or `pg_net` (a
+[custom function](/docs/backend/custom-functions/) suits those better).
 
-## 2. Point the project at the new database
+Its "Next steps" has the commands of steps 3 and 4 with your own schemas and
+triggers filled in. Where they differ from this page, run the report's.
 
-`DATABASE_URL` still names Supabase after step 1, and the introspect output
-says so. Change it (or remove it, to use the managed development database)
-before the first push:
+## 3. Create the new database
 
 ```bash
+cd my-app
+pnpm install
 cora db push
 ```
 
-## 3. Apply the SQL objects
+With no `DATABASE_URL`, this uses the project's own development database. Set it
+to a new, empty database when you move there, and never to the Supabase one: a
+push changes the database it is given.
 
-Edit `backend/sql/_introspected-left-behind.sql` the way the tables were
-edited: `auth.uid()` → `cora.uid()`, `auth.users` → `cora.users`, no
-`GRANT … TO anon, authenticated`. Functions that called `pg_net` are better as a
-[custom function](/docs/backend/custom-functions/). Make every statement safe to
-run again (`DROP TRIGGER IF EXISTS` before each `CREATE TRIGGER`), then rename
-the file without the leading `_` and push:
-
-```bash
-mv backend/sql/_introspected-left-behind.sql backend/sql/introspected.sql
-cora db push
-```
-
-`cora db push` applies every `.sql` file in `backend/sql` in name order, after
-the tables and before the policies, and records each by hash in
-`cora.sql_files`, so a file runs again only when it changes. A deploy applies
-them the same way (step 8).
+The push creates the tables, runs the SQL files in `backend/sql`, then creates
+the policies. Use it the first time, not `cora db generate` and
+`cora db migrate`: a migration does not run `backend/sql`.
 
 A function the browser called with `supabase.rpc('fn')` is declared with
 [`defineRpc`](/docs/backend/rpc/), beside the tables. It is then served at
@@ -189,7 +172,7 @@ reports `blockedOn: email_not_configured`.
 ## 8. Deploy
 
 ```bash
-cora cloud projects create --name Triptelier --link
+cora cloud projects create --name my-app --link
 cora cloud deploy
 ```
 

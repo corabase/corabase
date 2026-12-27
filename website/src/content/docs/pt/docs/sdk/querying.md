@@ -1,5 +1,5 @@
 ---
-sourceHash: 749e4a208faf4af7
+sourceHash: 34a05baa768ca5f5
 title: Consultando Dados
 sidebar_label: Consultando Dados
 description: Operações CRUD, construtor de consultas fluente, operadores de filtro, ordenação, seleção de colunas e agregações com o SDK tipado do Corabase.
@@ -39,6 +39,7 @@ const { data, meta } = await client.data.products.find({
 // data is Row[] — flat rows, with the id at the top level
 // meta has { total, limit, offset, hasMore }
 ```
+Parâmetros de consulta em uma variável: [como tipá-los](/docs/sdk/#query-parameters-in-a-variable).
 
 ### Ler um por ID
 
@@ -286,10 +287,10 @@ distinção não é cosmética: o SQL utiliza lógica trivalente, portanto `NOT 
 e `(NOT a) OR (NOT b)` deixam de coincidir no momento em que um `NULL` está
 envolvido, e apenas um deles é a consulta que você escreveu.
 
-Isso também significa que uma negação **inclui linhas cuja coluna é NULL** —
-`not(cond("status", "==", "draft"))` retorna linhas sem nenhum status definido.
-Isso é o que `NOT` significa e geralmente o que você deseja; caso não seja,
-aplique um `is-not-null` com AND junto a ela.
+Isso também significa que uma negação **deixa de fora as linhas cuja coluna é NULL**:
+`not(cond("status", "==", "draft"))` não retorna linhas sem status, porque em SQL
+`NOT (NULL = 'draft')` é NULL, não verdadeiro. Para mantê-las, adicione com OR um teste de nulo:
+`or(not(cond("status", "==", "draft")), cond("status", "is-null", null))`.
 
 ### Como se compõe com o restante da consulta
 

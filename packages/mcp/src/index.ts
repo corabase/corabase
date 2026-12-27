@@ -1529,7 +1529,7 @@ properties: {} },
     },
     {
         name: "corabase_db_generate",
-        description: "Generate SQL migration files from schema changes (compares current Drizzle schema against the last entity).",
+        description: "Generate SQL migration files from schema changes (compares the project's tables with what the existing migrations create).",
         inputSchema: { type: "object",
 properties: {} },
         cmd: ["db", "generate"]

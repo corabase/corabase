@@ -109,6 +109,30 @@ describe("createDownloadUrlCache across a change of user", () => {
     });
 });
 
+describe("an entry deleted while its lookup is in flight", () => {
+    it("is not stored when the old answer lands, and is asked for again", async () => {
+        const cache = createDownloadUrlCache();
+        let release!: () => void;
+        const before = cache.get("k", () => new Promise(resolve => {
+            release = () => resolve({ config: config("old-file") });
+        }));
+        cache.delete("k");
+        const after = cache.get("k", async () => ({ config: config("new-file") }));
+        await expect(after).resolves.toEqual(config("new-file"));
+        release();
+        await expect(before).resolves.toEqual(config("old-file"));
+        expect(cache.peek("k")).toEqual(config("new-file"));
+    });
+
+    it("leaves the lookups of other keys alone", async () => {
+        const cache = createDownloadUrlCache();
+        const other = cache.get("other", async () => ({ config: config("other") }));
+        cache.delete("k");
+        await other;
+        expect(cache.peek("other")).toEqual(config("other"));
+    });
+});
+
 describe("createConcurrencyLimit", () => {
     it("runs at most `max` tasks at once and all of them in the end", async () => {
         const limit = createConcurrencyLimit(3);

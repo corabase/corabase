@@ -40,6 +40,7 @@
  * a missed report is a question somebody asks once, and the cost of a false one
  * is a warning everybody learns to skip.
  */
+import { quoteIdent } from "./plan/quote-ident";
 
 /** A column whose live type and declared type are in different families. */
 export interface ColumnTypeDrift {
@@ -84,7 +85,7 @@ export function generatedColumnDriftMessage(drift: GeneratedColumnDrift): string
             "the database keeps the stored one: the API refuses writes to it and nothing recomputes it, " +
             "so its values stay as they were. Convert it deliberately (the values are recomputed from " +
             "each row, and anything depending on the column — an index, a view — must be recreated):\n" +
-            `    ALTER TABLE ${target} DROP COLUMN "${drift.column}", ADD COLUMN "${drift.column}" ` +
+            `    ALTER TABLE ${target} DROP COLUMN ${quoteIdent(drift.column)}, ADD COLUMN ${quoteIdent(drift.column)} ` +
             `${drift.type} GENERATED ALWAYS AS (${drift.expression ?? "…"}) STORED;`
         );
     }
@@ -92,7 +93,7 @@ export function generatedColumnDriftMessage(drift: GeneratedColumnDrift): string
         `Column ${target}."${drift.column}" is generated in the database, but this table declares an ` +
         "ordinary column. Boot does not change who owns a column, so Postgres keeps computing it and " +
         "every write that sets it is refused. To keep the current values and make it writable:\n" +
-        `    ALTER TABLE ${target} ALTER COLUMN "${drift.column}" DROP EXPRESSION;`
+        `    ALTER TABLE ${target} ALTER COLUMN ${quoteIdent(drift.column)} DROP EXPRESSION;`
     );
 }
 
@@ -292,8 +293,8 @@ export function columnTypeDriftMessage(drift: ColumnTypeDrift): string {
         `table declares ${drift.declared}. Boot does not change an existing column's type, so ` +
         "the database keeps what it has and writes that match the declaration will be rejected by " +
         "Postgres. Change it deliberately, when you can watch it:\n" +
-        `    ALTER TABLE "${schema}"."${table}" ALTER COLUMN "${drift.column}" ` +
-        `TYPE ${drift.declared} USING "${drift.column}"::${drift.declared};\n` +
+        `    ALTER TABLE "${schema}"."${table}" ALTER COLUMN ${quoteIdent(drift.column)} ` +
+        `TYPE ${drift.declared} USING ${quoteIdent(drift.column)}::${drift.declared};\n` +
         "If these are only development rows, `cora db reset` starts the managed development database over instead."
     );
 }

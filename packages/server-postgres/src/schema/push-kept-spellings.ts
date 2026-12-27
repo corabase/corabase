@@ -235,7 +235,7 @@ function columnDefinition(column: ColumnPlan, live: LiveColumnSpelling): string 
 /** The foreign key's statement under the name and the deferral the database has. */
 function foreignKeySql(fk: ForeignKeyPlan, live: LiveKeySpelling): string {
     const deferral = live.deferrable ? ` DEFERRABLE${live.deferred ? " INITIALLY DEFERRED" : ""}` : "";
-    return `${fk.sql.replace(`ADD CONSTRAINT "${fk.constraintName}"`, () => `ADD CONSTRAINT ${ident(live.name)}`)}${deferral}`;
+    return `${fk.sql.replace(`ADD CONSTRAINT ${ident(fk.constraintName)}`, () => `ADD CONSTRAINT ${ident(live.name)}`)}${deferral}`;
 }
 
 /** The type a whole-number column with a sequence behind it is declared with. */
@@ -308,7 +308,7 @@ export function withLiveSpellings(desiredSql: string, plan: SchemaPlan, live: Li
             let definition = columnDefinition(column, found);
             if (column.primaryKey) definition = definition.replace(" PRIMARY KEY", () => ` ${keyName}PRIMARY KEY`);
             if (column.unique) definition = definition.replace(" UNIQUE", () => uniqueClause(table.table, column.column, keys));
-            replace(`"${column.column}" ${renderColumnDefinition(column)}`, `"${column.column}" ${definition}`);
+            replace(`${ident(column.column)} ${renderColumnDefinition(column)}`, `${ident(column.column)} ${definition}`);
         }
         if (table.primaryKey.length > 1) {
             const clause = renderPrimaryKeyConstraint(table);

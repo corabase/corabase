@@ -25,6 +25,9 @@ tenant comes from. From that one declaration Corabase generates:
 Because Postgres enforces it, the admin panel, the REST API, the SDK and SQL
 run as the caller all see the same rows.
 
+**In a project from `cora init`, use the [membership table](#several-tenants-per-user-a-membership-table)**, even with
+one tenant per user: nothing on the managed runtime can put a claim on the token.
+
 ## One tenant per user: a claim
 
 When each user belongs to exactly one tenant, put it on their session token

@@ -1,5 +1,5 @@
 ---
-sourceHash: 6118eb763aa683b9
+sourceHash: ede59fb82cc2a1d5
 title: cora cloud
 sidebar_label: cora cloud
 description: I gruppi di comandi per Corabase Cloud nella CLI — autenticazione, collegamento del progetto, deploy, notifiche, configurazione, organizzazioni, database, risorse, compute, storage, cluster, fatturazione e utilizzo.
@@ -101,6 +101,8 @@ cora cloud projects info [id]
 cora cloud projects transfer [id] --to-org <id|slug>
 cora cloud projects delete [id]
 ```
+
+`projects create` indica quanto costa il progetto al mese prima di chiedere conferma. Senza terminale e senza `--yes` si rifiuta, e anche il rifiuto riporta il prezzo. Con `--json` è in `monthlyEur`, `null` se non è stato possibile leggerlo.
 
 `claim` stampa il link di riscatto del progetto sottoposto a provisioning da `init --claim` in questa
 directory, e il tempo rimanente prima che venga eliminato se non riscattato (`Unclaimed: deleted
@@ -534,5 +536,7 @@ cora cloud orgs delete                 # refused while the organization has proj
 cora cloud billing email <address>     # where invoices go
 cora cloud clusters baseline <id> [--install]   # platform admins
 ```
+
+**`deploy --git` e i deploy hook:** entrambi compilano dal codice sorgente, quindi funzionano solo in una regione che lo compila. La regione attuale non lo fa: lì vengono rifiutati con `SOURCE_BUILD_UNAVAILABLE_HERE`. Per distribuire a ogni push, esegui `cora cloud deploy` [nella tua CI](/docs/deployment/cloud-agents/#ci-and-agents).
 
 `domains redirect` si applica per singolo dominio ed è disattivato per impostazione predefinita, consentendo a un progetto che gestisce un host `api.` accanto al sito principale di mantenerli entrambi; ha effetto quando il dominio è verificato e un altro dominio è impostato come primario, e non si applica mai a un dominio su cui è servita un'applicazione. `deploy-hooks create` stampa l'URL dell'hook una sola volta. `deploy --git` non può essere combinato con i flag di una build locale e, sul runtime gestito, richiede `--eject`, poiché il piano di controllo compila a partire dal codice sorgente. `settings set --studio` è l'opzione che i comandi del progetto (`cora data`, `cora users`, …) richiedono abilitata per `--project`: essi raggiungono infatti l'app tramite il proxy Studio della console. Un comando la cui route del piano di controllo non è ancora stata distribuita restituisce `not_served` indicandone il nome. I comandi distruttivi richiedono prima una conferma e falliscono con `confirmation_required` se l'ambiente non consente una risposta interattiva: passa il flag `--yes`.

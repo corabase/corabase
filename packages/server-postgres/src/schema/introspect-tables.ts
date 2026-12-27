@@ -27,6 +27,7 @@
  *
  * @module
  */
+import { isSafeIdentifier } from "./plan/diff-plan";
 import type {
     ColumnDefault,
     ColumnDescriptor,
@@ -47,7 +48,7 @@ import {
     LEGACY_CORABASE_USER_ROLE
 } from "@corabase/types";
 import { CORABASE_USER_ROLE, isCorabaseInternalTable, policyToSecurityRule, tableGeneratedPolicyNames } from "@corabase/common";
-import { detailsLeftBehind, isAuthUsersReference, isCallerIdDefault, objectsLeftBehind, plainIndexes, translateSupabaseRoles, type LeftBehind } from "./introspect-foreign";
+import { callsSupabaseAuth, detailsLeftBehind, isAuthUsersReference, isCallerIdDefault, objectsLeftBehind, plainIndexes, translateSupabaseRoles, type LeftBehind } from "./introspect-foreign";
 import { firstFreeKey, toWireKey } from "@corabase/utils";
 
 import {
@@ -181,6 +182,14 @@ export interface DescribeTablesOptions extends IntrospectTablesOptions {
      * API still relies on them.
      */
     from?: "supabase";
+    /**
+     * `auth.uid()` in this database is Supabase's function, and stays: a rule
+     * is written with it, for `rls.identity: "supabase"` to compile as it is.
+     * Otherwise it is Corabase's own from before 1.0, and reads as `cora.uid()`.
+     */
+    supabaseAuth?: boolean;
+    /** The caller writes each table's rules itself, so nothing is noted about the ones read here. */
+    ownRules?: boolean;
 }
 
 /**
@@ -402,7 +411,9 @@ export function describeTables(metadata: SchemaMetadata, options: DescribeTables
         checkFacts: options.checkFacts ?? new Map(),
         note,
         leftBehind,
-        supabase: options.from === "supabase"
+        supabaseAuth: options.supabaseAuth === true,
+        supabase: options.from === "supabase",
+        ownRules: options.ownRules === true
     };
     if (generate) {
         // The database enforces a CHECK; after a push from the files, only the
@@ -448,7 +459,9 @@ export function describeTables(metadata: SchemaMetadata, options: DescribeTables
         const shape = shapes.get(row.table_name);
         if (shape) tables.push(describeTable(row, shape, shapes, context));
     }
-    return { tables, skipped, junctions, unprotected, notes, leftBehind };
+    // A junction is described once from each side: what it leaves behind is one thing.
+    const said = new Map(leftBehind.map(left => [JSON.stringify(left), left]));
+    return { tables, skipped, junctions, unprotected, notes, leftBehind: [...said.values()] };
 }
 
 // ── Internals ────────────────────────────────────────────────────────────────
@@ -466,6 +479,10 @@ interface TableContext {
     leftBehind: LeftBehind[];
     /** `from: "supabase"`: translate Supabase's conventions (see {@link DescribeTablesOptions.from}). */
     supabase: boolean;
+    /** See {@link DescribeTablesOptions.supabaseAuth}. */
+    supabaseAuth: boolean;
+    /** See {@link DescribeTablesOptions.ownRules}. */
+    ownRules: boolean;
 }
 
 /** A foreign key that becomes a `belongsTo`. */
@@ -574,7 +591,8 @@ function shapeTable(meta: TableMeta, context: TableContext): TableShape {
             keyByColumn.set(col.column_name, key);
         }
         for (const fk of links) {
-            const stripped = toWireKey(fk.column_name.replace(/_id$/, ""));
+            // `author_id`, and `authorId` as Prisma and Sequelize name it.
+            const stripped = toWireKey(fk.column_name.replace(/(?<=.)(?:_id|(?<=[a-z0-9])I[dD])$/, ""));
             const name = firstFreeKey([stripped, `${stripped}Relation`], taken);
             taken.add(name);
             named.push({ fk, name });
@@ -730,13 +748,19 @@ function applyGeneratedFacts(out: ColumnDescriptor, col: TableColumn, meta: Tabl
     }
     const temporal = out.type.kind === "timestamptz" || out.type.kind === "date" || out.type.kind === "time";
     const nowDefault = out.default?.kind === "sql" && /^(now\(\)|CURRENT_TIMESTAMP)$/i.test(out.default.expression);
-    // A trigger of `cora.set_updated_at` says it for certain; the names are the guess for every other database.
+    // A trigger of `cora.set_updated_at` says it for certain. A name says it
+    // only for a database being left (`--from supabase`): on one adopted as it
+    // is, `.onUpdateNow()` had the first push add a trigger and a default to a
+    // table another app writes, whose own `updated_at` the trigger overwrote.
     const stamped = (context.metadata.stampedOnUpdate ?? []).some(row => row.table_name === meta.name && row.column_name === col.column_name);
     if (temporal && !out.primaryKey && out.generated === undefined) {
-        if (stamped || name === "updated_at" || name === "updatedat") {
+        const updatedName = name === "updated_at" || name === "updatedat";
+        if (stamped || (updatedName && context.supabase)) {
             out.stamp = { on: "update", value: "now" };
             delete out.default;
-        } else if (name === "created_at" || name === "createdat" || nowDefault) {
+        } else if (updatedName) {
+            context.note(meta.name, `nothing Corabase made stamps "${col.column_name}" on update, so it is a plain column; \`.onUpdateNow()\` has the next push add a trigger that does.`, "remark");
+        } else if (nowDefault || (context.supabase && (name === "created_at" || name === "createdat"))) {
             out.stamp = { on: "create", value: "now" };
             delete out.default;
         }
@@ -807,7 +831,7 @@ function elementTypeOf(udt: string, typmod: number | null, enumMap: Map<string, 
         case "time": return { kind: "time" };
         default: {
             const labels = enumMap.get(udt);
-            return labels && !labels.includes("") ? { kind: "enum", values: labels, name: udt } : undefined;
+            return labels && !labels.includes("") && isSafeIdentifier(udt) ? { kind: "enum", values: labels, name: udt } : undefined;
         }
     }
 }
@@ -856,6 +880,9 @@ function columnTypeOf(col: TableColumn, context: TableContext, table: string): C
             if (labels?.includes("")) {
                 context.note(table, `"${col.column_name}" is of the enum ${col.udt_name}, one of whose values is the empty string, which a definition's enum cannot hold; ` +
                     "it is declared as a `col.custom()` of that type, so the API reads and writes its values as they are and does not check them.");
+            } else if (labels && !isSafeIdentifier(col.udt_name)) {
+                context.note(table, `"${col.column_name}" is of the enum ${col.formatted_type ?? col.udt_name}, a name \`pgEnum\` does not take; ` +
+                    "it is declared as a `col.custom()` of that type, so the API reads and writes its values as they are and does not check them. Rename the type to letters, digits, spaces, `_`, `$` and `-`, and introspect again for an enum.");
             } else if (labels) return { kind: "enum", values: labels, name: col.udt_name };
             if (col.udt_name === "vector" && typeof col.atttypmod === "number" && col.atttypmod > 0) {
                 return { kind: "vector", dimensions: col.atttypmod };
@@ -1137,7 +1164,7 @@ function foreignKeyIndexed(table: string, column: string, meta: TableMeta, conte
     return false;
 }
 
-/** The generator's reverse links: a `hasMany` for each foreign key into the table, a `manyToMany` through each junction. */
+/** The generator's reverse links: a `hasMany` for each foreign key into the table (a `hasOne` where that key is unique), a `manyToMany` through each junction. */
 function inverseRelations(table: string, shape: TableShape, shapes: ReadonlyMap<string, TableShape>, context: TableContext): RelationDescriptor[] {
     const out: RelationDescriptor[] = [];
     const nameFor = (preferred: string, fallback: string): string => {
@@ -1148,13 +1175,11 @@ function inverseRelations(table: string, shape: TableShape, shapes: ReadonlyMap<
     for (const [source, other] of shapes) {
         for (const link of other.links) {
             if (link.fk.foreign_table_name !== table) continue;
-            out.push({
-                name: nameFor(source, `${source}_by_${link.fk.column_name}`),
-                kind: "hasMany",
-                target: source,
-                cardinality: "many",
-                foreignKey: link.fk.column_name
-            });
+            const end = { name: nameFor(source, `${source}_by_${link.fk.column_name}`), target: source, foreignKey: link.fk.column_name };
+            const keys = context.tablesMap.get(source)?.pks ?? [];
+            const alone = (keys.length === 1 && keys[0] === link.fk.column_name) || context.metadata.uniques.some(unique =>
+                unique.table_name === source && unique.column_names.length === 1 && unique.column_names[0] === link.fk.column_name);
+            out.push(alone ? { ...end, kind: "hasOne", cardinality: "one" } : { ...end, kind: "hasMany", cardinality: "many" });
         }
     }
     for (const junction of context.joinTables) {
@@ -1265,8 +1290,12 @@ function rlsOf(row: TableRow, table: string, context: TableContext): RlsDescript
     const ruleOf = (policy: PolicyRow): SecurityRule | null => {
         if (!context.supabase) {
             const rule = readRule(policy);
+            if (context.supabaseAuth) {
+                if (policy.qual && callsSupabaseAuth(policy.qual)) rule.using = policy.qual;
+                if (policy.with_check && callsSupabaseAuth(policy.with_check)) rule.withCheck = policy.with_check;
+            }
             const roles = (rule.pgRoles ?? []).filter(role => !REQUEST_ROLES.has(role));
-            if (roles.length > 0) {
+            if (roles.length > 0 && !context.ownRules) {
                 context.note(table, `policy "${policy.policy_name}" is TO ${roles.join(", ")}; a request runs as ${CORABASE_USER_ROLE}, and the server does not start until that role is given ` +
                     `${roles.length === 1 ? "it" : "them"} (${roles.map(role => `GRANT ${role} TO ${CORABASE_USER_ROLE} WITH INHERIT TRUE`).join("; ")}) or the rule's \`pgRoles\` is taken out.`);
             }

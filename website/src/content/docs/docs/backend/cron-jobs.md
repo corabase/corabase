@@ -250,7 +250,7 @@ cora_user` with `app.uid = 'service'`, and **your policies are evaluated** —
 against that identity. It clears the built-in default policies through their
 `rolesOverlap(['admin'])` arm, which is why the difference rarely shows. It
 shows when you write your own: `policy.serverContext()` compiles to
-`cora.uid() IS NULL` and is therefore **false** here, so a table with
+`cora.uid() IS NULL` (with `rls.identity: "supabase"`, also that the session switched to no role) and is therefore **false** here, so a table with
 `defaultPolicies: false` whose only rule is `serverContext()` denies these
 writes and returns zero rows — HTTP 200, empty — for these reads.
 
@@ -280,7 +280,8 @@ export default defineCron({
             status: string;
         }>("users");
 
-        const { data: trials } = await users.find({
+        // Every match: find() answers one page, 50 rows by default.
+        const trials = await users.findAll({
             where: {
                 trial_status: ["==", "active"],
                 trial_ends_at: ["<", new Date().toISOString()]
@@ -442,16 +443,13 @@ const job: CronJobDefinition = {
 
         // Admin-scoped data access — see `ctx.corabase` above.
         const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-        const expired = await ctx.corabase.dataAsAdmin.sessions.findAll({
+        const deletedSessions = await ctx.corabase.dataAsAdmin.sessions.deleteWhere({
             where: { last_seen_at: ["<", cutoff] }
         });
-        for (const session of expired) {
-            await ctx.corabase.dataAsAdmin.sessions.delete(session.id as string);
-        }
 
-        ctx.log(`Cleaned up ${expired.length} expired sessions`);
+        ctx.log(`Cleaned up ${deletedSessions} expired sessions`);
 
-        return { deletedSessions: expired.length };
+        return { deletedSessions };
     },
 };
 

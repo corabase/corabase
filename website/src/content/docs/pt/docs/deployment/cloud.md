@@ -1,5 +1,5 @@
 ---
-sourceHash: b57da66f0cf36e07
+sourceHash: 0b2d19371385959f
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: O Corabase Cloud é o mesmo Corabase, operado para você. O que é, como um projeto se conecta e faz deploy, e o que o beta privado ainda não inclui.
@@ -214,8 +214,8 @@ Quais deploys se qualificam depende de como o projeto é implantado, e ambos os 
 
 | Como foi feito o deploy | O que é restaurado |
 |---|---|
-| `cora cloud deploy` (um build a partir do código-fonte) | A imagem publicada por esse build |
-| `cora cloud deploy --bundle` (o runtime da plataforma) | O bundle entregue por esse deploy, na versão de runtime que o projeto está executando agora |
+| Um build de contêiner (`--source`, `--git` ou um runtime `custom`) | A imagem publicada por esse build |
+| Um bundle (`cora cloud deploy` em um backend gerenciado) | O bundle entregue por esse deploy, na versão de runtime que o projeto está executando agora |
 
 Apps estáticos integrados ao bundle do backend (um simples `cora cloud deploy` em um projeto com backend) fazem parte desse bundle, portanto sofrem rollback junto com ele.
 

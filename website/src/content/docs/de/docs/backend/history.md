@@ -1,5 +1,5 @@
 ---
-sourceHash: 32a1be549f7d535e
+sourceHash: a28e7f8bd5fbebad
 title: Entity-Historie
 sidebar_label: Entity-Historie
 description: Verfolgen Sie jede Änderung an Ihren Entitäten mit einem vollständigen Audit-Trail – wer was wann geändert hat, sowie die vollständige Vorher-/Nachher-Entität.
@@ -150,7 +150,7 @@ Der Postgres-Treiber unterstützt dies; ein benutzerdefinierter Treiber liefert 
 POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
-Schreibt die `values` des Eintrags über den normalen Speicherpfad zurück in die Zeile, sodass das Revert selbst als `update` aufgezeichnet wird. Es schreibt nur die Felder, die sich von der jetzigen Zeile unterscheiden. Die Antwort enthält die gespeicherte Zeile unter `data` und die ID des Eintrags unter `meta.reverted_from`. Ein Revert schreibt niemals eine Spalte, die der Aufrufer nicht lesen kann: diese behalten ihren aktuellen Wert.
+Schreibt die `values` des Eintrags über den normalen Speicherpfad zurück in die Zeile, sodass das Revert selbst als `update` aufgezeichnet wird. Es schreibt nur die Felder, die sich von der jetzigen Zeile unterscheiden. Die Antwort enthält die gespeicherte Zeile unter `data` und die ID des Eintrags unter `meta.reverted_from`. Ein Revert schreibt niemals eine Spalte, die der Aufrufer nicht lesen kann: diese behalten ihren aktuellen Wert. Ändert der Eintrag eine Spalte, die der Aufrufer lesen kann, deren `access.write` er aber nicht erfüllt, wird das gesamte Revert mit `400 FIELD_NOT_WRITABLE` abgelehnt und nichts geschrieben.
 
 Ein Eintrag enthält ein `numeric` so, wie die API es ausliefert: als Zahl, exakt bis etwa 15 signifikante Stellen. Ein Revert eines längeren Werts speichert den gerundeten Wert. Um ihn exakt wiederherzustellen, schreiben Sie seine Ziffern als String in die Zeile.
 

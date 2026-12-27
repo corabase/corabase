@@ -35,6 +35,7 @@ import { planSchema } from "./plan/plan-schema";
 import { diffPlanAgainstCatalogue, type ExistingSchema } from "./plan/diff-plan";
 import { readSchemaFactsFor, type Queryable } from "./ensure-tables";
 import type { TablePlan } from "./plan/types";
+import { quoteIdent } from "./plan/quote-ident";
 
 export interface ReconcileOptions {
     /** Undeclared columns to drop, as `<table slug>.<column>`. */
@@ -131,12 +132,12 @@ export function planSchemaReconcile(
     for (const column of undeclared) {
         if (!column.blocksInserts || dropped.includes(column)) continue;
         relaxed.push({ collection: column.collection, table: column.table, column: column.column, undeclared: true });
-        relaxStatements.push(`ALTER TABLE ${relation(column.tablePlan)} ALTER COLUMN "${column.column}" DROP NOT NULL;`);
+        relaxStatements.push(`ALTER TABLE ${relation(column.tablePlan)} ALTER COLUMN ${quoteIdent(column.column)} DROP NOT NULL;`);
     }
 
     const statements = [
         ...relaxStatements,
-        ...dropped.map(d => `ALTER TABLE ${relation(d.tablePlan)} DROP COLUMN "${d.column}";`)
+        ...dropped.map(d => `ALTER TABLE ${relation(d.tablePlan)} DROP COLUMN ${quoteIdent(d.column)};`)
     ];
     const strip = ({ tablePlan: _table, ...column }: SchemaReconcileColumn & { tablePlan: TablePlan }): SchemaReconcileColumn => column;
     return {
@@ -174,7 +175,7 @@ export async function readReconcileFacts(
     for (const column of plan.dropped) {
         const [schema, table] = column.table.split(".");
         const { rows } = await client.query<{ n: string | number }>(
-            `SELECT count(*) AS n FROM "${schema}"."${table}" WHERE "${column.column}" IS NOT NULL`
+            `SELECT count(*) AS n FROM "${schema}"."${table}" WHERE ${quoteIdent(column.column)} IS NOT NULL`
         );
         column.rowsWithValue = Number(rows[0]?.n ?? 0);
     }

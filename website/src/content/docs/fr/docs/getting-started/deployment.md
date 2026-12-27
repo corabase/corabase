@@ -1,5 +1,5 @@
 ---
-sourceHash: e439a9a6019b05ce
+sourceHash: b92390cea583dc29
 title: Déploiement
 sidebar_label: Déploiement
 description: Déployez votre projet Corabase en production à l'aide de Docker, de plateformes cloud ou d'installations manuelles.
@@ -125,7 +125,7 @@ du schéma et applique la sécurité au niveau des lignes (RLS) associée. Un pr
 sur une base de données vide démarre en servant immédiatement vos tables.
 
 Ce que le démarrage ne fait jamais, c'est modifier un élément qui existe déjà : il ne change pas
-le type d'une colonne, ne supprime rien et ne modifie pas les libellés d'un enum existant, car un
+le type d'une colonne, ne supprime rien et ne renomme ni ne retire les libellés d'un enum existant (un nouveau libellé est ajouté), car un
 redémarrage de conteneur ne doit pas altérer un schéma en tant qu'effet secondaire d'un déploiement. Ces
 opérations s'effectuent via la CLI, depuis une copie de travail locale ou un job CI pointant vers la base de données
 de production :

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import { detectCsvDelimiter, parseCsvRows, parseCsvToObjects } from "../../src/data_import/utils/csv";
 import { convertFileToJson } from "../../src/data_import/utils/file_to_json";
+import { buildHeadersMappingFromData } from "../../src/data_import/utils/import_columns";
 import { entryToCSVRow } from "../../src/data_export/export/export";
 
 describe("parseCsvRows", () => {
@@ -169,5 +170,75 @@ describe("convertFileToJson", () => {
         const file = new File([""], "orders.csv", { type: "text/csv" });
 
         await expect(convertFileToJson(file)).rejects.toThrow(/empty/i);
+    });
+});
+
+describe("the encoding of a CSV file", () => {
+
+    async function read(bytes: number[]): Promise<object[]> {
+        const file = new File([new Uint8Array(bytes)], "people.csv", { type: "text/csv" });
+        return (await convertFileToJson(file)).data;
+    }
+
+    const bytesOf = (text: string) => [...new TextEncoder().encode(text)];
+
+    test("a file Excel saved in Windows-1252 keeps its accents and its euro sign", async () => {
+        // "name;due\nJürgen Weiß;5 €", one byte a letter.
+        const ansi = [...bytesOf("name;due\nJ"), 0xFC, ...bytesOf("rgen Wei"), 0xDF, ...bytesOf(";5 "), 0x80];
+        expect(await read(ansi)).toEqual([{ name: "Jürgen Weiß",
+            due: "5 €" }]);
+    });
+
+    test("a UTF-8 file is read as UTF-8, with and without a BOM", async () => {
+        const text = bytesOf("name;city\nJürgen;東京");
+        const rows = [{ name: "Jürgen",
+            city: "東京" }];
+        expect(await read(text)).toEqual(rows);
+        expect(await read([0xEF, 0xBB, 0xBF, ...text])).toEqual(rows);
+    });
+
+    test("one letter cut in the middle does not garble the rest of a UTF-8 file", async () => {
+        // "Zoë" cut after the first byte of its last letter.
+        const text = [...bytesOf("name;city\nJürgen;München\nZo"), 0xC3, ...bytesOf(";Köln")];
+        const rows = [{ name: "Jürgen",
+            city: "München" }, { name: "Zo\uFFFD",
+            city: "Köln" }];
+        expect(await read(text)).toEqual(rows);
+        expect(await read([0xEF, 0xBB, 0xBF, ...text])).toEqual(rows);
+        // With the BOM it is UTF-8 however little of it can be read.
+        expect(await read([0xEF, 0xBB, 0xBF, ...bytesOf("name\nZo"), 0xC3])).toEqual([{ name: "Zo\uFFFD" }]);
+    });
+
+    test("a valid UTF-8 file that already holds replacement characters is read as it is", async () => {
+        expect(await read(bytesOf("name;city\nJ\uFFFDrgen;M\uFFFDnchen\nZoë;Bonn"))).toEqual([
+            { name: "J\uFFFDrgen", city: "M\uFFFDnchen" },
+            { name: "Zoë", city: "Bonn" }
+        ]);
+    });
+
+    test("Excel's Unicode text is read as UTF-16", async () => {
+        const utf16 = [...new Uint8Array(Uint16Array.from([..."name\tcity\nJürgen\t東京"].map(c => c.charCodeAt(0))).buffer)];
+        expect(await read([0xFF, 0xFE, ...utf16])).toEqual([{ name: "Jürgen",
+            city: "東京" }]);
+    });
+});
+
+describe("a header with a dot in its words", () => {
+
+    test.each(["Tel.", "Order No.", "No. of items", "Art. Nr."])("%s is one column, not a map", async (header) => {
+        const file = new File([`name;${header}\nAda;7`], "people.csv", { type: "text/csv" });
+        const { data } = await convertFileToJson(file);
+        expect(data).toEqual([{ name: "Ada",
+            [header]: 7 }]);
+        expect(Object.keys(buildHeadersMappingFromData(data))).toEqual(["name", header]);
+    });
+
+    test("finds the field it reads as", async () => {
+        const file = new File(["Order No.;address.street\n7;Main"], "orders.csv", { type: "text/csv" });
+        const { data } = await convertFileToJson(file);
+        expect(data).toEqual([{ "Order No.": 7,
+            address: { street: "Main" } }]);
+        expect(buildHeadersMappingFromData(data, { order_no: { type: "string",
+            name: "Order" } })["Order No."]).toBe("order_no");
     });
 });

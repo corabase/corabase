@@ -92,7 +92,7 @@ The other four change production, and each one asks first:
 | Tool | What it does |
 |---|---|
 | `write` | Creates, updates or deletes one row (users included: they are rows of your users table) |
-| `deploy` | Deploys a git branch, rolls back to an earlier deployment, or cancels one in progress |
+| `deploy` | Deploys the last version again with today's environment variables, or a git branch when you name one (only in a region that builds source); rolls back to an earlier deployment; or cancels one in progress |
 | `env` | Sets or removes environment variables; a change applies at the next deploy |
 | `cron` | Runs a cron job now, or switches one on or off |
 

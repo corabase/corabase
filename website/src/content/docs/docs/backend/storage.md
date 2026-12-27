@@ -22,7 +22,18 @@ Corabase supports three storage backends:
 The full map is in [Backend Overview](/docs/backend/#where-each-option-lives).
 :::
 
-Storage is configured in the `storage` block of `initializeCorabaseBackend`:
+In a project from `cora init`, storage is configured in `.env`. For an S3 bucket:
+
+```bash
+# .env
+STORAGE_TYPE=s3
+S3_BUCKET=my-app-uploads
+S3_REGION=us-east-1
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+```
+
+All the variables are in [Configuration](/docs/getting-started/configuration/). The samples below are for an ejected backend, where the same settings are the `storage` block of `initializeCorabaseBackend`:
 
 ### Local Storage
 

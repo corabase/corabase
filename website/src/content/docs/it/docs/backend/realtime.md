@@ -1,5 +1,5 @@
 ---
-sourceHash: bf93c1f077fbe0fc
+sourceHash: 538971b9b7c88235
 title: Realtime & WebSocket
 sidebar_label: Realtime
 description: Sincronizzazione dei dati in tempo reale, canali di broadcast e tracciamento della presenza tramite WebSocket.
@@ -52,7 +52,7 @@ Usa `listen()` per ricevere aggiornamenti ogni volta che i record in una tabella
 
 ```typescript
 const unsubscribe = client.data.products.listen(
-  undefined, // FindParams — pass undefined for all records
+  undefined, // FindParams; undefined is the first 50 rows
   (response) => {
     console.log("Products updated:", response.data);
     console.log("Total:", response.meta.total);

@@ -1,5 +1,5 @@
 ---
-sourceHash: 9e713e16dd274a26
+sourceHash: 710abf2d65283c60
 title: Hooks de table
 sidebar_label: Hooks de table
 description: "Exécutez du code côté serveur à chaque étape du cycle de vie d'une table avec les hooks : restreindre les lectures, masquer des champs, valider et compléter les écritures, réagir aux enregistrements et suppressions, et transformer des colonnes individuelles."
@@ -169,7 +169,7 @@ export const orders = defineTable("orders", {
 });
 ```
 
-Les opérations qui sortent de la base de données — un e-mail, un webhook — n'ont pas leur place dans le corps du hook : cela maintient la transaction ouverte pendant un aller-retour réseau, et rien ne l'annule si l'écriture fait l'objet d'un rollback. Enfilez plutôt un [job](/docs/backend/jobs/) ; un job mis en file d'attente depuis un hook est commité avec l'écriture.
+Les opérations qui sortent de la base de données — un e-mail, un webhook — n'ont pas leur place ici : elles maintiennent la transaction ouverte pendant un aller-retour réseau, et rien ne les annule si l'écriture fait l'objet d'un rollback. Faites-les dans `afterCommit` ([un exemple](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created)), ou enfilez un [job](/docs/backend/jobs/) dans un backend après `cora eject`.
 
 `afterSaveError` s'exécute lorsqu'un enregistrement échoue au niveau de la base de données ou après celle-ci, une fois que la transaction de l'écriture en échec a été annulée. Il ne s'exécute pas pour un refus dans `beforeSave` ou pour une requête refusée avant l'écriture. Son `context.data` est une nouvelle instance pour le même appelant, de sorte qu'un job qu'il met en file d'attente survit à l'échec qu'il signale. Une exception levée par celui-ci est journalisée, et l'appelant reçoit toujours l'erreur d'origine de l'enregistrement.
 
@@ -179,7 +179,7 @@ S'exécute sur chaque ligne quittant le serveur — la réponse d'une lecture, l
 
 Il formate ce qu'un appelant reçoit et rien d'autre : `afterSave`, les hooks de suppression et l'[historique](/docs/backend/history/) reçoivent la ligne d'avant ce hook, de sorte qu'une valeur masquée ici n'est jamais ce qu'un audit enregistre ou ce qu'une restauration réécrit. Les hooks reçoivent eux aussi `values` restreint par l'accès aux champs de l'appelant ; l'historique enregistre ce que contient la colonne. L'historique *sert* également ses entrées via `afterRead`, de sorte qu'un instantané (snapshot) présente la valeur masquée de la même manière que la ligne.
 
-Les lignes imbriquées dans la réponse d'une autre table — un `include`, les valeurs d'une référence de relation, les lignes transportées par une trame temps réel pour une relation — sont masquées sur un niveau de profondeur avec le `afterRead` de la table **cible**. L'ordre d'exécution est global, puis table, puis colonne via `.transform({ afterRead })`. Un service temps réel sans pilote pour exécuter les hooks refusera les trames pour une table qui en possède, plutôt que de les envoyer non masquées.
+Les lignes imbriquées dans la réponse d'une autre table — un `include`, les valeurs d'une référence de relation, les lignes transportées par une trame temps réel pour une relation — sont masquées à chaque niveau chargé par l'include, chacune avec le `afterRead` de la table **cible**. L'ordre d'exécution est global, puis table, puis colonne via `.transform({ afterRead })`. Un service temps réel sans pilote pour exécuter les hooks refusera les trames pour une table qui en possède, plutôt que de les envoyer non masquées.
 
 ```ts
 import { defineTable, col } from "@corabase/server/schema";
@@ -318,7 +318,7 @@ Les ensembles s'exécutent dans l'ordre fourni, et chaque hook se combine de la 
 | `beforeQuery` | Combiné par AND : chaque ensemble voit la requête de l'appelant, et une ligne doit satisfaire chaque restriction |
 | `beforeDelete` | Tout `false` oppose un veto à la suppression ; chaque ensemble s'exécute tout de même |
 | `afterSave`, `afterDelete` | Exécutés dans l'ordre, chacun attendu (awaited) ; une exception interrompt les suivants |
-| `afterSaveError` | Exécutés dans l'ordre ; une exception n'arrête pas l'ensemble suivant, et la première erreur est re-levée à la fin |
+| `afterSaveError`, `afterCommit` | Exécutés dans l'ordre ; une exception n'arrête pas l'ensemble suivant. Une fois tous exécutés, la première erreur est re-levée, ou une `AggregateError` si plusieurs ont levé une erreur |
 
 Un hook n'est présent dans le résultat que si l'un des ensembles le définit, et un ensemble `undefined` est ignoré. Un ensemble écrit indépendamment de sa table, comme `auditTrail` ci-dessus, est typé avec la ligne générique ; lisez donc ses valeurs en tant que `unknown` et vérifiez-les.
 

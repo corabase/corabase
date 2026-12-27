@@ -1,5 +1,5 @@
 ---
-sourceHash: 07d1b3b939596e86
+sourceHash: e1ceccb810251230
 title: Backup e ripristino
 sidebar_label: Backup
 description: Esegui, pianifica, elenca e ripristina i backup del database con pg_dump — cosa contiene un backup, il file dei ruoli associato e l'unico elemento non coperto, ovvero i file caricati.
@@ -164,6 +164,12 @@ della tua applicazione.
 | `BACKUP_DESTINATION` | Un percorso locale, o `s3://bucket/prefix` / `gs://bucket/prefix`. |
 | `BACKUP_RETENTION_DAYS` | Elimina i backup più vecchi di questo numero di giorni. Se non impostata o impostata su `0`, conserva tutto. |
 | `BACKUP_KEEP_MINIMUM` | Conserva sempre almeno questo numero di backup recenti, indipendentemente dalla loro età — in modo che un lungo periodo di inattività non elimini ogni archivio. |
+
+L'immagine ufficiale non include `@google-cloud/storage`, quindi una destinazione `gs://`
+lì fallisce. Usa invece l'endpoint compatibile con S3 del bucket:
+`BACKUP_DESTINATION=s3://bucket/prefix`, `S3_ENDPOINT=https://storage.googleapis.com`
+e chiavi HMAC in `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`. `gs://` funziona dalla
+CLI, o su un tuo server, con quel pacchetto installato.
 
 Ogni nuovo dump viene convalidato **prima** che qualsiasi file venga eliminato, impedendo così che un
 dump corrotto possa essere il motivo dell'eliminazione dell'ultimo backup valido. La procedura di pulizia

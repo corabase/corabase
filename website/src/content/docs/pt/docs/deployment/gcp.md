@@ -1,5 +1,5 @@
 ---
-sourceHash: 18c73a53b18f3944
+sourceHash: 8baf6b36b7afe8b1
 title: Implantando o Corabase no Google Cloud Platform
 description: Implante sua instância do Corabase com segurança no GCP usando Cloud SQL e Cloud Run, com foco em regiões de data center da UE.
 sidebar_label: Google Cloud
@@ -78,7 +78,7 @@ Acessar uma instância privada do Cloud SQL requer `--add-cloudsql-instances YOU
 
 **O runtime cria tabelas ausentes na inicialização, incluindo aquelas que `backend/schema` declara.** O valor padrão de `CORABASE_MIGRATE_ON_BOOT` é `ensure`, que é aditivo em todo o schema — ele cria tabelas, colunas e tipos enum ausentes e aplica a segurança a nível de linha (row-level security) deles — de modo que a primeira inicialização em uma instância vazia já fica pronta servindo suas tabelas.
 
-O que o `ensure` nunca faz é alterar algo que já existe: ele não altera o tipo de uma coluna, não remove nada e não edita os rótulos de um enum existente, pois a inicialização de uma revisão não deve remodelar um schema como efeito colateral de um deploy.
+O que o `ensure` nunca faz é alterar algo que já existe: ele não altera o tipo de uma coluna, não remove nada e não renomeia ou remove rótulos de um enum existente (um rótulo novo é adicionado), pois a inicialização de uma revisão não deve remodelar um schema como efeito colateral de um deploy.
 
 Portanto, uma coisa ainda requer a CLI, executada a partir de um checkout ou de um job de CI:
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e2b92fd3c3b8bd7
+sourceHash: 63f872c46ec7a9d3
 title: Corabase auf Scaleway bereitstellen
 description: Erfahren Sie, wie Sie Corabase auf Scaleway für eine sichere Cloud-Infrastruktur mit Sitz in Frankreich mithilfe von Serverless Containers bereitstellen.
 sidebar_label: Scaleway
@@ -82,7 +82,7 @@ Scaleway stellt den Container bereit und stellt einen öffentlichen Endpunkt zur
 
 **Die Runtime erstellt fehlende Tabellen beim Start, einschließlich derjenigen, die in `backend/schema` deklariert sind.** `CORABASE_MIGRATE_ON_BOOT` ist standardmäßig auf `ensure` gesetzt, was über das gesamte Schema hinweg additiv wirkt – es erstellt fehlende Tabellen, Spalten sowie Enum-Typen und wendet deren Row-Level Security an –, sodass beim ersten Start mit einer leeren Datenbank Ihre Tabellen sofort bereitstehen.
 
-Was `ensure` niemals tut, ist etwas zu ändern, das bereits existiert: Es ändert keinen Spaltentyp, löscht nichts und bearbeitet keine Labels vorhandener Enums, da ein Neustart des Containers das Schema nicht als Nebeneffekt eines Deployments umgestalten darf.
+Was `ensure` niemals tut, ist etwas zu ändern, das bereits existiert: Es ändert keinen Spaltentyp, löscht nichts und benennt keine Labels vorhandener Enums um und entfernt keine (ein neues Label wird hinzugefügt), da ein Neustart des Containers das Schema nicht als Nebeneffekt eines Deployments umgestalten darf.
 
 Für eines wird daher weiterhin die CLI benötigt, ausgeführt aus einem Checkout oder einem CI-Job, bei dem `DATABASE_URL` auf Ihre Managed Database verweist:
 

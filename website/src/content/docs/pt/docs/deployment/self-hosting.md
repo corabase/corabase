@@ -1,5 +1,5 @@
 ---
-sourceHash: 0fb36b7b9a15286b
+sourceHash: 6eb2b9825914a464
 title: Auto-hospedagem
 sidebar_label: Auto-hospedagem
 description: Execute o Corabase em qualquer lugar com a imagem oficial de runtime e o bundle do seu projeto — Docker Compose, Fly, Railway ou uma VPS comum.
@@ -115,8 +115,11 @@ O mesmo `.env` guarda as opcionais, e o arquivo compose as passa para o servidor
 `SMTP_*` e `FRONTEND_URL` para e-mail, `STORAGE_TYPE` e `S3_*` para um bucket,
 `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` e o restante do seu bloco
 `environment:`. Uma variável que esse bloco não nomeia nunca chega ao servidor,
-diga o que disser o `.env`, então adicione as suas ali.
+diga o que disser o `.env`, então adicione as suas ali. `BACKUP_*` também precisa do
+[arquivo cron de backup](/docs/deployment/backups/#scheduled-backups) no seu projeto.
 
+- **Um valor com um `$`**, como uma senha, vai entre aspas simples: `SMTP_PASS='pa$word'`. Sem
+  elas, o Compose lê `$word` como uma variável e a omite.
 - **Atrás de um proxy reverso**, defina `TRUSTED_PROXY_HOPS` com o número de proxies, 1
   para Caddy ou nginx. Sem valor, todos atrás do proxy compartilham um só limite de
   taxa, inclusive o do login.
@@ -161,7 +164,7 @@ servindo suas tabelas, sem nenhuma etapa separada.
 
 O que o `ensure` deliberadamente nunca faz é alterar qualquer coisa que já exista. Ele
 não altera o tipo de uma coluna, não exclui uma tabela ou coluna e não
-edita os rótulos de um enum existente — porque a reinicialização de um contêiner não deve ser capaz de
+renomeia ou remove rótulos de um enum existente (um rótulo novo é adicionado) — porque a reinicialização de um contêiner não deve ser capaz de
 remodelar um schema como efeito colateral de um deploy.
 
 Portanto, ainda vale a pena executar `cora db push` para o que a inicialização não altera —

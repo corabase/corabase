@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 
 import { reportBootFailure } from "../src/boot/boot";
-import { BundleError } from "../src/boot/bundle";
+import { BundleError, loadBundle } from "../src/boot/bundle";
 import { SchemaDefinitionError } from "@corabase/common";
 import { SchemaLoadError } from "../src/schema/load-schema";
 import { resolveRateLimitStoreKind } from "../src/auth/resolve-rate-limit-store";
@@ -183,5 +183,31 @@ describe("reportBootFailure", () => {
 
         const errors = lines.filter(l => l.level === "error").map(l => l.message);
         expect(errors.join("\n")).toContain("Cannot find package 'drizzle-orm'");
+    });
+
+    // The whole boot ran, tables and cron included, and ended in
+    // `listen EADDRINUSE: address already in use :::4120`.
+    it.each(["production", "development"])("says what to do about a port that is taken (%s)", (NODE_ENV) => {
+        const { lines, log } = capture();
+        const taken = Object.assign(new Error("listen EADDRINUSE: address already in use :::4120"), { code: "EADDRINUSE", port: 4120 });
+
+        reportBootFailure(taken, log, { NODE_ENV });
+
+        expect(lines.filter(l => l.level === "error").map(l => l.message))
+            .toContain("Another process is listening on port 4120. Stop it, or set PORT to a free port.");
+    });
+
+    it("names the command by its present name when the bundle is not there", () => {
+        const { lines, log } = capture();
+        let refused: unknown;
+        try {
+            loadBundle("/nowhere/dist-bundle");
+        } catch (err) {
+            refused = err;
+        }
+
+        reportBootFailure(refused, log);
+
+        expect(lines[1].message).toContain("`corabase-server ./dist-bundle`");
     });
 });

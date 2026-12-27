@@ -177,7 +177,7 @@ lost with the session.
 everything they created while anonymous stays theirs:
 
 ```typescript
-const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
+const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "Correct-horse-7");
 ```
 
 With [`requireEmailVerification`](/docs/backend/email-verification/) on it answers as `signUp()` does: `confirmationRequired` is `true`, `user` is `null`, and the guest stays signed in as a guest until the link in the mail is followed. An address that has an account gets the same answer.

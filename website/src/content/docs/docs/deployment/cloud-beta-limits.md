@@ -15,8 +15,9 @@ description: What Corabase Cloud's private beta does not do yet — regions, sel
 - **Not self-serve.** Access is granted in batches; there is no sign-up-and-pay.
 - **No published SLA**, and no SOC 2. If you need either, say so when you request
   access rather than assuming.
-- **No branch deploys**, and no first-party GitHub App. Deploy hooks — secret URLs
-  you point a repository webhook at — are the supported automation. [Preview
+- **No branch deploys**, and no first-party GitHub App. To deploy on
+  a push, run `cora cloud deploy` [in CI](/docs/deployment/cloud-agents/#ci-and-agents).
+  Deploy hooks and `deploy --git` build from source, which the current region does not do. [Preview
   deploys](/docs/deployment/cloud/#preview-a-change) are rolling out and are started from the CLI.
 - **Tokens act as a person.** A [token](/docs/deployment/cloud-agents/#ci-and-agents) is minted by an account
   and acts as it; there is no organization-owned machine identity yet. If you

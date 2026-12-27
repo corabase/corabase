@@ -16,7 +16,9 @@ import type { CliErrorCode } from "../cli-contract";
 import { ExitCode, jsonOutputRequested } from "../cli-contract";
 import { findBackendApp, loadManifest, ManifestError, resolveBackendPaths } from "../manifest";
 import { legacyCollectionsDir, MIGRATE_COMMAND } from "../utils/legacy-layout";
+import { getPMCommands } from "../utils/package-manager";
 import { projectCli } from "../utils/project-cli";
+import { cliVersion } from "../utils/version";
 import {
     applyUpgradePlan,
     detectInstaller,
@@ -30,6 +32,7 @@ import {
     isExactVersion,
     pinsNotInstalled,
     planUpgrade,
+    type Installer,
     rewriteLegacyImports,
     rewriteRemovedNames,
     rewriteRowNames,
@@ -515,12 +518,13 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     };
 
     const databaseNotice = wrote || installed ? await runningDatabaseNotice(projectRoot, plan.target) : [];
+    const outgrown = plan.changed.length > 0 ? outgrownCliNotice(plan, installer, dryRun, requested !== undefined) : [];
     const cloud = cloudLinked(projectRoot);
     const legacyNotice = legacyLayoutNotice(projectRoot, plan.target, cloud);
 
     if (json) {
         console.log(JSON.stringify(result, null, 2));
-        for (const line of [...legacyNotice, ...databaseNotice]) console.error(line);
+        for (const line of [...legacyNotice, ...databaseNotice, ...outgrown]) console.error(line);
         return;
     }
 
@@ -530,7 +534,8 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         dryRun, wrote, installed, installLine, owedInstall, cloud, typeCheck,
         wouldRefuse: dryRun ? downgradeRefusal : null,
         migrateFirst: legacyNotice.length > 0,
-        leftovers: leftovers.length
+        leftovers: leftovers.length,
+        unchecked: outgrown.length > 0
     });
     const commandsNotice = [...legacyCommandsNotice(legacyCommands), ...runtimeVersionPinsNotice(runtimeVersionPins, plan.target)];
     if (commandsNotice.length > 0) {
@@ -564,6 +569,35 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
             }).replace(/^[A-Z]/, first => first.toLowerCase())}`));
         console.log("");
     }
+    if (outgrown.length > 0) {
+        for (const line of outgrown) console.log(chalk.yellow(line));
+        console.log("");
+    }
+}
+
+/**
+ * What to say when this CLI is from an earlier minor than the release it moves
+ * the project to; nothing otherwise.
+ *
+ * `cora upgrade` in a project runs the CLI the project is leaving. It moves the
+ * pins and installs, but what a release renamed or changed is listed in that
+ * release's own CLI, so this one's silence about the source means nothing. Nor
+ * can a second run say it: once the pins have moved, the new CLI takes the
+ * project for one that was already there.
+ */
+function outgrownCliNotice(plan: UpgradePlan, installer: Installer, dryRun: boolean, exact: boolean): string[] {
+    const own = cliVersion();
+    const minor = (version: string): string | undefined => /^\d+\.\d+(?=\.)/.exec(version)?.[0];
+    if (!minor(own) || minor(own) === minor(plan.target) || !isDowngrade(plan.target, own)) return [];
+    const command = getPMCommands(installer === "pnpm" ? "pnpm" : "npm")
+        .dlx(`@corabase/cli@${plan.target}`, exact ? ["upgrade", "--to", plan.target] : ["upgrade"]).join(" ");
+    const previous = previousRelease(plan);
+    return [
+        `⚠ This is Corabase CLI ${own}: it does not know what ${plan.target} renamed or changed, so it did not look for that in your code.`,
+        dryRun
+            ? `  Use the new release's own: \`${command}\`.`
+            : `  To have it renamed and listed, ${previous ? `put the pins back with \`cora upgrade --to ${previous}\`` : "put the package.json files back with git"}, then run \`${command}\`.`
+    ];
 }
 
 /** The release that removed the old names: a project moving to it, or past it, has them renamed. Its prereleases included. */
@@ -820,11 +854,15 @@ function printOutcome(
         migrateFirst?: boolean;
         /** How many places the rewrites left in the project's source. Not a success yet, and the closing notice has the next step. */
         leftovers: number;
+        /** This CLI is older than the target and did not look for what it changed: {@link outgrownCliNotice}. */
+        unchecked: boolean;
     }
 ): void {
     // A tick is for a project that is ready to build.
     const done = (sentence: string): string => outcome.leftovers === 0
-        ? chalk.green(`✓ ${sentence}`)
+        ? outcome.unchecked
+            ? chalk.yellow(`⚠ ${sentence} Your source was not checked for what changed: see the end of this output.`)
+            : chalk.green(`✓ ${sentence}`)
         : chalk.yellow(`⚠ ${sentence} Your source is not finished: see the end of this output.`);
     const moved = plan.changed.length + plan.overrides.filter(o => o.action !== "kept-local").length;
     // What the project is not moved off by this command: every pin it left

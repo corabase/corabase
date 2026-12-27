@@ -1,5 +1,5 @@
 ---
-sourceHash: d8c68d568ae619c3
+sourceHash: b3424086d0e49810
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Distribuisci Corabase su un cluster Kubernetes con il chart Helm ufficiale — un Deployment o più d'uno, un Job di migrazione che gestisce lo schema e app statiche sullo stesso host.
@@ -158,6 +158,10 @@ disattiva anche questo, non renderizza alcun Job e delega la gestione dello sche
 a un'[esecuzione di provisioning](/docs/deployment/self-hosting/#when-only-your-change-process-may-change-the-database)
 gestita secondo il tuo processo di change management.
 
+Il Job viene eseguito con un proprio ServiceAccount, `<release>-corabase-migrate`: un ruolo
+cloud che si fida di un ServiceAccount preciso (IRSA, Workload Identity) deve fidarsi anche
+di quello.
+
 `mode: ensure` crea ciò che manca, in modo additivo, ed è l'unica modalità accettata
 dall'immagine di runtime. `push` viene rifiutata all'avvio: l'applicazione delle
 modifiche allo schema delle tabelle è distruttiva, mentre `cora db push` eseguito
@@ -191,12 +195,16 @@ deployment si avvia e qualcosa smette silenziosamente di funzionare come previst
 
 **Broadcast e presenza Realtime tra le repliche.** Il channel bus predefinito
 del runtime è in memoria, quindi con più repliche dell'API un subscriber su un
-pod non riceverà un broadcast pubblicato su un altro pod. La correzione risiede
-nella configurazione del tuo progetto, non nel chart:
+pod non riceverà un broadcast pubblicato su un altro pod. Imposta il bus
+condiviso tramite il chart:
 
-```ts
-realtime: { bus: { type: "postgres" } }
+```yaml
+config:
+  env:
+    REALTIME_CHANNEL_BUS: postgres
 ```
+
+In un server scritto da te, `realtime: { bus: { type: "postgres" } }` è la stessa impostazione.
 
 Imposta `sharedState.channelBusConfigured: true` per confermare di averlo fatto —
 il chart lo utilizza esclusivamente per decidere se mostrare un avviso. Le normali

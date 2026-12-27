@@ -125,6 +125,9 @@ Both bind the realtime subscription when the client has one, so changes made by 
 
 Without `offline` enabled, `observe()` still exists: it fetches once and stays live off realtime, with all three flags `false`.
 
+`listen()` calls back only when the server sends something. A write you queue
+offline does not show in it until then, so use `observe()` for rows the user edits.
+
 ## Sync state
 
 `client.offline` exposes the engine, which is what a sync indicator is built from:

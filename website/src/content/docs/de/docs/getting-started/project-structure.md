@@ -1,5 +1,5 @@
 ---
-sourceHash: 0f4bf7d5f3bd0242
+sourceHash: af0ad1d1155893e8
 title: Projektstruktur
 sidebar_label: Projektstruktur
 description: "Der Aufbau eines Corabase-Projekts – die Tabellen in backend/schema, die vom Backend gelesenen Module und die Anpassungen des Admin-Panels in frontend/src/cms – mit und ohne Panel."
@@ -253,10 +253,8 @@ und befindet sich hinter dem Umschalter im Seitenmenü (Drawer), nicht in einem
 separaten Deployment. Siehe [Studio](/docs/studio/).
 
 Um stattdessen die volle Kontrolle über den Prozess zu übernehmen – Ihre eigene
-Middleware, Routen und Auth-Verdrahtung –, führen Sie `cora eject` aus. **Alles
-unterhalb dieses Absatzes gilt nur nach einem Eject**: Ein per Scaffold erstelltes
-Projekt enthält keine dieser Dateien, und nichts darin ruft `initializeCorabaseBackend`
-auf. Der Befehl erstellt einen Einstiegspunkt, der `initializeCorabaseBackend` direkt
+Middleware, Routen und Auth-Verdrahtung –, führen Sie `cora eject` aus.
+Der Befehl erstellt einen Einstiegspunkt, der `initializeCorabaseBackend` direkt
 aufruft, sowie ein Dockerfile und eine Compose-Datei, die dieses baut; ab diesem
 Zeitpunkt warten Sie den Server selbst und Plattform-Runtime-Upgrades erreichen
 das Projekt nicht mehr. Diese Schnittstelle ist unter

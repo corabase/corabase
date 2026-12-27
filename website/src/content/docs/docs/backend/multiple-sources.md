@@ -71,11 +71,11 @@ the handle is the one a rename follows and jump-to-definition lands on.
 In a function, the same handles reach the resource:
 
 ```ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin } from "@corabase/server/functions";
 import { analytics, media } from "../resources";
 
 export default defineFunction((app, { corabase }) => {
-    app.post("/report", async (c) => {
+    app.post("/report", requireAdmin, async (c) => {
         const rows = await corabase.sql("select count(*) from page_views", { database: analytics });
         const file = new File([JSON.stringify(rows)], "report.json", { type: "application/json" });
         await corabase.bucket(media).putObject({ key: "report.json", file });

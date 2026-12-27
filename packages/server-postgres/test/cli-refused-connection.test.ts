@@ -126,3 +126,46 @@ describe("a database the server does not have", () => {
         }
     });
 });
+
+describe("a project that has no migration files yet", () => {
+    /** Lets everybody in, and answers every query with no rows. */
+    const message = (type: string, body = ""): Buffer => {
+        const bytes = Buffer.alloc(5 + Buffer.byteLength(body));
+        bytes.write(type, 0);
+        bytes.writeInt32BE(4 + Buffer.byteLength(body), 1);
+        bytes.write(body, 5);
+        return bytes;
+    };
+    const ready = message("Z", "I");
+    let open: net.Server;
+    let refusing: string;
+
+    beforeAll(async () => {
+        open = net.createServer(socket => {
+            socket.on("error", () => undefined);
+            socket.once("data", () => {
+                socket.write(Buffer.concat([message("R", "\0\0\0\0"), ready]));
+                socket.on("data", () => socket.write(Buffer.concat([message("C", "SELECT 0\0"), ready])));
+            });
+        });
+        await new Promise<void>(resolve => open.listen(0, "127.0.0.1", resolve));
+        const address = open.address();
+        if (address === null || typeof address === "string") throw new Error("no port");
+        refusing = url;
+        url = `postgresql://app:secret@127.0.0.1:${address.port}/shop`;
+    });
+    afterAll(async () => {
+        url = refusing;
+        await new Promise(resolve => open.close(resolve));
+    });
+
+    // Atlas answered: "sql/migrate: stat drizzle/migrations: no such file or directory".
+    it("db migrate names the command that writes the first one", async () => {
+        const { status, output } = await driver("db", "migrate");
+
+        expect(output).toContain("There are no migrations to apply: drizzle/migrations does not exist yet.");
+        expect(output).toContain("cora db generate");
+        expect(output).not.toContain("no such file or directory");
+        expect(status).toBe(1);
+    }, 60_000);
+});

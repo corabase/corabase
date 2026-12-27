@@ -165,6 +165,24 @@ describe("autosave", () => {
         expect(context.formex.errors.price).toBeTruthy();
         expect(context.formex.submitCount).toBeGreaterThan(0);
     });
+
+    it("marks the field another record has the value of, which the server names without a message", async () => {
+        const onSubmit = jest.fn(async (): Promise<AdminRow<Post>> => {
+            throw new CorabaseApiError("Cannot complete operation: a unique constraint (posts_title_key) was violated in \"posts\".", {
+                status: 409,
+                code: "PG_23505",
+                details: { collection: "posts", violations: [{ field: "title", code: "23505" }] }
+            });
+        });
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        open("existing", onSubmit);
+
+        await act(async () => context.setFieldValue("title", "Taken"));
+        await wait(5000);
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+        // The panel's own words for it (`t` answers the key here), not the constraint's name.
+        expect(context.formex.errors.title).toBe("validation_unique");
+    });
 });
 
 /**

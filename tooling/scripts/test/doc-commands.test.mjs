@@ -145,6 +145,18 @@ test("commands the CLI dispatches pass", () => {
     ), []);
 });
 
+test("a command no skill names is reported", () => {
+    const root = fixture("`cora apps`, `cora cloud`, `cora telemetry`, `cora generate-sdk`");
+    const list = "tooling/corabase-agent-skills/skills/corabase-basics/references/cli-commands.md";
+    fs.mkdirSync(path.dirname(path.join(root, list)), { recursive: true });
+    fs.writeFileSync(path.join(root, list), "Nothing yet: `cora dev-server` is another word.\n");
+    const missing = () => checkDocCommands(root).findings.filter(f => f.file === list).map(f => f.message.split(" is in no skill")[0]);
+    assert.ok(missing().includes("`cora dev`"));
+    assert.ok(!missing().includes("`cora apps`"));
+    fs.writeFileSync(path.join(root, list), "`cora dev`\n");
+    assert.ok(!missing().includes("`cora dev`"));
+});
+
 test("a case of an inner switch is not a subcommand", () => {
     assert.deepEqual(findingsFor(
         "```bash\n" +
@@ -204,6 +216,8 @@ test("a binary name is refused unless the runner can only run the project's own 
         "npx rebase-mcp\n" +
         "npx -y rebase-mcp\n" +
         "npm i rebase-mcp\n" +
+        "pnpm install\n" +
+        "rebase-mcp\n" +
         "pnpm add -D @corabase/mcp\n" +
         "```\n"
     ), [`5: ${binary}`, `6: ${binary}`, `7: ${binary}`]);

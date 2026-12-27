@@ -1,5 +1,5 @@
 ---
-sourceHash: b21308e7028552d3
+sourceHash: cdc28dd7d0c0a6dd
 title: Endpoints de autenticação e tokens
 sidebar_label: Endpoints de autenticação
 description: As rotas de autenticação montadas pelo backend do Corabase, seus formatos de resposta, autenticação multifator, o contexto de banco de dados visto por uma política, JWKS e chaves de serviço.
@@ -63,7 +63,7 @@ ele próprio. Veja [Funções e escopos](/docs/backend/roles-and-scopes/).
 | Método | Caminho | Descrição |
 |--------|---------|-----------|
 | `GET` | `/api/admin/users` | Listar usuários (paginado). `?search=` faz correspondência sem distinção entre maiúsculas e minúsculas de parte do e-mail ou do nome de exibição. Também corresponde a qualquer função que o usuário possua e ao uid |
-| `GET` | `/api/admin/users/pick` | A leitura do seletor de usuários: `uid`, `displayName`, `email` e `photoURL` por usuário, nada mais. Aceita `?search=`, `?limit=` (25 por padrão) e `?offset=`, ou `?ids=a,b` para os usuários nomeados por um valor armazenado. Responde a `users:read` e também a qualquer pessoa que possa gravar em uma coleção com um campo [`userSelect`](/docs/collections/properties/) — para que um editor possa preenchê-lo. Uma regra escrita como SQL puro (`using` / `withCheck` que o modelo de política não consegue ler) não pode ser avaliada com antecedência, portanto conta como recusa aqui: em tal coleção, apenas os detentores de `users:read` podem selecionar. Qualquer outra pessoa recebe `403 SCOPE_MISSING` |
+| `GET` | `/api/admin/users/pick` | A leitura do seletor de usuários: `uid`, `displayName`, `email` e `photoURL` por usuário, nada mais. Aceita `?search=`, `?limit=` (25 por padrão) e `?offset=`, ou `?ids=a,b` para os usuários nomeados por um valor armazenado. Responde a `users:read` e também a qualquer pessoa que possa gravar em uma tabela com uma coluna [`.userId()`](/docs/schema/columns/#user-columns) — para que um editor possa preenchê-la. Uma regra escrita como SQL puro (`using` / `withCheck` que o modelo de política não consegue ler) não pode ser avaliada com antecedência, portanto conta como recusa aqui: em tal tabela, apenas os detentores de `users:read` podem selecionar. Qualquer outra pessoa recebe `403 SCOPE_MISSING` |
 | `POST` | `/api/admin/users` | Criar um usuário. `invite: false` sem `password` o cria sem senha e não envia nada. `roles` é um campo próprio: uma chave de `metadata` que nomeia uma coluna mantida pela autenticação, ou uma que quem chama não pode gravar, é um 400 que a nomeia |
 | `POST` | `/api/admin/users/import` | Importar contas de outro sistema, mantendo seus IDs. Veja [Importando contas](#importando-contas) |
 | `GET` | `/api/admin/users/:uid` | Ler um usuário |

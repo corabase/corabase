@@ -1,5 +1,5 @@
 ---
-sourceHash: e880bd5871318ce1
+sourceHash: 94e429c453bb4c77
 title: Fazendo deploy do Corabase na Hetzner Cloud
 description: Faça o deploy de um projeto Corabase em um servidor Hetzner Cloud com seu próprio arquivo Docker Compose e Caddy para HTTPS, ou provisione-o com Terraform, para hospedagem baseada na UE.
 sidebar_label: Hetzner Cloud
@@ -178,7 +178,7 @@ O módulo Terraform aceita a mesma escolha por meio de variáveis: um bucket S3 
 
 Com `CORABASE_MIGRATE_ON_BOOT` no seu valor padrão `ensure`, o runtime provisiona suas tabelas **e suas políticas de segurança a nível de linha (row-level security)** na inicialização, de forma aditiva. Uma nova tabela entra no ar no próximo deploy, sem necessidade de executar uma etapa prévia de migração de schema.
 
-O que a inicialização deliberadamente nunca faz é qualquer operação destrutiva: ela não altera o tipo de uma coluna, não remove colunas e não edita rótulos de enums existentes. O reinício de um contêiner não deve ser capaz de alterar a estrutura de um schema como efeito colateral.
+O que a inicialização deliberadamente nunca faz é qualquer operação destrutiva: ela não altera o tipo de uma coluna, não remove colunas e não renomeia ou remove rótulos de enums existentes (um rótulo novo é adicionado). O reinício de um contêiner não deve ser capaz de alterar a estrutura de um schema como efeito colateral.
 
 Portanto, uma coisa ainda exige o [`cora db push`](/docs/architecture/schema-as-code): qualquer alteração que não seja puramente aditiva — um tipo mais restrito ou um campo removido. Execute-o a partir do seu repositório local, através de um túnel SSH para a porta de loopback:
 
@@ -209,10 +209,17 @@ Seu bundle permanece inalterado.
 A exceção é a versão principal (major) do Postgres: o Postgres se recusa a iniciar com um diretório de dados gravado por uma versão principal anterior, portanto essa atualização exige dump e restore, nunca sendo feita in-place.
 
 ```bash
-cora db backup --out ./backups
-# recreate the volume on the new major
-cora db restore ./backups/<file>.dump
+# from your project, with the SSH tunnel above open
+URL='postgresql://cora_app:<DATABASE_PASSWORD>@localhost:5490/corabase?sslmode=disable'
+
+# stop writes first, on the server: docker compose stop api
+cora db backup --out ./backups --database-url "$URL"
+# start only `db`, on a new volume and the new major; keep the old volume until the restore is checked
+cora db restore ./backups/<file>.dump --database-url "$URL"
+# then start the api again
 ```
+
+Sem `--database-url`, os dois comandos usam o banco que a sua cópia do projeto resolve, que geralmente é o de desenvolvimento.
 
 ## Próximos passos
 

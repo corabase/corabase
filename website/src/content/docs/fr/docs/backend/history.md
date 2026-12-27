@@ -1,5 +1,5 @@
 ---
-sourceHash: 32a1be549f7d535e
+sourceHash: a28e7f8bd5fbebad
 title: Historique des entités
 sidebar_label: Historique des entités
 description: Suivez chaque modification apportée à vos entités avec une piste d'audit complète — qui a modifié quoi, quand, ainsi que l'entité complète avant/après.
@@ -196,7 +196,9 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 Réécrit les `values` de l'entrée dans la ligne via le chemin d'enregistrement normal, de sorte que le
 rétablissement soit lui-même enregistré en tant qu'`update`. Il n'écrit que les champs qui diffèrent de la ligne actuelle. Il renvoie la ligne enregistrée sous `data`
 et `meta.reverted_from`, l'id de l'entrée. Un rétablissement n'écrit jamais une colonne que l'appelant
-ne peut pas lire : celles-ci conservent leur valeur actuelle.
+ne peut pas lire : celles-ci conservent leur valeur actuelle. Si l'entrée modifie une colonne que l'appelant
+peut lire mais dont il ne satisfait pas l'`access.write`, tout le rétablissement est refusé avec
+`400 FIELD_NOT_WRITABLE` et rien n'est écrit.
 
 Une entrée contient un `numeric` tel que l'API le sert : un nombre exact jusqu'à environ 15 chiffres
 significatifs. Rétablir une valeur plus longue enregistre la valeur arrondie : pour la restaurer exactement,

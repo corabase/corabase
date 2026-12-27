@@ -1,5 +1,5 @@
 ---
-sourceHash: e439a9a6019b05ce
+sourceHash: b92390cea583dc29
 title: Deployment
 sidebar_label: Deployment
 description: Distribuisci il tuo progetto Corabase in produzione utilizzando Docker, piattaforme cloud o configurazioni manuali.
@@ -102,7 +102,7 @@ Sostituisci l'email dell'amministratore con la tua, effettua l'accesso e modific
 
 Il runtime crea le tabelle mancanti all'avvio, **comprese quelle dichiarate da `backend/schema`** — `CORABASE_MIGRATE_ON_BOOT` è impostato di default su `ensure`, che opera in modalità additiva sull'intero schema e applica la row-level security insieme ad esso. Un primo `docker compose up` su un database vuoto si avvia servendo già le tue tabelle.
 
-Ciò che l'avvio non fa mai è modificare elementi già esistenti: non altera il tipo di una colonna, non elimina nulla e non modifica le etichette di un enum esistente, poiché il riavvio di un container non deve rimodellare uno schema come effetto collaterale di un deploy. Tali operazioni passano attraverso la CLI, a partire da un checkout locale o da un job di CI puntato al database di produzione:
+Ciò che l'avvio non fa mai è modificare elementi già esistenti: non altera il tipo di una colonna, non elimina nulla e non rinomina o rimuove le etichette di un enum esistente (una nuova etichetta viene aggiunta), poiché il riavvio di un container non deve rimodellare uno schema come effetto collaterale di un deploy. Tali operazioni passano attraverso la CLI, a partire da un checkout locale o da un job di CI puntato al database di produzione:
 
 ```bash
 pnpm exec cora db push --dry-run --database-url '<the production database>'

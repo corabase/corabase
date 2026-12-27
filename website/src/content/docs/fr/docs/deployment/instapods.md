@@ -1,5 +1,5 @@
 ---
-sourceHash: 8e75fd5c0cdad197
+sourceHash: 6abeaefc6d13a6a3
 title: Déployer Corabase sur InstaPods
 description: Passez d'un nouveau projet cora init à une URL HTTPS en ligne sur un seul pod InstaPods — Node, PostgreSQL et téléversements de fichiers sur la même machine, sans Docker.
 sidebar_label: InstaPods
@@ -146,7 +146,7 @@ Les fichiers déjà présents sur le pod ne sont pas transférés automatiquemen
 
 **Le runtime crée les tables manquantes au démarrage, y compris celles déclarées dans `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` a pour valeur par défaut `ensure`, qui effectue des modifications uniquement additives sur l'ensemble du schéma. Il crée les tables, colonnes et types enum manquants et applique leur sécurité au niveau des lignes, de sorte qu'une nouvelle table est immédiatement disponible au déploiement suivant.
 
-`ensure` ne modifie jamais ce qui existe déjà. Il ne change pas le type d'une colonne, ne supprime rien et ne modifie pas les libellés d'un enum existant, car un déploiement ne doit pas restructurer un schéma par effet de bord.
+`ensure` ne modifie jamais ce qui existe déjà. Il ne change pas le type d'une colonne, ne supprime rien et ne renomme ni ne retire les libellés d'un enum existant (un nouveau libellé est ajouté), car un déploiement ne doit pas restructurer un schéma par effet de bord.
 
 Tout changement qui n'est pas purement additif — un type restreint ou un champ supprimé — nécessite `cora db push`, exécuté depuis votre machine. Une colonne renommée serait supprimée puis ajoutée à nouveau, sans ses données : [comment la renommer](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 

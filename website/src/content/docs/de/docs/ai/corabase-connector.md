@@ -1,5 +1,5 @@
 ---
-sourceHash: 42a6650d6f0725d4
+sourceHash: e4aae5bcc44c0cbb
 title: Claude mit Corabase verbinden
 sidebar_label: Corabase-Connector
 description: Der Corabase-MCP-Connector, einer für alle Ihre Corabase-Projekte, auf Corabase Cloud oder selbst gehostet – fügen Sie ihn einmal in Claude hinzu, melden Sie sich mit Ihrem Corabase-Konto an und lesen, deployen und ändern Sie Ihre Projekte mit denselben Zugriffsrechten, die Sie in der Konsole haben, wobei jede Änderung zuerst bestätigt wird.
@@ -94,7 +94,7 @@ Die anderen vier ändern den Produktivbetrieb, und jedes davon fragt vorher nach
 | Tool | Funktion |
 |---|---|
 | `write` | Erstellt, aktualisiert oder löscht eine Zeile (einschließlich Benutzern: diese sind Zeilen Ihrer Benutzertabelle) |
-| `deploy` | Deployt einen Git-Branch, rollt auf ein früheres Deployment zurück oder bricht ein laufendes Deployment ab |
+| `deploy` | Deployt die letzte Version erneut mit den heutigen Umgebungsvariablen, oder einen Git-Branch, wenn Sie einen nennen (nur in einer Region, die Quellcode baut), rollt auf ein früheres Deployment zurück oder bricht ein laufendes Deployment ab |
 | `env` | Setzt oder entfernt Umgebungsvariablen; Änderungen werden beim nächsten Deploy wirksam |
 | `cron` | Führt einen Cron-Job sofort aus oder schaltet einen ein bzw. aus |
 

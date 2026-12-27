@@ -1,5 +1,5 @@
 ---
-sourceHash: 602756e0c7ae376f
+sourceHash: f939a4441e495eb4
 title: SDK tipado — Primeros pasos
 sidebar_label: Primeros pasos
 description: Instala y configura el SDK tipado de Corabase para interactuar con tu backend desde cualquier aplicación JavaScript o TypeScript.
@@ -106,9 +106,22 @@ const { data } = await client.data.products.find();
 
 Cuando se proporciona `Database`, `createCorabaseClient` devuelve una instancia de `CreateCorabaseClientResult<DB>`. Esto mapea los accesores de tabla en camelCase directamente en `client.data` a sus tipos correspondientes, brindándote un autocompletado completo en las operaciones y tipos de tabla (p. ej., `client.data.products.find()`).
 
-`tablesDictionary` mapea cada accesor al slug que se utiliza en la transmisión de red. El módulo generado también exporta `TableName`, la unión de cada slug, y el tipo `TablesDictionary`. **`tables` es obligatorio para un cliente tipado.** Los tipos ofrecen cada accesor independientemente de si lo pasas o no, pero sin él `client.data.myNotes` se envía a `/data/my_notes`, el accesor en snake_case, por lo que un slug como `my-notes` o un accesor renombrado responderá 404. El cliente advierte una vez, indicando el accesor y la solución. Con el diccionario, un accesor que no se encuentre en él lanza un error `CorabaseClientError` con el código `UNKNOWN_TABLE` y una sugerencia. Una versión posterior hará que `tables` sea obligatorio en los tipos cuando se proporcione `Database`.
+`tablesDictionary` mapea cada accesor al slug que se utiliza en la transmisión de red. El módulo generado también exporta `TableName`, la unión de los nombres de los accesores (`myNotes`, no `my-notes`), y el tipo `TablesDictionary`. **`tables` es obligatorio para un cliente tipado.** Los tipos ofrecen cada accesor independientemente de si lo pasas o no, pero sin él `client.data.myNotes` se envía a `/data/my_notes`, el accesor en snake_case, por lo que un slug como `my-notes` o un accesor renombrado responderá 404. El cliente advierte una vez, indicando el accesor y la solución. Con el diccionario, un accesor que no se encuentre en él lanza un error `CorabaseClientError` con el código `UNKNOWN_TABLE` y una sugerencia. Una versión posterior hará que `tables` sea obligatorio en los tipos cuando se proporcione `Database`.
 
 Algunos nombres en `client.data` ya están reservados: `table` es la función dinámica `table(slug)`, `batch` es [`client.batch`](/docs/sdk/writing/#writing-across-tables), y `then`, `toJSON` y `$$typeof` se reservan para comprobaciones de promesas y serialización. Una tabla cuyo accesor sería `table`, `then`, `toJSON` o `$$typeof` se genera como `<name>Table` —el slug `table` es `client.data.tableTable`— y `generate-sdk` imprime una advertencia mencionando ambos. `client.data.table("table")` también permite acceder a ella, y es la forma de acceder a una tabla cuyo accesor sería `batch`. `data.table(slug)` rechaza un slug con un segmento `.` o `..`, que saldría de `/data`, con `INVALID_TABLE_PATH`.
+
+### Parámetros de consulta en una variable
+
+<span class="since-badge" data-since="0.45">Since 0.45</span>
+
+Para guardar los parámetros en una variable, dale el tipo que recibe `find()`:
+
+```typescript
+import type { FindParams, IncludeOf, RowOf } from "@corabase/client";
+import type { Database } from "./generated/sdk/database.types";
+
+const params: FindParams<RowOf<Database["posts"]>, IncludeOf<Database["posts"], Database>> = { limit: 20 };
+```
 
 ### Nombres de campos
 
@@ -159,14 +172,27 @@ const client = createCorabaseClient({ baseUrl: API_URL });
 <Corabase client={client} ...>
 ```
 
-Accede a él desde cualquier componente:
+Accede a él desde cualquier componente.
+
+`useCorabaseClient()` devuelve `any` si no indicas el tipo. `Database` es el tipo que [`cora dev` genera a partir de tus tablas](#generación-del-sdk-tipado):
 
 ```tsx
+// frontend/src/ProductCount.tsx
+import { useEffect, useState } from "react";
 import { useCorabaseClient } from "@corabase/app";
+import type { CreateCorabaseClientResult } from "@corabase/client";
+import type { Database } from "../../generated/sdk/database.types";
 
-function MyComponent() {
-    const client = useCorabaseClient();
-    // client.data, client.auth, client.storage, client.functions
+export function ProductCount() {
+    // undefined when <Corabase> was given no client
+    const client = useCorabaseClient<CreateCorabaseClientResult<Database>>();
+    const [count, setCount] = useState<number>();
+
+    useEffect(() => {
+        client?.data.products.count().then(setCount, console.error);
+    }, [client]);
+
+    return <span>{count}</span>;
 }
 ```
 

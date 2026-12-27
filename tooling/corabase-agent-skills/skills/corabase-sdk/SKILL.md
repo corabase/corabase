@@ -164,7 +164,7 @@ const { data: posts } = await corabase.data.table('posts').find();
 | `update` | `update(id, data)` | `Row` | Update an existing document |
 | `delete` | `delete(id)` | `void` | Delete a document |
 | `count` | `count(params?)` | `number` | Count matching documents |
-| `createMany` | `createMany(rows, { upsert? })` | `Row[]` | Insert many rows in one transaction |
+| `createMany` | `createMany(rows, { upsert?, onConflict? })` | `Row[]` | Insert many rows in one transaction; with `upsert: true`, update those matching on the primary key (or the unique `onConflict` columns) |
 | `updateMany` | `updateMany([{ id, data }])` | `Row[]` | Update many rows in one transaction |
 | `deleteMany` | `deleteMany(ids)` | `void` | Delete many rows by id |
 | `findAll` | `findAll(params?)` | `Row[]` | Every matching row, paging internally |
@@ -191,7 +191,8 @@ On a table with no `beforeSave`/`afterSave`/`afterSaveError` hook, no
 `history` and no `tenant`, `createMany` (upsert too) and `updateMany` are a few
 multi-row statements, not one per row — 1,000 rows is one `INSERT … RETURNING`.
 Prefer them, and `updateMany` with a value per row, over a loop of single
-writes or raw `UPDATE … FROM (VALUES …)`.
+writes or raw `UPDATE … FROM (VALUES …)`. Over HTTP one call takes 1,000 rows at
+most (`BULK_TOO_LARGE`): send a larger set in slices.
 
 `createMany` takes flat rows because a row being created *is* its columns.
 `updateMany` takes `{ id, data }` because on a table keyed on something other

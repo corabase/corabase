@@ -211,9 +211,8 @@ first. See [Sorting](/docs/sdk/querying#sorting).
 
 The server checks the *shape* of a subscription's `orderBy` on arrival and
 refuses a malformed one with an error frame rather than subscribing. A sort it
-could not read would otherwise stream rows in no order at all while reporting
-nothing wrong — and a `collection_update` frame carries rows and nothing else,
-so a subscriber has no way to notice.
+could not read would otherwise stream rows in no order at all, and nothing in the
+frame would say so.
 
 ## Unsubscribing
 

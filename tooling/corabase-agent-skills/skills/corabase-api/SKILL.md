@@ -468,6 +468,7 @@ export const hooks: TableHooks = {
 | `afterRead({ values, context, … })` | Every row leaving the server | Return the transformed row | No |
 | `beforeSave({ values, status, context, … })` | Before every write | Return modified values | Throw → `400 CALLBACK_REJECTED` |
 | `afterSave({ id, values, context, … })` | After the write, before the commit | No | Throw → write rolled back, `400 CALLBACK_REJECTED` |
+| `afterCommit({ operation, id, values, context, … })` | After the commit, before the response | No | No — a throw is logged |
 | `afterSaveError({ values, error, context, … })` | After a failed write | No | No |
 | `beforeDelete({ values, id, context, … })` | Before every delete | No | Return `false` or throw |
 | `afterDelete({ values, id, context, … })` | After the delete, before the commit | No | Throw → delete rolled back, `400 CALLBACK_REJECTED` |

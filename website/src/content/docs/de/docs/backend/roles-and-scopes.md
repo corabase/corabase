@@ -1,5 +1,5 @@
 ---
-sourceHash: bc9989e045f0927b
+sourceHash: b77baf7f15b56d7e
 title: Rollen und Scopes
 sidebar_label: Rollen und Scopes
 description: "Was ein Aufrufer tun darf: die Datenebene, die jede Person besitzt, die Admin-Ebene, die durch Rollen gewährt wird, die Scopes, die eine App für sich selbst deklariert, und wie jedes Credential sie trägt."
@@ -235,7 +235,9 @@ export default defineFunction((app) => {
 
 Ein Schlüssel mit `project:deploy:p1` ist für `p1` gültig und erhält bei jedem
 anderen Projekt `403 SCOPE_MISSING`. Er benötigt außerdem `functions:invoke` bzw.
-`functions:invoke:<name>` für diese Funktion, um die Funktion überhaupt zu erreichen.
+`functions:invoke:<name>` für diese Funktion, um die Funktion überhaupt zu erreichen. Eine
+Funktion, die den Scope in `admitScopes` nennt, lässt einen solchen Schlüssel auch ohne ihn ein: siehe
+[Benutzerdefinierte Funktionen](/docs/backend/custom-functions/#scopes-and-app-scopes).
 `hasScope(c, scope, target)` und `getScopes(c)` beantworten dieselbe Frage innerhalb
 eines Handlers.
 

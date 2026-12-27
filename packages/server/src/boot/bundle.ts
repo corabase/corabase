@@ -332,7 +332,7 @@ export function loadBundle(bundleDir: string): LoadedBundle {
     if (!fs.existsSync(dir)) {
         throw new BundleError(
             `Bundle directory not found: ${dir}`,
-            "Run `cora build` first, or pass the correct path (e.g. `rebase-server ./dist-bundle`)."
+            "Run `cora build` first, or pass the correct path (e.g. `corabase-server ./dist-bundle`)."
         );
     }
 

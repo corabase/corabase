@@ -2827,7 +2827,7 @@ export async function computeCommand(action: string | undefined, rawArgs: string
  * What the control plane quotes for a project's dials, or undefined when it
  * cannot say. Never throws: a price is context for a question, not its answer.
  */
-async function quoteDials(client: CloudClient, dials: Record<string, unknown>): Promise<ResourceQuote | undefined> {
+export async function quoteDials(client: CloudClient, dials: Record<string, unknown>): Promise<ResourceQuote | undefined> {
     try {
         // The name is "pricing" and the sub-path an option: the SDK encodes the name.
         const quote = await client.functions.invoke<ResourceQuote>("pricing", dials, { method: "POST", path: "quote" });

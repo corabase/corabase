@@ -654,6 +654,8 @@ export interface CorabaseTranslations {
     save_data: string;
     use_column_as_id: string;
     do_not_import_property: string;
+    /** Under a column mapped to a field the server fills in itself */
+    import_property_stamped?: string;
     import_problems_title: string;
     import_problems_description: string;
     import_problems_column: string;
@@ -2741,6 +2743,8 @@ export interface CorabaseTranslations {
     provided_value_is?: string;
     new_version_available?: string;
     new_version_description?: string;
+    offline_screen?: string;
+    offline_screen_description?: string;
     see_error_in_console?: string;
     reload?: string;
     reload_page?: string;

@@ -106,9 +106,22 @@ const { data } = await client.data.products.find();
 
 When `Database` is supplied, `createCorabaseClient` returns a `CreateCorabaseClientResult<DB>` instance. This maps camelCase table accessors directly on `client.data` to their corresponding types, giving you full autocomplete on table operations and types (e.g. `client.data.products.find()`).
 
-`tablesDictionary` maps each accessor back to the slug the wire uses. The generated module also exports `TableName`, the union of every slug, and the `TablesDictionary` type. **`tables` is required for a typed client.** The types offer every accessor whether you pass it or not, but without it `client.data.myNotes` is sent to `/data/my_notes`, the accessor in snake_case, so a slug like `my-notes` or a renamed accessor answers 404. The client warns once, naming the accessor and the fix. With the dictionary, an accessor that is not in it throws a `CorabaseClientError` with code `UNKNOWN_TABLE` and a suggestion. A later version will make `tables` required in the types when `Database` is supplied.
+`tablesDictionary` maps each accessor back to the slug the wire uses. The generated module also exports `TableName`, the union of every accessor name (`myNotes`, not `my-notes`), and the `TablesDictionary` type. **`tables` is required for a typed client.** The types offer every accessor whether you pass it or not, but without it `client.data.myNotes` is sent to `/data/my_notes`, the accessor in snake_case, so a slug like `my-notes` or a renamed accessor answers 404. The client warns once, naming the accessor and the fix. With the dictionary, an accessor that is not in it throws a `CorabaseClientError` with code `UNKNOWN_TABLE` and a suggestion. A later version will make `tables` required in the types when `Database` is supplied.
 
 A few names on `client.data` are taken: `table` is the dynamic `table(slug)` function, `batch` is [`client.batch`](/docs/sdk/writing/#writing-across-tables), and `then`, `toJSON` and `$$typeof` are left alone for promise and serialisation checks. A table whose accessor would be `table`, `then`, `toJSON` or `$$typeof` is generated as `<name>Table` — the `table` slug is `client.data.tableTable` — and `generate-sdk` prints a warning naming both. `client.data.table("table")` reaches it too, and is how a table whose accessor would be `batch` is reached. `data.table(slug)` refuses a slug with a `.` or `..` segment, which would leave `/data`, with `INVALID_TABLE_PATH`.
+
+### Query parameters in a variable
+
+<span class="since-badge" data-since="0.45">Since 0.45</span>
+
+To keep the parameters in a variable, give it the type `find()` takes:
+
+```typescript
+import type { FindParams, IncludeOf, RowOf } from "@corabase/client";
+import type { Database } from "./generated/sdk/database.types";
+
+const params: FindParams<RowOf<Database["posts"]>, IncludeOf<Database["posts"], Database>> = { limit: 20 };
+```
 
 ### Field names
 
@@ -159,14 +172,28 @@ const client = createCorabaseClient({ baseUrl: API_URL });
 <Corabase client={client} ...>
 ```
 
-Access it from any component:
+Access it from any component.
+
+`useCorabaseClient()` returns `any` unless you name the type. `Database` is the type
+[`cora dev` generates](#typed-sdk-generation) from your tables:
 
 ```tsx
+// frontend/src/ProductCount.tsx
+import { useEffect, useState } from "react";
 import { useCorabaseClient } from "@corabase/app";
+import type { CreateCorabaseClientResult } from "@corabase/client";
+import type { Database } from "../../generated/sdk/database.types";
 
-function MyComponent() {
-    const client = useCorabaseClient();
-    // client.data, client.auth, client.storage, client.functions
+export function ProductCount() {
+    // undefined when <Corabase> was given no client
+    const client = useCorabaseClient<CreateCorabaseClientResult<Database>>();
+    const [count, setCount] = useState<number>();
+
+    useEffect(() => {
+        client?.data.products.count().then(setCount, console.error);
+    }, [client]);
+
+    return <span>{count}</span>;
 }
 ```
 

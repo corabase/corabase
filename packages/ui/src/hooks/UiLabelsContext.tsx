@@ -70,6 +70,10 @@ export interface UiLabels {
     newVersionAvailable: string;
     /** What to do about it. */
     newVersionDescription: string;
+    /** An `ErrorBoundary` around a screen that was not loaded when the connection went. */
+    offlineScreen: string;
+    /** What to do about it. */
+    offlineScreenDescription: string;
     /** An `ErrorBoundary` whose error has no message. */
     seeErrorInConsole: string;
     /** The small `ErrorBoundary`'s reload button. */
@@ -177,6 +181,8 @@ export const defaultUiLabels: UiLabels = {
     providedValue: (value) => `The provided value is: ${value}`,
     newVersionAvailable: "New version available",
     newVersionDescription: "This app was updated while the tab was open, so part of it could not be loaded. Reload to continue.",
+    offlineScreen: "You are offline",
+    offlineScreenDescription: "This screen needs a connection the first time it opens. Reconnect, then reload the page.",
     seeErrorInConsole: "See the error in the console",
     reload: "Reload",
     reloadPage: "Reload page",

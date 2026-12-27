@@ -1,5 +1,5 @@
 ---
-sourceHash: 42a6650d6f0725d4
+sourceHash: e4aae5bcc44c0cbb
 title: Conectar Claude a Corabase
 sidebar_label: Conector de Corabase
 description: El conector MCP de Corabase, uno para todos tus proyectos de Corabase, en Corabase Cloud o autoalojados — añádelo una vez en Claude, inicia sesión con tu cuenta de Corabase y lee, despliega y modifica tus proyectos con el acceso que tienes en la consola, confirmando previamente cada cambio.
@@ -69,7 +69,7 @@ Las otras cuatro modifican producción, y cada una pide confirmación primero:
 | Herramienta | Qué hace |
 |---|---|
 | `write` | Crea, actualiza o elimina una fila (usuarios incluidos: son filas de tu tabla de usuarios) |
-| `deploy` | Despliega una rama de git, revierte a un despliegue anterior o cancela uno en curso |
+| `deploy` | Vuelve a desplegar la última versión con las variables de entorno de hoy, o una rama de git si la indicas (solo en una región que compile el código fuente), revierte a un despliegue anterior o cancela uno en curso |
 | `env` | Configura o elimina variables de entorno; los cambios se aplican en el siguiente despliegue |
 | `cron` | Ejecuta una tarea cron ahora, o la activa o desactiva |
 

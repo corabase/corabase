@@ -138,6 +138,8 @@ exception, so it is not on offer.
        │
  [Realtime notifications flushed — after the commit, never before]
        │
+ [Global, then table hook: afterCommit — awaited; a throw is only logged]
+       │
        ▼
 [Client Response]
 ```
@@ -146,15 +148,15 @@ exception, so it is not on offer.
 
 ## Blocking vs. Async Semantics
 
-**Every hook in the list below is awaited, and all of them but
-`afterSaveError` run inside the transaction that carries the write.** There is
-no "fire and forget" tier: the row and everything its hooks did commit
-together or not at all.
+**Every hook below is awaited. All but `afterSaveError` and `afterCommit` run
+inside the transaction that carries the write**: the row and everything those
+hooks did commit together or not at all.
 
 - **`beforeSave`, `beforeDelete`** — if the hook throws, the operation is rejected with an HTTP 400 carrying your message and the code `CALLBACK_REJECTED`, and the database write never happens. Throw a `CorabaseApiError` from `@corabase/types` to pick the status yourself — see [Table hooks](/docs/collections/callbacks#beforesave). A `beforeDelete` that *returns* `false` is the same refusal with no message, and answers **403** with that code.
 - **`afterRead`** — the returned row (or transformed row) is what the caller receives, and only the caller: on a write it shapes the response, while `afterSave`, `beforeDelete`, `afterDelete` and history get the row before it, so a value masked here is never recorded or reverted into the column. The hooks see a column the caller may not read as the caller does (masked, or absent); history records its stored value. Its transaction is `READ ONLY` — see [below](#afterread-cannot-write).
 - **`afterSave`, `afterDelete`** — run *before* the commit, awaited. A throw here rolls the row back and answers the same **400 `CALLBACK_REJECTED`**, with `details.stage` naming the hook. They hold the transaction open while they run, so a slow one is a lock held.
 - **`afterSaveError`** — runs when the save failed, on the way out. On a request it runs after the failed write's transaction has rolled back, with a `context` whose every call is a transaction of its own, so a job it enqueues to report the failure is kept. A throw from it is logged; the caller gets the save's own error.
+- **`afterCommit`** — runs after the commit, before the response, and never for a write that rolled back. It is the hook for a call to a third party. A throw is logged and the write stands. It is best effort: a crash right after the commit loses the call.
 
 :::caution[This page used to say the opposite]
 Earlier versions said `afterSave` and `afterDelete` "run after the transaction
@@ -194,7 +196,7 @@ does not belong in the hook body:
 
 | Want | Do this instead |
 |---|---|
-| Call a third party, send mail, generate a file | [Enqueue a job](/docs/backend/jobs). A job enqueued in a transaction that rolls back was never enqueued — which is the behaviour you want. |
+| Call a third party, send mail, generate a file | Do it in `afterCommit`, with a timeout: [an example](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Work that must survive a crash goes in [a job](/docs/backend/jobs) (ejected backend). A job enqueued in a transaction that rolls back was never enqueued — which is the behaviour you want. |
 | Tell other processes something happened | Publish on a [realtime channel](/docs/backend/realtime) after the write returns, not from inside the hook. |
 | Work in a [custom function](/docs/backend/custom-functions) that the caller need not wait for | `waitUntil(c, promise)` from `@corabase/server/functions` — it runs after the response, and the host waits for it before shutting down. |
 

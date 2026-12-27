@@ -16,13 +16,22 @@ import type { ColumnsShape } from "./columns";
  * resolves, so mutual and self relations need no annotation, in one file or
  * across files.
  *
+ * Two call signatures on purpose too. With one, TypeScript takes it as the
+ * context of the thunk written there and works out what the thunk returns, one
+ * table inside the next: about fifty related tables overflowed its stack. Two
+ * that differ in their type parameters are no context, so it looks at each
+ * table on its own.
+ *
  * What the thunk returns is checked when the schema is compiled instead: a
  * thunk that does not return a `defineTable` / `defineView` result is refused
  * by `compileTables`, naming the table and the relation.
  *
  * @group Schema
  */
-export type TableThunk = () => void;
+export type TableThunk = {
+    (): void;
+    <_NoContext>(): void;
+};
 
 /** The brand every relation builder result carries. Pre-rename for the reason `TABLE_BRAND` gives. */
 export const RELATION_BRAND = "rebase.relation";

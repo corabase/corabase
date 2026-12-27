@@ -47,7 +47,7 @@ privileged plane has exactly one name. It is not there at runtime either:
 |----------|------|-------------|
 | `corabase.dataAsAdmin` | `CorabaseData` | Admin-level data access — scoped as `{ uid: "service", roles: ["admin"] }`, so RLS is **evaluated against that identity, not bypassed**. Use `corabase.dataAsAdmin.<slug>.find()`, `.findById(id)`, `.create()`, `.update()`, `.delete()` |
 | `corabase.auth` | `AuthClient` | Authentication operations |
-| `corabase.storage` | `StorageSource \| undefined` | File storage operations (the default source) |
+| `corabase.storage` | `StorageSource` | File storage operations (the default source). **Always present** — with no storage configured its calls are refused with `STORAGE_NOT_CONFIGURED` |
 | `corabase.bucket(source)` | `StorageSource` | The storage source a bucket handle (or key) names. **Always present** — with no storage configured it refuses with a message naming what to set |
 | `corabase.email` | `EmailService` | Send emails. **Always present** — without SMTP, `send()` throws a message naming what to set, so ask `corabase.email.isConfigured()` rather than testing for the property |
 | `corabase.admin` | `AdminAPI \| undefined` | User management API |

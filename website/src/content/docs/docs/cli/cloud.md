@@ -101,6 +101,10 @@ cora cloud projects transfer [id] --to-org <id|slug>
 cora cloud projects delete [id]
 ```
 
+`projects create` says what the project costs a month before it asks. Without a
+terminal and without `--yes` it refuses, and the refusal states the price too.
+`--json` has it as `monthlyEur`, `null` when the price could not be read.
+
 `claim` prints the claim link of the project `init --claim` provisioned in this
 directory, and the time left before it is deleted unclaimed (`Unclaimed: deleted
 in 41h`). `--open` also opens it in a browser. The link is kept only on the
@@ -561,5 +565,7 @@ cora cloud orgs delete                 # refused while the organization has proj
 cora cloud billing email <address>     # where invoices go
 cora cloud clusters baseline <id> [--install]   # platform admins
 ```
+
+**`deploy --git` and deploy hooks:** both build from source, so they work only in a region that builds source. The current region does not: there they are refused with `SOURCE_BUILD_UNAVAILABLE_HERE`. To deploy on a push, run `cora cloud deploy` [in CI](/docs/deployment/cloud-agents/#ci-and-agents).
 
 `domains redirect` is per domain and off by default, so a project serving an `api.` host beside its site keeps both; it takes effect while the domain is verified and another one is primary, and never applies to a domain an app is served on. `deploy-hooks create` prints the hook's URL once. `deploy --git` cannot be combined with the flags of a local build, and on the managed runtime it needs `--eject`, because the control plane builds from source. `settings set --studio` is the switch the project commands (`cora data`, `cora users`, …) need on for `--project`: they reach the app through the console's Studio proxy. A command whose control-plane route is not deployed yet answers `not_served` and names it. Destructive commands ask first and refuse with `confirmation_required` when nobody can answer: pass `--yes`.

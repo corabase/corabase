@@ -316,8 +316,13 @@ export interface SharedQueue {
  * mutating a returned row cannot silently edit the "persisted" copy — the
  * IndexedDB implementation gets the same guarantee for free from structured
  * cloning, and the two must not differ in aliasing behaviour.
+ *
+ * It has {@link SharedQueue.changeQueue} too, and does not say `implements
+ * SharedQueue`: the method is an internal one, so the published declaration of
+ * this class is without it, and the clause was an error in every project that
+ * checks its libraries.
  */
-export class MemoryOfflineStore implements OfflineStore, SharedQueue {
+export class MemoryOfflineStore implements OfflineStore {
     private cache = new Map<string, OfflineCacheEntry>();
     private queue = new Map<string, PendingMutation>();
 

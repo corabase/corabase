@@ -22,6 +22,7 @@
  * force.
  */
 import { CORABASE_SCHEMA } from "@corabase/types";
+import { quoteIdent } from "./quote-ident";
 import type { TriggerPlan } from "./types";
 
 /** The one trigger function, qualified. A frozen derived name. */
@@ -56,5 +57,5 @@ export const keepTenantArguments = (plan: TriggerPlan): string[] => [plan.column
 const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 
 export const createKeepTenantStatement = (plan: TriggerPlan): string =>
-    `CREATE TRIGGER "${plan.name}" BEFORE UPDATE ON "${plan.schema}"."${plan.table}" ` +
+    `CREATE TRIGGER ${quoteIdent(plan.name)} BEFORE UPDATE ON "${plan.schema}"."${plan.table}" ` +
     `FOR EACH ROW EXECUTE FUNCTION ${KEEP_TENANT_FN}(${keepTenantArguments(plan).map(literal).join(", ")});`;

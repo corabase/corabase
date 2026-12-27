@@ -31,6 +31,7 @@
 import { withoutSpans } from "../utils/sql-lexer";
 import { atlasExcludePattern } from "./atlas-exclude";
 import { extractPlanStatements, fromAlterTable } from "./destructive-sql";
+import { quoteIdent } from "./plan/quote-ident";
 
 /** An operation on a column that PostgreSQL refuses while a dependant exists. */
 export type ColumnMutationKind = "type" | "drop";
@@ -211,7 +212,7 @@ export function dropGeneratedColumnStatements(
     opts: { ifExists?: boolean } = {}
 ): string[] {
     const guard = opts.ifExists ? "IF EXISTS " : "";
-    return conflicts.map(c => `ALTER TABLE "${c.schema}"."${c.table}" DROP COLUMN ${guard}"${c.column}";`);
+    return conflicts.map(c => `ALTER TABLE ${quoteIdent(c.schema)}.${quoteIdent(c.table)} DROP COLUMN ${guard}${quoteIdent(c.column)};`);
 }
 
 /**

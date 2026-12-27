@@ -25,7 +25,7 @@ vi.mock("./context", async (importOriginal) => {
 });
 
 import * as context from "./context";
-import { fakeCloudClient } from "../../../test/helpers/cloud-client";
+import { fakeCloudClient, type InvokeAnswer } from "../../../test/helpers/cloud-client";
 import { createProject, deployHint } from "./projects";
 
 const ORG_ID = "c2926495-805c-4c1e-9d55-0b1a2c3d4e5f";
@@ -38,7 +38,7 @@ let said: string[];
 let dir: string;
 const startedIn = process.cwd();
 
-function client(orgRow: Record<string, unknown> | undefined) {
+function client(orgRow: Record<string, unknown> | undefined, invoke: InvokeAnswer = () => ({ available: true })) {
     return fakeCloudClient({
         user: { uid: "user_1" },
         session: { accessToken: "t" },
@@ -47,7 +47,7 @@ function client(orgRow: Record<string, unknown> | undefined) {
             find: () => ({ data: [] }),
             findById: () => (name === "organizations" ? orgRow : undefined)
         }),
-        invoke: vi.fn(async () => ({ available: true }))
+        invoke
     });
 }
 
@@ -59,6 +59,10 @@ beforeEach(() => {
     const capture = (...args: unknown[]) => { said.push(args.map(String).join(" ")); };
     vi.spyOn(console, "log").mockImplementation(capture);
     vi.spyOn(console, "error").mockImplementation(capture);
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+        said.push(String(chunk));
+        return true;
+    });
     vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
         said.push(String(chunk));
         return true;
@@ -89,6 +93,102 @@ describe("the projects create confirmation", () => {
         await createProject(argv("--name", "Shop", "--subdomain", "shop"));
 
         expect(vi.mocked(context.confirmDestructive).mock.calls[0][0].prompt).toContain(`in org ${ORG_ID}`);
+    });
+});
+
+describe("the price of a new project", () => {
+    const quoting = (invoke: InvokeAnswer) =>
+        vi.mocked(context.requireClient).mockResolvedValue({ client: client({ name: "Camberi" }, invoke), url: "https://cp.example" });
+
+    it("is said before it is created, for the size and region asked for", async () => {
+        const asked: unknown[] = [];
+        quoting((name, body) => {
+            if (name !== "pricing") return { available: true };
+            asked.push(body);
+            return { lines: [], totalEur: 24.63 };
+        });
+
+        await createProject(argv("--name", "Shop", "--subdomain", "shop", "--memory", "1Gi", "--region", "fsn1"));
+
+        expect(vi.mocked(context.confirmDestructive).mock.calls[0][0].prompt).toContain("it costs €24.63 a month");
+        expect(asked).toEqual([{ memory: "1Gi", region: "fsn1", databaseType: "managed" }]);
+        expect(said.join("\n")).toContain("€24.63 a month");
+    });
+
+    it("does not stop a project whose price cannot be read", async () => {
+        quoting((name) => {
+            if (name === "pricing") throw new Error("down");
+            return { available: true };
+        });
+
+        await createProject(argv("--name", "Shop", "--subdomain", "shop"));
+
+        expect(vi.mocked(context.confirmDestructive).mock.calls[0][0].prompt).toContain("the price could not be read");
+        expect(said.join("\n")).toContain("Created project");
+    });
+});
+
+describe("the price, where nobody is asked", () => {
+    const priced: InvokeAnswer = (name) => (name === "pricing" ? { lines: [], totalEur: 24.63 } : { available: true });
+    const unpriced: InvokeAnswer = (name) => {
+        if (name === "pricing") throw new Error("down");
+        return { available: true };
+    };
+    const use = (invoke: InvokeAnswer) =>
+        vi.mocked(context.requireClient).mockResolvedValue({ client: client({ name: "Camberi" }, invoke), url: "https://cp.example" });
+    /** The document on stdout, apart from what stderr carried. */
+    const printed = (): unknown => JSON.parse(said.find((line) => line.trimStart().startsWith("{")) ?? "null");
+
+    it("counts the managed database for --db none, and says so", async () => {
+        const asked: unknown[] = [];
+        use((name, body) => {
+            if (name === "pricing") asked.push(body);
+            return priced(name, body);
+        });
+
+        await createProject(argv("--name", "Shop", "--subdomain", "shop", "--db", "none"));
+
+        expect(asked).toEqual([expect.objectContaining({ databaseType: "managed" })]);
+        expect(vi.mocked(context.confirmDestructive).mock.calls[0][0].prompt).toContain("with the managed database it needs");
+        expect(said.join("\n")).toContain("with the managed database it needs");
+    });
+
+    it("leaves the database out for a database of the project's own", async () => {
+        const asked: unknown[] = [];
+        use((name, body) => {
+            if (name === "pricing") asked.push(body);
+            return priced(name, body);
+        });
+
+        await createProject(argv("--name", "Shop", "--subdomain", "shop", "--db", "byodb", "--connection-string", "postgres://u:p@db.example/shop"));
+
+        expect(asked).toEqual([expect.objectContaining({ databaseType: "byodb" })]);
+        expect(vi.mocked(context.confirmDestructive).mock.calls[0][0].prompt).not.toContain("managed database");
+    });
+
+    it("is in the refusal without --yes", async () => {
+        use(priced);
+        await createProject(argv("--name", "Shop", "--subdomain", "shop"));
+        expect(vi.mocked(context.confirmDestructive).mock.calls[0][0].refusal).toContain("it costs €24.63 a month");
+
+        use(unpriced);
+        await createProject(argv("--name", "Shop", "--subdomain", "shop"));
+        expect(vi.mocked(context.confirmDestructive).mock.calls[1][0].refusal).toContain("the price could not be read");
+    });
+
+    it("is in the --json document", async () => {
+        context.setJsonModeForTest(true);
+        use(priced);
+        await createProject(argv("--name", "Shop", "--subdomain", "shop", "--yes", "--json"));
+        expect(printed()).toMatchObject({ success: true, monthlyEur: 24.63 });
+    });
+
+    it("is null in the --json document when it could not be read, and --yes is told", async () => {
+        context.setJsonModeForTest(true);
+        use(unpriced);
+        await createProject(argv("--name", "Shop", "--subdomain", "shop", "--yes", "--json"));
+        expect(printed()).toMatchObject({ success: true, monthlyEur: null });
+        expect(said.join("\n")).toMatch(/warning: .*the price could not be read/);
     });
 });
 
