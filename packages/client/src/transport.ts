@@ -34,7 +34,7 @@ export interface CorabaseClientConfig {
      * silently builds `/api/api/…` and every request 404s. Omit entirely for
      * same-origin requests from the browser.
      */
-    baseUrl?: string;
+    baseUrl?: string | undefined;
     /**
      * Bearer token sent as `Authorization` on every request.
      *
@@ -49,12 +49,12 @@ export interface CorabaseClientConfig {
      * A token getter installed with `setAuthTokenGetter()` comes first; this is
      * what is sent when it answers nothing.
      */
-    token?: string;
+    token?: string | undefined;
     /**
      * Path the API is mounted under, appended to {@link baseUrl}.
      * Defaults to `"/api"`; override only if the server mounts it elsewhere.
      */
-    apiPath?: string;
+    apiPath?: string | undefined;
     /**
      * Origin to use instead of {@link baseUrl} for URLs that are handed to the
      * browser to fetch on its own — storage file downloads and previews.
@@ -68,10 +68,10 @@ export interface CorabaseClientConfig {
      * Set this to that server's public origin (no path; {@link apiPath} is
      * appended) and returned file URLs point straight at it.
      */
-    storageUrlOrigin?: string;
-    fetch?: typeof globalThis.fetch;
-    onUnauthorized?: () => Promise<boolean>;
-    websocketUrl?: string; // Optional real-time WebSocket connection
+    storageUrlOrigin?: string | undefined;
+    fetch?: typeof globalThis.fetch | undefined;
+    onUnauthorized?: (() => Promise<boolean>) | undefined;
+    websocketUrl?: string | undefined; // Optional real-time WebSocket connection
     /**
      * Open the realtime WebSocket. **Defaults to `true`.**
      *
@@ -86,7 +86,7 @@ export interface CorabaseClientConfig {
      *
      * An object leaves realtime on and configures it.
      */
-    realtime?: boolean | RealtimeClientOptions;
+    realtime?: boolean | RealtimeClientOptions | undefined;
     /**
      * "Yes, I meant to be anonymous."
      *
@@ -101,7 +101,7 @@ export interface CorabaseClientConfig {
      * Has no effect in the browser, where anonymous-before-sign-in is normal
      * and nothing is ever warned about.
      */
-    anonymous?: boolean;
+    anonymous?: boolean | undefined;
     /**
      * The schema this client was generated against, sent as `x-corabase-schema`.
      *
@@ -116,7 +116,7 @@ export interface CorabaseClientConfig {
      * server echoed it back on two routes, and no client ever put it on a
      * request. This is the missing half.
      */
-    schemaVersion?: string;
+    schemaVersion?: string | undefined;
     /**
      * Headers added to every request, beneath any per-request `headers`.
      *
@@ -125,7 +125,7 @@ export interface CorabaseClientConfig {
      * needs before it can refuse a CLI that is too old by name. `Authorization`
      * is not settable here; it always comes from the token.
      */
-    headers?: Record<string, string>;
+    headers?: Record<string, string> | undefined;
     /**
      * Run every request as this user, named by uid: sent as
      * `x-corabase-impersonate` (and the old `x-rebase-impersonate`) on each HTTP request, and with the realtime
@@ -138,7 +138,7 @@ export interface CorabaseClientConfig {
      * custom functions and realtime run as the named user; every other route
      * refuses the request rather than answer as the administrator.
      */
-    impersonate?: string;
+    impersonate?: string | undefined;
 }
 
 /**

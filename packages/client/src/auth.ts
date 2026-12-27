@@ -155,10 +155,10 @@ function detectStorage(): AuthStorage {
 }
 
 export interface CreateAuthOptions {
-    storage?: AuthStorage;
-    authPath?: string;
-    autoRefresh?: boolean;
-    persistSession?: boolean;
+    storage?: AuthStorage | undefined;
+    authPath?: string | undefined;
+    autoRefresh?: boolean | undefined;
+    persistSession?: boolean | undefined;
     /**
      * Where the refresh token lives.
      * - `"cookie"`: in an HttpOnly cookie the server sets (its `auth.cookieAuth`),
@@ -169,7 +169,7 @@ export interface CreateAuthOptions {
      * Defaults to `"cookie"` in a browser and `"json"` anywhere else, or when
      * `storage` is passed: see {@link resolveAuthFlowMode}.
      */
-    authFlowMode?: "json" | "cookie";
+    authFlowMode?: "json" | "cookie" | undefined;
 }
 
 /**
@@ -2456,11 +2456,11 @@ refreshToken: session.refreshToken };
 export type SessionRestoreOutcome = "pending" | "restored" | "none" | "refused" | "unreachable";
 
 export interface CookieStorageOptions {
-    path?: string;
-    domain?: string;
-    secure?: boolean;
-    sameSite?: "Lax" | "Strict" | "None";
-    maxAge?: number;
+    path?: string | undefined;
+    domain?: string | undefined;
+    secure?: boolean | undefined;
+    sameSite?: "Lax" | "Strict" | "None" | undefined;
+    maxAge?: number | undefined;
 }
 
 /**
