@@ -214,6 +214,19 @@ describe("the collection export", () => {
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
+    it("opened again after a failed export, the dialog does not show that failure", async () => {
+        openExportAs("CSV");
+        mockAccessor.find.mockRejectedValueOnce(new Error("The server did not answer"));
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: /download/i }));
+            await new Promise(r => setTimeout(r, 0));
+        });
+        expect(screen.queryByText("The server did not answer")).not.toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+        fireEvent.click(await screen.findByRole("button", { name: "Export" }));
+        expect(screen.queryByText("The server did not answer")).toBeNull();
+    });
+
     it("still builds JSON in one piece", async () => {
         const json = await exportAs("JSON");
         expect(mockEvents.slice(0, 3)).toEqual(["find 0", "find 1", "find 2"]);

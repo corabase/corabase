@@ -108,6 +108,8 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
     const [open, setOpen] = React.useState(false);
 
     const handleClickOpen = useCallback(() => {
+        // What failed the last time is not about the export to come.
+        setDataLoadingError(undefined);
         setOpen(true);
     }, [setOpen]);
 
