@@ -749,7 +749,7 @@ async function refuseRetypedVectors(databaseUrl: string, schemaDir: string): Pro
 }
 
 /** Stop, before anything is written, over a Supabase app's policies the rules would take from it. See `schema/supabase-policies-kept.ts`. */
-async function refuseRewrittenSupabasePolicies(databaseUrl: string, schemaDir: string): Promise<void> {
+async function refuseRewrittenSupabasePolicies(databaseUrl: string, schemaDir: string, command: "push" | "migrate"): Promise<void> {
     const { rewrittenSupabasePolicies, rewrittenSupabasePolicyLines } = await import("./schema/supabase-policies-kept");
     const { loadTables } = await import("./schema/load-tables");
     const tables = await loadTables(schemaDir);
@@ -759,7 +759,7 @@ async function refuseRewrittenSupabasePolicies(databaseUrl: string, schemaDir: s
     ));
     if (rewritten.length === 0) return;
     outError(chalk.red("  ✗ Aborting: this would take policies from the Supabase app on this database. Nothing was applied."));
-    for (const line of rewrittenSupabasePolicyLines(rewritten)) outError(`    ${line}`);
+    for (const line of rewrittenSupabasePolicyLines(rewritten, command)) outError(`    ${line}`);
     throw new CommandStopped("Policies of a Supabase app would be rewritten.");
 }
 
@@ -1402,7 +1402,7 @@ async function dbSchemaCommand(
             if (databaseUrl) await refuseUnsupportedViews(databaseUrl, schemaDir);
             if (databaseUrl) await refuseTakenNames(databaseUrl, schemaDir);
             if (databaseUrl) await refuseRetypedVectors(databaseUrl, schemaDir);
-            if (databaseUrl && argsList["--allow-destructive"] !== true) await refuseRewrittenSupabasePolicies(databaseUrl, schemaDir);
+            if (databaseUrl && argsList["--allow-destructive"] !== true) await refuseRewrittenSupabasePolicies(databaseUrl, schemaDir, "push");
             // From the first write to the last, no other push, migrate or boot
             // provisions this database. A dry run writes nothing.
             if (databaseUrl && !dryRun && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");
@@ -1911,6 +1911,8 @@ async function dbSchemaCommand(
             const databaseUrl = target.url;
             if (databaseUrl) await checkDatabaseConnectivity(databaseUrl);
             if (!argsList["--baseline"]) refuseWithoutMigrationFiles();
+            // Before the first write, and under --baseline too: the policies are settled there as well.
+            if (databaseUrl && schemaDir) await refuseRewrittenSupabasePolicies(databaseUrl, schemaDir, "migrate");
             // 0.40: move a database still on the `rebase` schema first; the
             // revisions table and every migration after this one live in `cora`.
             if (databaseUrl) await moveToCoraSchemaForCli(databaseUrl, { dryRun: false });
@@ -1931,7 +1933,6 @@ async function dbSchemaCommand(
                 throw new CommandStopped("The baseline names no migration.");
             }
             if (!baseline && databaseUrl) await refuseProvisionedWithoutHistory(databaseUrl);
-            if (databaseUrl && schemaDir) await refuseRewrittenSupabasePolicies(databaseUrl, schemaDir);
             const baselinePlan = baseline
                 ? planBaseline(baseline, databaseUrl ? await latestRecordedMigration(databaseUrl) : null)
                 : null;

@@ -4,6 +4,8 @@
  * `cora.uid()` had before 1.0, and the first push or boot rewrote the
  * policies: supabase-js then got none of its users' rows.
  */
+import fs from "fs";
+import path from "path";
 import { PGlite } from "@electric-sql/pglite";
 import { compileSchema } from "@corabase/common";
 import { col, defineTable } from "@corabase/types";
@@ -139,6 +141,27 @@ it("moves one it stamped when the rule is edited to say cora.uid(): the project 
     undeclared();
     await ensureTablePolicies(queryable(db), ownRows("created_by::text = cora.uid()"));
     expect(await stored()).toContainEqual(expect.objectContaining({ polname: "read own", using: "((created_by)::text = cora.uid())" }));
+});
+
+describe("cora db migrate", () => {
+    it("names the way out a database on migrations has: drop them, and migrate again", async () => {
+        const { compiled } = await introspected();
+        const lines = rewrittenSupabasePolicyLines(await rewrittenSupabasePolicies(queryable(db), compiled), "migrate");
+        expect(lines.join("\n")).not.toContain("--allow-destructive");
+        for (const line of lines.filter(text => text.includes("DROP POLICY"))) await db.exec(line);
+        expect(await stored()).toEqual([]);
+        expect((await ensureTablePolicies(queryable(db), compiled)).failures).toEqual([]);
+        expect(await stored()).toHaveLength(2);
+    });
+
+    it("asks before its first write, and records the request roles before the migrations write policies", () => {
+        const source = fs.readFileSync(path.join(__dirname, "../src/cli.ts"), "utf8");
+        const migrate = source.slice(source.indexOf("} else if (subcommand === \"migrate\") {"));
+        const steps = ["refuseRewrittenSupabasePolicies(", "moveToCoraSchemaForCli(", "recordRequestRolesForMigration(", "withCompatViewsLiftedAt("];
+        const at = steps.map(step => migrate.indexOf(step));
+        expect(at).not.toContain(-1);
+        expect(at).toEqual([...at].sort((a, b) => a - b));
+    });
 });
 
 it("goes on moving the policies Corabase itself wrote on its auth.uid() from before 1.0", async () => {

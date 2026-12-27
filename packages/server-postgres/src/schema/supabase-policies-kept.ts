@@ -90,9 +90,21 @@ export const SUPABASE_RLS_DECLARATION = [
     "});"
 ];
 
-/** What they are, what replacing them does, and the two ways on. */
-export function rewrittenSupabasePolicyLines(policies: readonly RewrittenSupabasePolicy[]): string[] {
+const quoted = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
+
+/**
+ * What they are, what replacing them does, and the two ways on. A database on
+ * migrations leaves Supabase by dropping them: `db migrate` then writes the
+ * new ones, and a push would run ahead of its history.
+ */
+export function rewrittenSupabasePolicyLines(policies: readonly RewrittenSupabasePolicy[], command: "push" | "migrate" = "push"): string[] {
     const one = policies.length === 1;
+    const leaving = command === "push"
+        ? ["If none of its clients uses this database any more, `cora db push --allow-destructive` replaces them."]
+        : [
+            "If none of its clients uses this database any more, drop them and run `cora db migrate` again, which writes the new ones:",
+            ...policies.map(({ table, name }) => `  DROP POLICY ${quoted(name)} ON ${table.split(".").map(quoted).join(".")};`)
+        ];
     return [
         `${policies.length} ${one ? "policy calls" : "policies call"} Supabase's auth.uid(), and the rules in backend/schema would put cora.uid() in its place.`,
         `That one is empty for Supabase's own clients (supabase-js, PostgREST), so ${one ? "the policy" : "the policies"} would refuse them their rows:`,
@@ -100,6 +112,6 @@ export function rewrittenSupabasePolicyLines(policies: readonly RewrittenSupabas
         "If Supabase stays on this database, declare that in backend/resources.ts, and the policies keep auth.uid():",
         ...SUPABASE_RLS_DECLARATION.map(line => `  ${line}`),
         "If it is declared, the rules themselves say cora.uid(): write auth.uid() there, as the database has it.",
-        "If none of its clients uses this database any more, `cora db push --allow-destructive` replaces them."
+        ...leaving
     ];
 }
