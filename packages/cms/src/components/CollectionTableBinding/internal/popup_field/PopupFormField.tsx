@@ -14,7 +14,7 @@ import { useDraggable } from "./useDraggable";
 import { applyValueTransforms, CustomFieldValidator, getEntitySchema } from "../../../../form/validation";
 import { cellValidationProperties } from "../../../../form/resolve_cell_property";
 import { useWindowSize } from "./useWindowSize";
-import { errorReason } from "../../../../util/error_reason";
+import { refusalReason } from "../../../../util/error_reason";
 import { trackUnsavedWrite } from "../../../../util/unsaved_writes";
 import { getPropertyInPath } from "../../../../util/property_utils";
 import { PropertyFieldBinding, zodToFormErrors } from "../../../../form";
@@ -342,7 +342,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
                     snackbarController.open({
                         type: "error",
                         title: t("error_saving_entity"),
-                        message: `${saved?.name ?? propertyKey}: ${errorReason(error)}`
+                        message: `${saved?.name ?? propertyKey}: ${refusalReason(error, collection?.properties, t)}`
                     });
                 })
                 .finally(answered);
@@ -455,7 +455,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
 
         {savingError &&
             <Typography color={"error"}>
-                {savingError.message}
+                {refusalReason(savingError, collection?.properties, t)}
             </Typography>
         }
     </div>;

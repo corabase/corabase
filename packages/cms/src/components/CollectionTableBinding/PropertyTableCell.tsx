@@ -26,7 +26,7 @@ import { RowTableCellOpener } from "./internal/EntityTableCell";
 import { TableCellOpenerKind } from "./internal/TableCellOpener";
 import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
 import { ROW } from "../../util/old_names";
-import { errorReason } from "../../util/error_reason";
+import { refusalReason } from "../../util/error_reason";
 
 export interface PropertyTableCellProps<T> {
     propertyKey: string;
@@ -221,8 +221,9 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             // A refused save both calls `setError` and rejects.
             let told = false;
             const fail = (e: Error) => {
-                setError(e);
-                if (gone.current && !told) reportUnsaved(errorReason(e));
+                const reason = refusalReason(e, { [propertyKey]: property }, t);
+                setError(reason === e.message ? e : new Error(reason, { cause: e }));
+                if (gone.current && !told) reportUnsaved(reason);
                 told = true;
             };
             try {

@@ -2,7 +2,7 @@
 import type { PropertyConfig, AdminCollection } from "@corabase/cms-types";
 import { splitDataPath } from "@corabase/common";
 import type { RowStatus } from "@corabase/types";
-import type { AuthController, CollectionRegistryController, CollectionConfig, AdminRow, RowValues } from "@corabase/cms-types";
+import type { AuthController, CollectionRegistryController, CollectionConfig, AdminRow, Properties, RowValues } from "@corabase/cms-types";
 import { deepEqual as equal } from "fast-equals";
 import { getIn, setIn } from "@corabase/forms";
 import {
@@ -17,6 +17,8 @@ import {
 } from "@corabase/cms-types";
 import { isPlainObject } from "@corabase/utils";
 import { z } from "zod";
+import { refusalReason, refusedFields } from "../util/error_reason";
+import type { Translate } from "../util/in_english";
 
 // extract touched values for nested touched trees and map to current values
 export function extractTouchedValues(values: unknown, touched: Record<string, boolean>): Record<string, unknown> {
@@ -449,28 +451,20 @@ export function zodToFormErrors(zodError: z.ZodError): Record<string, string> {
  * belongs to: `{ title: "…", address: "…" }`.
  *
  * The server answers a write it refuses with `details.violations` —
- * `[{ field, code, message }]`, `field` the wire path (`address.city`,
+ * `[{ field, code, message? }]`, `field` the wire path (`address.city`,
  * `tags[2]`). The form printed the sentence in its footer and marked no
  * field, so a unique 409 or a rule only the server checks left the user
  * hunting for the input. A path is marked on its top-level property, which is
  * the field the form shows; a field the form does not have is left out. The
  * first message for a property wins.
  */
-export function serverViolationErrors(error: unknown, propertyKeys: readonly string[]): Record<string, string> {
+export function serverViolationErrors(error: unknown, properties: Properties, t: Translate): Record<string, string> {
     const errors: Record<string, string> = {};
-    if (typeof error !== "object" || error === null || !("details" in error)) return errors;
-    const details = error.details;
-    if (typeof details !== "object" || details === null || !("violations" in details)) return errors;
-    const violations = details.violations;
-    if (!Array.isArray(violations)) return errors;
-    for (const violation of violations) {
-        if (typeof violation !== "object" || violation === null) continue;
-        if (!("field" in violation) || !("message" in violation)) continue;
-        const { field, message } = violation;
-        if (typeof field !== "string" || typeof message !== "string") continue;
+    for (const { field, message } of refusedFields(error)) {
         const property = field.split(/[.[]/)[0];
-        if (!propertyKeys.includes(property) || property in errors) continue;
-        errors[property] = message;
+        if (!Object.hasOwn(properties, property) || property in errors) continue;
+        // One the database refused (a duplicate) comes without words of its own.
+        errors[property] = message ?? (error instanceof Error ? refusalReason(error, properties, t) : "");
     }
     return errors;
 }

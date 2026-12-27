@@ -8,6 +8,7 @@ import type { RowFormActionsProps } from "../types/components/EntityFormActionsP
 import { copyRowAction, deleteRowAction, unlinkRowAction } from "./common/default_entity_actions";
 import { rowActionName, mergeRowActions, resolveRowActionState } from "../util/entity_actions";
 import { resolveRowAction } from "../util/resolutions";
+import { refusalReason } from "../util/error_reason";
 import { rowOfAdminRow } from "@corabase/app";
 import { Button, CircularProgress, cls, defaultBorderMixin, DialogActions, IconButton, LoadingButton, Tooltip, Typography } from "@corabase/ui";
 import { AlertCircleIcon, iconSize } from "@corabase/ui";
@@ -122,7 +123,7 @@ type ActionsViewProps<M extends Record<string, unknown>> = {
     navigateBack: () => void;
     formContext: FormContext,
     formex: FormexController<Record<string, unknown>>;
-    t: (key: string, vars?: Record<string, string>) => string;
+    t: (key: string, vars?: Record<string, string | number>) => string;
     showDefaultActions: boolean;
     className?: string;
 };
@@ -161,7 +162,7 @@ function buildBottomActions<M extends Record<string, unknown>>({
     if (!showDefaultActions) {
         return savingError
             ? <DialogActions className={className} position={"sticky"}>
-                <Typography color={"error"}>{savingError.message}</Typography>
+                <Typography color={"error"}>{refusalReason(savingError, collection.properties, t)}</Typography>
             </DialogActions>
             : null;
     }
@@ -172,7 +173,7 @@ function buildBottomActions<M extends Record<string, unknown>>({
         position={"sticky"}>
         {savingError &&
             <div className="text-right">
-                <Typography color={"error"}>{savingError.message}</Typography>
+                <Typography color={"error"}>{refusalReason(savingError, collection.properties, t)}</Typography>
             </div>
         }
 

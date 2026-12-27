@@ -6,6 +6,7 @@ import { AdminRow } from "@corabase/cms-types";
 import type { RowFormActionsProps } from "../types/components/EntityFormActionsProps";
 import { getIcon, useTranslation } from "@corabase/app";
 import { rowActionName } from "../util/entity_actions";
+import { refusalReason } from "../util/error_reason";
 import { rowOfAdminRow } from "@corabase/app";
 import {
     AlertCircleIcon,
@@ -116,7 +117,7 @@ function buildBottomActions<M extends Record<string, unknown>>({
     return <DialogActions position={"sticky"} className={className}>
         {savingError &&
             <div className="text-right">
-                <Typography color={"error"}>{savingError.message}</Typography>
+                <Typography color={"error"}>{refusalReason(savingError, collection.properties, t)}</Typography>
             </div>
         }
         {rowActions.length > 0 && <div className="grow flex overflow-auto no-scrollbar">

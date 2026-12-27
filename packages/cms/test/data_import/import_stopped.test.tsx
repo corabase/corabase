@@ -14,13 +14,13 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
  */
 
 const toasts: { type?: string; title?: string; message: React.ReactNode }[] = [];
-const batches: { rows: Record<string, unknown>[]; land: () => void; refuse: (message: string, code?: string) => void }[] = [];
+const batches: { rows: Record<string, unknown>[]; land: () => void; refuse: (message: string, code?: string, details?: object) => void }[] = [];
 const downloads: { rows: object[]; name: string }[] = [];
 
 const mockAccessor = {
     find: async () => ({ data: [], meta: { total: 0, limit: 0, offset: 0, hasMore: false } }),
     createMany: (rows: Record<string, unknown>[]) => new Promise<void>((resolve, reject) => {
-        batches.push({ rows, land: () => resolve(), refuse: (message, code) => reject(Object.assign(new Error(message), { code })) });
+        batches.push({ rows, land: () => resolve(), refuse: (message, code, details) => reject(Object.assign(new Error(message), { code, details })) });
     })
 };
 
@@ -117,6 +117,18 @@ describe("an import that stops", () => {
         await settle();
         expect(batches).toHaveLength(1);
         expect(toasts.map(toast => toast.message)).toEqual(["500 of 1100 rows were imported."]);
+    });
+
+    it("names the field another record has the value of, and the row", async () => {
+        await startImport();
+        await act(async () => {
+            batches[0].refuse("Row 7: Cannot complete operation: a unique constraint (items_title_key) was violated in \"items\".",
+                "PG_23505", { violations: [{ field: "title", code: "23505" }] });
+        });
+        await settle();
+        screen.getByText("Title must be unique: another record already has this value");
+        screen.getByText(/Row 8 is the one that failed/);
+        expect(screen.queryByText(/items_title_key/)).toBeNull();
     });
 
     it("says that the batch under way at Cancel was refused", async () => {

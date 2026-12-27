@@ -225,7 +225,7 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
                 setSaveFailed(true);
                 // The fields the server refused, marked as a Save marks them;
                 // an autosave has no submit to make them show, so it counts one.
-                const fieldErrors = serverViolationErrors(e, Object.keys(collection.properties ?? {}));
+                const fieldErrors = serverViolationErrors(e, collection.properties ?? {}, t);
                 if (Object.keys(fieldErrors).length > 0) {
                     for (const [key, message] of Object.entries(fieldErrors)) formex.setFieldError(key, message);
                     formex.setSubmitCount(formex.submitCount + 1);
@@ -705,7 +705,7 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
                 setSaveFailed(true);
                 // The fields the server refused, marked where the user can
                 // see them — not only the sentence in the footer.
-                const fieldErrors = serverViolationErrors(e, Object.keys(collection.properties ?? {}));
+                const fieldErrors = serverViolationErrors(e, collection.properties ?? {}, t);
                 for (const [key, message] of Object.entries(fieldErrors)) formex.setFieldError(key, message);
                 return undefined;
             })
