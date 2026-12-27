@@ -303,6 +303,19 @@ function castName(sqlType: string): string {
 }
 
 /**
+ * The columns a new row has to have and was sent without, by the names the API
+ * uses. One closed to the API (`.private()`, `.readOnly()`) is not named.
+ */
+function emptyRequiredColumns(runtime: RuntimeTable | undefined, values: Record<string, unknown> | undefined): string[] {
+    if (!runtime || !values) return [];
+    return runtime.descriptor.columns
+        .filter(column => !column.nullable && !column.primaryKey && !column.private && !column.readOnly
+            && column.default === undefined && column.stamp === undefined && column.generated === undefined
+            && (values[column.key] === undefined || values[column.key] === null))
+        .map(column => column.key);
+}
+
+/**
  * Service for handling all row write operations.
  * Handles saving, deleting, and updating rows.
  */
@@ -889,6 +902,8 @@ export class PersistService {
         let returnedRow: Record<string, unknown> | undefined;
         /** Set when the caller may not read the row written: what was stored, for the server. */
         let unreadableRow: Record<string, unknown> | undefined;
+        /** What the INSERT was sent, for what to say when it is refused. */
+        let insertedValues: Record<string, unknown> | undefined;
         const creating = !isPresentKey(id) || options?.upsert === true;
         const returnsRow = options?.returning !== false || options.upsert === true;
         try {
@@ -1009,6 +1024,7 @@ export class PersistService {
                     }
                 } else {
                     const dataForInsert = { ...(entityData as Record<string, unknown>) };
+                    insertedValues = dataForInsert;
 
                     // An explicit id given alongside upsert is the conflict target,
                     // so fold it into the row before the empty-key strip below.
@@ -1246,7 +1262,8 @@ export class PersistService {
         } catch (error: unknown) {
             throw this.toUserFriendlyError(
                 error, runtime.slug, runtime, "save",
-                creating && returnsRow ? (options?.upsert ? "upsert" : options?.returning === true ? "kept" : "insert") : undefined
+                creating && returnsRow ? (options?.upsert ? "upsert" : options?.returning === true ? "kept" : "insert") : undefined,
+                insertedValues
             );
         }
         if (unreadableRow) {
@@ -1945,7 +1962,9 @@ export class PersistService {
          * Set for a write that adds a row and returns it, which the caller has to be able to read.
          * `kept`: an insert through a door that always answers the row, so there is no option to name.
          */
-        returnsNewRow?: "insert" | "kept" | "upsert"
+        returnsNewRow?: "insert" | "kept" | "upsert",
+        /** The values the refused INSERT carried: see {@link emptyRequiredColumns}. */
+        insertedValues?: Record<string, unknown>
     ): Error {
         // Deliberate API errors already carry their own status, code and wording.
         // Re-wrapping one flattens it into a generic Error, and the status is lost
@@ -1988,6 +2007,12 @@ export class PersistService {
             // stays-at-warn column, and the status code is the defect here. The
             // log level is a separate decision that already has an answer.
             if (isRowLevelSecurityDenial(error)) {
+                // The policies are asked before NOT NULL is, so an owner column
+                // left out is refused as somebody else's row.
+                const empty = emptyRequiredColumns(runtime, insertedValues);
+                const leftOut = empty.length > 0
+                    ? ` The row has no value for ${empty.map(key => `"${key}"`).join(", ")}, which ${empty.length === 1 ? "is" : "are"} required.`
+                    : "";
                 // Postgres refuses a new row the caller may not read back with
                 // the words it uses for one they may not add, so both are named.
                 if (returnsNewRow) {
@@ -1998,11 +2023,11 @@ export class PersistService {
                                 ? ""
                                 : " To add a row the caller may not read, ask not to get it back: " +
                                   "`Prefer: return=minimal`, or `returning: false` in the SDK.")
-                            : "an upsert needs. A caller who may add rows and not read them has to use a plain insert."),
+                            : "an upsert needs. A caller who may add rows and not read them has to use a plain insert.") + leftOut,
                         "WRITE_DENIED"
                     );
                 }
-                return ApiError.forbidden(message, "WRITE_DENIED");
+                return ApiError.forbidden(message + leftOut, "WRITE_DENIED");
             }
             // `{ cause }` is load-bearing, not tidiness. The API error handler
             // walks the cause chain for a SQLSTATE and classifies from it: a
