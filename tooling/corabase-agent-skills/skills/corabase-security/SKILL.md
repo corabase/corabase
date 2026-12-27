@@ -557,8 +557,8 @@ export const hooks: TableHooks = {
     beforeSave({ values, context }) {
         if (!context.user) throw new CorabaseApiError("Authentication required", { status: 401, code: "UNAUTHENTICATED" });
         if (!context.user.roles?.includes("admin")) {
-            delete values.role;
-            delete values.is_admin;
+            // The column's key in the table file, not its SQL name (`is_admin`).
+            delete values.isAdmin;
         }
         return values;
     },
@@ -648,25 +648,92 @@ export const hooks: TableHooks = {
 it generates a restrictive policy confining every operation to the caller's
 tenant, and the server refuses a write naming another tenant with a 400.
 
+Where the caller's tenant comes from is the choice to get right. **In a
+scaffolded project use a membership table**: one row per person per tenant.
+
 ```typescript
+// backend/schema/company_members.ts
 import { defineTable, col } from "@corabase/server/schema";
 
-export const documents = defineTable("documents", {
+export const companyMembers = defineTable("company_members", {
     columns: {
         id: col.uuid().primaryKey().defaultRandom(),
-        siteId: col.text().notNull(),
-        title: col.text().notNull()
+        userId: col.text().notNull().userId(),
+        companyId: col.uuid().notNull()
     },
-    // The caller's tenant from a JWT claim…
-    tenant: { field: "siteId", from: { claim: "site_id" } },
-    rls: [{ operation: "all", access: "authenticated" }]
+    // Required: the tenancy policy reads this table as the caller. Boot refuses
+    // a membership table whose members cannot read their own rows.
+    rls: [{ operation: "select", ownerField: "userId" }]
 });
 ```
 
-…or from a membership table, when a user belongs to several tenants:
-`tenant: { field: "siteId", from: { membership: { table: "site_members", userField: "userId", tenantField: "siteId" } } }`.
-`bypassRoles` (default `["admin"]`) see every tenant. Run `cora db push` (or
-restart `cora dev`) after adding it — the table is only the policy's source.
+```typescript
+// backend/schema/invoices.ts
+import { defineTable, col, rel } from "@corabase/server/schema";
+import { companies } from "./companies";
+
+export const invoices = defineTable("invoices", {
+    columns: {
+        id: col.uuid().primaryKey().defaultRandom(),
+        companyId: col.uuid().notNull(),
+        total: col.numeric({ precision: 10, scale: 2 }).notNull()
+    },
+    relations: { company: rel.belongsTo(() => companies) },
+    tenant: {
+        field: "companyId",
+        from: { membership: { table: "company_members", userField: "userId", tenantField: "companyId" } }
+    },
+    // `tenant` only narrows: a rule still has to let members in.
+    rls: [{ operation: "select", access: "authenticated" }]
+});
+```
+
+Members are added by an admin, or by a function that creates the company and
+its first membership in one `corabase.dataAsAdmin.batch([…])` (docs:
+[Tenancy](https://corabase.dev/docs/collections/tenancy/)). `bypassRoles`
+(default `["admin"]`) see every tenant, so test as an ordinary user.
+
+`tenant: { field: "companyId", from: { claim: "company_id" } }` reads the tenant
+from the session token instead. Use it only when something puts that claim there:
+your own identity provider, or the `customizeAccessToken` auth hook, which only
+an ejected server can register. Without the claim nobody but an admin sees a row.
+
+### Moderation: a status only staff may set
+
+A user who may insert a row may set any column of it. A policy decides rows, so
+"comments appear once approved" also needs the status closed to its author:
+
+```typescript
+// backend/schema/comments.ts
+import { defineTable, col, rel } from "@corabase/server/schema";
+import { posts } from "./posts";
+
+export const comments = defineTable("comments", {
+    columns: {
+        id: col.uuid().primaryKey().defaultRandom(),
+        body: col.text().notNull().validate({ min: 1, max: 2000 }),
+        // Everybody else gets 400 FIELD_NOT_WRITABLE, and the default on create.
+        status: col.enum(["pending", "approved", "rejected"]).notNull().default("pending")
+            .access({ write: ["editor"] }),
+        authorId: col.text().notNull().onCreateUser(),
+        createdAt: col.timestamp({ withTimezone: true }).onCreateNow()
+    },
+    relations: { post: rel.belongsTo(() => posts, { notNull: true, onDelete: "cascade" }) },
+    rls: [
+        { operation: "select", access: "public", condition: { status: "approved" } },
+        // Authors see and remove their own, waiting ones included. No update:
+        // an edit after the approval would go live unread.
+        { operations: ["select", "insert", "delete"], ownerField: "authorId" },
+        { operations: ["select", "update", "delete"], roles: ["editor"] }
+    ]
+});
+```
+
+`access: "public"` decides rows, not who may call: a visitor with no session still
+gets 401 until the server runs with `AUTH_REQUIRE=false`.
+
+The queue is a filter preset or a kanban on `status` in the table's
+`customizeTable`, or a screen of its own (`corabase-custom-views` has one).
 
 #### Editing a rule renames its policy
 
