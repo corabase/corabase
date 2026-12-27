@@ -314,6 +314,36 @@ alsoNope: null }
             expect(mockTransport.request).toHaveBeenCalledTimes(1); // Only one actual request
         });
 
+        // A changed avatar under the same key: the kept URL is one the browser
+        // has the old picture for, and its size and type are the old file's.
+        it.each(["avatars/me.png", "local://default/avatars/me.png"])("asks again for %s once the file is replaced", async (shown) => {
+            const storage = createStorage(mockTransport.transport);
+            mockTransport.resolveToken.mockResolvedValue("tok");
+            mockTransport.request.mockResolvedValueOnce({ data: { size: 1, token: "old" } });
+            await storage.getSignedUrl(shown);
+
+            mockTransport.request.mockResolvedValueOnce({
+                data: { key: "avatars/me.png", bucket: "default", storageUrl: "local://default/avatars/me.png" }
+            });
+            await storage.putObject({ file: new Blob(["new"]), key: "avatars/me.png" });
+
+            mockTransport.request.mockResolvedValueOnce({ data: { size: 3, token: "new" } });
+            const { url, metadata } = await storage.getSignedUrl(shown);
+            expect(url).toContain("token=new");
+            expect(metadata?.size).toBe(3);
+        });
+
+        it("keeps the URLs of other files through an upload", async () => {
+            const storage = createStorage(mockTransport.transport);
+            mockTransport.resolveToken.mockResolvedValue("tok");
+            mockTransport.request.mockResolvedValueOnce({ data: { size: 1, token: "a" } });
+            await storage.getSignedUrl("a.png");
+            mockTransport.request.mockResolvedValueOnce({ data: { key: "b.png", bucket: "default", storageUrl: "local://default/b.png" } });
+            await storage.putObject({ file: new Blob(["b"]), key: "b.png" });
+            await storage.getSignedUrl("a.png");
+            expect(mockTransport.request).toHaveBeenCalledTimes(2);
+        });
+
         it("uses separate cache keys for different buckets", async () => {
             const storage = createStorage(mockTransport.transport);
 
