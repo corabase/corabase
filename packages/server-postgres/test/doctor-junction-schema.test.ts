@@ -91,4 +91,26 @@ describe("the doctor on a collection outside public with a many-to-many", () => 
         const missing = phase.issues.filter(issue => issue.category === "missing_table").map(issue => issue.table);
         expect(missing).toEqual(["contacts_tags"]);
     });
+
+    it("takes a join table with an id of its own, or no key at all, when a unique index holds the pair", async () => {
+        const db = mockDb!;
+        const outcome = await ensureTables({
+            query: async <T = unknown>(sql: string) => ({ rows: (await db.query<T>(sql)).rows })
+        }, compileSet([contacts, tags]));
+        expect(outcome.failures).toEqual([]);
+        const keyIssues = async (): Promise<string[]> =>
+            (await checkTablesVsDatabase(compileSet([contacts, tags]), "postgres://doctor.test/db")).issues
+                .filter(issue => issue.table === "contacts_tags").map(issue => issue.category);
+        const { rows: [key] } = await db.query<{ name: string; columns: string }>(
+            `SELECT conname AS name, pg_get_constraintdef(oid) AS columns FROM pg_constraint WHERE conrelid = 'public.contacts_tags'::regclass AND contype = 'p'`);
+
+        await db.exec(`ALTER TABLE public.contacts_tags DROP CONSTRAINT "${key.name}"`);
+        expect(await keyIssues()).toEqual(["primary_key_mismatch"]);
+        // Prisma's.
+        await db.exec(`CREATE UNIQUE INDEX pair ON public.contacts_tags ${key.columns.replace("PRIMARY KEY ", "")}`);
+        expect(await keyIssues()).toEqual([]);
+        // Django's.
+        await db.exec("ALTER TABLE public.contacts_tags ADD COLUMN id bigserial PRIMARY KEY");
+        expect(await keyIssues()).toEqual([]);
+    });
 });

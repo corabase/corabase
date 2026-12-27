@@ -528,7 +528,8 @@ export function junctionKeyIssues(
     junctionPlan: TablePlan,
     dbColumns: DbColumn[],
     dbPk: string[],
-    displayName: string
+    displayName: string,
+    uniques: readonly string[][] = []
 ): DoctorIssue[] {
     const issues: DoctorIssue[] = [];
     const byName = new Map(dbColumns.map(c => [c.column_name, c]));
@@ -559,7 +560,12 @@ export function junctionKeyIssues(
             });
         }
     }
-    issues.push(...primaryKeyIssues(junctionPlan, dbPk, displayName));
+    // Django keys a join table on an `id` of its own, Prisma on nothing: what
+    // it has to do is hold a pair once, and a unique index does that.
+    const pair = [...junctionPlan.primaryKey].sort().join("\u0000");
+    if (!uniques.some(columns => [...columns].sort().join("\u0000") === pair)) {
+        issues.push(...primaryKeyIssues(junctionPlan, dbPk, displayName));
+    }
     return issues;
 }
 
@@ -760,20 +766,24 @@ export async function checkTablesVsDatabase(
         }
 
         // Every table's primary key, its columns in key order.
-        const pksResult = await pool.query<{ table_schema: string; table_name: string; columns: string[] }>(
-            `SELECT n.nspname AS table_schema, c.relname AS table_name,
+        // Its unique indexes too: one over a join table's pair keeps each link once.
+        const pksResult = await pool.query<{ table_schema: string; table_name: string; is_primary?: boolean; columns: string[] }>(
+            `SELECT n.nspname AS table_schema, c.relname AS table_name, i.indisprimary AS is_primary,
                     array_agg(a.attname::text ORDER BY array_position(i.indkey::int2[], a.attnum)) AS columns
              FROM pg_index i
              JOIN pg_class c ON c.oid = i.indrelid
              JOIN pg_namespace n ON n.oid = c.relnamespace
              JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey::int2[])
-             WHERE i.indisprimary AND n.nspname = ANY($1)
-             GROUP BY n.nspname, c.relname`,
+             WHERE (i.indisprimary OR (i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL)) AND n.nspname = ANY($1)
+             GROUP BY n.nspname, c.relname, i.indexrelid, i.indisprimary`,
             [schemas]
         );
         const pksByTable = new Map<string, string[]>();
+        const uniquesByTable = new Map<string, string[][]>();
         for (const row of pksResult.rows) {
-            pksByTable.set(row.table_schema === "public" ? row.table_name : `${row.table_schema}.${row.table_name}`, row.columns);
+            const key = row.table_schema === "public" ? row.table_name : `${row.table_schema}.${row.table_name}`;
+            if (row.is_primary === false) uniquesByTable.set(key, [...uniquesByTable.get(key) ?? [], row.columns]);
+            else pksByTable.set(key, row.columns);
         }
 
         // Fetch foreign key constraints in the defined schemas
@@ -1018,7 +1028,8 @@ export async function checkTablesVsDatabase(
                             junctionPlan,
                             columnsByTable.get(fullJunctionTable) ?? [],
                             pksByTable.get(fullJunctionTable) ?? [],
-                            fullJunctionTable
+                            fullJunctionTable,
+                            uniquesByTable.get(fullJunctionTable)
                         ));
                     }
                 }
