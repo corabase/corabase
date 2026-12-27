@@ -1,6 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import { detectCsvDelimiter, parseCsvRows, parseCsvToObjects } from "../../src/data_import/utils/csv";
 import { convertFileToJson } from "../../src/data_import/utils/file_to_json";
+import { buildHeadersMappingFromData } from "../../src/data_import/utils/import_columns";
 import { entryToCSVRow } from "../../src/data_export/export/export";
 
 describe("parseCsvRows", () => {
@@ -200,5 +201,25 @@ describe("the encoding of a CSV file", () => {
         const utf16 = [...new Uint8Array(Uint16Array.from([..."name\tcity\nJürgen\t東京"].map(c => c.charCodeAt(0))).buffer)];
         expect(await read([0xFF, 0xFE, ...utf16])).toEqual([{ name: "Jürgen",
             city: "東京" }]);
+    });
+});
+
+describe("a header with a dot in its words", () => {
+
+    test.each(["Tel.", "Order No.", "No. of items", "Art. Nr."])("%s is one column, not a map", async (header) => {
+        const file = new File([`name;${header}\nAda;7`], "people.csv", { type: "text/csv" });
+        const { data } = await convertFileToJson(file);
+        expect(data).toEqual([{ name: "Ada",
+            [header]: 7 }]);
+        expect(Object.keys(buildHeadersMappingFromData(data))).toEqual(["name", header]);
+    });
+
+    test("finds the field it reads as", async () => {
+        const file = new File(["Order No.;address.street\n7;Main"], "orders.csv", { type: "text/csv" });
+        const { data } = await convertFileToJson(file);
+        expect(data).toEqual([{ "Order No.": 7,
+            address: { street: "Main" } }]);
+        expect(buildHeadersMappingFromData(data, { order_no: { type: "string",
+            name: "Order" } })["Order No."]).toBe("order_no");
     });
 });

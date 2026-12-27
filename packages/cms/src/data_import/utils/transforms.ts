@@ -45,7 +45,7 @@ export function unflattenObject(flatObj: { [key: string]: any }) {
         // segment too — the bracket branch below writes through the same setter.
         if (pathTraversesPrototype(key)) {
             console.warn(`Skipping column "${key}": a header may not reach the prototype chain`);
-        } else if (isBlankCell(flatObj[key]) && key.split(".").some(part => INDEXED_KEY.test(part))) {
+        } else if (isBlankCell(flatObj[key]) && headerPath(key).some(part => INDEXED_KEY.test(part))) {
             blankItems.push(key);
         } else {
             writeColumn(nestedObj, key, flatObj[key], false);
@@ -54,6 +54,18 @@ export function unflattenObject(flatObj: { [key: string]: any }) {
     // After every other column, so each list has the length its items give it.
     for (const key of blankItems) writeColumn(nestedObj, key, flatObj[key], true);
     return nestedObj;
+}
+
+/**
+ * The keys a column's header names, outermost first: `address.street` is a
+ * field of `address`. A dot that belongs to the words — `Tel.`, `Order No.`,
+ * `No. of items` — leaves an empty or padded part, which no field is named, so
+ * that header is one key. Split, it listed a column `Tel` the file does not
+ * have, and a column of that name lost its values to it.
+ */
+function headerPath(header: string): string[] {
+    const parts = header.split(".");
+    return parts.every(part => part !== "" && part === part.trim()) ? parts : [header];
 }
 
 /** `tags[0]`: the name of a list and a position in it. */
@@ -69,7 +81,7 @@ function isBlankCell(value: unknown): boolean {
  */
 function writeColumn(nestedObj: { [key: string]: any }, key: string, value: unknown, blankItem: boolean): void {
     let currentObj = nestedObj;
-    const keyParts = key.split(".");
+    const keyParts = headerPath(key);
     for (const [i, keyPart] of keyParts.entries()) {
         const isLast = i === keyParts.length - 1;
         const indexed = INDEXED_KEY.exec(keyPart);
