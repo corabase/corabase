@@ -20,14 +20,17 @@
 
 - **Corabase beside Supabase leaves the app's own policies working.** Introspection read Supabase's `auth.uid()` as an old name of `cora.uid()`, and the first push or start rewrote the app's policies to it: supabase-js then got none of its users' rows, also with `rls.identity: "supabase"` declared. That identity now keeps such a rule as it stands. Without it, a push, `cora db migrate` and a start stop before they replace one of those policies.
 - **With `rls.identity: "supabase"`, the service key and API keys can read tables whose policies call `auth.uid()`.** Every read answered 400, `"service" is not a valid uuid`.
-- **`cora db push` names the other logins that lose rows when it switches row-level security on,** and says how to leave a table as it is.
+- **`cora db push` names the other logins that lose rows when it switches row-level security on,** Supabase's `authenticator` among them, and says how to leave a table as it is.
 - **A client built from npm reports its own version.** `@corabase/client` 0.44.0 tells the server it is 0.43.1, because the release was built before its version was set.
 - **A schema of fifty and more related tables type checks.** `cora build`, `tsc` and the editor stopped with "Maximum call stack size exceeded".
 - **An option a relation does not have is named.** `rel.belongsTo(() => users, { column: "written_by" })` was ignored without a word, and the relation used `author_id`. Every command that reads the schema now warns, with the column used in its place and the options there are.
-- **A column may be called `Größe (cm)`, `e.mail` or `say "hi"`.** A push failed on a quote, and a start refused a name with a bracket, a dot or a percent sign. The name of a search or vector column is escaped as well.
+- **A column may be called `Größe (cm)`, `e.mail` or `say "hi"`.** A push failed on a quote, and a start refused a name with a bracket, a dot or a percent sign. The names of search and vector columns, constraints and policies are escaped as well.
+- **An enum type may be called `"Order Status"`.** `cora schema introspect` wrote a `pgEnum` that `pgEnum` refused, so the project did not start. The name takes letters and digits of any script, spaces, `_`, `$` and `-`; an enum with another name becomes a `col.custom()`.
+- **A `backend/sql` file that fails after its own `COMMIT` is no longer said to be rolled back.** What it committed stays, and the message says so.
 - **`cora db generate` leaves the drop of an enum that another table uses out of the migration.** `cora db migrate` stopped at it.
 - **`cora db migrate` with no migration written yet names the command that writes one.**
 - **`cora doctor` no longer reports `timestamp(3)`, a join table with its own id, or a unique index in place of a key as a mismatch,** nor tells you to run a push for a missing key to the accounts table, which the server's start adds.
+- **`cora doctor` reports a join table a link cannot be added to:** one with a required column of its own and no default. It also says which other roles read every row where the server's own policies apply to every role.
 - **A refused insert says which required column had no value.** On a table with a `beforeSave` hook it was reported as somebody else's row.
 - **`cora schema introspect` lists what a join table leaves behind once.**
 - **`cora migrate supabase` no longer asks for a GRANT its tables do not need,** and its report shows `<id>` in commands, not `&lt;id>`.
@@ -47,7 +50,7 @@
 - **`cora cloud orgs create` keeps the letters of a name with accents in the slug,** and asks for `--slug` when it can make none.
 - **`rls-check` no longer advises dropping the policy of a table that is meant to be public.** That hides every row.
 - **The MCP tool `corabase_db_generate` says what it compares:** the project's tables with the existing migrations.
-- **The agent skills no longer give a signed-in user everybody's totals.** The dashboard example ran as the owner of the database. The skills also name `afterCommit` for calls to other services, and `cora migrate supabase`. If an assistant wrote a dashboard for you from the old skill, check that its route uses `getSql(c)`.
+- **The agent skills no longer give a signed-in user everybody's totals.** The dashboard example ran as the owner of the database. The skills also name `afterCommit` for calls to other services, and `cora migrate supabase`. If an assistant wrote a dashboard for you from the old skill, check that its route uses `getSql(c)`. The invoice and report examples mailed any address in the request, and now mail the caller's own; the payment example lets only an administrator record a payment.
 
 ## [0.44.0] - 2026-12-26
 
