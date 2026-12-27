@@ -99,6 +99,8 @@ describe("cora migrate supabase", { timeout: 90_000 }, () => {
         const written = fs.readFileSync(path.join(dir, "SUPABASE-MIGRATION.md"), "utf8");
         expect(written).toContain("CREATE POLICY \"by plan claim\"");
         expect(written).toContain("cora users import users.csv");
+        // Inside backticks Markdown shows an entity as it is typed.
+        expect(written).toContain("`cora users update <id> --enable`");
         const out = printed(log);
         expect(out).toContain("Needs a person");
         expect(out).toContain("by plan claim");

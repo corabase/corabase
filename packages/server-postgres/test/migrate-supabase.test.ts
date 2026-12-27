@@ -226,6 +226,11 @@ describe("access rules", () => {
         expect(table(name)).toContain("rls: \"admin-only\"");
     });
 
+    it("tells nobody to grant Supabase's roles, which its rules no longer name", () => {
+        const naming = [...migration.files].filter(([name, content]) => name.startsWith("backend/schema/") && /a request runs as|pgRoles/.test(content));
+        expect(naming.map(([name]) => name)).toEqual([]);
+    });
+
     it("keeps an untranslated policy's own SQL, and its table's other policies, in the report", () => {
         expect(item("policy", "\"by tenant claim\" on public.tenants")).toMatchObject({ outcome: "needs-a-person", sql: expect.stringContaining("app_metadata") });
         expect(item("policy", "\"all may add\" on public.tenants").outcome).toBe("needs-a-person");

@@ -885,7 +885,8 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
         joinTables,
         leaveOut: new Set([...(input.leaveOut ?? []), ...inaccessible, ...unsayable, ...keyless.map(meta => meta.name), ...leaveOut]),
         checkFacts: input.checkFacts,
-        ...(input.from ? { from: input.from } : {})
+        ...(input.from ? { from: input.from } : {}),
+        ownRules: input.adjust !== undefined
     });
     // A key column a row cannot be addressed by — an instant, a document, a
     // list, a type Corabase does not create — cannot be declared either; the

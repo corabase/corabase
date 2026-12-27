@@ -181,6 +181,8 @@ export interface DescribeTablesOptions extends IntrospectTablesOptions {
      * API still relies on them.
      */
     from?: "supabase";
+    /** The caller writes each table's rules itself, so nothing is noted about the ones read here. */
+    ownRules?: boolean;
 }
 
 /**
@@ -402,7 +404,8 @@ export function describeTables(metadata: SchemaMetadata, options: DescribeTables
         checkFacts: options.checkFacts ?? new Map(),
         note,
         leftBehind,
-        supabase: options.from === "supabase"
+        supabase: options.from === "supabase",
+        ownRules: options.ownRules === true
     };
     if (generate) {
         // The database enforces a CHECK; after a push from the files, only the
@@ -466,6 +469,8 @@ interface TableContext {
     leftBehind: LeftBehind[];
     /** `from: "supabase"`: translate Supabase's conventions (see {@link DescribeTablesOptions.from}). */
     supabase: boolean;
+    /** See {@link DescribeTablesOptions.ownRules}. */
+    ownRules: boolean;
 }
 
 /** A foreign key that becomes a `belongsTo`. */
@@ -1266,7 +1271,7 @@ function rlsOf(row: TableRow, table: string, context: TableContext): RlsDescript
         if (!context.supabase) {
             const rule = readRule(policy);
             const roles = (rule.pgRoles ?? []).filter(role => !REQUEST_ROLES.has(role));
-            if (roles.length > 0) {
+            if (roles.length > 0 && !context.ownRules) {
                 context.note(table, `policy "${policy.policy_name}" is TO ${roles.join(", ")}; a request runs as ${CORABASE_USER_ROLE}, and the server does not start until that role is given ` +
                     `${roles.length === 1 ? "it" : "them"} (${roles.map(role => `GRANT ${role} TO ${CORABASE_USER_ROLE} WITH INHERIT TRUE`).join("; ")}) or the rule's \`pgRoles\` is taken out.`);
             }
