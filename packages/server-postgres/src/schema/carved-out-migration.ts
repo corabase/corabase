@@ -397,6 +397,18 @@ export function stripCarvedOutStatements(migrationSql: string, patterns: string[
     return { sql, removed, unhandled, empty: isBlank(sql) };
 }
 
+/**
+ * `migrationSql` without the statements `leaves` names, each with the comment
+ * above it: `DROP TYPE` of a type a table outside this project is of too.
+ */
+export function withoutStatements(migrationSql: string, leaves: (statement: string) => boolean): { sql: string; empty: boolean } {
+    const gone = (locateStatements(migrationSql) ?? []).filter(statement => leaves(statement.body));
+    let sql = migrationSql;
+    for (const { start, end } of [...gone].reverse()) sql = sql.slice(0, start) + sql.slice(end);
+    if (gone.length > 0) sql = tidy(sql);
+    return { sql, empty: isBlank(sql) };
+}
+
 /** Only comments and whitespace left — nothing a migration would do. */
 function isBlank(sql: string): boolean {
     return sql

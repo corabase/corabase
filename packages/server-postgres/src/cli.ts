@@ -97,7 +97,7 @@ import {
     describeConflict
 } from "./schema/generated-column-conflicts";
 import { draftSqlFiles, sqlFilesDir, type SqlFilesPlan } from "./schema/sql-files";
-import { stripCarvedOutStatements } from "./schema/carved-out-migration";
+import { stripCarvedOutStatements, withoutStatements } from "./schema/carved-out-migration";
 import type { ExistingConstraint } from "./schema/undeclarable-constraints";
 import { addsLabel, splitOffLabels } from "./schema/enum-labels";
 import { finishNewMigration, makeAuthTableCreateIdempotent } from "./schema/migration-post-process";
@@ -513,6 +513,35 @@ async function stripCarvedOutFromNewestMigration(schemaDir: string): Promise<boo
 
     await runAtlas("migrate", ["hash", "--dir", migrationsDirArg()], schemaDir);
     return !result.empty;
+}
+
+/**
+ * Take out of the newest migration the `DROP TYPE` of an enum a table this
+ * project does not declare is of too, as `db push` does (`planAmended`).
+ * `db migrate` stopped at it, since Postgres refuses to drop a type in use.
+ * Returns false when nothing else was in the file, which is then removed.
+ * A database that cannot be asked leaves the file as Atlas wrote it.
+ */
+async function keepTypesInUse(databaseUrl: string, schemaDir: string): Promise<boolean> {
+    const newest = listMigrationFiles().at(-1);
+    if (!newest) return false;
+    const file = path.resolve(process.cwd(), migrationsDir(), newest);
+    const written = fs.readFileSync(file, "utf-8");
+    const drops: string[] = [];
+    withoutStatements(written, statement => {
+        drops.push(statement);
+        return false;
+    });
+    const inUse = await readTypesInUse(databaseUrl, schemaDir, drops).catch(() => []);
+    if (inUse.length === 0) return true;
+    const { sql, empty } = withoutStatements(written, statement => inUse.some(kept => kept.statement === statement));
+    for (const { type, tables } of inUse) {
+        out(chalk.gray(`  ✓ Left the drop of the type ${type} out of ${newest}: ${tables.map(name => name.replace(/^public\./, "")).join(", ")}, which this project does not declare, uses it.`));
+    }
+    if (empty) fs.rmSync(file);
+    else fs.writeFileSync(file, sql, "utf-8");
+    await runAtlas("migrate", ["hash", "--dir", migrationsDirArg()], schemaDir);
+    return !empty;
 }
 
 /**
@@ -1086,6 +1115,7 @@ async function dbSchemaCommand(
         if (wroteNewMigration) {
             wroteNewMigration = await stripCarvedOutFromNewestMigration(schemaDir);
         }
+        if (wroteNewMigration && target.url) wroteNewMigration = await keepTypesInUse(target.url, schemaDir);
         if (wroteNewMigration) await makeDeclaredIndexesAdoptable(schemaDir);
         const newestWritten = wroteNewMigration ? listMigrationFiles().at(-1) : undefined;
         if (newestWritten) {
