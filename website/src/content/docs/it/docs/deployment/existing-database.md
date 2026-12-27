@@ -1,5 +1,5 @@
 ---
-sourceHash: fb029dec63827066
+sourceHash: a73079b0fc9e908d
 title: Esecuzione su un database esistente o condiviso
 sidebar_label: Database esistente o condiviso
 description: Esegui Corabase su un database PostgreSQL di cui non è proprietario — un cluster condiviso con altre app, un secondo progetto Corabase, Supabase o un database bloccato da un DBA — con le impostazioni RLS, cora doctor --database e cora db request-role migrate.
@@ -181,7 +181,8 @@ impedirlo. Corabase non esegue questa operazione autonomamente su un database di
 
 Uno schema Supabase esistente include già `anon` e `authenticated`, oltre a policy
 scritte nei loro confronti mediante `auth.uid()`. Per fare in modo che tali policy
-si applichino senza modifiche alle richieste di Corabase:
+si applichino senza modifiche alle richieste di Corabase, dichiara quanto segue prima del primo
+`cora dev`, `cora db push` o deploy:
 
 ```ts
 import { database } from "@corabase/server/schema";
@@ -202,6 +203,19 @@ export const main = database({
   positivo quando non dovrebbe.
 - `policyTarget: "requestRole"` evita che le policy interne di Corabase vengano applicate
   a sessioni che non sono richieste Corabase, come la Data API di Supabase.
+
+Senza questa identità, una regola che chiama `auth.uid()` viene compilata in `cora.uid()`, che è
+vuoto per i client propri di Supabase. Perciò `cora db push`, `cora db migrate` e un avvio si
+fermano prima di sostituire una policy simile, e stampano questa dichiarazione. Se i client di
+Supabase non usano più il database, il messaggio dice anche come sostituire le policy.
+
+Con essa, `auth.uid()` resta come l'hai scritto. È un `uuid`: accanto a una colonna `text`, scrivi
+`auth.uid()::text`. La baseline server o admin e `policy.serverContext()` richiedono allora anche
+che la sessione non sia passata a nessun ruolo, perché nemmeno l'API di Supabase imposta un utente
+Corabase.
+
+Lascia attivo `defaultPolicies`. `false` tiene fuori anche gli admin: raggiungono allora solo le
+righe che le tue policy danno loro.
 
 Poiché le richieste vengono eseguite direttamente come `anon` e `authenticated`, le
 policy scritte con `TO anon` o `TO authenticated` si applicano così come sono e non è

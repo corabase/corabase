@@ -395,6 +395,10 @@ with no user (sign-up, migrations). `corabase.dataAsAdmin` runs as
 `defaultPolicies: false` whose only rule is `serverContext()` refuses those
 writes and returns no rows to those reads. `corabase.sql()` is the accessor that
 bypasses policies.
+
+With `rls.identity: "supabase"` it also asks that the session has switched to no
+role: [Supabase's API](/docs/deployment/existing-database/#supabase) sets no
+Corabase user either.
 :::
 
 ## Permissive and restrictive

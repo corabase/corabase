@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d59ed00e84f043a
+sourceHash: 441dd6c8853cebda
 title: Index des points de terminaison
 sidebar_label: Index des points de terminaison
 description: Toutes les routes HTTP montées par un backend Corabase — données, authentification, stockage, administration, méta — avec les conditions d'accès (gates) de chacune et la page associée.
@@ -257,9 +257,9 @@ Ce qui est renvoyé à un appelant dépend de son identité :
 | Appelant | Tables | Éléments expurgés |
 |---|---|---|
 | Un administrateur, un détenteur de `schema:read` ou la clé de service | toutes les tables, y compris les vues simples | colonnes `.private()`, pour tout le monde |
-| Toute autre personne connectée, y compris les invités | uniquement les tables auxquelles une règle permissive donne accès pour ses rôles (plus la table d'authentification et les vues matérialisées dont elle possède les `roles`) | colonnes et relations pour lesquelles ses rôles échouent à `access.read` ; colonnes `.private()` ; uniquement les règles applicables à ses rôles ; relations vers des tables non servies ; indicateurs de hooks ; SQL brut dans les règles, politiques compilées, requêtes de vues et index |
-| Un identifiant d'authentification (clé d'API, jeton MCP ou plateforme) | les tables désignées par ses scopes `data:*`, ou toutes avec `schema:read` | comme ci-dessus, évalué selon les scopes portés |
-| Personne de connecté | aucune — `401` — sauf si le backend définit `schemaTables: { public: true }` | dans ce cas, les tables avec une règle `select` publique, expurgées comme pour l'appelant le moins privilégié : aucune colonne avec une liste `access.read`, pas de SQL brut, pas de politiques |
+| Toute autre personne connectée, y compris les invités | uniquement les tables auxquelles une règle permissive donne accès pour ses rôles (plus la table d'authentification et les vues matérialisées dont elle possède les `roles`) | colonnes et relations pour lesquelles ses rôles échouent à `access.read` ; colonnes `.private()` ; uniquement les règles applicables à ses rôles ; relations vers des tables non servies ; indicateurs de hooks ; SQL brut dans les règles ; politiques compilées ; requêtes de vues ; index ; checks de table ; l'expression d'une colonne générée (servie comme `""`) et le `where` d'un rollup ; les rôles et scopes déclarés de la table d'authentification, sans `users:read` |
+| Un identifiant d'authentification (clé d'API, jeton MCP ou plateforme) | les tables désignées par ses scopes `data:*`, ou toutes avec `schema:read` | comme ci-dessus, évalué selon les scopes et rôles portés, sauf que les indicateurs de hooks sont servis et que les règles ne sont pas restreintes à ses rôles. Avec `schema:read`, comme un administrateur |
+| Personne de connecté | aucune — `401` — sauf si le backend définit `schemaTables: { public: true }` | dans ce cas, les tables avec une règle `select` publique, expurgées comme pour l'appelant le moins privilégié : aucune colonne avec une liste `access.read`, pas de SQL brut, de politiques, d'index, de checks, d'expressions générées, de filtres de rollup ni d'indicateurs de hooks |
 
 Une personne conserve `metadata`, `softDelete`, `tenant`, `history` et `search` sur les tables qui lui sont servies. `schemaTables: { persons: "all" }` dans les options du backend décrit l'ensemble des tables et des règles à chaque appelant connecté ; la valeur par défaut est `"granted"`. Les connexions MCP sont évaluées comme un identifiant d'authentification, par le même sérialiseur.
 

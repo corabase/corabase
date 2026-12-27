@@ -1,5 +1,5 @@
 ---
-sourceHash: 07d1b3b939596e86
+sourceHash: e1ceccb810251230
 title: Backups und Wiederherstellung
 sidebar_label: Backups
 description: "Erstellen, planen, auflisten und wiederherstellen von Datenbank-Backups mit pg_dump – was ein Backup enthält, die begleitende Rollendatei und das Einzige, was nicht abgedeckt ist: Ihre hochgeladenen Dateien."
@@ -165,6 +165,12 @@ Ihrer App bereitstellt.
 | `BACKUP_DESTINATION` | Ein lokaler Pfad oder `s3://bucket/prefix` / `gs://bucket/prefix`. |
 | `BACKUP_RETENTION_DAYS` | Backups löschen, die älter als diese Anzahl an Tagen sind. Nicht gesetzt oder `0` behält alles. |
 | `BACKUP_KEEP_MINIMUM` | Immer mindestens diese Anzahl der neuesten Backups behalten, egal wie alt – damit ein längerer Ausfall nicht alle Backups löscht. |
+
+Das offizielle Image enthält `@google-cloud/storage` nicht, daher schlägt ein `gs://`-Ziel
+dort fehl. Verwenden Sie stattdessen den S3-kompatiblen Endpunkt des Buckets:
+`BACKUP_DESTINATION=s3://bucket/prefix`, `S3_ENDPOINT=https://storage.googleapis.com`
+und HMAC-Schlüssel in `S3_ACCESS_KEY_ID` und `S3_SECRET_ACCESS_KEY`. `gs://` funktioniert über
+die CLI oder auf einem eigenen Server, wenn dieses Paket installiert ist.
 
 Jeder neue Dump wird validiert, **bevor** irgendetwas bereinigt wird, sodass ein beschädigter Dump
 niemals der Grund dafür sein kann, dass Ihr letztes intaktes Backup gelöscht wurde. Die Bereinigung betrifft

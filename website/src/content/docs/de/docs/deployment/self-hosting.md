@@ -1,5 +1,5 @@
 ---
-sourceHash: 12571fc09e2d2b60
+sourceHash: 6eb2b9825914a464
 title: Self-Hosting
 sidebar_label: Self-Hosting
 description: Führen Sie Corabase überall mit dem offiziellen Runtime-Image und Ihrem Projekt-Bundle aus – Docker Compose, Fly, Railway oder auf einem einfachen VPS.
@@ -72,7 +72,7 @@ Melden Sie sich mit diesen Zugangsdaten an und ändern Sie das Passwort: Sie bef
 
 ### E-Mail, ein Proxy und die übrigen Einstellungen
 
-Dieselbe `.env` enthält auch die optionalen Einstellungen, und die Compose-Datei gibt sie an den Server weiter: `SMTP_*` und `FRONTEND_URL` für E-Mails, `STORAGE_TYPE` und `S3_*` für einen Bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` und den Rest ihres `environment:`-Blocks. Eine Variable, die dieser Block nicht nennt, erreicht den Server nie, was auch immer in `.env` steht. Fügen Sie eigene Variablen also dort hinzu.
+Dieselbe `.env` enthält auch die optionalen Einstellungen, und die Compose-Datei gibt sie an den Server weiter: `SMTP_*` und `FRONTEND_URL` für E-Mails, `STORAGE_TYPE` und `S3_*` für einen Bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` und den Rest ihres `environment:`-Blocks. Eine Variable, die dieser Block nicht nennt, erreicht den Server nie, was auch immer in `.env` steht. Fügen Sie eigene Variablen also dort hinzu. `BACKUP_*` braucht außerdem die [Backup-Cron-Datei](/docs/deployment/backups/#scheduled-backups) in Ihrem Projekt.
 
 - **Ein Wert mit einem `$`**, etwa ein Passwort, gehört in einfache Anführungszeichen: `SMTP_PASS='pa$word'`. Ohne sie liest Compose `$word` als Variable und lässt es weg.
 - **Hinter einem Reverse-Proxy** setzen Sie `TRUSTED_PROXY_HOPS` auf die Anzahl der Proxys, 1 für Caddy oder nginx. Ohne diesen Wert teilen sich alle hinter dem Proxy ein Rate-Limit, auch das der Anmeldung.
@@ -103,7 +103,7 @@ COPY dist-bundle /bundle
 **Die Runtime erstellt fehlende Tabellen beim Start automatisch, einschließlich derer, die in `backend/schema` deklariert sind.**
 `CORABASE_MIGRATE_ON_BOOT` ist standardmäßig auf `ensure` eingestellt, was über das gesamte Schema hinweg additiv wirkt: Es erstellt fehlende Tabellen, Spalten sowie Enum-Typen und wendet deren Row-Level Security an. Ein erster Start mit einer leeren Datenbank führt dazu, dass Ihre Tabellen ohne separaten Schritt direkt bereitgestellt werden.
 
-Was `ensure` ganz bewusst niemals tut, ist das Ändern von bereits Existierendem. Es ändert weder einen Spaltentyp, noch löscht es eine Tabelle oder Spalte, noch bearbeitet es die Bezeichner eines bestehenden Enums – denn ein Container-Neustart darf niemals in der Lage sein, ein Schema als Nebeneffekt eines Deployments umzustrukturieren.
+Was `ensure` ganz bewusst niemals tut, ist das Ändern von bereits Existierendem. Es ändert weder einen Spaltentyp, noch löscht es eine Tabelle oder Spalte, noch benennt es die Bezeichner eines bestehenden Enums um oder entfernt sie (ein neuer Bezeichner wird hinzugefügt) – denn ein Container-Neustart darf niemals in der Lage sein, ein Schema als Nebeneffekt eines Deployments umzustrukturieren.
 
 Daher lohnt es sich weiterhin, `cora db push` für alles auszuführen, was beim Booten unberührt bleibt – jede Änderung, die nicht rein additiv ist: ein eingeschränkterer Typ oder ein entferntes Feld.
 

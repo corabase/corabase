@@ -1,5 +1,5 @@
 ---
-sourceHash: 32a1be549f7d535e
+sourceHash: a28e7f8bd5fbebad
 title: Historial de entidades
 sidebar_label: Historial de entidades
 description: Rastrea cada cambio en tus entidades con un registro de auditoría completo — quién cambió qué, cuándo y la entidad completa antes y después.
@@ -197,7 +197,9 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 Escribe los `values` de la entrada de vuelta en la fila a través de la ruta normal de guardado, por lo que la
 reversión en sí misma se registra como un `update`. Solo escribe los campos que difieren de la fila actual. Responde con la fila guardada bajo `data`
 y `meta.reverted_from`, el id de la entrada. Una reversión nunca escribe una columna que el solicitante
-no pueda leer: esas mantienen su valor actual.
+no pueda leer: esas mantienen su valor actual. Si la entrada cambia una columna que el solicitante
+puede leer pero cuyo `access.write` no cumple, toda la reversión se rechaza con
+`400 FIELD_NOT_WRITABLE` y no se escribe nada.
 
 Una entrada contiene un `numeric` tal como lo sirve la API: un número exacto hasta unos 15 dígitos
 significativos. Revertir uno más largo guarda el valor redondeado: para restaurarlo con exactitud, escribe

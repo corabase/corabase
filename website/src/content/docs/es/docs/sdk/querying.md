@@ -1,5 +1,5 @@
 ---
-sourceHash: 3db742db1b0d25e9
+sourceHash: 34a05baa768ca5f5
 title: Consultar datos
 sidebar_label: Consultar datos
 description: Operaciones CRUD, constructor de consultas fluido, operadores de filtrado, ordenación, selección de columnas y agregaciones con el SDK tipado de Corabase.
@@ -250,7 +250,7 @@ const { data } = await client.data.posts.find({
 
 Se compila a un `NOT (...)` real de SQL, no a operadores invertidos. Esa distinción no es cosmética: SQL maneja lógica trivaluada, por lo que `NOT (a AND b)` y `(NOT a) OR (NOT b)` dejan de coincidir en el momento en que interviene un `NULL`, y solo uno de ellos representa la consulta que escribiste.
 
-Esto también significa que una negación **incluye filas cuya columna es NULL**: `not(cond("status", "==", "draft"))` devuelve filas sin ningún estado. Eso es lo que significa `NOT` y normalmente lo que se desea; si no es así, añade un `is-not-null` con AND a su lado.
+Esto también significa que una negación **deja fuera las filas cuya columna es NULL**: `not(cond("status", "==", "draft"))` no devuelve las filas sin estado, porque en SQL `NOT (NULL = 'draft')` es NULL, no verdadero. Para conservarlas, añade con un OR una comprobación de null: `or(not(cond("status", "==", "draft")), cond("status", "is-null", null))`.
 
 ### Cómo se compone con el resto de la consulta
 

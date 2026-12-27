@@ -1,5 +1,5 @@
 ---
-sourceHash: a1952b6b50c7ac95
+sourceHash: 67e45a6d04937d7b
 title: Escrita via REST
 sidebar_label: Escrita via REST
 description: Chaves de idempotência, escritas condicionais com ETag e If-Match, operações de campo, upserts em chave natural, return=minimal e lotes entre tabelas.
@@ -316,7 +316,7 @@ novas chaves, e a leitura da tabela continua vazia. No servidor:
 - **Os assinantes de realtime são avisados normalmente.** Cada um relê a tabela sob
   suas próprias regras, então a lista aberta de um administrador mostra a nova linha.
 
-Um upsert (`?on_conflict=`, `upsert: true`) precisa ler a linha que pode substituir,
+Um upsert (`?onConflict=`, `upsert: true`) precisa ler a linha que pode substituir,
 portanto continua recusado nas duas formas.
 
 ## Lotes entre tabelas

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d59ed00e84f043a
+sourceHash: 441dd6c8853cebda
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada ruta HTTP que monta un backend de Corabase — datos, autenticación, almacenamiento, administración, meta — con el control de acceso en cada una y la página que la explica.
@@ -281,9 +281,9 @@ Lo que se le sirve a un emisor depende de quién sea:
 | Emisor | Tablas | Elementos filtrados |
 |---|---|---|
 | Un administrador, un titular de `schema:read` o la service key | todas las tablas, incluidas las vistas simples | columnas `.private()`, para todos |
-| Cualquier otra persona con sesión iniciada, incluidos los invitados | solo las tablas a las que alcanza una regla permisiva para sus roles (además de la tabla de auth y las vistas materializadas cuyos `roles` posea) | columnas y relaciones para las cuales sus roles no superen `access.read`; columnas `.private()`; únicamente las reglas que puedan aplicarse a sus roles; relaciones hacia tablas que no se le sirven; flags de hooks; SQL puro en reglas, políticas compiladas, consultas de vistas e índices |
-| Una credencial (API key, token de MCP o de plataforma) | las tablas que nombran sus scopes `data:*`, o todas ellas con `schema:read` | igual que arriba, evaluado según los scopes que posea |
-| Nadie con sesión iniciada | ninguna — `401` — a menos que el backend establezca `schemaTables: { public: true }` | en ese caso, las tablas con una regla `select` pública, filtradas como para el emisor con menos privilegios: ninguna columna con una lista `access.read`, sin SQL puro, sin políticas |
+| Cualquier otra persona con sesión iniciada, incluidos los invitados | solo las tablas a las que alcanza una regla permisiva para sus roles (además de la tabla de auth y las vistas materializadas cuyos `roles` posea) | columnas y relaciones para las cuales sus roles no superen `access.read`; columnas `.private()`; únicamente las reglas que puedan aplicarse a sus roles; relaciones hacia tablas que no se le sirven; flags de hooks; SQL puro en reglas; políticas compiladas; consultas de vistas; índices; checks de tabla; la expresión de una columna generada (servida como `""`) y el `where` de un rollup; los roles y scopes declarados de la tabla de auth, sin `users:read` |
+| Una credencial (API key, token de MCP o de plataforma) | las tablas que nombran sus scopes `data:*`, o todas ellas con `schema:read` | igual que arriba, evaluado según los scopes y roles que posea, salvo que los flags de hooks se sirven y las reglas no se limitan a sus roles. Con `schema:read`, como un administrador |
+| Nadie con sesión iniciada | ninguna — `401` — a menos que el backend establezca `schemaTables: { public: true }` | en ese caso, las tablas con una regla `select` pública, filtradas como para el emisor con menos privilegios: ninguna columna con una lista `access.read`, sin SQL puro, políticas, índices, checks, expresiones generadas, filtros de rollup ni flags de hooks |
 
 Una persona conserva `metadata`, `softDelete`, `tenant`, `history` y `search` en
 las tablas que se le sirven. `schemaTables: { persons: "all" }` en las opciones

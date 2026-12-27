@@ -1,5 +1,5 @@
 ---
-sourceHash: 12571fc09e2d2b60
+sourceHash: 6eb2b9825914a464
 title: Auto-hébergement
 sidebar_label: Auto-hébergement
 description: Exécutez Corabase n'importe où avec l'image runtime officielle et le bundle de votre projet — Docker Compose, Fly, Railway ou un simple VPS.
@@ -72,7 +72,7 @@ Connectez-vous avec ces identifiants et changez le mot de passe : ils résident 
 
 ### E-mail, proxy et autres réglages
 
-Le même `.env` contient les réglages facultatifs, et le fichier compose les transmet au serveur : `SMTP_*` et `FRONTEND_URL` pour l'e-mail, `STORAGE_TYPE` et `S3_*` pour un bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` et le reste de son bloc `environment:`. Une variable que ce bloc ne nomme pas n'atteint jamais le serveur, quoi que dise `.env` : ajoutez-y les vôtres.
+Le même `.env` contient les réglages facultatifs, et le fichier compose les transmet au serveur : `SMTP_*` et `FRONTEND_URL` pour l'e-mail, `STORAGE_TYPE` et `S3_*` pour un bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` et le reste de son bloc `environment:`. Une variable que ce bloc ne nomme pas n'atteint jamais le serveur, quoi que dise `.env` : ajoutez-y les vôtres. `BACKUP_*` nécessite aussi le [fichier cron de sauvegarde](/docs/deployment/backups/#scheduled-backups) dans votre projet.
 
 - **Une valeur qui contient un `$`**, comme un mot de passe, se met entre guillemets simples : `SMTP_PASS='pa$word'`. Sans eux, Compose lit `$word` comme une variable et l'omet.
 - **Derrière un proxy inverse**, donnez à `TRUSTED_PROXY_HOPS` le nombre de proxys, 1 pour Caddy ou nginx. Sans valeur, tous ceux qui passent par le proxy partagent une même limite de débit, y compris celle de la connexion.
@@ -103,7 +103,7 @@ COPY dist-bundle /bundle
 **Le runtime crée les tables manquantes au démarrage, y compris celles déclarées par `backend/schema`.**
 `CORABASE_MIGRATE_ON_BOOT` a pour valeur par défaut `ensure`, qui est purement additif sur l'ensemble du schéma : il crée les tables, colonnes et types enum manquants, et applique leur sécurité au niveau des lignes (RLS). Un premier démarrage sur une base vide se met en place et sert vos tables sans étape distincte.
 
-Ce que `ensure` ne fait délibérément jamais, c'est modifier ce qui existe déjà. Il ne modifie pas le type d'une colonne, ne supprime ni table ni colonne, et n'édite pas les valeurs d'un enum existant — car un redémarrage de conteneur ne doit pas pouvoir remodeler un schéma en tant qu'effet secondaire d'un déploiement.
+Ce que `ensure` ne fait délibérément jamais, c'est modifier ce qui existe déjà. Il ne modifie pas le type d'une colonne, ne supprime ni table ni colonne, et ne renomme ni ne retire les valeurs d'un enum existant (une nouvelle valeur est ajoutée) — car un redémarrage de conteneur ne doit pas pouvoir remodeler un schéma en tant qu'effet secondaire d'un déploiement.
 
 L'exécution de `cora db push` reste donc utile pour ce que le démarrage laisse intact — tout changement qui n'est pas purement additif : un type plus restrictif ou un champ supprimé.
 

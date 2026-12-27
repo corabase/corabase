@@ -1,5 +1,5 @@
 ---
-sourceHash: 8b4dd86e6be6ffbf
+sourceHash: 788a45c097bf7e49
 title: Cron Jobs
 sidebar_label: Cron Jobs
 description: Programa tareas en segundo plano recurrentes con el sistema de cron jobs integrado de Corabase. Define tareas como archivos TypeScript, monitorízalas en Studio y gestiónalas a través de la API REST.
@@ -231,7 +231,7 @@ Era un segundo nombre para `ctx.corabase`, y su tipo volvía a exponer `client.d
 
 :::caution[El ámbito de administrador no elude RLS]
 `dataAsAdmin` se define una vez, en el arranque, como `{ uid: "service", roles: ["admin"] }`.
-Cada lectura y escritura todavía se ejecuta en una transacción que ha aplicado `SET LOCAL ROLE cora_user` con `app.uid = 'service'`, y **tus políticas se evalúan** — contra esa identidad. Supera las políticas predeterminadas integradas a través de su rama `rolesOverlap(['admin'])`, por lo que la diferencia rara vez se nota. Se nota cuando escribes las tuyas propias: `policy.serverContext()` se compila en `cora.uid() IS NULL` y, por lo tanto, es **false** aquí, por lo que una tabla con `defaultPolicies: false` cuya única regla es `serverContext()` deniega estas escrituras y devuelve cero filas — HTTP 200, vacías — para estas lecturas.
+Cada lectura y escritura todavía se ejecuta en una transacción que ha aplicado `SET LOCAL ROLE cora_user` con `app.uid = 'service'`, y **tus políticas se evalúan** — contra esa identidad. Supera las políticas predeterminadas integradas a través de su rama `rolesOverlap(['admin'])`, por lo que la diferencia rara vez se nota. Se nota cuando escribes las tuyas propias: `policy.serverContext()` se compila en `cora.uid() IS NULL` (con `rls.identity: "supabase"`, además con la condición de que la sesión no haya cambiado a ningún rol) y, por lo tanto, es **false** aquí, por lo que una tabla con `defaultPolicies: false` cuya única regla es `serverContext()` deniega estas escrituras y devuelve cero filas — HTTP 200, vacías — para estas lecturas.
 
 `corabase.sql()` *sí* elude RLS incondicionalmente: conexión de propietario, sin políticas.
 :::

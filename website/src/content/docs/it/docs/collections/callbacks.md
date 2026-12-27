@@ -1,5 +1,5 @@
 ---
-sourceHash: a10d77f1d9f3b3f9
+sourceHash: 710abf2d65283c60
 title: Hook di tabella
 sidebar_label: Hook di tabella
 description: "Esegui codice lato server in ogni fase del ciclo di vita di una tabella con gli hook: restringi le letture, maschera campi, convalida e completa le scritture, reagisci a salvataggi ed eliminazioni e trasforma singole colonne."
@@ -236,8 +236,8 @@ la colonna contiene. La cronologia
 mascherato allo stesso modo della riga.
 
 Le righe incorporate nella risposta di un'altra tabella — un `include`, i valori del riferimento di una relazione,
-le righe veicolate da un frame realtime per una relazione — vengono mascherate a un
-livello di profondità con l'`afterRead` della tabella di **destinazione**. L'ordine è globale, poi
+le righe veicolate da un frame realtime per una relazione — vengono mascherate a ogni
+livello caricato dall'include, ciascuna con l'`afterRead` della tabella di **destinazione**. L'ordine è globale, poi
 tabella, poi `.transform({ afterRead })` della colonna. Un servizio realtime privo di un
 driver per eseguire gli hook rifiuta i frame per una tabella che li possiede, piuttosto che
 inviarli non mascherati.
@@ -407,7 +407,7 @@ combina i livelli globali e di tabella:
 | `beforeQuery` | Concatenati con AND: ogni set vede la query del chiamante e una riga deve superare ogni restringimento |
 | `beforeDelete` | Qualsiasi valore `false` pone il veto sull'eliminazione; ogni set viene comunque eseguito |
 | `afterSave`, `afterDelete` | Eseguiti in ordine, ciascuno atteso con await; un errore lanciato blocca i successivi |
-| `afterSaveError` | Eseguiti in ordine; un errore lanciato non interrompe il set successivo, e il primo errore viene rilanciato alla fine |
+| `afterSaveError`, `afterCommit` | Eseguiti in ordine; un errore lanciato non interrompe il set successivo. Quando tutti sono stati eseguiti, viene rilanciato il primo errore, o un `AggregateError` se più di uno ha lanciato un errore |
 
 Un hook è presente nel risultato solo se almeno un set lo include, e un set `undefined` viene
 ignorato. Un set scritto separatamente dalla propria tabella, come `auditTrail` sopra, è tipizzato

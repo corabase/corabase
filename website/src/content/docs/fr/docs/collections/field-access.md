@@ -1,5 +1,5 @@
 ---
-sourceHash: 7c18bb1983fe8865
+sourceHash: 877bf575b0075a8f
 title: Accès aux champs
 sidebar_label: Accès aux champs
 description: "Permissions de lecture et d'écriture par colonne selon le rôle avec .access(), colonnes qui ne quittent jamais le serveur avec .private(), et colonnes non modifiables par les clients avec .readOnly(). Un appelant autorisé par les stratégies de la ligne ne reçoit tout de même pas une colonne que ses rôles ne lui permettent pas de lire."
@@ -77,7 +77,7 @@ C'est intentionnel. Une valeur masquée renvoyée sous la forme de `null` ne se 
 
 Cela s'applique à chaque point de sortie : liste, get individuel, cibles de relations incluses avec `?include=`, résultats de `_batch`, trames en temps réel issues de `.listen()`, résultats d'agrégation et instantanés de l'[historique](#historique).
 
-La valeur d'une relation correspond à ses lignes associées ; par conséquent, une relation que vous ne pouvez pas lire est entièrement retenue. `?include=` l'omet de la ligne, ainsi que son `_count`, quel que soit le canal : REST, le SDK, `.listen()` et les inclusions imbriquées d'un niveau inférieur. La nommer ailleurs est refusé comme pour un champ (voir [Requêtes](#requêtes)).
+La valeur d'une relation correspond à ses lignes associées ; par conséquent, une relation que vous ne pouvez pas lire est entièrement retenue. `?include=` l'omet de la ligne, ainsi que son `_count`, quel que soit le canal : REST, le SDK, `.listen()` et les inclusions imbriquées à chaque niveau. La nommer ailleurs est refusé comme pour un champ (voir [Requêtes](#requêtes)).
 
 ### Requêtes
 
@@ -105,7 +105,7 @@ GET /api/data/staff?salary=gt.100000
 
 Sans cela, la valeur serait lisible prédicat par prédicat : vingt requêtes équivaudraient à une recherche dichotomique sur un salaire.
 
-L'erreur **nomme le champ**. C'est un choix délibéré et non un oubli : le document OpenAPI publié liste chaque colonne de chaque table — il est servi par l'application et non par le routeur de données authentifié — les noms de champs sont donc déjà publics. Masquer le nom ici ne protégerait rien et répondrait à une véritable faute de frappe d'un appelant par "champ inconnu", l'incitant à chercher une faute d'orthographe inexistante. **Les noms de champs sont publics ; les valeurs des champs ne le sont pas.**
+L'erreur **nomme le champ** : un appelant qui ne peut pas lire `salary` peut donc apprendre que la colonne existe, mais jamais une valeur. Une véritable faute de frappe reçoit plutôt « champ inconnu », de sorte que les deux ne se confondent pas. Par défaut, le document OpenAPI et `GET /api/schema/tables` omettent la colonne pour cet appelant ; `enableSwagger: true` publie à tous chaque nom de colonne, sauf ceux des colonnes `.private()`. Si le nom lui-même doit rester secret, utilisez `.private()`.
 
 Sauf pour une colonne `.private()`. OpenAPI, `describe_table` et le SDK généré l'omettent, de sorte que son nom n'est pas public, et un message "non lisible" confirmerait son existence. Un filtre, `orderBy`, `fields`, `include`, `select` d'agrégat ou `groupBy`, ou encore `vectorSearch` la nommant reçoit exactement la même réponse qu'un nom mal orthographié — `UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` ou `UNKNOWN_VECTOR_PROPERTY`, avec le même message et les mêmes détails — et aucune réponse de champ inconnu ne la liste parmi les champs valides.
 
@@ -144,7 +144,7 @@ Une table qui déclare **effectivement** un [bloc `search`](/docs/backend/search
 
 L'[historique des entités](/docs/backend/history) stocke la ligne entière et est accessible à quiconque peut lire la ligne — le contrôle d'accès repose sur la question "pouvez-vous récupérer cette entité", et non "êtes-vous administrateur". La règle de lecture est donc également appliquée à chaque instantané stocké : l'entrée reste listée, avec l'auteur et la date de la modification, mais les colonnes restreintes sont retirées de ses `values`.
 
-La restauration n'est pas affectée. La route de restauration lit l'entrée stockée côté serveur, ce qui permet à un appelant de restaurer une version dont il ne peut voir tous les champs — tout comme il peut déjà écraser une ligne sans la lire en intégralité.
+Un rétablissement suit la même règle : une colonne que l'appelant ne peut pas lire n'est pas restaurée. Elle conserve sa valeur actuelle, et `meta.dropped_fields` ne la nomme pas. Pour restaurer une version entière, effectuez le rétablissement en tant qu'appelant pouvant lire toutes les colonnes.
 
 ## Ce que le CMS affiche
 
@@ -154,7 +154,7 @@ Rien à configurer. Le CMS lit les données via la même API, de sorte qu'une co
 
 Les types `Row`, `Insert` et `Update` du SDK ont une structure unique pour chaque appelant — il n'existe pas de type `Row` adapté à la fois à un lecteur disposant du rôle `hr` et à un lecteur ne le possédant pas — une règle de **rôle** ne les modifie donc pas. Une colonne `.private()` est absente des trois types, et une colonne `.readOnly()` est absente de `Insert` et `Update`. Les [types inférés](/docs/schema/types/) suivent la même règle.
 
-Le document OpenAPI énonce la règle plutôt que de prétendre s'adapter à chaque appelant. Chaque colonne restreinte comporte `x-corabase-access` :
+Par défaut, chaque appelant reçoit le document OpenAPI des tables et colonnes qui lui sont décrites : une colonne que ses rôles ne peuvent pas lire n'y figure donc pas. Un administrateur, ou tout le monde avec `enableSwagger: true`, voit aussi les colonnes restreintes. Chacune comporte `x-corabase-access` :
 
 ```json
 "salary": {

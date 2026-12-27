@@ -1,5 +1,5 @@
 ---
-sourceHash: 7c18bb1983fe8865
+sourceHash: 877bf575b0075a8f
 title: Acesso a campos
 sidebar_label: Acesso a campos
 description: "Permissões de leitura e gravação por coluna por função com .access(), colunas que nunca saem do servidor com .private() e colunas que clientes não podem gravar com .readOnly(). Um chamador liberado pelas políticas da linha ainda assim não recebe uma coluna que suas funções não possam ler."
@@ -109,7 +109,7 @@ snapshots de [histórico](#histórico).
 
 O valor de uma relação são suas linhas relacionadas, portanto uma relação que você não pode ler é
 retida por completo. `?include=` a remove da linha, juntamente com seu `_count`, em qualquer interface:
-REST, SDK, `.listen()` e includes aninhados um nível abaixo. Nomeá-la em qualquer outro lugar é recusado
+REST, SDK, `.listen()` e includes aninhados em todos os níveis. Nomeá-la em qualquer outro lugar é recusado
 como um campo (consulte [Consultas](#consultas)).
 
 ### Consultas
@@ -143,11 +143,11 @@ GET /api/data/staff?salary=gt.100000
 Sem isso, o valor seria legível um predicado por vez: vinte requisições equivaleriam a uma busca
 binária sobre um salário.
 
-O erro **informa o nome do campo**. Essa é uma decisão de design, não um descuido: o documento
-OpenAPI publicado lista todas as colunas de todas as tabelas — ele é servido a partir da aplicação,
-não pelo roteador de dados autenticado —, portanto os nomes dos campos já são públicos. Ocultar o
-nome aqui não protegeria nada e responderia a um erro de digitação legítimo do chamador com "campo desconhecido",
-levando-o a procurar um erro de ortografia inexistente. **Os nomes dos campos são públicos; os valores dos campos não são.**
+O erro **informa o nome do campo**, então um chamador que não pode ler `salary` pode descobrir que a
+coluna existe, mas nunca um valor. Um erro de digitação legítimo recebe "campo desconhecido", de modo
+que os dois casos não se confundem. Por padrão, o documento OpenAPI e `GET /api/schema/tables` omitem a
+coluna para esse chamador; `enableSwagger: true` publica para todos cada nome de coluna, exceto os
+`.private()`. Se o próprio nome precisa permanecer secreto, use `.private()`.
 
 Exceto para colunas `.private()`. O OpenAPI, `describe_table` e o SDK gerado as omitem, de modo que
 seus nomes não são públicos, e responder com "não legível" confirmaria que elas existem. Um filtro,
@@ -227,9 +227,9 @@ que possa ler a linha — o critério de acesso é "você pode buscar esta entid
 Portanto, a regra de leitura também é aplicada a cada snapshot armazenado: a entrada continua sendo listada,
 com quem a alterou e quando, e as colunas restritas são removidas de seus `values`.
 
-A reversão não é afetada. A rota de reversão lê a entrada armazenada no lado do servidor; dessa forma,
-um chamador pode restaurar uma versão cujos campos ele não consiga ver na totalidade — exatamente como
-ele já pode sobrescrever uma linha sem ler todos os seus dados.
+Uma reversão segue a mesma regra: uma coluna que o chamador não pode ler não é restaurada.
+Ela mantém seu valor atual, e `meta.dropped_fields` não a nomeia. Para restaurar uma versão
+inteira, reverta como um chamador que possa ler todas as colunas.
 
 ## O que o CMS exibe
 
@@ -246,8 +246,10 @@ baseadas em **funções (roles)** não os alteram. Uma coluna `.private()` fica 
 e uma coluna `.readOnly()` fica ausente de `Insert` e `Update`. Os [tipos inferidos](/docs/schema/types/)
 seguem a mesma regra.
 
-O documento OpenAPI declara a regra em vez de fingir ser personalizado por chamador. Cada coluna com restrição
-carrega o atributo `x-corabase-access`:
+Por padrão, cada chamador recebe o documento OpenAPI das tabelas e colunas que lhe são descritas, então
+uma coluna que seus papéis não podem ler não aparece nele. Um administrador, ou todos com
+`enableSwagger: true`, vê também as colunas com restrição. Cada uma carrega o atributo
+`x-corabase-access`:
 
 ```json
 "salary": {

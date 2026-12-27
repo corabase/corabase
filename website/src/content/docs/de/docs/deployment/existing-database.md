@@ -1,5 +1,5 @@
 ---
-sourceHash: fb029dec63827066
+sourceHash: a73079b0fc9e908d
 title: Betrieb auf einer bestehenden oder geteilten Datenbank
 sidebar_label: Bestehende oder geteilte Datenbank
 description: Führen Sie Corabase auf einer PostgreSQL-Datenbank aus, die es nicht selbst besitzt – ein mit anderen Apps geteilter Cluster, ein zweites Corabase-Projekt, Supabase oder eine von einem DBA abgesicherte Datenbank – mit den rls-Einstellungen, cora doctor --database und cora db request-role migrate.
@@ -176,7 +176,8 @@ führt dies auf einer Datenbank, die es nicht selbst besitzt, nicht eigenständi
 
 Ein bestehendes Supabase-Schema verfügt bereits über `anon` und `authenticated` sowie über
 Policies, die mit `auth.uid()` darauf abgestimmt sind. Damit diese Policies unverändert für
-Corabase-Anfragen gelten:
+Corabase-Anfragen gelten, deklarieren Sie dies vor dem ersten `cora dev`, `cora db push` oder
+Deployment:
 
 ```ts
 import { database } from "@corabase/server/schema";
@@ -198,6 +199,19 @@ export const main = database({
 - `policyTarget: "requestRole"` verhindert, dass die eigenen Policies von Corabase auf
   Sessions angewendet werden, die keine Corabase-Anfragen sind, wie beispielsweise die Data-API
   von Supabase.
+
+Ohne diese Identität wird eine Regel, die `auth.uid()` aufruft, zu `cora.uid()` kompiliert, und das
+ist für Supabases eigene Clients leer. Deshalb halten `cora db push`, `cora db migrate` und ein Boot
+an, bevor sie eine solche Policy ersetzen, und geben diese Deklaration aus. Für den Fall, dass
+Supabases Clients die Datenbank nicht mehr verwenden, sagt die Meldung auch, wie Sie die Policies ersetzen.
+
+Mit ihr bleibt `auth.uid()` so, wie Sie es geschrieben haben. Es ist eine `uuid`: Schreiben Sie neben
+einer `text`-Spalte `auth.uid()::text`. Die Server-oder-Admin-Basis-Policy und
+`policy.serverContext()` verlangen dann außerdem, dass die Session zu keiner Rolle gewechselt hat,
+weil auch Supabases API keinen Corabase-Benutzer setzt.
+
+Lassen Sie `defaultPolicies` eingeschaltet. `false` sperrt auch Admins aus: Sie erreichen dann nur die
+Zeilen, die Ihre eigenen Policies ihnen geben.
 
 Da Anfragen selbst als `anon` und `authenticated` ausgeführt werden, gelten Policies, die mit
 `TO anon` oder `TO authenticated` geschrieben wurden, genau so wie sie sind, und `inheritRoles`

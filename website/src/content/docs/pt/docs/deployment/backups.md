@@ -1,5 +1,5 @@
 ---
-sourceHash: 07d1b3b939596e86
+sourceHash: e1ceccb810251230
 title: Backups e restauração
 sidebar_label: Backups
 description: Crie, agende, liste e restaure backups de banco de dados com pg_dump — o que um backup contém, o arquivo de roles que o acompanha e a única coisa que ele não cobre, seus arquivos enviados.
@@ -161,6 +161,12 @@ arquivos do seu aplicativo.
 | `BACKUP_DESTINATION` | Um caminho local ou `s3://bucket/prefix` / `gs://bucket/prefix`. |
 | `BACKUP_RETENTION_DAYS` | Exclui backups anteriores a este número de dias. Não definir ou usar `0` mantém tudo. |
 | `BACKUP_KEEP_MINIMUM` | Sempre mantém pelo menos esse número de backups recentes, não importa a idade — para que uma interrupção prolongada não apague tudo. |
+
+A imagem oficial não inclui `@google-cloud/storage`, então um destino `gs://`
+falha nela. Use o endpoint compatível com S3 do bucket:
+`BACKUP_DESTINATION=s3://bucket/prefix`, `S3_ENDPOINT=https://storage.googleapis.com`
+e chaves HMAC em `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`. `gs://` funciona pela
+CLI, ou em um servidor seu, com esse pacote instalado.
 
 Cada novo dump é validado **antes** que qualquer coisa seja expurgada, de modo que um dump corrompido
 nunca seja a causa da exclusão do seu último backup válido. A remoção atinge

@@ -1,5 +1,5 @@
 ---
-sourceHash: 82e8be2f34c9c756
+sourceHash: 666220d9c1fd369d
 title: Implantando o Corabase no Fly.io
 description: Saiba como implantar o Corabase globalmente ou restringi-lo a data centers europeus usando o Fly.io.
 sidebar_label: Fly.io
@@ -97,7 +97,7 @@ Depois, `fly open`.
 
 **O runtime cria tabelas ausentes na inicialização, incluindo as declaradas por `backend/schema`.** O valor padrão de `CORABASE_MIGRATE_ON_BOOT` é `ensure`, que é aditivo em todo o schema — ele cria tabelas, colunas e tipos enum ausentes e aplica a segurança a nível de linha (row-level security) deles —, de modo que a primeira inicialização em um banco de dados vazio já começa servindo suas tabelas.
 
-O que o `ensure` nunca faz é alterar algo que já existe: ele não modifica o tipo de uma coluna, não remove nada e não edita os rótulos de um enum existente, pois a reinicialização de uma máquina não deve remodelar um schema como efeito colateral de um deploy.
+O que o `ensure` nunca faz é alterar algo que já existe: ele não modifica o tipo de uma coluna, não remove nada e não renomeia ou remove rótulos de um enum existente (um rótulo novo é adicionado), pois a reinicialização de uma máquina não deve remodelar um schema como efeito colateral de um deploy.
 
 Portanto, uma coisa ainda requer a CLI, executada a partir de um checkout ou de um job de CI:
 

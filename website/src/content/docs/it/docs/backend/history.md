@@ -1,5 +1,5 @@
 ---
-sourceHash: 32a1be549f7d535e
+sourceHash: a28e7f8bd5fbebad
 title: Cronologia entità
 sidebar_label: Cronologia entità
 description: "Traccia ogni modifica apportata alle tue entità con un audit trail completo: chi ha modificato cosa, quando e l'entità completa prima e dopo."
@@ -197,7 +197,9 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 Riscrive i `values` della voce nella riga attraverso il normale percorso di salvataggio, quindi il
 revert stesso viene registrato come `update`. Scrive solo i campi che differiscono dalla riga attuale. Restituisce la riga salvata sotto `data`
 e `meta.reverted_from`, l'id della voce. Un'operazione di revert non scrive mai una colonna che il
-chiamante non è autorizzato a leggere: queste mantengono il loro valore attuale.
+chiamante non è autorizzato a leggere: queste mantengono il loro valore attuale. Se la voce modifica una colonna che il
+chiamante può leggere ma di cui non soddisfa l'`access.write`, l'intero revert viene rifiutato con
+`400 FIELD_NOT_WRITABLE` e non viene scritto nulla.
 
 Una voce contiene un `numeric` così come lo serve l'API: un numero esatto fino a circa 15 cifre
 significative. Il revert di un valore più lungo salva il valore arrotondato: per ripristinarlo esattamente,

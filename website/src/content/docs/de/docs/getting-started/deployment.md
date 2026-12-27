@@ -1,5 +1,5 @@
 ---
-sourceHash: e439a9a6019b05ce
+sourceHash: b92390cea583dc29
 title: Deployment
 sidebar_label: Deployment
 description: Bereitstellung Ihres Corabase-Projekts für die Produktion mit Docker, Cloud-Plattformen oder manuellen Setups.
@@ -102,7 +102,7 @@ Das Bundle wird schreibgeschützt gemountet. `cora build` installiert die deklar
 
 Die Runtime erstellt beim Booten fehlende Tabellen, **einschließlich derer, die `backend/schema` deklariert** — `CORABASE_MIGRATE_ON_BOOT` ist standardmäßig auf `ensure` gesetzt, was über das gesamte Schema hinweg additiv ist und Row-Level Security (RLS) mit anwendet. Ein erstes `docker compose up` auf einer leeren Datenbank stellt direkt Ihre Tabellen bereit.
 
-Was der Boot-Vorgang niemals tut, ist das Ändern bestehender Elemente: Er ändert keinen Spaltentyp, löscht nichts und bearbeitet keine Labels bestehender Enums, da ein Container-Neustart ein Schema nicht als Nebeneffekt eines Deployments umstrukturieren darf. Solche Änderungen erfolgen über die CLI, aus einem Checkout oder einem CI-Job, der auf die Produktionsdatenbank verweist:
+Was der Boot-Vorgang niemals tut, ist das Ändern bestehender Elemente: Er ändert keinen Spaltentyp, löscht nichts und benennt keine Labels bestehender Enums um und entfernt keine (ein neues Label wird hinzugefügt), da ein Container-Neustart ein Schema nicht als Nebeneffekt eines Deployments umstrukturieren darf. Solche Änderungen erfolgen über die CLI, aus einem Checkout oder einem CI-Job, der auf die Produktionsdatenbank verweist:
 
 ```bash
 pnpm exec cora db push --dry-run --database-url '<the production database>'

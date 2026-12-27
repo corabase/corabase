@@ -1,5 +1,5 @@
 ---
-sourceHash: a10d77f1d9f3b3f9
+sourceHash: 710abf2d65283c60
 title: Tabellen-Hooks
 sidebar_label: Tabellen-Hooks
 description: "Führen Sie mit Hooks serverseitigen Code bei jedem Schritt des Lebenszyklus einer Tabelle aus: Lesevorgänge einschränken, Felder maskieren, Schreibvorgänge validieren und vervollständigen, auf Speicher- und Löschvorgänge reagieren und einzelne Spalten transformieren."
@@ -179,7 +179,7 @@ Wird für jede Zeile ausgeführt, die den Server verlässt – die Antwort eines
 
 Er bestimmt ausschließlich, was ein Aufrufer empfängt: `afterSave`, die Lösch-Hooks und die [Historie](/docs/backend/history/) erhalten die Zeile davor. Ein hier maskierter Wert ist also niemals das, was ein Audit erfasst oder ein Revert zurückschreibt. Auch die Hooks erhalten `values` eingeschränkt durch den Feldzugriff des Aufrufers; die Historie zeichnet auf, was die Spalte enthält. Die Historie *liefert* ihre Einträge ebenfalls über `afterRead` aus, sodass ein Snapshot den Wert genauso maskiert anzeigt wie die Zeile.
 
-Zeilen, die in die Antwort einer anderen Tabelle eingebettet sind – ein `include`, Werte einer Relations-Referenz, die Zeilen, die ein Realtime-Frame für eine Relation mitführt –, werden eine Ebene tief mit dem `afterRead` der **Ziel**tabelle maskiert. Die Reihenfolge ist: global, dann Tabelle, dann Spalten-`.transform({ afterRead })`. Ein Realtime-Dienst ohne Treiber zur Ausführung der Hooks weist Frames für eine Tabelle ab, die über Hooks verfügt, anstatt sie unmaskiert zu senden.
+Zeilen, die in die Antwort einer anderen Tabelle eingebettet sind – ein `include`, Werte einer Relations-Referenz, die Zeilen, die ein Realtime-Frame für eine Relation mitführt –, werden auf jeder Ebene, die der Include geladen hat, jeweils mit dem `afterRead` der **Ziel**tabelle maskiert. Die Reihenfolge ist: global, dann Tabelle, dann Spalten-`.transform({ afterRead })`. Ein Realtime-Dienst ohne Treiber zur Ausführung der Hooks weist Frames für eine Tabelle ab, die über Hooks verfügt, anstatt sie unmaskiert zu senden.
 
 ```ts
 import { defineTable, col } from "@corabase/server/schema";
@@ -318,7 +318,7 @@ Die Sets werden in der angegebenen Reihenfolge ausgeführt, und jeder Hook wird 
 | `beforeQuery` | Per AND verknüpft: Jedes Set sieht die Abfrage des Aufrufers, und eine Zeile muss jede Einschränkung erfüllen |
 | `beforeDelete` | Jedes `false` legt ein Veto gegen das Löschen ein; alle Sets werden dennoch ausgeführt |
 | `afterSave`, `afterDelete` | Werden nacheinander ausgeführt, jeweils abgewartet (awaited); ein Fehler bricht die restlichen ab |
-| `afterSaveError` | Werden nacheinander ausgeführt; ein Fehler hält das nächste Set nicht auf, und der erste Fehler wird am Ende erneut geworfen |
+| `afterSaveError`, `afterCommit` | Werden nacheinander ausgeführt; ein Fehler hält das nächste Set nicht auf. Sind alle gelaufen, wird der erste Fehler erneut geworfen, oder ein `AggregateError`, wenn mehr als eines einen Fehler geworfen hat |
 
 Ein Hook ist nur dann im Ergebnis enthalten, wenn mindestens ein Set ihn definiert; ein `undefined`-Set wird übersprungen. Ein Set, das getrennt von seiner Tabelle geschrieben wird, wie `auditTrail` oben, ist mit der generischen Zeile typisiert. Lesen Sie dessen Werte daher als `unknown` aus und validieren Sie diese.
 

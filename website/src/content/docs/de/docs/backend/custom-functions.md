@@ -1,5 +1,5 @@
 ---
-sourceHash: 3aa72443c010f59a
+sourceHash: 4970def57cacfe94
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Fügen Sie benutzerdefinierte Hono-API-Endpunkte neben Ihren Corabase-CRUD-Routen hinzu. Automatisch aus einem Verzeichnis erkannt, mit vollem Zugriff auf die Backend-Instanz.
@@ -354,7 +354,7 @@ export default defineFunction((app, { corabase }) => {
 
 Bei den meisten Projekten fällt dieser Unterschied nie auf, da die Standardrichtlinien, die Corabase in jede Tabelle einfügt, `serverContext() OR rolesOverlap(['admin'])` zulassen und die Service-Identität den zweiten Zweig erfüllt. Er wird jedoch in dem Moment relevant, in dem Sie eigene Richtlinien schreiben:
 
-- **`policy.serverContext()` ist dafür false.** Dieser Helper kompiliert zu `cora.uid() IS NULL`, und die `uid` dieses Accessors lautet `'service'`. Eine Tabelle mit `defaultPolicies: false`, deren einzige Schreibregel `serverContext()` ist, verweigert einen `dataAsAdmin`-Schreibvorgang mit dem Postgres-Fehler `42501`, und ein Lesevorgang auf einer solchen Tabelle gibt **null Zeilen mit HTTP 200** zurück – die stumme Richtung. Schreiben Sie `rolesOverlap(["admin"])` (oder fügen Sie es hinzu), wenn Sie „mein Backend“ meinen.
+- **`policy.serverContext()` ist dafür false.** Dieser Helper kompiliert zu `cora.uid() IS NULL` (mit `rls.identity: "supabase"` zusätzlich mit der Bedingung, dass die Session zu keiner Rolle gewechselt hat), und die `uid` dieses Accessors lautet `'service'`. Eine Tabelle mit `defaultPolicies: false`, deren einzige Schreibregel `serverContext()` ist, verweigert einen `dataAsAdmin`-Schreibvorgang mit dem Postgres-Fehler `42501`, und ein Lesevorgang auf einer solchen Tabelle gibt **null Zeilen mit HTTP 200** zurück – die stumme Richtung. Schreiben Sie `rolesOverlap(["admin"])` (oder fügen Sie es hinzu), wenn Sie „mein Backend“ meinen.
 - **Die Reichweite entspricht der Reichweite eines `admin`-Benutzers.** Wenn einem Anwendungsbenutzer die Rolle `admin` gewährt wird, erhält er Zugriff auf genau dieselben Zeilen, die dieser Accessor sieht. Es handelt sich nicht um einen privaten Kanal.
 
 ### 3. `getSql(c)` – SQL als Aufrufer

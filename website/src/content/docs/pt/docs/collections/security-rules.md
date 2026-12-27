@@ -1,5 +1,5 @@
 ---
-sourceHash: 90c4ec04e229fc86
+sourceHash: ecfdf9d5a0a5482d
 title: Segurança a nível de linha
 sidebar_label: Segurança a nível de linha
 description: "Cada tabela declara sua postura de rls — admin-only, inherit ou uma lista de regras — e o Corabase a compila em políticas de row-level security do Postgres. Formatos de regra, condições abreviadas, defaultRls e o que falha em modo fechado."
@@ -393,6 +393,10 @@ como `uid: "service"` com o papel `admin`, logo ele é **falso** nesse caso. Uma
 com `defaultPolicies: false` cuja única regra seja `serverContext()` recusará essas
 gravações e não retornará linhas para essas leituras. `corabase.sql()` é o método
 de acesso que ignora as políticas.
+
+Com `rls.identity: "supabase"`, ele também exige que a sessão não tenha mudado para
+nenhum papel: [a API do Supabase](/docs/deployment/existing-database/#supabase) também
+não define um usuário do Corabase.
 :::
 
 ## Permissivo e restritivo

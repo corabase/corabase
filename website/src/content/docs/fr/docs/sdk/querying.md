@@ -1,5 +1,5 @@
 ---
-sourceHash: 3db742db1b0d25e9
+sourceHash: 34a05baa768ca5f5
 title: Interroger les données
 sidebar_label: Interroger les données
 description: Opérations CRUD, query builder fluide, opérateurs de filtrage, tri, sélection de colonnes et agrégats avec le SDK typé Corabase.
@@ -249,7 +249,7 @@ const { data } = await client.data.posts.find({
 
 Cela compile en un véritable `NOT (...)` SQL, et non en des opérateurs inversés. Cette distinction n'est pas simplement cosmétique : SQL utilise une logique à trois valeurs, de sorte que `NOT (a AND b)` et `(NOT a) OR (NOT b)` cessent d'être équivalents dès qu'un `NULL` intervient, et un seul des deux correspond à la requête que vous avez écrite.
 
-Cela signifie également qu'une négation **inclut les lignes dont la colonne est NULL** — `not(cond("status", "==", "draft"))` renvoie les lignes sans aucun statut. C'est ce que signifie `NOT`, et c'est généralement ce que l'on souhaite ; si ce n'est pas le cas, ajoutez un `is-not-null` avec un AND à ses côtés.
+Cela signifie également qu'une négation **écarte les lignes dont la colonne est NULL** : `not(cond("status", "==", "draft"))` ne renvoie pas les lignes sans statut, car en SQL `NOT (NULL = 'draft')` vaut NULL, et non vrai. Pour les garder, ajoutez un test de nullité avec un OR : `or(not(cond("status", "==", "draft")), cond("status", "is-null", null))`.
 
 ### Composition avec le reste de la requête
 

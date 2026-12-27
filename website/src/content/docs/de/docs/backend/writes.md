@@ -1,5 +1,5 @@
 ---
-sourceHash: a1952b6b50c7ac95
+sourceHash: 67e45a6d04937d7b
 title: Schreiben über REST
 sidebar_label: Schreiben über REST
 description: Idempotenz-Schlüssel, bedingte Schreibvorgänge mit ETag und If-Match, Feldoperationen, Upserts auf einem natürlichen Schlüssel, return=minimal und tabellenübergreifende Batches.
@@ -316,7 +316,7 @@ neuen Schlüsseln, und das Lesen der Tabelle liefert weiterhin nichts. Auf dem S
 - **Realtime-Abonnenten werden wie gewohnt benachrichtigt.** Jeder liest die Tabelle unter
   seinen eigenen Regeln neu, sodass die geöffnete Liste eines Administrators die neue Zeile zeigt.
 
-Ein Upsert (`?on_conflict=`, `upsert: true`) muss die Zeile lesen, die er möglicherweise ersetzt,
+Ein Upsert (`?onConflict=`, `upsert: true`) muss die Zeile lesen, die er möglicherweise ersetzt,
 und bleibt daher in beiden Formen verweigert.
 
 ## Tabellenübergreifende Batches

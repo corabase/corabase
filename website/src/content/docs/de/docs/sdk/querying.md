@@ -1,5 +1,5 @@
 ---
-sourceHash: 3db742db1b0d25e9
+sourceHash: 34a05baa768ca5f5
 title: Daten abfragen
 sidebar_label: Daten abfragen
 description: CRUD-Operationen, Fluent Query Builder, Filteroperatoren, Sortierung, Spaltenauswahl und Aggregate mit dem typisierten Corabase SDK.
@@ -249,7 +249,7 @@ const { data } = await client.data.posts.find({
 
 Es wird zu einem echten SQL `NOT (...)` kompiliert, nicht zu invertierten Operatoren. Dieser Unterschied ist keineswegs kosmetischer Natur: SQL ist dreiwertig, sodass `NOT (a AND b)` und `(NOT a) OR (NOT b)` nicht mehr übereinstimmen, sobald ein `NULL`-Wert im Spiel ist – und nur eine Variante entspricht der Abfrage, die Sie geschrieben haben.
 
-Das bedeutet auch, dass eine Negation **Zeilen einschließt, deren Spalte NULL ist** – `not(cond("status", "==", "draft"))` gibt Zeilen zurück, die überhaupt keinen Status haben. Genau das bedeutet `NOT`, und meistens ist es auch das, was man erwartet; falls nicht, verknüpfen Sie es zusätzlich per AND mit einem `is-not-null`.
+Das bedeutet auch, dass eine Negation **Zeilen weglässt, deren Spalte NULL ist**: `not(cond("status", "==", "draft"))` gibt Zeilen ohne Status nicht zurück, denn in SQL ist `NOT (NULL = 'draft')` NULL und nicht wahr. Um sie zu behalten, fügen Sie per OR eine Null-Prüfung hinzu: `or(not(cond("status", "==", "draft")), cond("status", "is-null", null))`.
 
 ### Zusammenspiel mit dem Rest der Abfrage
 

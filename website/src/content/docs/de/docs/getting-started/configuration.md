@@ -1,5 +1,5 @@
 ---
-sourceHash: 533856a770107e61
+sourceHash: 2a44f4efd7e51edc
 title: Umgebung & Konfiguration
 sidebar_label: Konfiguration
 description: Alle Umgebungsvariablen und Konfigurationsoptionen für Corabase-Projekte.
@@ -336,8 +336,8 @@ Deaktiviert, es sei denn, `CORABASE_LIVE_SCHEMA_REPOSITORY` ist gesetzt. Ein geb
 
 | Variable | Beschreibung | Standard |
 |----------|--------------|----------|
-| `BACKUP_SCHEDULE` | Cron-Ausdruck für geplante Backups. Nicht gesetzt bedeutet, dass geplante Backups deaktiviert sind. | — |
-| `BACKUP_DESTINATION` | Lokaler Pfad oder eine `s3://bucket/prefix`- / `gs://bucket/prefix`-URL. Erforderlich zusammen mit `BACKUP_SCHEDULE`, das ohne diese Angabe die Ausführung verweigert. `cora db backup` greift auf `./backups` an dem Ort zurück, an dem es ausgeführt wurde. | — |
+| `BACKUP_SCHEDULE` | Cron-Ausdruck für geplante Backups. Allein bewirkt er nichts: Das Projekt braucht außerdem die [Backup-Cron-Datei](/docs/deployment/backups/#scheduled-backups) in `backend/crons/`. Nicht gesetzt ist dieser Job deaktiviert. | — |
+| `BACKUP_DESTINATION` | Lokaler Pfad oder eine `s3://bucket/prefix`- / `gs://bucket/prefix`-URL (`gs://` [nicht im offiziellen Image](/docs/deployment/backups/#scheduled-backups)). Erforderlich zusammen mit `BACKUP_SCHEDULE`, das ohne diese Angabe die Ausführung verweigert. `cora db backup` greift auf `./backups` an dem Ort zurück, an dem es ausgeführt wurde. | — |
 | `BACKUP_RETENTION_DAYS` | Löscht Backups, die älter als N Tage sind. Nicht gesetzt oder `0` behält alles. | — |
 | `BACKUP_KEEP_MINIMUM` | Behält immer mindestens N der neuesten Backups, unabhängig von der Aufbewahrungsfrist. | — |
 | `PG_DUMP_PATH` | Überschreibt die `pg_dump`-Binärdatei — sie muss der Hauptversion des Servers entsprechen oder neuer sein. | — |
@@ -532,8 +532,8 @@ function Widget() {
 ### SQL Editor Permission Denied (`permission denied for table <name>`)
 
 * **Symptome:** Benutzerdefinierte Abfragen, die im SQL-Editor von Corabase Studio ausgeführt werden, schlagen mit `cause: error: permission denied for table <name>` fehl, obwohl die Tabellenansicht (Spreadsheet) des CMS Daten erfolgreich lädt.
-* **Ursache:** Standardmäßig versucht Corabase, Abfragen im SQL-Editor auszuführen, indem die Datenbankrollen temporär gewechselt werden, um der Anwendungsrolle des aktiven Benutzers zu entsprechen (z. B. `SET LOCAL ROLE "admin"`). Wenn Sie eine benutzerdefinierte Authentifizierung verwenden, bei der Rollen nur in Datenbanktabellen und nicht als tatsächliche PostgreSQL-Rollen existieren, schlägt der Rollenwechsel fehl oder es fehlen Datenbankberechtigungen. Die CMS-Tabellenansicht wird unter dem Standardbenutzer des Verbindungseigentümers ausgeführt und umgeht dies.
-* **Lösung:** Fügen Sie `DISABLE_DB_ROLE_SWITCHING=true` zu Ihrer Backend-`.env`-Konfiguration hinzu. Dies zwingt Corabase dazu, Abfragen im SQL-Editor mit den Berechtigungen des Verbindungseigentümers (in der Regel ein Superuser/Owner) auszuführen. Der SQL-Editor meldet dann über den Ergebnissen, dass sie als Verbindungseigentümer gelesen wurden, und deaktiviert die Rollenauswahl.
+* **Ursache:** Der Editor führt jede Anweisung als die Datenbankrolle aus, die in seiner Rollenauswahl gewählt ist, und diese Rolle hat keine Berechtigung für die Tabelle. Das CMS geht einen anderen Weg: Seine Anfragen laufen als Corabases Anfragerolle, unter Row-Level Security.
+* **Lösung:** Wählen Sie eine Rolle, die die Tabelle lesen darf, oder erteilen Sie ihr die Berechtigung. Um stattdessen jede Anweisung als Verbindungseigentümer auszuführen, was die Row-Level Security der Tabellen umgeht, die ihm gehören, setzen Sie `DISABLE_DB_ROLE_SWITCHING=true` in der `.env` des Backends. Der SQL-Editor meldet dann über den Ergebnissen, dass sie als Verbindungseigentümer gelesen wurden, und deaktiviert die Rollenauswahl.
 
 ### SQL Editor Schema Fetch Failed (`Cross-database execution requires adminConnectionString`)
 

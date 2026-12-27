@@ -1,5 +1,5 @@
 ---
-sourceHash: a10d77f1d9f3b3f9
+sourceHash: 710abf2d65283c60
 title: Hooks de tabela
 sidebar_label: Hooks de tabela
 description: "Execute código no servidor em cada etapa do ciclo de vida de uma tabela com hooks: restrinja leituras, mascare campos, valide e complete gravações, reaja a salvamentos e exclusões e transforme colunas individuais."
@@ -243,7 +243,7 @@ de modo que um snapshot mostra o valor mascarado assim como a linha o faz.
 
 Linhas incorporadas na resposta de outra tabela — um `include`, valores de
 referência de relação, as linhas que um frame de realtime carrega para uma
-relação — são mascaradas em um nível de profundidade com o `afterRead` da tabela
+relação — são mascaradas em cada nível que o include carregou, cada uma com o `afterRead` da tabela
 de **destino**. A ordem é global, depois tabela, depois `.transform({ afterRead })`
 da coluna. Um serviço de realtime sem um driver para executar os hooks recusa frames
 para uma tabela que os possui, em vez de enviá-los sem mascaramento.
@@ -416,7 +416,7 @@ forma que o backend combina suas camadas global e de tabela:
 | `beforeQuery` | Combinado com AND: todo conjunto vê a consulta do chamador, e uma linha deve passar por todas as restrições |
 | `beforeDelete` | Qualquer `false` veta a exclusão; todos os conjuntos continuam executando |
 | `afterSave`, `afterDelete` | Executam em ordem, cada um aguardado (awaited); lançar um erro interrompe os demais |
-| `afterSaveError` | Executam em ordem; lançar um erro não interrompe o próximo conjunto, e o primeiro erro é relançado ao final |
+| `afterSaveError`, `afterCommit` | Executam em ordem; lançar um erro não interrompe o próximo conjunto. Depois que todos executam, o primeiro erro é relançado, ou um `AggregateError` se mais de um lançou |
 
 Um hook só estará no resultado se algum conjunto o possuir, e um conjunto `undefined`
 é ignorado. Um conjunto escrito separadamente de sua tabela, como `auditTrail`

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2433d72e45ed2fec
+sourceHash: b3424086d0e49810
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Faça o deploy do Corabase em um cluster Kubernetes com o Helm chart oficial — um ou vários Deployments, um Job de migração proprietário do schema e apps estáticos no mesmo host.
@@ -188,12 +188,16 @@ o `helm install` falha, indicando qual valor deve ser alterado:
 
 **Transmissão e presença em tempo real (Realtime) entre réplicas.** O barramento de
 canais padrão do runtime é em memória, portanto, com mais de uma réplica da API, um
-assinante em um pod não verá uma transmissão publicada em outro. A correção está na
-configuração do seu projeto, e não no chart:
+assinante em um pod não verá uma transmissão publicada em outro. Defina o barramento
+compartilhado pelo chart:
 
-```ts
-realtime: { bus: { type: "postgres" } }
+```yaml
+config:
+  env:
+    REALTIME_CHANNEL_BUS: postgres
 ```
+
+Em um servidor escrito por você, `realtime: { bus: { type: "postgres" } }` é a mesma configuração.
 
 Defina `sharedState.channelBusConfigured: true` para confirmar que configurou — o
 chart usa isso apenas para decidir se deve emitir um aviso. Assinaturas normais

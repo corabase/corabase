@@ -1,5 +1,5 @@
 ---
-sourceHash: 533856a770107e61
+sourceHash: 2a44f4efd7e51edc
 title: Ambiente e configurazione
 sidebar_label: Configurazione
 description: Tutte le variabili d'ambiente e le opzioni di configurazione per i progetti Corabase.
@@ -333,8 +333,8 @@ Disabilitato a meno che non sia impostato `CORABASE_LIVE_SCHEMA_REPOSITORY`. Un 
 
 | Variabile | Descrizione | Predefinito |
 |----------|-------------|---------|
-| `BACKUP_SCHEDULE` | Espressione cron per i backup pianificati. Se non impostata, i backup pianificati sono disattivati. | — |
-| `BACKUP_DESTINATION` | Percorso locale oppure URL `s3://bucket/prefix` o `gs://bucket/prefix`. Obbligatorio in combinazione con `BACKUP_SCHEDULE`, che altrimenti non verrà eseguito. `cora db backup` ricorre a `./backups` nella directory da cui è stato eseguito. | — |
+| `BACKUP_SCHEDULE` | Espressione cron per i backup pianificati. Da sola non fa nulla: il progetto ha bisogno anche del [file cron dei backup](/docs/deployment/backups/#scheduled-backups) in `backend/crons/`. Se non impostata, quel job è disattivato. | — |
+| `BACKUP_DESTINATION` | Percorso locale oppure URL `s3://bucket/prefix` o `gs://bucket/prefix` (`gs://` [non funziona sull'immagine ufficiale](/docs/deployment/backups/#scheduled-backups)). Obbligatorio in combinazione con `BACKUP_SCHEDULE`, che altrimenti non verrà eseguito. `cora db backup` ricorre a `./backups` nella directory da cui è stato eseguito. | — |
 | `BACKUP_RETENTION_DAYS` | Elimina i backup più vecchi di N giorni. Se non impostato o pari a `0`, conserva tutti i backup. | — |
 | `BACKUP_KEEP_MINIMUM` | Mantiene sempre almeno N dei backup più recenti, indipendentemente dalla retention impostata. | — |
 | `PG_DUMP_PATH` | Sovrascrive il percorso dell'eseguibile `pg_dump` — deve corrispondere alla versione major del server o essere più recente. | — |
@@ -531,8 +531,8 @@ function Widget() {
 ### Errore di autorizzazione nell'Editor SQL (`permission denied for table <name>`)
 
 * **Sintomi:** Le query personalizzate eseguite nell'editor SQL di Corabase Studio falliscono con `cause: error: permission denied for table <name>`, anche se la vista CMS a foglio di calcolo carica i dati correttamente.
-* **Causa:** Per impostazione predefinita, Corabase tenta di eseguire le query dell'editor SQL cambiando temporaneamente i ruoli del database in modo che corrispondano al ruolo applicativo dell'utente attivo (ad es. `SET LOCAL ROLE "admin"`). Se si utilizza un'autenticazione personalizzata in cui i ruoli esistono solo nelle tabelle del database e non corrispondono a ruoli PostgreSQL reali, il cambio di ruolo fallisce o mancano i relativi privilegi nel database. La vista CMS a foglio di calcolo viene invece eseguita con l'utente proprietario della connessione predefinito e bypassa questo meccanismo.
-* **Soluzione:** Aggiungere `DISABLE_DB_ROLE_SWITCHING=true` alla configurazione `.env` del backend. Questo forza Corabase a eseguire le query dell'editor SQL utilizzando i privilegi del proprietario della connessione (solitamente un superuser o owner). L'editor SQL indicherà quindi, sopra i risultati, che i dati sono stati letti con l'utente proprietario della connessione e disabiliterà il selettore del ruolo.
+* **Causa:** L'editor esegue ogni istruzione con il ruolo del database scelto nel suo selettore dei ruoli, e quel ruolo non ha privilegi sulla tabella. Il CMS segue un altro percorso: le sue richieste vengono eseguite con il ruolo di richiesta di Corabase, sotto la row-level security.
+* **Soluzione:** Scegliere un ruolo che possa leggere la tabella, oppure concedergli il privilegio. Per eseguire invece ogni istruzione come proprietario della connessione, cosa che aggira la row-level security sulle tabelle di sua proprietà, impostare `DISABLE_DB_ROLE_SWITCHING=true` nel `.env` del backend. L'editor SQL indicherà quindi, sopra i risultati, che i dati sono stati letti con l'utente proprietario della connessione e disabiliterà il selettore del ruolo.
 
 ### Recupero dello schema nell'Editor SQL non riuscito (`Cross-database execution requires adminConnectionString`)
 

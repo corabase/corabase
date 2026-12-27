@@ -1,5 +1,5 @@
 ---
-sourceHash: e40d3f53ff231ecd
+sourceHash: 9ecc37c205a695c7
 title: Desplegar Corabase en AWS
 description: Despliegue su instancia de Corabase de forma segura en Amazon Web Services utilizando RDS y AWS App Runner con un fuerte enfoque europeo.
 sidebar_label: AWS
@@ -83,7 +83,7 @@ AWS gestiona la terminación TLS, proporcionándole una URL `https` lista para u
 
 **El runtime crea las tablas que faltan durante el arranque, incluidas las que declara `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` tiene como valor predeterminado `ensure`, el cual es aditivo en todo el esquema: crea las tablas, columnas y tipos enum que falten y aplica su seguridad a nivel de fila, de modo que el primer inicio frente a una instancia de RDS vacía comienza sirviendo sus tablas.
 
-Lo que `ensure` nunca hace es modificar algo que ya existe: no altera el tipo de una columna, no elimina nada ni edita las etiquetas de un enum existente, ya que el reinicio de un contenedor no debe remodelar un esquema como efecto secundario de un despliegue.
+Lo que `ensure` nunca hace es modificar algo que ya existe: no altera el tipo de una columna, no elimina nada ni renombra ni quita las etiquetas de un enum existente (una etiqueta nueva sí se añade), ya que el reinicio de un contenedor no debe remodelar un esquema como efecto secundario de un despliegue.
 
 Por lo tanto, hay algo que todavía requiere la CLI, ejecutada desde una copia de trabajo local o un trabajo de CI con `DATABASE_URL` apuntando a RDS:
 

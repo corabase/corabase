@@ -1,5 +1,5 @@
 ---
-sourceHash: 7c18bb1983fe8865
+sourceHash: 877bf575b0075a8f
 title: Accesso ai campi
 sidebar_label: Accesso ai campi
 description: "Permessi di lettura e scrittura per colonna in base al ruolo con .access(), colonne che non lasciano mai il server con .private() e colonne che i client non possono scrivere con .readOnly(). Un chiamante autorizzato dalle policy della riga non riceve comunque una colonna che i suoi ruoli non possono leggere."
@@ -77,7 +77,7 @@ Questo è intenzionale. Un valore omesso restituito come `null` non è distingui
 
 Si applica a ogni punto di uscita: elenco (list), lettura singola (single get), target di relazioni inclusi con `?include=`, risultati di `_batch`, frame realtime da `.listen()`, risultati aggregati e snapshot della [cronologia](#cronologia).
 
-Il valore di una relazione è costituito dalle righe ad essa correlate, quindi una relazione che non puoi leggere viene omessa del tutto. `?include=` la esclude dalla riga, insieme al suo `_count`, da qualsiasi interfaccia: REST, SDK, `.listen()` e inclusioni annidate al livello inferiore. Specificare il suo nome in qualsiasi altro punto viene rifiutato come per un campo (vedi [Query](#query)).
+Il valore di una relazione è costituito dalle righe ad essa correlate, quindi una relazione che non puoi leggere viene omessa del tutto. `?include=` la esclude dalla riga, insieme al suo `_count`, da qualsiasi interfaccia: REST, SDK, `.listen()` e inclusioni annidate a ogni livello. Specificare il suo nome in qualsiasi altro punto viene rifiutato come per un campo (vedi [Query](#query)).
 
 ### Query
 
@@ -105,7 +105,7 @@ GET /api/data/staff?salary=gt.100000
 
 Senza questo comportamento, il valore sarebbe leggibile un predicato alla volta: venti richieste equivarrebbero a una ricerca binaria su uno stipendio.
 
-L'errore **indica il nome del campo**. È una scelta voluta, non una svista: il documento OpenAPI pubblicato elenca ogni colonna di ogni tabella — viene servito dall'applicazione, non dal router dati autenticato — quindi i nomi dei campi sono già pubblici. Nascondere il nome qui non proteggerebbe nulla e risponderebbe a un vero refuso del chiamante con "unknown field" (campo sconosciuto), portandolo a cercare un errore di battitura inesistente. **I nomi dei campi sono pubblici; i valori dei campi non lo sono.**
+L'errore **indica il nome del campo**, quindi un chiamante che non può leggere `salary` può sapere che la colonna esiste, ma mai un valore. Un vero refuso riceve invece "unknown field" (campo sconosciuto), così i due casi non si confondono. Per impostazione predefinita il documento OpenAPI e `GET /api/schema/tables` omettono la colonna per quel chiamante; `enableSwagger: true` pubblica a tutti ogni nome di colonna tranne quelli delle colonne `.private()`. Se il nome stesso deve restare segreto, usa `.private()`.
 
 Fanno eccezione le colonne `.private()`. OpenAPI, `describe_table` e l'SDK generato le omettono, quindi il loro nome non è pubblico, e un errore "not readable" confermerebbe la loro esistenza. Un filtro, `orderBy`, `fields`, `include`, un `select` o `groupBy` aggregato, o un `vectorSearch` che fa riferimento a una colonna privata riceve esattamente la stessa risposta di un nome errato — `UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` o `UNKNOWN_VECTOR_PROPERTY`, con lo stesso messaggio e dettagli — e nessuna risposta di campo sconosciuto la elenca tra i campi validi.
 
@@ -144,7 +144,7 @@ Una tabella che **dichiara** un [blocco `search`](/docs/backend/search) viene co
 
 La [cronologia delle entità](/docs/backend/history) memorizza l'intera riga e viene servita a chiunque possa leggere la riga — il criterio di accesso è "puoi recuperare questa entità", non "sei un amministratore". La regola di lettura viene quindi applicata anche a ciascuno snapshot archiviato: la voce compare comunque nell'elenco, con chi l'ha modificata e quando, ma le colonne escluse vengono rimosse dai suoi `values`.
 
-Il ripristino non viene influenzato. La route di ripristino legge la voce memorizzata sul lato server, per cui un chiamante può ripristinare una versione di cui non può visualizzare tutti i campi — esattamente come può già sovrascrivere una riga senza leggerla per intero.
+Un ripristino segue la stessa regola: una colonna che il chiamante non può leggere non viene ripristinata. Mantiene il suo valore attuale, e `meta.dropped_fields` non la nomina. Per ripristinare un'intera versione, esegui il ripristino come un chiamante che può leggere tutte le colonne.
 
 ## Cosa mostra il CMS
 
@@ -154,7 +154,7 @@ Nulla da configurare. Il CMS legge attraverso la stessa API, quindi una colonna 
 
 I tipi `Row`, `Insert` e `Update` dell'SDK hanno un'unica forma per tutti i chiamanti — non esiste un `Row` adatto sia per un lettore con ruolo `hr` sia per uno senza — quindi una regola basata sui **ruoli** non li modifica. Una colonna `.private()` è assente da tutti e tre, e una colonna `.readOnly()` è assente da `Insert` e `Update`. I [tipi dedotti](/docs/schema/types/) seguono la stessa regola.
 
-Il documento OpenAPI definisce la regola anziché simulare una variante per chiamante. Ogni colonna con restrizioni include `x-corabase-access`:
+Per impostazione predefinita ogni chiamante riceve il documento OpenAPI delle tabelle e colonne che gli vengono descritte, quindi una colonna che i suoi ruoli non possono leggere non vi compare. Un amministratore, o chiunque con `enableSwagger: true`, vede anche le colonne con restrizioni. Ognuna include `x-corabase-access`:
 
 ```json
 "salary": {

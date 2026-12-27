@@ -1,5 +1,5 @@
 ---
-sourceHash: 3aa72443c010f59a
+sourceHash: 4970def57cacfe94
 title: Funções Personalizadas
 sidebar_label: Funções Personalizadas
 description: Adicione endpoints de API Hono personalizados junto às suas rotas CRUD do Corabase. Descoberta automática a partir de um diretório, com acesso total à instância do backend.
@@ -362,7 +362,7 @@ export default defineFunction((app, { corabase }) => {
 
 Para a maioria dos projetos a distinção nunca vem à tona, porque as políticas padrão que o Corabase injeta em cada tabela admitem `serverContext() OR rolesOverlap(['admin'])`, e a identidade de serviço satisfaz o segundo braço da condição. Ela surge no momento em que você escreve suas próprias políticas:
 
-- **`policy.serverContext()` é falso para ele.** Esse auxiliar compila para `cora.uid() IS NULL`, e o `uid` desse acessador é `'service'`. Uma tabela com `defaultPolicies: false` cuja única regra de escrita seja `serverContext()` recusará uma escrita de `dataAsAdmin` com o erro do Postgres `42501`, e uma leitura nessa tabela retornará **zero linhas com HTTP 200** — o caminho silencioso. Escreva `rolesOverlap(["admin"])` (ou adicione-o em conjunto) quando quiser se referir a "meu backend".
+- **`policy.serverContext()` é falso para ele.** Esse auxiliar compila para `cora.uid() IS NULL` (com `rls.identity: "supabase"`, também com a condição de que a sessão não tenha mudado para nenhuma role), e o `uid` desse acessador é `'service'`. Uma tabela com `defaultPolicies: false` cuja única regra de escrita seja `serverContext()` recusará uma escrita de `dataAsAdmin` com o erro do Postgres `42501`, e uma leitura nessa tabela retornará **zero linhas com HTTP 200** — o caminho silencioso. Escreva `rolesOverlap(["admin"])` (ou adicione-o em conjunto) quando quiser se referir a "meu backend".
 - **O seu alcance é igual ao alcance de um usuário `admin`.** Conceder a role `admin` a um usuário da aplicação concede a ele exatamente as linhas que esse acessador vê. Não é um canal privado.
 
 ### 3. `getSql(c)` — SQL como o chamador

@@ -1,5 +1,5 @@
 ---
-sourceHash: e40d3f53ff231ecd
+sourceHash: 9ecc37c205a695c7
 title: Implantando o Corabase na AWS
 description: Faça o deploy da sua instância do Corabase de forma segura na Amazon Web Services utilizando RDS e AWS App Runner com um forte foco europeu.
 sidebar_label: AWS
@@ -83,7 +83,7 @@ A AWS gerencia o encerramento de TLS (TLS termination), fornecendo uma URL `http
 
 **O runtime cria as tabelas ausentes durante a inicialização, incluindo aquelas declaradas por `backend/schema`.** O valor padrão de `CORABASE_MIGRATE_ON_BOOT` é `ensure`, que é aditivo em todo o schema — ele cria tabelas, colunas e tipos enum ausentes e aplica suas políticas de segurança em nível de linha (row-level security) — de modo que a primeira inicialização em uma instância vazia do RDS já entra no ar servindo suas tabelas.
 
-O que o modo `ensure` nunca faz é alterar algo que já existe: ele não modifica o tipo de uma coluna, não remove nada e não altera os rótulos de um enum existente, garantindo que o reinício de um contêiner não altere a estrutura de um schema como efeito colateral de um deploy.
+O que o modo `ensure` nunca faz é alterar algo que já existe: ele não modifica o tipo de uma coluna, não remove nada e não renomeia ou remove rótulos de um enum existente (um rótulo novo é adicionado), garantindo que o reinício de um contêiner não altere a estrutura de um schema como efeito colateral de um deploy.
 
 Portanto, uma operação ainda exige a CLI, executada a partir de uma cópia local ou de um job de CI com a variável `DATABASE_URL` apontada para o RDS:
 

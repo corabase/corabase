@@ -1,5 +1,5 @@
 ---
-sourceHash: 411446ccdc03bf02
+sourceHash: d443ab00cb2f2486
 title: Desplegar Corabase en Hostman
 description: Despliega un proyecto cora init en Hostman — App Platform con PostgreSQL administrado y almacenamiento S3, o un servidor en la nube con el propio archivo Compose de tu proyecto.
 sidebar_label: Hostman
@@ -129,7 +129,7 @@ En un servidor, las subidas permanecen en su disco: el archivo Compose las manti
 
 **El runtime crea las tablas faltantes al iniciar, incluidas las que declara `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` tiene como valor predeterminado `ensure`, que es aditivo en todo el esquema. Crea tablas, columnas y tipos enum faltantes y aplica su seguridad a nivel de fila, de modo que una nueva tabla esté disponible en el siguiente despliegue.
 
-`ensure` nunca cambia algo que ya existe. No altera el tipo de una columna, no elimina nada ni edita las etiquetas de un enum existente, ya que un despliegue no debe remodelar un esquema como efecto secundario.
+`ensure` nunca cambia algo que ya existe. No altera el tipo de una columna, no elimina nada ni renombra ni quita las etiquetas de un enum existente (una etiqueta nueva sí se añade), ya que un despliegue no debe remodelar un esquema como efecto secundario.
 
 Cualquier cambio que no sea puramente aditivo (un tipo más restrictivo o un campo eliminado) necesita `cora db push`, ejecutado desde una copia local:
 

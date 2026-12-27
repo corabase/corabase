@@ -1,5 +1,5 @@
 ---
-sourceHash: 90c4ec04e229fc86
+sourceHash: ecfdf9d5a0a5482d
 title: Seguridad a nivel de fila
 sidebar_label: Seguridad a nivel de fila
 description: "Cada tabla declara su postura de rls — admin-only, inherit o una lista de reglas — y Corabase la compila en políticas de seguridad a nivel de fila de Postgres. Formas de reglas, condiciones abreviadas, defaultRls y qué falla de forma cerrada."
@@ -382,6 +382,10 @@ se ejecutan sin usuario (registro, migraciones). `corabase.dataAsAdmin` se ejecu
 `defaultPolicies: false` cuya única regla sea `serverContext()` rechazará esas
 escrituras y no devolverá filas a esas lecturas. `corabase.sql()` es el método de acceso que
 elude las políticas.
+
+Con `rls.identity: "supabase"` exige además que la sesión no haya cambiado a ningún
+rol: [la API de Supabase](/docs/deployment/existing-database/#supabase) tampoco define
+un usuario de Corabase.
 :::
 
 ## Permisivas y restrictivas

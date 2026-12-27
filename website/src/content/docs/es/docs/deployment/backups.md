@@ -1,5 +1,5 @@
 ---
-sourceHash: 07d1b3b939596e86
+sourceHash: e1ceccb810251230
 title: Copias de seguridad y restauración
 sidebar_label: Copias de seguridad
 description: "Realice, programe, liste y restaure copias de seguridad de la base de datos con pg_dump — qué contiene una copia de seguridad, el archivo de roles que la acompaña y lo único que no cubre: sus archivos subidos."
@@ -164,6 +164,12 @@ archivos de su aplicación.
 | `BACKUP_DESTINATION` | Una ruta local o `s3://bucket/prefix` / `gs://bucket/prefix`. |
 | `BACKUP_RETENTION_DAYS` | Eliminar copias de seguridad con más días de antigüedad que este número. Si no se define o es `0`, conserva todo. |
 | `BACKUP_KEEP_MINIMUM` | Conservar siempre al menos este número de copias de seguridad recientes, sin importar su antigüedad — para que una interrupción prolongada no lo purgue todo. |
+
+La imagen oficial no incluye `@google-cloud/storage`, por lo que un destino `gs://`
+falla en ella. Use en su lugar el endpoint compatible con S3 del bucket:
+`BACKUP_DESTINATION=s3://bucket/prefix`, `S3_ENDPOINT=https://storage.googleapis.com`
+y claves HMAC en `S3_ACCESS_KEY_ID` y `S3_SECRET_ACCESS_KEY`. `gs://` funciona desde
+la CLI, o en un servidor propio, con ese paquete instalado.
 
 Cada nuevo dump se valida **antes** de purgar nada, por lo que un dump corrupto
 nunca podrá ser la causa de que se elimine su última copia de seguridad válida. La purga solo afecta

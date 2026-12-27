@@ -1,5 +1,5 @@
 ---
-sourceHash: 3db742db1b0d25e9
+sourceHash: 34a05baa768ca5f5
 title: Interrogazione dei dati
 sidebar_label: Interrogazione dei dati
 description: Operazioni CRUD, fluent query builder, operatori di filtro, ordinamento, selezione delle colonne e aggregazioni con l'SDK tipizzato di Corabase.
@@ -285,10 +285,10 @@ distinzione non è puramente formale: la logica SQL è a tre valori, quindi `NOT
 `(NOT a) OR (NOT b)` cessano di concordare non appena è coinvolto un `NULL`, e solo una
 delle due corrisponde alla query effettivamente scritta.
 
-Significa inoltre che una negazione **include le righe la cui colonna è NULL** —
-`not(cond("status", "==", "draft"))` restituisce le righe che non hanno alcuno stato.
-Questo è il reale significato di `NOT`, ed è solitamente ciò che si desidera; in caso contrario,
-aggiungi una condizione `is-not-null` in AND.
+Significa inoltre che una negazione **esclude le righe la cui colonna è NULL**:
+`not(cond("status", "==", "draft"))` non restituisce le righe senza stato, perché in SQL
+`NOT (NULL = 'draft')` è NULL, non vero. Per mantenerle, aggiungi in OR un test di nullità:
+`or(not(cond("status", "==", "draft")), cond("status", "is-null", null))`.
 
 ### Come si compone con il resto della query
 

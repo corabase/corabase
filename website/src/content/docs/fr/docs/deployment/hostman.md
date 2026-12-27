@@ -1,5 +1,5 @@
 ---
-sourceHash: 411446ccdc03bf02
+sourceHash: d443ab00cb2f2486
 title: Déployer Corabase sur Hostman
 description: Déployez un projet cora init sur Hostman — App Platform avec PostgreSQL managé et stockage S3, ou un serveur cloud unique avec le fichier Compose de votre projet.
 sidebar_label: Hostman
@@ -129,7 +129,7 @@ Sur un serveur, les téléversements restent sur son disque : le fichier Compose
 
 **Le runtime crée les tables manquantes au démarrage, y compris celles déclarées par `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` a pour valeur par défaut `ensure`, qui est additif sur l'ensemble du schéma. Il crée les tables, colonnes et types enum manquants et applique leur sécurité au niveau des lignes, de sorte qu'une nouvelle table est disponible dès le déploiement suivant.
 
-`ensure` ne modifie jamais un élément existant. Il ne modifie pas le type d'une colonne, ne supprime rien et n'édite pas les valeurs d'un enum existant, car un déploiement ne doit pas altérer un schéma comme effet secondaire.
+`ensure` ne modifie jamais un élément existant. Il ne modifie pas le type d'une colonne, ne supprime rien et ne renomme ni ne retire les valeurs d'un enum existant (une nouvelle valeur est ajoutée), car un déploiement ne doit pas altérer un schéma comme effet secondaire.
 
 Tout changement qui n'est pas purement additif — un type restreint ou un champ supprimé — nécessite `cora db push`, exécuté depuis une copie de travail locale :
 

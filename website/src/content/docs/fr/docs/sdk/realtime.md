@@ -1,5 +1,5 @@
 ---
-sourceHash: 451aa48b3aa64e9e
+sourceHash: 0d94baab48e1b06f
 title: Abonnements en temps réel
 sidebar_label: Temps réel
 description: Abonnez-vous aux modifications de données en direct avec le SDK typé Corabase grâce aux écouteurs temps réel basés sur WebSocket.
@@ -171,7 +171,7 @@ const unsubscribe = client.data.products
 
 Un abonnement accepte un tri sur plusieurs colonnes comme n'importe quelle autre requête — soit via `orderBy: [["category", "asc"], ["createdAt", "desc"]]` dans les paramètres, soit via un deuxième appel à `.orderBy()`, qui ajoute un critère de départage plutôt que de remplacer le premier. Voir [Tri](/docs/sdk/querying#sorting).
 
-Le serveur vérifie la *forme* du `orderBy` d'un abonnement dès son arrivée et refuse une forme incorrecte avec une trame d'erreur plutôt que de s'abonner. Un tri qu'il ne pourrait pas lire diffuserait sinon des lignes sans aucun ordre tout en ne signalant aucune erreur — et une trame `collection_update` transporte des lignes et rien d'autre, de sorte qu'un abonné n'a aucun moyen de s'en rendre compte.
+Le serveur vérifie la *forme* du `orderBy` d'un abonnement dès son arrivée et refuse une forme incorrecte avec une trame d'erreur plutôt que de s'abonner. Un tri qu'il ne pourrait pas lire diffuserait sinon des lignes sans aucun ordre, et rien dans la trame ne l'indiquerait.
 
 ## Se désabonner
 

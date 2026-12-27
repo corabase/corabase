@@ -1,5 +1,5 @@
 ---
-sourceHash: 451aa48b3aa64e9e
+sourceHash: 0d94baab48e1b06f
 title: Sottoscrizioni Realtime
 sidebar_label: Realtime
 description: Sottoscrivi le modifiche ai dati in tempo reale con l'SDK tipizzato di Corabase utilizzando listener realtime basati su WebSocket.
@@ -211,9 +211,8 @@ primo. Vedi [Ordinamento](/docs/sdk/querying#sorting).
 
 Il server controlla la *forma* dell'`orderBy` di una sottoscrizione all'arrivo e
 ne rifiuta uno non valido con un frame di errore anziché sottoscrivere. Un ordinamento che
-non riuscisse a leggere trasmetterebbe altrimenti le righe senza alcun ordine senza segnalare
-errori — e un frame `collection_update` trasporta le righe e nient'altro,
-quindi un sottoscrittore non avrebbe modo di accorgersene.
+non riuscisse a leggere trasmetterebbe altrimenti le righe senza alcun ordine, e nulla nel
+frame lo segnalerebbe.
 
 ## Annullamento della sottoscrizione
 

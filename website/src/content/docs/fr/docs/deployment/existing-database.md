@@ -1,5 +1,5 @@
 ---
-sourceHash: fb029dec63827066
+sourceHash: a73079b0fc9e908d
 title: Exécution sur une base de données existante ou partagée
 sidebar_label: Base de données existante ou partagée
 description: Exécutez Corabase sur une base de données PostgreSQL dont il n'est pas propriétaire — un cluster partagé avec d'autres applications, un second projet Corabase, Supabase ou une base de données verrouillée par un DBA — avec les paramètres rls, cora doctor --database et cora db request-role migrate.
@@ -196,7 +196,8 @@ lui-même sur une base de données dont il n'est pas propriétaire.
 
 Un schéma Supabase existant possède déjà `anon` et `authenticated`, ainsi que des
 politiques écrites pour ces rôles avec `auth.uid()`. Pour que ces politiques
-s'appliquent sans modification aux requêtes de Corabase :
+s'appliquent sans modification aux requêtes de Corabase, déclarez ceci avant le premier
+`cora dev`, `cora db push` ou déploiement :
 
 ```ts
 import { database } from "@corabase/server/schema";
@@ -218,6 +219,20 @@ export const main = database({
 - `policyTarget: "requestRole"` empêche les propres politiques de Corabase de
   s'appliquer aux sessions qui ne sont pas des requêtes Corabase, comme l'API Data
   de Supabase.
+
+Sans cette identité, une règle qui appelle `auth.uid()` se compile en `cora.uid()`,
+qui est vide pour les clients propres à Supabase. `cora db push`, `cora db migrate`
+et un démarrage s'arrêtent donc avant de remplacer une telle politique, et affichent
+cette déclaration. Si les clients de Supabase n'utilisent plus la base,
+le message indique aussi comment remplacer les politiques.
+
+Avec elle, `auth.uid()` reste tel que vous l'avez écrit. C'est un `uuid` : à côté
+d'une colonne `text`, écrivez `auth.uid()::text`. La politique de base serveur ou
+admin et `policy.serverContext()` exigent alors aussi que la session n'ait basculé
+vers aucun rôle, car l'API de Supabase ne définit pas non plus d'utilisateur Corabase.
+
+Laissez `defaultPolicies` activé. `false` écarte aussi les admins : ils n'atteignent
+alors que les lignes que vos propres politiques leur donnent.
 
 Puisque les requêtes s'exécutent directement en tant que `anon` et
 `authenticated`, les politiques rédigées `TO anon` ou `TO authenticated`

@@ -1,5 +1,5 @@
 ---
-sourceHash: 12571fc09e2d2b60
+sourceHash: 6eb2b9825914a464
 title: Self-Hosting
 sidebar_label: Self-Hosting
 description: Esegui Corabase ovunque con l'immagine di runtime ufficiale e il bundle del tuo progetto — Docker Compose, Fly, Railway o un semplice VPS.
@@ -69,7 +69,7 @@ Accedi con queste credenziali e modifica la password: sono memorizzate in chiaro
 
 ### Email, un proxy e le altre impostazioni
 
-Lo stesso `.env` contiene quelle facoltative, e il file compose le passa al server: `SMTP_*` e `FRONTEND_URL` per le email, `STORAGE_TYPE` e `S3_*` per un bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` e il resto del suo blocco `environment:`. Una variabile che quel blocco non nomina non arriva mai al server, qualunque cosa dica `.env`: aggiungi lì le tue.
+Lo stesso `.env` contiene quelle facoltative, e il file compose le passa al server: `SMTP_*` e `FRONTEND_URL` per le email, `STORAGE_TYPE` e `S3_*` per un bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` e il resto del suo blocco `environment:`. Una variabile che quel blocco non nomina non arriva mai al server, qualunque cosa dica `.env`: aggiungi lì le tue. `BACKUP_*` richiede anche il [file cron dei backup](/docs/deployment/backups/#scheduled-backups) nel tuo progetto.
 
 - **Un valore con un `$`**, come una password, va tra virgolette singole: `SMTP_PASS='pa$word'`. Senza, Compose legge `$word` come una variabile e la omette.
 - **Dietro un reverse proxy**, imposta `TRUSTED_PROXY_HOPS` sul numero di proxy, 1 per Caddy o nginx. Se non è impostata, tutti quelli dietro il proxy condividono un solo rate limit, compreso quello dell'accesso.
@@ -99,7 +99,7 @@ COPY dist-bundle /bundle
 
 **Il runtime crea le tabelle mancanti all'avvio, comprese quelle dichiarate in `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` ha come valore predefinito `ensure`, che è additivo sull'intero schema: crea tabelle, colonne e tipi enum mancanti, e applica la loro row-level security. Un primo avvio su un database vuoto inizia a servire le tue tabelle senza alcun passaggio separato.
 
-Ciò che `ensure` deliberatamente non fa mai è modificare ciò che esiste già. Non altera il tipo di una colonna, non elimina tabelle o colonne e non modifica le label di un enum esistente — perché il riavvio di un container non deve poter rimodellare uno schema come effetto collaterale di un deploy.
+Ciò che `ensure` deliberatamente non fa mai è modificare ciò che esiste già. Non altera il tipo di una colonna, non elimina tabelle o colonne e non rinomina o rimuove le label di un enum esistente (una nuova label viene aggiunta) — perché il riavvio di un container non deve poter rimodellare uno schema come effetto collaterale di un deploy.
 
 Pertanto vale comunque la pena eseguire `cora db push` per ciò che l'avvio non tocca — qualsiasi modifica che non sia puramente additiva: un tipo ristretto o un campo rimosso.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 3aa72443c010f59a
+sourceHash: 4970def57cacfe94
 title: Funciones personalizadas
 sidebar_label: Funciones personalizadas
 description: Agrega endpoints de API de Hono personalizados junto con tus rutas CRUD de Corabase. Detección automática desde un directorio, con acceso completo a la instancia del backend.
@@ -360,7 +360,7 @@ export default defineFunction((app, { corabase }) => {
 
 Para la mayoría de los proyectos esta distinción nunca se nota, porque las políticas predeterminadas que Corabase inyecta en cada tabla admiten `serverContext() OR rolesOverlap(['admin'])`, y la identidad de servicio cumple con la segunda condición. Se hace evidente en el momento en que escribes tus propias políticas:
 
-- **`policy.serverContext()` es falso para este.** Ese helper se compila como `cora.uid() IS NULL`, y el `uid` de este accesor es `'service'`. Una tabla con `defaultPolicies: false` cuya única regla de escritura sea `serverContext()` rechazará una escritura de `dataAsAdmin` con el error de Postgres `42501`, y una lectura contra dicha tabla devolverá **cero filas con HTTP 200** — la variante silenciosa. Escribe `rolesOverlap(["admin"])` (o agrégalo junto a este) cuando te refieras a "mi backend".
+- **`policy.serverContext()` es falso para este.** Ese helper se compila como `cora.uid() IS NULL` (con `rls.identity: "supabase"`, además con la condición de que la sesión no haya cambiado a ningún rol), y el `uid` de este accesor es `'service'`. Una tabla con `defaultPolicies: false` cuya única regla de escritura sea `serverContext()` rechazará una escritura de `dataAsAdmin` con el error de Postgres `42501`, y una lectura contra dicha tabla devolverá **cero filas con HTTP 200** — la variante silenciosa. Escribe `rolesOverlap(["admin"])` (o agrégalo junto a este) cuando te refieras a "mi backend".
 - **Su alcance equivale al alcance de un usuario `admin`.** Otorgar el rol `admin` a un usuario de la aplicación le otorga exactamente las filas que este accesor puede ver. No es un canal privado.
 
 ### 3. `getSql(c)` — SQL como el emisor

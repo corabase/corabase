@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d59ed00e84f043a
+sourceHash: 441dd6c8853cebda
 title: Endpunkt-Index
 sidebar_label: Endpunkt-Index
 description: Jede HTTP-Route, die ein Corabase-Backend bereitstellt – Daten, Auth, Speicher, Admin, Meta – mit dem jeweiligen Gate und der Seite, die sie erklärt.
@@ -281,9 +281,9 @@ Was für einen Aufrufer bereitgestellt wird, hängt davon ab, wer er ist:
 | Aufrufer | Tabellen | Bereinigt/Ausgeblendet |
 |---|---|---|
 | Ein Administrator, ein Inhaber von `schema:read` oder der Service-Schlüssel | Jede Tabelle, einschließlich einfacher Views | `.private()`-Spalten, für jeden |
-| Jede andere angemeldete Person, einschließlich Gäste | Nur die Tabellen, die eine erlaubende Regel für ihre Rollen erreicht (plus die Auth-Tabelle und materialisierte Views, deren `roles` sie besitzen) | Spalten und Relationen, für die ihre Rollen `access.read` nicht erfüllen; `.private()`-Spalten; nur die Regeln, die für ihre Rollen gelten können; Relationen zu Tabellen, die für sie nicht bereitgestellt werden; Hook-Flags; rohes SQL in Regeln, kompilierte Policies, View-Abfragen und Indizes |
-| Ein Credential (API-Schlüssel, MCP- oder Plattform-Token) | Die Tabellen, die seine `data:*`-Scopes benennen, oder alle mit `schema:read` | Wie oben, bewertet anhand der enthaltenen Scopes |
-| Niemand angemeldet | Keine – `401` – es sei denn, das Backend setzt `schemaTables: { public: true }` | Dann die Tabellen mit einer öffentlichen `select`-Regel, bereinigt wie für den Aufrufer mit den geringsten Rechten: keine Spalte mit einer `access.read`-Liste, kein rohes SQL, keine Policies |
+| Jede andere angemeldete Person, einschließlich Gäste | Nur die Tabellen, die eine erlaubende Regel für ihre Rollen erreicht (plus die Auth-Tabelle und materialisierte Views, deren `roles` sie besitzen) | Spalten und Relationen, für die ihre Rollen `access.read` nicht erfüllen; `.private()`-Spalten; nur die Regeln, die für ihre Rollen gelten können; Relationen zu Tabellen, die für sie nicht bereitgestellt werden; Hook-Flags; rohes SQL in Regeln; kompilierte Policies; View-Abfragen; Indizes; Tabellen-Checks; der Ausdruck einer generierten Spalte (als `""` ausgeliefert) und das `where` eines Rollups; die deklarierten Rollen und Scopes der Auth-Tabelle, ohne `users:read` |
+| Ein Credential (API-Schlüssel, MCP- oder Plattform-Token) | Die Tabellen, die seine `data:*`-Scopes benennen, oder alle mit `schema:read` | Wie oben, bewertet anhand der enthaltenen Scopes und Rollen, nur dass Hook-Flags ausgeliefert und Regeln nicht auf seine Rollen eingeschränkt werden. Mit `schema:read` wie ein Administrator |
+| Niemand angemeldet | Keine – `401` – es sei denn, das Backend setzt `schemaTables: { public: true }` | Dann die Tabellen mit einer öffentlichen `select`-Regel, bereinigt wie für den Aufrufer mit den geringsten Rechten: keine Spalte mit einer `access.read`-Liste, kein rohes SQL, keine Policies, Indizes, Checks, generierten Ausdrücke, Rollup-Filter oder Hook-Flags |
 
 Eine Person behält `metadata`, `softDelete`, `tenant`, `history` und `search` auf
 den Tabellen, die für sie bereitgestellt werden. `schemaTables: { persons: "all" }` in den Backend-Optionen

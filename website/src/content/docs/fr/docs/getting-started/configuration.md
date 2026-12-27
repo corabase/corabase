@@ -1,5 +1,5 @@
 ---
-sourceHash: 533856a770107e61
+sourceHash: 2a44f4efd7e51edc
 title: Environnement & Configuration
 sidebar_label: Configuration
 description: Toutes les variables d'environnement et options de configuration pour les projets Corabase.
@@ -362,8 +362,8 @@ identifiant exploitable refuse de démarrer. Voir
 
 | Variable | Description | Par défaut |
 |----------|-------------|------------|
-| `BACKUP_SCHEDULE` | Expression cron pour les sauvegardes planifiées. Non défini signifie que les sauvegardes automatiques sont désactivées. | — |
-| `BACKUP_DESTINATION` | Chemin local, ou une URL `s3://bucket/prefix` / `gs://bucket/prefix`. Requis avec `BACKUP_SCHEDULE`, qui refuse de s'exécuter sans lui. `cora db backup` utilise par défaut `./backups` à l'endroit où il a été exécuté. | — |
+| `BACKUP_SCHEDULE` | Expression cron pour les sauvegardes planifiées. Seule, elle ne fait rien : le projet a aussi besoin du [fichier cron de sauvegarde](/docs/deployment/backups/#scheduled-backups) dans `backend/crons/`. Non définie, cette tâche est désactivée. | — |
+| `BACKUP_DESTINATION` | Chemin local, ou une URL `s3://bucket/prefix` / `gs://bucket/prefix` (`gs://` [pas sur l'image officielle](/docs/deployment/backups/#scheduled-backups)). Requis avec `BACKUP_SCHEDULE`, qui refuse de s'exécuter sans lui. `cora db backup` utilise par défaut `./backups` à l'endroit où il a été exécuté. | — |
 | `BACKUP_RETENTION_DAYS` | Supprime les sauvegardes de plus de N jours. Laisser non défini ou `0` conserve l'ensemble. | — |
 | `BACKUP_KEEP_MINIMUM` | Conserve toujours au moins N sauvegardes parmi les plus récentes, quelle que soit la durée de rétention. | — |
 | `PG_DUMP_PATH` | Remplace le binaire `pg_dump` — il doit correspondre à la version majeure du serveur ou être plus récent. | — |
@@ -569,8 +569,8 @@ function Widget() {
 ### Permission refusée dans l'éditeur SQL (`permission denied for table <name>`)
 
 * **Symptômes :** Les requêtes personnalisées exécutées dans l'éditeur SQL de Corabase Studio échouent avec `cause: error: permission denied for table <name>`, alors même que la vue CMS en tableau charge les données sans problème.
-* **Cause :** Par défaut, Corabase tente d'exécuter les requêtes de l'éditeur SQL en basculant temporairement de rôle de base de données pour correspondre au rôle applicatif de l'utilisateur actif (par ex. `SET LOCAL ROLE "admin"`). Si vous utilisez une authentification personnalisée où les rôles n'existent que dans des tables de base de données et non comme de véritables rôles PostgreSQL, le changement de rôle échoue ou les privilèges de base de données sont manquants. La vue CMS en tableau s'exécute sous l'utilisateur propriétaire par défaut de la connexion et contourne ce mécanisme.
-* **Solution :** Ajoutez `DISABLE_DB_ROLE_SWITCHING=true` à la configuration `.env` de votre backend. Cela force Corabase à exécuter les requêtes de l'éditeur SQL avec les privilèges du propriétaire de la connexion (généralement un superuser/owner). L'éditeur SQL affiche alors, au-dessus des résultats, qu'ils ont été lus en tant que propriétaire de la connexion, et grise son sélecteur de rôle.
+* **Cause :** L'éditeur exécute chaque instruction avec le rôle de base de données choisi dans son sélecteur de rôle, et ce rôle n'a aucun privilège sur la table. Le CMS suit un autre chemin : ses requêtes s'exécutent avec le rôle de requête de Corabase, sous la sécurité au niveau des lignes.
+* **Solution :** Choisissez un rôle autorisé à lire la table, ou accordez-lui le privilège. Pour exécuter plutôt chaque instruction en tant que propriétaire de la connexion, ce qui contourne la sécurité au niveau des lignes sur les tables qui lui appartiennent, définissez `DISABLE_DB_ROLE_SWITCHING=true` dans le `.env` du backend. L'éditeur SQL affiche alors, au-dessus des résultats, qu'ils ont été lus en tant que propriétaire de la connexion, et grise son sélecteur de rôle.
 
 ### Échec de récupération du schéma dans l'éditeur SQL (`Cross-database execution requires adminConnectionString`)
 

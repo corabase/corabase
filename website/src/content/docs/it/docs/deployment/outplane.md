@@ -1,5 +1,5 @@
 ---
-sourceHash: 590a8e127ee399d0
+sourceHash: 31c4b1f27e1d47c3
 title: Deploy di Corabase su Out Plane
 description: Distribuisci un progetto cora init su Out Plane — un'app compilata dal tuo repository, il PostgreSQL gestito di Out Plane e il caricamento di file in un bucket Out Plane.
 sidebar_label: Out Plane
@@ -167,7 +167,7 @@ I permessi di lettura, scrittura ed elenco dei file sono gestiti da `storageAuth
 
 **Il runtime crea le tabelle mancanti all'avvio, incluse quelle dichiarate in `backend/schema`.** Il valore predefinito di `CORABASE_MIGRATE_ON_BOOT` è `ensure`, che ha un comportamento additivo sull'intero schema. Crea tabelle, colonne e tipi enum mancanti e applica la loro row-level security, rendendo disponibile una nuova tabella già al deploy successivo.
 
-`ensure` non modifica mai elementi già esistenti. Non altera il tipo di una colonna, non rimuove nulla né modifica i valori di un enum esistente, poiché un deploy non deve rimodellare uno schema come effetto collaterale.
+`ensure` non modifica mai elementi già esistenti. Non altera il tipo di una colonna, non rimuove nulla né rinomina o rimuove i valori di un enum esistente (un nuovo valore viene aggiunto), poiché un deploy non deve rimodellare uno schema come effetto collaterale.
 
 Qualsiasi modifica che non sia puramente additiva — un tipo reso più restrittivo o un campo rimosso — richiede l'esecuzione di `cora db push` da una copia locale del repository:
 

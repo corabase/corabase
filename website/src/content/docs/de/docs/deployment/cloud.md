@@ -1,5 +1,5 @@
 ---
-sourceHash: b57da66f0cf36e07
+sourceHash: 0b2d19371385959f
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud ist dasselbe Corabase, für Sie betrieben. Was es ist, wie ein Projekt verknüpft und bereitgestellt wird und was die Private Beta noch nicht enthält.
@@ -363,8 +363,8 @@ funktionieren:
 
 | Art des Deployments | Was wiederhergestellt wird |
 |---|---|
-| `cora cloud deploy` (ein Source-Build) | Das Image, das dieser Build veröffentlicht hat |
-| `cora cloud deploy --bundle` (die Plattform-Runtime) | Das Bundle, das dieses Deployment ausgeliefert hat, auf der Runtime-Version, die das Projekt aktuell ausführt |
+| Ein Container-Build (`--source`, `--git` oder eine `custom`-Runtime) | Das Image, das dieser Build veröffentlicht hat |
+| Ein Bundle (`cora cloud deploy` bei einem verwalteten Backend) | Das Bundle, das dieses Deployment ausgeliefert hat, auf der Runtime-Version, die das Projekt aktuell ausführt |
 
 Statische Apps, die in das Backend-Bundle integriert sind (ein einfaches `cora cloud deploy` auf einem
 Projekt mit Backend), sind Teil dieses Bundles und werden daher gemeinsam mit ihm zurückgesetzt.

@@ -1,5 +1,5 @@
 ---
-sourceHash: e4cce0496c44a24b
+sourceHash: 42602567cdf5fadd
 title: Distribuzione di Corabase su Microsoft Azure
 description: Distribuisci la tua istanza Corabase in modo sicuro su Azure utilizzando Azure Database for PostgreSQL e Azure Container Apps.
 sidebar_label: Azure
@@ -84,7 +84,7 @@ Le ultime tre variabili definiscono il modo in cui questo deployment ottiene un 
 
 **Il runtime crea le tabelle mancanti all'avvio, incluse quelle dichiarate in `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` è impostato di default su `ensure`, che è additivo per l'intero schema — crea tabelle, colonne e tipi enum mancanti e applica la loro row-level security — in modo che il primo avvio su un server vuoto sia subito pronto a gestire le tue tabelle.
 
-Ciò che `ensure` non fa mai è modificare qualcosa che esiste già: non altera il tipo di una colonna, non elimina nulla e non modifica le etichette di un enum esistente, poiché il riavvio di un container non deve rimodellare uno schema come effetto collaterale di un deploy.
+Ciò che `ensure` non fa mai è modificare qualcosa che esiste già: non altera il tipo di una colonna, non elimina nulla e non rinomina o rimuove le etichette di un enum esistente (una nuova etichetta viene aggiunta), poiché il riavvio di un container non deve rimodellare uno schema come effetto collaterale di un deploy.
 
 Un'operazione richiede quindi ancora la CLI, eseguita da un checkout locale o da un job CI con `DATABASE_URL` puntato al tuo Flexible Server (se necessario, aggiungi una regola firewall che consenta il tuo IP client):
 

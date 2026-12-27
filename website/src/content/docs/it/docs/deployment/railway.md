@@ -1,5 +1,5 @@
 ---
-sourceHash: fe8e7c395f3c19ff
+sourceHash: d9dab87bd9df72db
 title: Eseguire il deploy di Corabase su Railway
 description: Esegui il deploy di Corabase su Railway a partire dall'immagine runtime pubblicata e dal bundle del tuo progetto. Mantieni la conformità europea.
 sidebar_label: Railway
@@ -71,7 +71,7 @@ Railway imposta `PORT` e il runtime vi si associa, quindi non c'è alcuna porta 
 
 **Il runtime crea le tabelle mancanti all'avvio, incluse quelle dichiarate da `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` ha come valore predefinito `ensure`, che è additivo sull'intero schema: crea tabelle, colonne e tipi enum mancanti e applica la relativa row-level security, consentendo al primo avvio su un database vuoto di iniziare subito a gestire le tue tabelle.
 
-Ciò che `ensure` non fa mai è modificare qualcosa che esiste già: non altera il tipo di una colonna, non elimina nulla e non modifica i valori di un enum esistente, poiché il riavvio di un container non deve rimodellare uno schema come effetto collaterale di un deploy.
+Ciò che `ensure` non fa mai è modificare qualcosa che esiste già: non altera il tipo di una colonna, non elimina nulla e non rinomina o rimuove i valori di un enum esistente (un nuovo valore viene aggiunto), poiché il riavvio di un container non deve rimodellare uno schema come effetto collaterale di un deploy.
 
 Un aspetto richiede quindi ancora l'uso della CLI, eseguita da un checkout locale o da un job CI:
 

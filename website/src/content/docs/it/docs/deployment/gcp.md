@@ -1,5 +1,5 @@
 ---
-sourceHash: 18c73a53b18f3944
+sourceHash: 8baf6b36b7afe8b1
 title: Deploy di Corabase su Google Cloud Platform
 description: Esegui il deploy della tua istanza Corabase in modo sicuro su GCP utilizzando Cloud SQL e Cloud Run, con particolare attenzione alle regioni dei data center dell'UE.
 sidebar_label: Google Cloud
@@ -78,7 +78,7 @@ L'accesso a un'istanza Cloud SQL privata richiede `--add-cloudsql-instances YOUR
 
 **Il runtime crea le tabelle mancanti all'avvio, incluse quelle dichiarate da `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` è impostato di default su `ensure`, che è additivo sull'intero schema: crea le tabelle, le colonne e i tipi enum mancanti e applica la loro row-level security, consentendo al primo avvio su un'istanza vuota di rendere subito disponibili le tue tabelle.
 
-Ciò che `ensure` non fa mai è modificare elementi già esistenti: non altera il tipo di una colonna, non elimina nulla né modifica le etichette di un enum esistente, poiché l'avvio di una nuova revisione non deve rimodellare uno schema come effetto collaterale di un deploy.
+Ciò che `ensure` non fa mai è modificare elementi già esistenti: non altera il tipo di una colonna, non elimina nulla né rinomina o rimuove le etichette di un enum esistente (una nuova etichetta viene aggiunta), poiché l'avvio di una nuova revisione non deve rimodellare uno schema come effetto collaterale di un deploy.
 
 C'è quindi una cosa che richiede ancora la CLI, eseguita da un checkout locale o da un job di CI:
 

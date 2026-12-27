@@ -1,5 +1,5 @@
 ---
-sourceHash: e4cce0496c44a24b
+sourceHash: 42602567cdf5fadd
 title: Implantando o Corabase no Microsoft Azure
 description: Faça o deploy da sua instância do Corabase com segurança no Azure usando o Azure Database for PostgreSQL e o Azure Container Apps.
 sidebar_label: Azure
@@ -84,7 +84,7 @@ As últimas três são a forma como este deploy obtém um administrador: em prod
 
 **O runtime cria as tabelas ausentes na inicialização, incluindo aquelas que `backend/schema` declara.** `CORABASE_MIGRATE_ON_BOOT` tem como padrão `ensure`, que é aditivo em todo o schema — ele cria tabelas, colunas e tipos enum ausentes e aplica a segurança em nível de linha (RLS) a eles — assim, a primeira inicialização em um servidor vazio já começa servindo suas tabelas.
 
-O que o `ensure` nunca faz é alterar algo que já existe: ele não modifica o tipo de uma coluna, não remove nada e não edita os rótulos de um enum existente, pois a reinicialização de um contêiner não deve remodelar um schema como efeito colateral de um deploy.
+O que o `ensure` nunca faz é alterar algo que já existe: ele não modifica o tipo de uma coluna, não remove nada e não renomeia ou remove rótulos de um enum existente (um rótulo novo é adicionado), pois a reinicialização de um contêiner não deve remodelar um schema como efeito colateral de um deploy.
 
 Portanto, uma operação ainda exige a CLI, executada a partir de um checkout local ou de um job de CI com a `DATABASE_URL` apontando para o seu Flexible Server (adicione uma regra de firewall permitindo o IP do seu cliente, se necessário):
 

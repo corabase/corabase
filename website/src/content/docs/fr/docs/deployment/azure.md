@@ -1,5 +1,5 @@
 ---
-sourceHash: e4cce0496c44a24b
+sourceHash: 42602567cdf5fadd
 title: Déployer Corabase sur Microsoft Azure
 description: Déployez votre instance Corabase en toute sécurité sur Azure à l'aide d'Azure Database pour PostgreSQL et d'Azure Container Apps.
 sidebar_label: Azure
@@ -84,7 +84,7 @@ Les trois dernières permettent d'obtenir un administrateur pour ce déploiement
 
 **Le runtime crée les tables manquantes au démarrage, y compris celles déclarées par `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` est défini par défaut sur `ensure`, ce qui est purement additif sur l'ensemble du schéma — cela crée les tables, colonnes et types enum manquants et applique leur sécurité au niveau des lignes (row-level security) — ainsi, le premier démarrage sur un serveur vide dessert immédiatement vos tables.
 
-Ce que `ensure` ne fait jamais, c'est modifier un élément existant : il ne modifie pas le type d'une colonne, ne supprime rien et n'édite pas les étiquettes d'un enum existant, car le redémarrage d'un conteneur ne doit pas modifier la structure d'un schéma comme effet secondaire d'un déploiement.
+Ce que `ensure` ne fait jamais, c'est modifier un élément existant : il ne modifie pas le type d'une colonne, ne supprime rien et ne renomme ni ne retire les étiquettes d'un enum existant (une nouvelle étiquette est ajoutée), car le redémarrage d'un conteneur ne doit pas modifier la structure d'un schéma comme effet secondaire d'un déploiement.
 
 Une opération nécessite donc toujours l'utilisation du CLI, exécutée depuis un checkout local ou un job CI avec `DATABASE_URL` pointant vers votre serveur flexible (ajoutez une règle de pare-feu autorisant l'IP de votre client si nécessaire) :
 

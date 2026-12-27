@@ -1,5 +1,5 @@
 ---
-sourceHash: 90c4ec04e229fc86
+sourceHash: ecfdf9d5a0a5482d
 title: Row-level security
 sidebar_label: Row-level security
 description: "Ogni tabella dichiara la propria postura rls — admin-only, inherit o un elenco di regole — e Corabase la compila in policy di row-level security di Postgres. Formati delle regole, condizioni sintetiche, defaultRls e cosa fallisce in sicurezza."
@@ -288,6 +288,8 @@ Un utente **guest** è differente: `POST /auth/anonymous` crea una vera riga ute
 
 :::caution[`serverContext()` non è soddisfatto da `dataAsAdmin`]
 Viene compilato in `cora.uid() IS NULL`, vero solo per i flussi integrati eseguiti senza alcun utente (registrazione, migrazioni). `corabase.dataAsAdmin` viene eseguito con `uid: "service"` e il ruolo `admin`, risultando pertanto **false** in quel contesto. Una tabella con `defaultPolicies: false` la cui unica regola è `serverContext()` rifiuterà tali scritture e non restituirà alcuna riga a tali letture. `corabase.sql()` è l'accessor che ignora le policy.
+
+Con `rls.identity: "supabase"` richiede anche che la sessione non sia passata a nessun ruolo: nemmeno [l'API di Supabase](/docs/deployment/existing-database/#supabase) imposta un utente Corabase.
 :::
 
 ## Permissive e restrictive

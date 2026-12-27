@@ -1,5 +1,5 @@
 ---
-sourceHash: 451aa48b3aa64e9e
+sourceHash: 0d94baab48e1b06f
 title: Realtime-Abonnements
 sidebar_label: Realtime
 description: Abonnieren Sie Live-Datenänderungen mit dem typisierten Corabase-SDK über WebSocket-basierte Realtime-Listener.
@@ -171,7 +171,7 @@ const unsubscribe = client.data.products
 
 Ein Abonnement akzeptiert wie jede andere Abfrage eine Sortierung über mehrere Spalten – entweder über `orderBy: [["category", "asc"], ["createdAt", "desc"]]` in den Parametern oder über einen zweiten `.orderBy()`-Aufruf, der ein weiteres Kriterium hinzufügt, anstatt das erste zu ersetzen. Siehe [Sortierung](/docs/sdk/querying#sorting).
 
-Der Server prüft die *Form* des `orderBy` eines Abonnements beim Eintreffen und weist eine fehlerhafte Struktur mit einem Fehler-Frame ab, anstatt das Abonnement einzurichten. Eine Sortierung, die er nicht lesen kann, würde andernfalls Zeilen völlig ungeordnet streamen, ohne einen Fehler zu melden – und ein `collection_update`-Frame überträgt Zeilen und sonst nichts, sodass ein Abonnent keine Möglichkeit hätte, dies zu bemerken.
+Der Server prüft die *Form* des `orderBy` eines Abonnements beim Eintreffen und weist eine fehlerhafte Struktur mit einem Fehler-Frame ab, anstatt das Abonnement einzurichten. Eine Sortierung, die er nicht lesen kann, würde andernfalls Zeilen völlig ungeordnet streamen, und nichts im Frame würde darauf hinweisen.
 
 ## Abonnements kündigen
 

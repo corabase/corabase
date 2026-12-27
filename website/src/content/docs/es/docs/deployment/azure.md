@@ -1,5 +1,5 @@
 ---
-sourceHash: e4cce0496c44a24b
+sourceHash: 42602567cdf5fadd
 title: Desplegar Corabase en Microsoft Azure
 description: Despliega tu instancia de Corabase de forma segura en Azure usando Azure Database for PostgreSQL y Azure Container Apps.
 sidebar_label: Azure
@@ -84,7 +84,7 @@ Las últimas tres son la forma en que este despliegue obtiene un administrador: 
 
 **El runtime crea las tablas que falten al arrancar, incluidas las que declara `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` tiene por defecto el valor `ensure`, el cual es aditivo en todo el esquema: crea las tablas, columnas y tipos enum faltantes y aplica su seguridad a nivel de fila (row-level security), por lo que el primer inicio frente a un servidor vacío se pone en marcha sirviendo tus tablas.
 
-Lo que `ensure` nunca hace es cambiar algo que ya existe: no altera el tipo de una columna, no elimina nada ni edita las etiquetas de un enum existente, ya que el reinicio de un contenedor no debe remodelar un esquema como efecto secundario de un despliegue.
+Lo que `ensure` nunca hace es cambiar algo que ya existe: no altera el tipo de una columna, no elimina nada ni renombra ni quita las etiquetas de un enum existente (una etiqueta nueva sí se añade), ya que el reinicio de un contenedor no debe remodelar un esquema como efecto secundario de un despliegue.
 
 Por lo tanto, hay algo que todavía requiere la CLI, ejecutada desde una copia local del repositorio o un trabajo de CI con `DATABASE_URL` apuntando a tu Flexible Server (añade una regla de firewall que permita la IP de tu cliente si es necesario):
 

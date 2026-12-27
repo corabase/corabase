@@ -181,7 +181,8 @@ it. Corabase does not run that itself on a database it does not own.
 
 An existing Supabase schema already has `anon` and `authenticated`, and
 policies written against them with `auth.uid()`. To have those policies apply
-to Corabase's requests unchanged:
+to Corabase's requests unchanged, declare this before the first `cora dev`,
+`cora db push` or deploy:
 
 ```ts
 import { database } from "@corabase/server/schema";
@@ -202,6 +203,20 @@ export const main = database({
   when it should not.
 - `policyTarget: "requestRole"` keeps Corabase's own policies from applying to
   sessions that are not Corabase requests, such as Supabase's Data API.
+
+Without that identity, a rule that calls `auth.uid()` compiles to `cora.uid()`,
+which is empty for Supabase's own clients. So `cora db push`, `cora db migrate`
+and a boot stop before they replace such a policy, and print this declaration. If
+Supabase's clients no longer use the database, the message also says how to replace
+the policies.
+
+With it, `auth.uid()` stays as you wrote it. It is a `uuid`: beside a `text`
+column, write `auth.uid()::text`. The server-or-admin baseline and
+`policy.serverContext()` then also ask that the session has switched to no role,
+because Supabase's API sets no Corabase user either.
+
+Leave `defaultPolicies` on. `false` keeps admins out too: they then reach only the
+rows your own policies give them.
 
 Because requests run as `anon` and `authenticated` themselves, policies
 written `TO anon` or `TO authenticated` apply as they are, and `inheritRoles`

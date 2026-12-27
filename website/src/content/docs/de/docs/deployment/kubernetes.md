@@ -1,5 +1,5 @@
 ---
-sourceHash: 2433d72e45ed2fec
+sourceHash: b3424086d0e49810
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Bereitstellung von Corabase auf einem Kubernetes-Cluster mit dem offiziellen Helm-Chart – ein Deployment oder mehrere, ein Migrations-Job, der das Schema verwaltet, und statische Apps auf demselben Host.
@@ -118,11 +118,15 @@ Jeder dieser Fälle ist eine Konfiguration, die zur Laufzeit keinen Fehler erzeu
 
 ## Was das Chart nicht für Sie tun kann
 
-**Echtzeit-Broadcast und Presence über mehrere Replikate hinweg.** Der Standard-Channel-Bus der Runtime liegt im Arbeitsspeicher (In-Memory). Bei mehr als einem API-Replikat sieht ein Abonnent auf einem Pod daher keinen Broadcast, der auf einem anderen veröffentlicht wurde. Die Lösung liegt in der Konfiguration Ihres Projekts, nicht im Chart:
+**Echtzeit-Broadcast und Presence über mehrere Replikate hinweg.** Der Standard-Channel-Bus der Runtime liegt im Arbeitsspeicher (In-Memory). Bei mehr als einem API-Replikat sieht ein Abonnent auf einem Pod daher keinen Broadcast, der auf einem anderen veröffentlicht wurde. Setzen Sie den gemeinsamen Bus über das Chart:
 
-```ts
-realtime: { bus: { type: "postgres" } }
+```yaml
+config:
+  env:
+    REALTIME_CHANNEL_BUS: postgres
 ```
+
+In einem Server, den Sie selbst schreiben, ist `realtime: { bus: { type: "postgres" } }` dieselbe Einstellung.
 
 Setzen Sie `sharedState.channelBusConfigured: true`, um zu bestätigen, dass Sie dies konfiguriert haben – das Chart verwendet diesen Wert nur, um zu entscheiden, ob eine Warnung ausgegeben werden soll. Normale Tabellen-Abonnements sind davon unberührt; diese laufen über Postgres CDC.
 

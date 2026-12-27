@@ -1,5 +1,5 @@
 ---
-sourceHash: fe8e7c395f3c19ff
+sourceHash: d9dab87bd9df72db
 title: Implantando o Corabase na Railway
 description: Implante o Corabase na Railway a partir da imagem de runtime publicada e do bundle do seu projeto. Mantenha o foco na UE.
 sidebar_label: Railway
@@ -71,7 +71,7 @@ A Railway define a variável `PORT` e o runtime vincula-se a ela, portanto não 
 
 **O runtime cria tabelas ausentes na inicialização, incluindo aquelas declaradas em `backend/schema`.** `CORABASE_MIGRATE_ON_BOOT` tem como padrão `ensure`, que é aditivo em todo o schema — ele cria tabelas, colunas e tipos enum ausentes e aplica sua segurança em nível de linha (row-level security) — portanto, a primeira inicialização em um banco de dados vazio já começa servindo suas tabelas.
 
-O que o `ensure` nunca faz é alterar algo que já existe: ele não altera o tipo de uma coluna, não exclui nada nem edita os rótulos de um enum existente, pois o reinício de um contêiner não deve remodelar um schema como efeito colateral de um deploy.
+O que o `ensure` nunca faz é alterar algo que já existe: ele não altera o tipo de uma coluna, não exclui nada nem renomeia ou remove rótulos de um enum existente (um rótulo novo é adicionado), pois o reinício de um contêiner não deve remodelar um schema como efeito colateral de um deploy.
 
 Portanto, uma coisa ainda requer o CLI, executado a partir de um checkout local ou de um job de CI:
 

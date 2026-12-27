@@ -1,5 +1,5 @@
 ---
-sourceHash: 2433d72e45ed2fec
+sourceHash: b3424086d0e49810
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Déployez Corabase sur un cluster Kubernetes avec le chart Helm officiel — un ou plusieurs Deployments, un Job de migration qui gère le schéma, et des applications statiques sur le même hôte.
@@ -199,12 +199,15 @@ en indiquant la valeur à modifier :
 **Diffusion en temps réel (broadcast) et présence entre les répliques.** Le bus
 de canaux par défaut du runtime est en mémoire ; par conséquent, avec plusieurs
 répliques de l'API, un abonné sur un pod ne verra pas une diffusion publiée sur
-un autre. La solution réside dans la configuration de votre projet, pas dans le
-chart :
+un autre. Définissez le bus partagé via le chart :
 
-```ts
-realtime: { bus: { type: "postgres" } }
+```yaml
+config:
+  env:
+    REALTIME_CHANNEL_BUS: postgres
 ```
+
+Dans un serveur que vous écrivez, `realtime: { bus: { type: "postgres" } }` est le même réglage.
 
 Définissez `sharedState.channelBusConfigured: true` pour certifier que vous l'avez
 fait — le chart l'utilise uniquement pour décider s'il doit émettre un

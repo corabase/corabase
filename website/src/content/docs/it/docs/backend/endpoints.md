@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d59ed00e84f043a
+sourceHash: 441dd6c8853cebda
 title: Indice degli endpoint
 sidebar_label: Indice degli endpoint
 description: Tutte le route HTTP montate da un backend Corabase — data, auth, storage, admin, meta — con il gate di ciascuna e la pagina di spiegazione.
@@ -257,9 +257,9 @@ Ciò che viene restituito al chiamante dipende dalla sua identità:
 | Chiamante | Tabelle | Contenuti oscurati |
 |---|---|---|
 | Un amministratore, un possessore di `schema:read` o la chiave di servizio | ogni tabella, incluse le viste semplici | Colonne `.private()`, per chiunque |
-| Qualsiasi altro utente autenticato, inclusi gli ospiti | solo le tabelle accessibili tramite una regola permissiva per i propri ruoli (più la tabella auth e le viste materializzate di cui possiede i `roles`) | colonne e relazioni per cui i propri ruoli non superano `access.read`; colonne `.private()`; solo le regole applicabili ai propri ruoli; relazioni con tabelle a cui non ha accesso; flag degli hook; SQL grezzo nelle regole, policy compilate, query delle viste e indici |
-| Una credenziale (chiave API, token MCP o di piattaforma) | le tabelle specificate dai suoi scope `data:*`, o tutte quante con `schema:read` | come sopra, valutato in base agli scope posseduti |
-| Nessun utente autenticato | nessuna — `401` — a meno che il backend non imposti `schemaTables: { public: true }` | in tal caso le tabelle con una regola `select` pubblica, oscurate come per il chiamante con i minori privilegi: nessuna colonna con un elenco `access.read`, nessun SQL grezzo, nessuna policy |
+| Qualsiasi altro utente autenticato, inclusi gli ospiti | solo le tabelle accessibili tramite una regola permissiva per i propri ruoli (più la tabella auth e le viste materializzate di cui possiede i `roles`) | colonne e relazioni per cui i propri ruoli non superano `access.read`; colonne `.private()`; solo le regole applicabili ai propri ruoli; relazioni con tabelle a cui non ha accesso; flag degli hook; SQL grezzo nelle regole; policy compilate; query delle viste; indici; check di tabella; l'espressione di una colonna generata (servita come `""`) e il `where` di un rollup; i ruoli e gli scope dichiarati della tabella auth, senza `users:read` |
+| Una credenziale (chiave API, token MCP o di piattaforma) | le tabelle specificate dai suoi scope `data:*`, o tutte quante con `schema:read` | come sopra, valutato in base agli scope e ai ruoli posseduti, tranne che i flag degli hook vengono serviti e le regole non sono ristrette ai suoi ruoli. Con `schema:read`, come un amministratore |
+| Nessun utente autenticato | nessuna — `401` — a meno che il backend non imposti `schemaTables: { public: true }` | in tal caso le tabelle con una regola `select` pubblica, oscurate come per il chiamante con i minori privilegi: nessuna colonna con un elenco `access.read`, nessun SQL grezzo, policy, indice, check, espressione generata, filtro di rollup o flag degli hook |
 
 Un utente mantiene `metadata`, `softDelete`, `tenant`, `history` e `search` sulle tabelle a cui ha accesso. L'opzione `schemaTables: { persons: "all" }` nelle impostazioni del backend descrive ogni tabella e regola a qualsiasi chiamante autenticato; il valore predefinito è `"granted"`. Le connessioni MCP vengono valutate come credenziali dallo stesso serializzatore.
 

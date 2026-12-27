@@ -1,5 +1,5 @@
 ---
-sourceHash: 7c18bb1983fe8865
+sourceHash: 877bf575b0075a8f
 title: Feldzugriff
 sidebar_label: Feldzugriff
 description: "Lese- und Schreibberechtigungen pro Spalte nach Rolle mit .access(), Spalten, die den Server nie verlassen mit .private(), und Spalten, die Clients nicht schreiben können mit .readOnly(). Ein Aufrufer, den die Richtlinien der Zeile durchlassen, erhält dennoch keine Spalte, die seine Rollen nicht lesen dürfen."
@@ -109,7 +109,7 @@ und [Verlaufs-Snapshots](#verlauf).
 
 Der Wert einer Relation besteht aus ihren verknüpften Zeilen, daher wird eine Relation, die Sie nicht lesen dürfen,
 vollständig vorenthalten. `?include=` lässt sie aus der Zeile weg, mitsamt ihrem `_count`, an
-jeder Schnittstelle: REST, das SDK, `.listen()` und verschachtelte Includes eine Ebene tiefer.
+jeder Schnittstelle: REST, das SDK, `.listen()` und verschachtelte Includes auf jeder Ebene.
 Wird sie an anderer Stelle benannt, wird dies wie bei einem Feld verweigert (siehe [Abfragen](#abfragen)).
 
 ### Abfragen
@@ -144,12 +144,12 @@ GET /api/data/staff?salary=gt.100000
 Ohne dies wäre der Wert Prädikat für Prädikat lesbar: Zwanzig Requests entsprechen
 einer binären Suche über ein Gehalt.
 
-Der Fehler **nennt das Feld beim Namen**. Das ist eine bewusste Entscheidung, kein Versehen: Das
-veröffentlichte OpenAPI-Dokument listet jede Spalte jeder Tabelle auf — es wird
-über die App ausgeliefert, nicht über den authentifizierten Daten-Router — Feldnamen
-sind also bereits öffentlich. Den Namen hier zu verbergen, würde nichts schützen und würde auf
-einen echten Tippfehler eines Aufrufers mit "unbekanntes Feld" antworten, was ihn nach einem Rechtschreibfehler
-suchen ließe, den es gar nicht gibt. **Feldnamen sind öffentlich; Feldwerte sind es nicht.**
+Der Fehler **nennt das Feld beim Namen**, sodass ein Aufrufer, der `salary` nicht lesen darf, erfahren kann,
+dass die Spalte existiert, aber nie einen Wert. Ein echter Tippfehler erhält stattdessen „unbekanntes
+Feld“, sodass sich beides nicht verwechseln lässt. Standardmäßig lassen das OpenAPI-Dokument und
+`GET /api/schema/tables` die Spalte für diesen Aufrufer weg; `enableSwagger: true` veröffentlicht
+jeden Spaltennamen außer den `.private()`-Spalten für alle. Muss der Name selbst geheim bleiben, verwenden
+Sie `.private()`.
 
 Ausgenommen sind die Spalten von `.private()`. OpenAPI, `describe_table` und das generierte
 SDK lassen sie weg, sodass ihr Name nicht öffentlich ist, und "nicht lesbar" würde bestätigen,
@@ -237,9 +237,9 @@ du ein Admin". Die Leseregel wird daher auch auf jeden gespeicherten Snapshot an
 wird weiterhin aufgelistet, mit der Information, wer ihn wann geändert hat, und die vorenthaltenen Spalten sind
 aus seinen `values` entfernt.
 
-Das Zurücksetzen (Revert) ist davon nicht betroffen. Die Revert-Route liest den gespeicherten Eintrag serverseitig, sodass ein
-Aufrufer eine Version wiederherstellen kann, von der er nicht jedes Feld sehen kann — genau so, wie er
-bereits eine Zeile überschreiben kann, ohne sie vollständig zu lesen.
+Ein Zurücksetzen (Revert) folgt derselben Regel: Eine Spalte, die der Aufrufer nicht lesen kann, wird
+nicht wiederhergestellt. Sie behält ihren aktuellen Wert, und `meta.dropped_fields` nennt sie nicht. Um eine
+ganze Version wiederherzustellen, führen Sie das Revert als ein Aufrufer aus, der jede Spalte lesen kann.
 
 ## Was das CMS anzeigt
 
@@ -257,8 +257,10 @@ passend ist — eine **Rollen**regel ändert sie daher nicht. Eine `.private()`-
 in allen dreien, und eine `.readOnly()`-Spalte in `Insert` und `Update`. Die
 [abgeleiteten Typen](/docs/schema/types/) folgen derselben Regel.
 
-Das OpenAPI-Dokument gibt die Regel an, anstatt vorzugeben, pro Aufrufer spezifisch zu sein.
-Jede eingeschränkte Spalte trägt `x-corabase-access`:
+Standardmäßig erhält jeder Aufrufer das OpenAPI-Dokument der Tabellen und Spalten, die ihm
+beschrieben werden; eine Spalte, die seine Rollen nicht lesen können, steht also nicht darin. Ein
+Administrator, oder mit `enableSwagger: true` jeder, sieht auch die eingeschränkten Spalten. Jede trägt
+`x-corabase-access`:
 
 ```json
 "salary": {

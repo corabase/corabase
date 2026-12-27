@@ -1,5 +1,5 @@
 ---
-sourceHash: a10d77f1d9f3b3f9
+sourceHash: 710abf2d65283c60
 title: Hooks de tabla
 sidebar_label: Hooks de tabla
 description: "Ejecute código del lado del servidor en cada paso del ciclo de vida de una tabla con hooks: restrinja lecturas, enmascare campos, valide y complete escrituras, reaccione a guardados y eliminaciones, y transforme columnas individuales."
@@ -179,7 +179,7 @@ Se ejecuta en cada fila que sale del servidor — la respuesta de una lectura, l
 
 Da forma a lo que recibe el emisor de la llamada y nada más: `afterSave`, los hooks de eliminación y el [historial](/docs/backend/history/) obtienen la fila anterior a él, por lo que un valor enmascarado aquí nunca es lo que registra una auditoría o lo que escribe una reversión. Los hooks también reciben `values` limitado por el acceso a campos del emisor de la llamada; el historial registra lo que contiene la columna. El historial también *sirve* sus entradas a través de `afterRead`, de modo que una instantánea muestra el valor enmascarado al igual que la fila.
 
-Las filas incrustadas en la respuesta de otra tabla — un `include`, los valores de una referencia de relación, las filas que un frame de tiempo real transporta para una relación — se enmascaran a un nivel de profundidad con el `afterRead` de la tabla de **destino**. El orden es global, luego tabla, luego `.transform({ afterRead })` de columna. Un servicio de tiempo real sin un controlador para ejecutar los hooks rechazará los frames para una tabla que los tenga, en lugar de enviarlos sin enmascarar.
+Las filas incrustadas en la respuesta de otra tabla — un `include`, los valores de una referencia de relación, las filas que un frame de tiempo real transporta para una relación — se enmascaran en cada nivel que cargó el include, cada una con el `afterRead` de la tabla de **destino**. El orden es global, luego tabla, luego `.transform({ afterRead })` de columna. Un servicio de tiempo real sin un controlador para ejecutar los hooks rechazará los frames para una tabla que los tenga, en lugar de enviarlos sin enmascarar.
 
 ```ts
 import { defineTable, col } from "@corabase/server/schema";
@@ -318,7 +318,7 @@ Los conjuntos se ejecutan en el orden indicado y cada hook se combina de la form
 | `beforeQuery` | Combinado con AND: cada conjunto ve la consulta del emisor de la llamada y una fila debe superar cada restricción |
 | `beforeDelete` | Cualquier `false` veta la eliminación; todos los conjuntos se siguen ejecutando |
 | `afterSave`, `afterDelete` | Se ejecutan en orden, esperando a cada uno; lanzar una excepción detiene el resto |
-| `afterSaveError` | Se ejecutan en orden; lanzar una excepción no detiene al siguiente conjunto, y el primer error se vuelve a lanzar al final |
+| `afterSaveError`, `afterCommit` | Se ejecutan en orden; lanzar una excepción no detiene al siguiente conjunto. Cuando todos se han ejecutado, se vuelve a lanzar el primer error, o un `AggregateError` si más de uno lanzó |
 
 Un hook está presente en el resultado solo si algún conjunto lo incluye, y un conjunto `undefined` se omite. Un conjunto escrito de forma independiente a su tabla, como `auditTrail` arriba, está tipado con la fila genérica, así que lea sus valores como `unknown` y verifíquelos.
 

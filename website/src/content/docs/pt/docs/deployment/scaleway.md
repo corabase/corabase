@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e2b92fd3c3b8bd7
+sourceHash: 63f872c46ec7a9d3
 title: Implantando o Corabase na Scaleway
 description: Aprenda como implantar o Corabase na Scaleway para uma infraestrutura em nuvem segura e sediada na França usando Serverless Containers.
 sidebar_label: Scaleway
@@ -82,7 +82,7 @@ A Scaleway provisiona o contêiner e fornece a você um endpoint público (ex.: 
 
 **O runtime cria tabelas ausentes na inicialização, incluindo aquelas que `backend/schema` declara.** O valor padrão de `CORABASE_MIGRATE_ON_BOOT` é `ensure`, que é aditivo em todo o schema — ele cria tabelas, colunas e tipos enum ausentes e aplica a segurança em nível de linha (row-level security) deles — de modo que a primeira inicialização em um banco de dados vazio já começa servindo suas tabelas.
 
-O que o `ensure` nunca faz é alterar algo que já existe: ele não altera o tipo de uma coluna, não exclui nada nem edita os rótulos de um enum existente, pois a reinicialização de um contêiner não deve remodelar um schema como efeito colateral de uma implantação.
+O que o `ensure` nunca faz é alterar algo que já existe: ele não altera o tipo de uma coluna, não exclui nada nem renomeia ou remove rótulos de um enum existente (um rótulo novo é adicionado), pois a reinicialização de um contêiner não deve remodelar um schema como efeito colateral de uma implantação.
 
 Portanto, uma coisa ainda requer a CLI, executada a partir de um checkout ou de um job de CI com `DATABASE_URL` apontando para o seu Managed Database:
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: fb029dec63827066
+sourceHash: a73079b0fc9e908d
 title: Executando em um banco de dados existente ou compartilhado
 sidebar_label: Banco de dados existente ou compartilhado
 description: Execute o Corabase em um banco de dados PostgreSQL que ele não possui — um cluster compartilhado com outros aplicativos, um segundo projeto Corabase, Supabase ou um banco de dados bloqueado por um DBA — com as configurações de rls, cora doctor --database e cora db request-role migrate.
@@ -183,7 +183,8 @@ dados que não gerencia integralmente.
 
 Um esquema Supabase existente já possui `anon` e `authenticated`, além de
 políticas escritas para elas usando `auth.uid()`. Para que essas políticas se
-apliquem às requisições do Corabase sem alterações:
+apliquem às requisições do Corabase sem alterações, declare isto antes do primeiro
+`cora dev`, `cora db push` ou deploy:
 
 ```ts
 import { database } from "@corabase/server/schema";
@@ -205,6 +206,20 @@ export const main = database({
 - `policyTarget: "requestRole"` impede que as próprias políticas do Corabase se
   apliquem a sessões que não sejam requisições do Corabase, como a Data API do
   Supabase.
+
+Sem essa identidade, uma regra que chama `auth.uid()` é compilada para `cora.uid()`,
+que é vazio para os clientes do próprio Supabase. Por isso `cora db push`,
+`cora db migrate` e uma inicialização param antes de substituir uma política assim, e
+exibem esta declaração. Se os clientes do Supabase não usam mais o banco,
+a mensagem também diz como substituir as políticas.
+
+Com ela, `auth.uid()` fica como você escreveu. É um `uuid`: ao lado de uma coluna
+`text`, escreva `auth.uid()::text`. A linha de base servidor ou admin e
+`policy.serverContext()` passam então a exigir também que a sessão não tenha mudado
+para nenhuma role, porque a API do Supabase também não define um usuário do Corabase.
+
+Deixe `defaultPolicies` ativado. `false` também deixa os admins de fora: eles passam a
+alcançar só as linhas que as suas próprias políticas lhes dão.
 
 Como as requisições são executadas diretamente como `anon` e `authenticated`,
 as políticas escritas com `TO anon` ou `TO authenticated` se aplicam como estão,

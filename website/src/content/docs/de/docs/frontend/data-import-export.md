@@ -1,5 +1,5 @@
 ---
-sourceHash: b56352fde064421a
+sourceHash: 4f2180ce2cff30a6
 title: Datenimport & -export
 sidebar_label: Datenimport & -export
 description: Importieren Sie Daten aus CSV-, JSON- und Excel-Dateien in Ihre Collections und exportieren Sie Collection-Daten nach CSV oder JSON mit optionalen berechneten Feldern.
@@ -55,7 +55,7 @@ Ein Datum ohne Uhrzeit entspricht diesem Tag in UTC. Bei Daten im Format `05/01/
 
 Eine leere Zelle bedeutet kein Wert: Sie setzt nichts. In einer neuen Zeile gilt der Standardwert, den Sie für diese Eigenschaft festgelegt haben; eine vorhandene Zeile behält, was sie hat.
 
-Eine aus einer Collection exportierte Datei wird wieder in dieselben Werte importiert, egal ob CSV oder JSON. Eine Map mit deklarierten Feldern wird mit einer Spalte pro Feld (`address.street`) gelesen, so wie der Export sie schreibt; jeder andere Wert, einschließlich eines Geopoints oder einer Key-Value-Map, belegt eine Spalte. Eine Epoch-Zahl zwischen -10.000.000.000 und 10.000.000.000 wird als Sekunden interpretiert, es sei denn, die Spalte enthält mindestens zwei verschiedene Zahlen außerhalb dieses Bereichs, die Millisekunden sind: Dann gilt das für die ganze Spalte. Ein Datum zwischen dem 7. September 1969 und dem 26. April 1970, das als Zeitstempel exportiert wurde, kommt also zurück, wenn andere Daten der Spalte die Einheit verraten. Exportieren Sie eine Spalte, die nur solche Daten enthält, als Text. Ein Feld für die Tageszeit liest eine Zahl unter einem Tag (86.400.000) als die Millisekunden seit Mitternacht, die der Export schreibt.
+Eine aus einer Collection exportierte Datei wird wieder in dieselben Werte importiert, egal ob CSV oder JSON. Ausgenommen sind Spalten, die der Server stempelt (`.onCreateNow()`, `.onUpdateNow()`), meist `created_at` und `updated_at`: Die Werte aus der Datei werden nicht übernommen, und der Zuordnungsschritt sagt das. Eine Map mit deklarierten Feldern wird mit einer Spalte pro Feld (`address.street`) gelesen, so wie der Export sie schreibt; jeder andere Wert, einschließlich eines Geopoints oder einer Key-Value-Map, belegt eine Spalte. Eine Epoch-Zahl zwischen -10.000.000.000 und 10.000.000.000 wird als Sekunden interpretiert, es sei denn, die Spalte enthält mindestens zwei verschiedene Zahlen außerhalb dieses Bereichs, die Millisekunden sind: Dann gilt das für die ganze Spalte. Ein Datum zwischen dem 7. September 1969 und dem 26. April 1970, das als Zeitstempel exportiert wurde, kommt also zurück, wenn andere Daten der Spalte die Einheit verraten. Exportieren Sie eine Spalte, die nur solche Daten enthält, als Text. Ein Feld für die Tageszeit liest eine Zahl unter einem Tag (86.400.000) als die Millisekunden seit Mitternacht, die der Export schreibt.
 
 ### Werte, die nicht importiert werden können
 

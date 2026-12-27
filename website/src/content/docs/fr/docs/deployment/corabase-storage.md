@@ -1,5 +1,5 @@
 ---
-sourceHash: 6cadd5db4067889a
+sourceHash: a8e7fc7ef42da4e2
 title: Corabase Storage
 sidebar_label: Corabase Storage
 description: "Stockage d'objets compatible S3 dans Corabase Cloud : l'endpoint, les buckets et les clés, les opérations S3 prises en charge, les limites, les tarifs, l'emplacement de stockage des données et comment connecter aws-cli, rclone, boto3 et le SDK AWS pour JavaScript."
@@ -8,7 +8,7 @@ description: "Stockage d'objets compatible S3 dans Corabase Cloud : l'endpoint, 
 Corabase Storage est le service de stockage d'objets de Corabase Cloud. Il prend en
 charge l'API S3, de sorte que tout client ou SDK S3 fonctionne avec lui dès lors
 que vous lui fournissez l'endpoint et une clé. Une application Corabase sur Corabase
-Cloud l'utilise sans aucune configuration requise ; tout le reste — un script,
+Cloud reçoit les deux dès que son projet a un bucket ; tout le reste — un script,
 une tâche de sauvegarde, un autre service — s'y connecte à l'aide d'une clé que
 vous créez.
 
@@ -56,9 +56,9 @@ révoquée cesse de fonctionner en quelques secondes.
 
 ## Applications Corabase sur Corabase Cloud
 
-Une application Corabase déployée sur Corabase Cloud obtient automatiquement son
-bucket et une clé. La plateforme définit ces variables d'environnement sur
-l'application :
+Une application Corabase n'a pas de bucket tant que vous ne lui en donnez pas un
+([Stockage de fichiers](/docs/deployment/cloud/#file-storage)). Ensuite, chaque déploiement
+définit ces variables d'environnement sur l'application :
 
 | Variable | Valeur |
 |---|---|

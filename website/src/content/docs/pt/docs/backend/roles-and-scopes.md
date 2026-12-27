@@ -1,5 +1,5 @@
 ---
-sourceHash: bc9989e045f0927b
+sourceHash: b77baf7f15b56d7e
 title: Papéis e escopos
 sidebar_label: Papéis e escopos
 description: "O que um chamador pode fazer: o plano de dados que cada pessoa detém, o plano de administração concedido por papéis, os escopos que um aplicativo declara para si mesmo e como cada credencial os carrega."
@@ -222,7 +222,9 @@ export default defineFunction((app) => {
 
 Uma chave que possui `project:deploy:p1` passa para `p1` e recebe `403 SCOPE_MISSING`
 para qualquer outro projeto. Ela também precisa de `functions:invoke`, ou
-`functions:invoke:<name>` para esta função, para conseguir alcançar a função.
+`functions:invoke:<name>` para esta função, para conseguir alcançar a função. Uma
+função que nomeia o escopo em `admitScopes` deixa essa chave entrar sem ele: consulte
+[Funções personalizadas](/docs/backend/custom-functions/#scopes-and-app-scopes).
 `hasScope(c, scope, target)` e `getScopes(c)` respondem à mesma pergunta dentro de um
 handler.
 
