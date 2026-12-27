@@ -495,12 +495,12 @@ export default defineCron({
             return;
         }
 
-        // Fetch subscribers
-        const { data: subscribers } = await ctx.corabase.dataAsAdmin
+        // iterate() reaches every row; find() answers one page (50 rows).
+        const subscribers = ctx.corabase.dataAsAdmin
             .table("subscribers")
-            .find({ where: { active: ["==", true] } });
+            .iterate({ where: { active: ["==", true] } });
 
-        for (const sub of subscribers) {
+        for await (const sub of subscribers) {
             await ctx.corabase.email.send({
                 to: String(sub.email),
                 subject: "Your Weekly Digest",

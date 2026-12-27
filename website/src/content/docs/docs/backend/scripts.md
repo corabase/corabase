@@ -129,7 +129,7 @@ import { tables } from "./tables";
 
 const corabase = await openCorabase({ databaseUrl: process.env.DATABASE_URL!, tables });
 
-const { data: drafts } = await corabase.dataAsAdmin.posts.find({ where: { status: ["==", "draft"] } });
+const drafts = await corabase.dataAsAdmin.posts.findAll({ where: { status: ["==", "draft"] } });
 console.log(`${drafts.length} drafts`);
 for (const draft of drafts) {
     await corabase.dataAsAdmin.posts.update(String(draft.id), { status: "published" });

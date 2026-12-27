@@ -387,6 +387,10 @@ auth: {
 
 ## Auth Lifecycle Hooks
 
+> **Only in an ejected backend.** The managed runtime (what `cora init`
+> scaffolds) has no file or setting that takes `auth.hooks`. Do not run
+> `cora eject` for one without asking.
+
 The `AuthHooks` interface lets you customize specific behaviors of the built-in auth system. Every hook is optional — unset hooks fall through to built-in defaults.
 
 ### Hook Reference
@@ -1378,7 +1382,7 @@ the user's sessions stay.
 >
 > | Want to… | Use | Where |
 > |---|---|---|
-> | React to sign-up / login / logout / password reset, or replace hashing | `auth.hooks` (`AuthHooks`) | inside the `auth` block |
+> | React to sign-up / login / logout / password reset, or replace hashing | `auth.hooks` (`AuthHooks`) | inside the `auth` block, in an ejected backend only |
 > | Transform or gate **table data** across every table | global table hooks (`TableHooks`) | `export const hooks` from `backend/hooks.ts`; the top-level `hooks` option when ejected |
 >
 > Auth writes bypass the table save pipeline (see the warning above), which
