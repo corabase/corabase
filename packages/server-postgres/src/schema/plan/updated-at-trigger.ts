@@ -50,6 +50,7 @@
  */
 import { CORABASE_SCHEMA } from "@corabase/types";
 import type { TriggerPlan } from "./types";
+import { quoteIdent } from "./quote-ident";
 import { createKeepTenantStatement } from "./tenant-keep-trigger";
 
 /** The one trigger function, qualified. A frozen derived name. */
@@ -79,10 +80,10 @@ export const setUpdatedAtFunction = (): string =>
  * one execute.
  */
 export const dropTriggerStatement = (plan: TriggerPlan): string =>
-    `DROP TRIGGER IF EXISTS "${plan.name}" ON "${plan.schema}"."${plan.table}";`;
+    `DROP TRIGGER IF EXISTS ${quoteIdent(plan.name)} ON "${plan.schema}"."${plan.table}";`;
 
 export const createTriggerStatement = (plan: TriggerPlan): string =>
-    `CREATE TRIGGER "${plan.name}" BEFORE UPDATE ON "${plan.schema}"."${plan.table}" ` +
+    `CREATE TRIGGER ${quoteIdent(plan.name)} BEFORE UPDATE ON "${plan.schema}"."${plan.table}" ` +
     `FOR EACH ROW EXECUTE FUNCTION ${SET_UPDATED_AT_FN}('${plan.column.replace(/'/g, "''")}');`;
 
 /** Both statements, in the order they must run — for either kind of trigger. */

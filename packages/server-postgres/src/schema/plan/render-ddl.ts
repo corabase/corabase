@@ -166,14 +166,14 @@ export const renderPolicyStatements = (
     policy: PolicyPlan
 ): string[] => {
     const target = `"${table.schema}"."${table.table}"`;
-    let create = `CREATE POLICY "${policy.name}" ON ${target} AS ${policy.mode.toUpperCase()} ` +
-        `FOR ${policy.operation.toUpperCase()} TO ${policy.roles.map(r => `"${r}"`).join(", ")}`;
+    let create = `CREATE POLICY ${quoteIdent(policy.name)} ON ${target} AS ${policy.mode.toUpperCase()} ` +
+        `FOR ${policy.operation.toUpperCase()} TO ${policy.roles.map(quoteIdent).join(", ")}`;
     if (policy.using) create += ` USING (${policy.using})`;
     if (policy.withCheck) create += ` WITH CHECK (${policy.withCheck})`;
     // The one policy an older naming stored this rule's operations under —
     // see `PolicyPlan.supersedes`. In the same per-table transaction, so a
     // request sees the old policy or the new ones, never neither.
-    const superseded = (policy.supersedes ?? []).map(name => `DROP POLICY IF EXISTS "${name}" ON ${target};`);
+    const superseded = (policy.supersedes ?? []).map(name => `DROP POLICY IF EXISTS ${quoteIdent(name)} ON ${target};`);
     // The admin-request companion a boot may have written beside this policy
     // (`USING (true)` for every admin) goes with it unless the policy, as
     // written now, still earns one: a rule narrowed to `admin AND owner`, moved
@@ -193,8 +193,8 @@ export const renderPolicyStatements = (
         ? []
         : keepsCompanion
             ? [mismatchedCompanionDropSql(table, companionName, policy.operation)]
-            : [`DROP POLICY IF EXISTS "${companionName}" ON ${target};`];
-    return [...superseded, ...companion, `DROP POLICY IF EXISTS "${policy.name}" ON ${target};`, `${create};`];
+            : [`DROP POLICY IF EXISTS ${quoteIdent(companionName)} ON ${target};`];
+    return [...superseded, ...companion, `DROP POLICY IF EXISTS ${quoteIdent(policy.name)} ON ${target};`, `${create};`];
 };
 
 /**
@@ -231,11 +231,11 @@ export const renderDenyingPolicyStatements = (
     policy: PolicyPlan
 ): string[] => {
     const target = `"${table.schema}"."${table.table}"`;
-    let create = `CREATE POLICY "${policy.name}" ON ${target} AS RESTRICTIVE ` +
-        `FOR ${policy.operation.toUpperCase()} TO ${policy.roles.map(r => `"${r}"`).join(", ")}`;
+    let create = `CREATE POLICY ${quoteIdent(policy.name)} ON ${target} AS RESTRICTIVE ` +
+        `FOR ${policy.operation.toUpperCase()} TO ${policy.roles.map(quoteIdent).join(", ")}`;
     if (policy.operation !== "insert") create += " USING (false)";
     if (policy.operation !== "select" && policy.operation !== "delete") create += " WITH CHECK (false)";
-    return [`DROP POLICY IF EXISTS "${policy.name}" ON ${target};`, `${create};`];
+    return [`DROP POLICY IF EXISTS ${quoteIdent(policy.name)} ON ${target};`, `${create};`];
 };
 
 /** `ALTER TABLE … ENABLE ROW LEVEL SECURITY;` — every generated table is locked. */

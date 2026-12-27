@@ -27,7 +27,8 @@
  *   push's reconcile step decides. With `--prune-policies`, the kept ones on
  *   declared tables are dropped too ({@link prunablePolicies}).
  */
-import type { CompiledTable } from "@corabase/types";
+import { CORABASE_USER_ROLE } from "@corabase/common";
+import { CORABASE_ADMIN_REQUEST_ROLE, CORABASE_ADMIN_ROLE, type CompiledTable } from "@corabase/types";
 import {
     checkPolicyDrift,
     expectedPolicies,
@@ -172,10 +173,16 @@ async function loginsRlsWouldRestrict(client: Queryable, tables: readonly string
            JOIN pg_roles r ON r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolbypassrls
           WHERE c.relkind IN ('r', 'p') AND n.nspname || '.' || c.relname = ANY($1::text[])
             AND NOT pg_has_role(r.oid, c.relowner, 'USAGE')
-            AND has_schema_privilege(r.oid, n.oid, 'USAGE')
-            AND has_table_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+            AND EXISTS (
+                -- As itself, or as a role it can switch to: Supabase's API signs in as "authenticator", which inherits nothing.
+                SELECT 1 FROM pg_roles m
+                 WHERE (m.oid = r.oid OR (pg_has_role(r.oid, m.oid, 'MEMBER') AND m.rolname <> ALL($2::text[])))
+                   AND NOT m.rolsuper AND NOT m.rolbypassrls AND NOT pg_has_role(m.oid, c.relowner, 'USAGE')
+                   AND has_schema_privilege(m.oid, n.oid, 'USAGE')
+                   AND (has_table_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE') OR has_any_column_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE'))
+            )
           ORDER BY 1, 2`,
-        [[...tables]]
+        [[...tables], [CORABASE_USER_ROLE, CORABASE_ADMIN_ROLE, CORABASE_ADMIN_REQUEST_ROLE]]
     );
     const byLogin = new Map<string, string[]>();
     for (const { login, name } of rows) byLogin.set(login, [...byLogin.get(login) ?? [], name]);

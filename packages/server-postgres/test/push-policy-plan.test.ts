@@ -213,6 +213,15 @@ describe("the push's row-level security plan", () => {
         expect((await planPolicyPush(client, compileSet(declared))).restricted).toEqual([]);
     });
 
+    it("names a login that reads through a role it switches to, or only some columns", async () => {
+        // Supabase's API signs in as the first.
+        await db.exec(`
+            CREATE ROLE push_anon; CREATE ROLE push_gateway LOGIN NOINHERIT IN ROLE push_anon; CREATE ROLE push_columns LOGIN;
+            GRANT SELECT ON public.tags TO push_anon; GRANT SELECT (id) ON public.tags TO push_columns;`);
+        const plan = await planPolicyPush(client, compileSet(collections(OWNER)));
+        expect(plan.restricted).toEqual([{ login: "push_columns", tables: ["public.tags"] }, { login: "push_gateway", tables: ["public.tags"] }]);
+    });
+
     it("finds nothing to change right after the push it planned", async () => {
         const declared = collections(OWNER);
         await push(client, declared);

@@ -112,5 +112,28 @@ describe("the doctor on a collection outside public with a many-to-many", () => 
         // Django's.
         await db.exec("ALTER TABLE public.contacts_tags ADD COLUMN id bigserial PRIMARY KEY");
         expect(await keyIssues()).toEqual([]);
+
+        // Unique on one end only: the other one is just carried along.
+        const [one, other] = key.columns.slice(key.columns.indexOf("(") + 1, -1).split(", ");
+        await db.exec(`DROP INDEX public.pair; CREATE UNIQUE INDEX one_end ON public.contacts_tags (${one}) INCLUDE (${other})`);
+        expect(await keyIssues()).toEqual(["primary_key_mismatch"]);
+        // `ON CONFLICT DO NOTHING` takes no deferrable constraint.
+        await db.exec(`DROP INDEX public.one_end; ALTER TABLE public.contacts_tags ADD CONSTRAINT late UNIQUE (${one}, ${other}) DEFERRABLE`);
+        expect(await keyIssues()).toEqual(["primary_key_mismatch"]);
+    });
+
+    it("names a column of the join table's own that a link cannot fill", async () => {
+        const db = mockDb!;
+        const tables = compileSet([contacts, tags]);
+        await ensureTables({
+            query: async <T = unknown>(sql: string) => ({ rows: (await db.query<T>(sql)).rows })
+        }, tables);
+        const own = async () => (await checkTablesVsDatabase(tables, "postgres://doctor.test/db")).issues.filter(issue => issue.table === "contacts_tags");
+        await db.exec("ALTER TABLE public.contacts_tags ADD COLUMN id uuid NOT NULL, ADD COLUMN note text, ADD COLUMN added_at timestamptz NOT NULL DEFAULT now()");
+        const [issue, ...rest] = await own();
+        expect(rest).toEqual([]);
+        expect(issue).toMatchObject({ category: "nullability_mismatch", column: "id", fix: 'ALTER TABLE "public"."contacts_tags" ALTER COLUMN "id" SET DEFAULT gen_random_uuid();' });
+        await db.exec(issue.fix ?? "");
+        expect(await own()).toEqual([]);
     });
 });
