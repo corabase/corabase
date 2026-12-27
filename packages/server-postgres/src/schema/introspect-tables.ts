@@ -590,7 +590,8 @@ function shapeTable(meta: TableMeta, context: TableContext): TableShape {
             keyByColumn.set(col.column_name, key);
         }
         for (const fk of links) {
-            const stripped = toWireKey(fk.column_name.replace(/_id$/, ""));
+            // `author_id`, and `authorId` as Prisma and Sequelize name it.
+            const stripped = toWireKey(fk.column_name.replace(/(?<=.)(?:_id|(?<=[a-z0-9])I[dD])$/, ""));
             const name = firstFreeKey([stripped, `${stripped}Relation`], taken);
             taken.add(name);
             named.push({ fk, name });
@@ -1159,7 +1160,7 @@ function foreignKeyIndexed(table: string, column: string, meta: TableMeta, conte
     return false;
 }
 
-/** The generator's reverse links: a `hasMany` for each foreign key into the table, a `manyToMany` through each junction. */
+/** The generator's reverse links: a `hasMany` for each foreign key into the table (a `hasOne` where that key is unique), a `manyToMany` through each junction. */
 function inverseRelations(table: string, shape: TableShape, shapes: ReadonlyMap<string, TableShape>, context: TableContext): RelationDescriptor[] {
     const out: RelationDescriptor[] = [];
     const nameFor = (preferred: string, fallback: string): string => {
@@ -1170,13 +1171,11 @@ function inverseRelations(table: string, shape: TableShape, shapes: ReadonlyMap<
     for (const [source, other] of shapes) {
         for (const link of other.links) {
             if (link.fk.foreign_table_name !== table) continue;
-            out.push({
-                name: nameFor(source, `${source}_by_${link.fk.column_name}`),
-                kind: "hasMany",
-                target: source,
-                cardinality: "many",
-                foreignKey: link.fk.column_name
-            });
+            const end = { name: nameFor(source, `${source}_by_${link.fk.column_name}`), target: source, foreignKey: link.fk.column_name };
+            const keys = context.tablesMap.get(source)?.pks ?? [];
+            const alone = (keys.length === 1 && keys[0] === link.fk.column_name) || context.metadata.uniques.some(unique =>
+                unique.table_name === source && unique.column_names.length === 1 && unique.column_names[0] === link.fk.column_name);
+            out.push(alone ? { ...end, kind: "hasOne", cardinality: "one" } : { ...end, kind: "hasMany", cardinality: "many" });
         }
     }
     for (const junction of context.joinTables) {

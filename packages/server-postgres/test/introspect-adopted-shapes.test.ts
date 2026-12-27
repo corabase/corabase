@@ -74,3 +74,16 @@ it("an enum with an empty label is the type itself, and said", async () => {
     expect(column("g", "grade")[0]?.type).toEqual({ kind: "custom", sqlType: "grade" });
     expect(file("g")).toContain("one of whose values is the empty string");
 });
+
+it("one row to one is a hasOne, and Prisma's authorId is the relation author", async () => {
+    const { file, compiled } = await planned(`
+        CREATE TABLE "User" (id int PRIMARY KEY);
+        CREATE TABLE "Profile" (id int PRIMARY KEY, "userId" int NOT NULL UNIQUE REFERENCES "User");
+        CREATE TABLE "Badge" (id int PRIMARY KEY REFERENCES "User");
+        CREATE TABLE "Post" (id int PRIMARY KEY, "authorId" int REFERENCES "User", paid int REFERENCES "User");`);
+    expect(file("User")).toMatch(/Profile: rel\.hasOne\(/);
+    expect(file("User")).toMatch(/Badge: rel\.hasOne\(/);
+    expect(file("User")).toMatch(/Post: rel\.hasMany\(/);
+    const post = compiled.find(({ descriptor }) => descriptor.table === "Post")?.descriptor;
+    expect(post?.relations.map(relation => relation.name)).toEqual(["author", "paidRelation"]);
+});
