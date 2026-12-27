@@ -62,6 +62,7 @@ import { policyTableFromDescriptor } from "@corabase/common";
 import { toPostgresIdentifier } from "@corabase/utils";
 import { planTablePolicies, type PolicyPlanOptions, type TablePolicyPlan } from "./generate-postgres-ddl-logic";
 import { isGeneratedPolicyName, isPolicyStamp, isWrittenByCorabase, POLICY_STAMP_PREFIX } from "../security/policy-drift";
+import { ensureSupabaseAuth, refusedSupabasePolicies, refusedSupabasePolicyLines } from "./supabase-auth-functions";
 import { rewrittenSupabasePolicies, rewrittenSupabasePolicyLines } from "./supabase-policies-kept";
 import { describeDriverError, type Queryable } from "./ensure-tables";
 import { extractPgError } from "../utils/pg-error-utils";
@@ -878,6 +879,9 @@ export async function ensureTablePolicies(
     if (plans.length === 0) return result;
     const theirs = await rewrittenSupabasePolicies(client, compiledTables);
     if (theirs.length > 0) throw new Error(`No policy was changed. ${rewrittenSupabasePolicyLines(theirs).join("\n")}`);
+    const refused = await refusedSupabasePolicies(client, compiledTables);
+    if (refused.length > 0) throw new Error(`No policy was changed. ${refusedSupabasePolicyLines(refused).join("\n")}`);
+    await ensureSupabaseAuth(client, compiledTables);
     // The server-or-admin policies are written `TO cora_admin`
     // (`rls.adminPolicies: "adminRole"`), and CREATE POLICY refuses a role that
     // does not exist; nothing guarantees this step runs after the one that

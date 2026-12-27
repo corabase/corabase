@@ -763,6 +763,14 @@ async function refuseRewrittenSupabasePolicies(databaseUrl: string, schemaDir: s
     throw new CommandStopped("Policies of a Supabase app would be rewritten.");
 }
 
+/** What makes Supabase's functions, for a migration whose policies call them: it is replayed on databases without them. */
+async function supabaseAuthFor(policies: string): Promise<string> {
+    const { callsSupabaseAuth } = await import("./schema/introspect-foreign");
+    if (!callsSupabaseAuth(policies)) return "";
+    const { SUPABASE_AUTH_STAND_IN_SQL } = await import("./schema/supabase-auth-functions");
+    return `${SUPABASE_AUTH_STAND_IN_SQL}\n\n`;
+}
+
 /** Search columns whose block was edited, and what to run: nothing rebuilds one unasked, because it rewrites the table. */
 function changedSearchLines(changed: readonly ChangedSearchColumn[]): string[] {
     return [
@@ -1287,7 +1295,7 @@ async function dbSchemaCommand(
                 // not otherwise exist.
                 if (fs.existsSync(policiesFile)) {
                     const policiesContent = fs.readFileSync(policiesFile, "utf-8");
-                    fs.appendFileSync(newestMigrationFile, "\n\n" + rlsBootstrapSql() + "\n" + policiesContent);
+                    fs.appendFileSync(newestMigrationFile, "\n\n" + rlsBootstrapSql() + "\n" + await supabaseAuthFor(policiesContent) + policiesContent);
                     if (aroundDependents) {
                         fs.appendFileSync(newestMigrationFile, `\n-- Corabase: drops what the start of this migration refused to everybody and no rule declares any more.\n${finishDependentsSql()}\n`);
                     }
@@ -1405,7 +1413,7 @@ async function dbSchemaCommand(
             // functions, which is a write. "Show me what would happen" that
             // changes something on the way is not a plan.
             if (databaseUrl && !dryRun) {
-                await ensureAuthSchemaAndFunctions(databaseUrl);
+                await ensureAuthSchemaAndFunctions(databaseUrl, schemaDir);
             }
 
             // First of all: relation columns a pre-0.13 Corabase named the old
@@ -1953,7 +1961,7 @@ async function dbSchemaCommand(
                 out("");
             }
             if (databaseUrl) {
-                await ensureAuthSchemaAndFunctions(databaseUrl);
+                await ensureAuthSchemaAndFunctions(databaseUrl, schemaDir);
                 // An index made by hand that is identical to a declared one
                 // takes the declared name first, and the migration's
                 // `CREATE INDEX IF NOT EXISTS` then finds it.
@@ -2314,7 +2322,9 @@ async function dropUnfinishedIndexes(databaseUrl: string, schemaDir: string, dry
     }
 }
 
-async function ensureAuthSchemaAndFunctions(databaseUrl: string): Promise<void> {
+async function ensureAuthSchemaAndFunctions(databaseUrl: string, schemaDir: string): Promise<void> {
+    // Unreadable tables are reported by the step that needs them.
+    const tables = await import("./schema/load-tables").then(({ loadTables }) => loadTables(schemaDir)).catch(() => []);
     try {
         await withAppClient(databaseUrl, async client => {
             // Creates the `cora` schema as its first statement, which also
@@ -2326,6 +2336,8 @@ async function ensureAuthSchemaAndFunctions(databaseUrl: string): Promise<void> 
             // generator now always declares `cora` in the desired schema, so there is
             // nothing to keep out.
             await client.query(rlsBootstrapSql());
+            const { ensureSupabaseAuth } = await import("./schema/supabase-auth-functions");
+            await ensureSupabaseAuth({ query: async (text, values) => ({ rows: (await client.query(text, values)).rows }) }, tables);
         });
     } catch (err) {
         // A database that cannot be reached is the whole answer, in the banner
