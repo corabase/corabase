@@ -50,6 +50,7 @@ export interface DownloadUrlCache {
     peek(key: string): DownloadConfig | undefined;
     /** Remember an answer obtained some other way. */
     set(key: string, resolved: ResolvedDownload): void;
+    /** Forget one key. A load of it still in flight is not stored, and the next lookup starts its own. */
     delete(key: string): void;
     /**
      * Forget everything, as a hard boundary: a load still in flight is not
@@ -76,16 +77,16 @@ export function createDownloadUrlCache(options: DownloadUrlCacheOptions = {}): D
     // A Map iterates in insertion order: re-inserting on a hit makes the first
     // key the least recently used one.
     const entries = new Map<string, { config: DownloadConfig; expiresAt?: number }>();
+    // A load stores its answer only while it is still the one in here: not
+    // after a clear(), so a URL minted for the previous owner never lands, nor
+    // after a delete() of its key, whose file it may have asked about before
+    // that file was replaced.
     const inFlight = new Map<string, Promise<DownloadConfig>>();
-    // Bumped by every clear(): a load stores its answer only if none happened
-    // since it started, so a URL minted for the previous owner never lands.
-    let generation = 0;
     let owner: string | undefined;
 
     function clear(): void {
         entries.clear();
         inFlight.clear();
-        generation++;
     }
 
     function valid(key: string): DownloadConfig | undefined {
@@ -117,10 +118,9 @@ export function createDownloadUrlCache(options: DownloadUrlCacheOptions = {}): D
             const pending = inFlight.get(key);
             if (pending) return pending;
 
-            const startedIn = generation;
             const request: Promise<DownloadConfig> = load()
                 .then(resolved => {
-                    if (generation === startedIn) store(key, resolved);
+                    if (inFlight.get(key) === request) store(key, resolved);
                     return resolved.config;
                 })
                 .finally(() => {
@@ -133,6 +133,7 @@ export function createDownloadUrlCache(options: DownloadUrlCacheOptions = {}): D
         set: store,
         delete(key) {
             entries.delete(key);
+            inFlight.delete(key);
         },
         clear,
         claim(next) {
