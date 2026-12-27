@@ -1,5 +1,5 @@
 ---
-sourceHash: 0fb36b7b9a15286b
+sourceHash: 12571fc09e2d2b60
 title: Auto-hébergement
 sidebar_label: Auto-hébergement
 description: Exécutez Corabase n'importe où avec l'image runtime officielle et le bundle de votre projet — Docker Compose, Fly, Railway ou un simple VPS.
@@ -74,6 +74,7 @@ Connectez-vous avec ces identifiants et changez le mot de passe : ils résident 
 
 Le même `.env` contient les réglages facultatifs, et le fichier compose les transmet au serveur : `SMTP_*` et `FRONTEND_URL` pour l'e-mail, `STORAGE_TYPE` et `S3_*` pour un bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` et le reste de son bloc `environment:`. Une variable que ce bloc ne nomme pas n'atteint jamais le serveur, quoi que dise `.env` : ajoutez-y les vôtres.
 
+- **Une valeur qui contient un `$`**, comme un mot de passe, se met entre guillemets simples : `SMTP_PASS='pa$word'`. Sans eux, Compose lit `$word` comme une variable et l'omet.
 - **Derrière un proxy inverse**, donnez à `TRUSTED_PROXY_HOPS` le nombre de proxys, 1 pour Caddy ou nginx. Sans valeur, tous ceux qui passent par le proxy partagent une même limite de débit, y compris celle de la connexion.
 - **L'e-mail a besoin de `FRONTEND_URL`**, l'adresse qu'ouvrent ses liens. Dans le fichier écrit par `cora init`, décommentez-la dans le bloc `environment:` : elle n'y est pas reprise de `.env`, qui contient celle de votre serveur de développement.
 

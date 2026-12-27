@@ -117,6 +117,8 @@ bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` and the rest of its
 `environment:` block. A variable that block does not name never reaches the
 server, whatever `.env` says, so add your own there.
 
+- **A value with a `$`** in it, such as a password, goes in single quotes:
+  `SMTP_PASS='pa$word'`. Unquoted, Compose reads `$word` as a variable and leaves it out.
 - **Behind a reverse proxy**, set `TRUSTED_PROXY_HOPS` to how many there are, 1 for
   Caddy or nginx. Unset, everyone behind the proxy shares one rate limit, the one
   on sign-in included.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 0fb36b7b9a15286b
+sourceHash: 12571fc09e2d2b60
 title: Auto-hospedagem
 sidebar_label: Auto-hospedagem
 description: Execute o Corabase em qualquer lugar com a imagem oficial de runtime e o bundle do seu projeto — Docker Compose, Fly, Railway ou uma VPS comum.
@@ -117,6 +117,8 @@ O mesmo `.env` guarda as opcionais, e o arquivo compose as passa para o servidor
 `environment:`. Uma variável que esse bloco não nomeia nunca chega ao servidor,
 diga o que disser o `.env`, então adicione as suas ali.
 
+- **Um valor com um `$`**, como uma senha, vai entre aspas simples: `SMTP_PASS='pa$word'`. Sem
+  elas, o Compose lê `$word` como uma variável e a omite.
 - **Atrás de um proxy reverso**, defina `TRUSTED_PROXY_HOPS` com o número de proxies, 1
   para Caddy ou nginx. Sem valor, todos atrás do proxy compartilham um só limite de
   taxa, inclusive o do login.

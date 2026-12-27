@@ -1,5 +1,5 @@
 ---
-sourceHash: d8c68d568ae619c3
+sourceHash: 2433d72e45ed2fec
 title: Kubernetes
 sidebar_label: Kubernetes
 description: Distribuisci Corabase su un cluster Kubernetes con il chart Helm ufficiale — un Deployment o più d'uno, un Job di migrazione che gestisce lo schema e app statiche sullo stesso host.
@@ -157,6 +157,10 @@ del framework (autenticazione, chiavi API, job, cron) all'avvio; `provision: fal
 disattiva anche questo, non renderizza alcun Job e delega la gestione dello schema
 a un'[esecuzione di provisioning](/docs/deployment/self-hosting/#when-only-your-change-process-may-change-the-database)
 gestita secondo il tuo processo di change management.
+
+Il Job viene eseguito con un proprio ServiceAccount, `<release>-corabase-migrate`: un ruolo
+cloud che si fida di un ServiceAccount preciso (IRSA, Workload Identity) deve fidarsi anche
+di quello.
 
 `mode: ensure` crea ciò che manca, in modo additivo, ed è l'unica modalità accettata
 dall'immagine di runtime. `push` viene rifiutata all'avvio: l'applicazione delle

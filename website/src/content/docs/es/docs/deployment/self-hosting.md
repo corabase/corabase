@@ -1,5 +1,5 @@
 ---
-sourceHash: 0fb36b7b9a15286b
+sourceHash: 12571fc09e2d2b60
 title: Autoalojamiento
 sidebar_label: Autoalojamiento
 description: Ejecuta Corabase en cualquier lugar con la imagen oficial del runtime y el bundle de tu proyecto — Docker Compose, Fly, Railway o un VPS estándar.
@@ -74,6 +74,7 @@ Inicia sesión con esas credenciales y cambia la contraseña: se encuentran en u
 
 El mismo `.env` contiene los ajustes opcionales, y el archivo compose los pasa al servidor: `SMTP_*` y `FRONTEND_URL` para el correo, `STORAGE_TYPE` y `S3_*` para un bucket, `BACKUP_*`, `ALLOW_REGISTRATION`, `LOG_LEVEL` y el resto de su bloque `environment:`. Una variable que ese bloque no nombra nunca llega al servidor, diga lo que diga `.env`, así que añade ahí las tuyas.
 
+- **Un valor con un `$`**, como una contraseña, va entre comillas simples: `SMTP_PASS='pa$word'`. Sin ellas, Compose lee `$word` como una variable y la omite.
 - **Detrás de un proxy inverso**, define `TRUSTED_PROXY_HOPS` con el número de proxies que haya, 1 para Caddy o nginx. Sin definir, todos los que están detrás del proxy comparten un único límite de tasa, incluido el del inicio de sesión.
 - **El correo necesita `FRONTEND_URL`**, la dirección que abren sus enlaces. En el archivo que escribió `cora init`, descoméntala en el bloque `environment:`: ahí no se toma de `.env`, que contiene la de tu servidor de desarrollo.
 

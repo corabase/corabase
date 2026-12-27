@@ -197,7 +197,9 @@ rule anyone has to remember. The pods still keep the framework's own tables
 
 Helm runs that Job before it creates anything else of the release, so the Job
 has its own ServiceAccount and Secret, `<release>-corabase-migrate`, created for
-it and removed when it succeeds. With `existingSecret` it reads yours.
+it and removed when it succeeds. With `existingSecret` it reads yours. A cloud
+role that trusts one exact ServiceAccount (IRSA, Workload Identity) has to trust
+that one too.
 
 `provision: false` is for a database whose schema may only change through your
 own change process. Every pod boots with `CORABASE_PROVISION=false` and changes

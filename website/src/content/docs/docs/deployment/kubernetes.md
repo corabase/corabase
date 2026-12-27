@@ -153,6 +153,10 @@ renders no Job, and leaves the schema to a
 [provisioning run](/docs/deployment/self-hosting/#when-only-your-change-process-may-change-the-database)
 under your own change process.
 
+The Job runs as a ServiceAccount of its own, `<release>-corabase-migrate`: a cloud
+role that trusts one exact ServiceAccount (IRSA, Workload Identity) has to trust
+that one too.
+
 `mode: ensure` creates what is missing, additively, and is the only mode the
 runtime image accepts. `push` is refused at boot: applying table schema
 changes is destructive, and `cora db push` from a checkout or CI dry-runs the
