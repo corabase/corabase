@@ -1,5 +1,5 @@
 ---
-sourceHash: 9cc4edd8314e7122
+sourceHash: 4fe0f48acdcf143a
 title: Dati server-side tipizzati
 sidebar_label: Dati server-side tipizzati
 description: "Registra il tipo Database generato una sola volta, e context.data, corabase.dataAsAdmin e l'istanza di corabase ricevuta da una funzione o un cron saranno tipizzati a partire da esso: righe, filtri, ordinamenti, include e input di scrittura."
@@ -118,14 +118,14 @@ in quell'hook genererà un errore di tipo.
 
 ```ts
 // backend/functions/stats.ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
-    app.get("/", async (c) => {
-        const { data } = await corabase.dataAsAdmin.orders.find({
+    app.get("/", requireAdmin, async (c) => {
+        const paid = await corabase.dataAsAdmin.orders.count({
             where: { status: ["==", "paid"] },   // `status` and its values are checked
         });
-        return c.json({ paid: data.length });
+        return c.json({ paid });
     });
 });
 ```

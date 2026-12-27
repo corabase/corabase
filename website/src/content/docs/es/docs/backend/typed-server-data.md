@@ -1,5 +1,5 @@
 ---
-sourceHash: 9cc4edd8314e7122
+sourceHash: 4fe0f48acdcf143a
 title: Datos tipados del lado del servidor
 sidebar_label: Datos tipados del lado del servidor
 description: "Registra tu tipo Database generado una sola vez, y context.data, corabase.dataAsAdmin y el corabase que recibe una función o cron se tiparán a partir de él: filas, filtros, ordenamientos, includes y datos de entrada de escritura."
@@ -118,14 +118,14 @@ inexistente) en ese hook es un error de tipo.
 
 ```ts
 // backend/functions/stats.ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
-    app.get("/", async (c) => {
-        const { data } = await corabase.dataAsAdmin.orders.find({
+    app.get("/", requireAdmin, async (c) => {
+        const paid = await corabase.dataAsAdmin.orders.count({
             where: { status: ["==", "paid"] },   // `status` and its values are checked
         });
-        return c.json({ paid: data.length });
+        return c.json({ paid });
     });
 });
 ```

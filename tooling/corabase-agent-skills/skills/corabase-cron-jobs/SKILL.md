@@ -38,8 +38,7 @@ const { db, connectionString } = createPostgresDatabaseConnection({ connectionSt
 const nightlyReport = defineCron({
     schedule: "0 3 * * *",
     async handler(ctx) {
-        const { data } = await ctx.corabase.dataAsAdmin.table("orders").find({ limit: 100 });
-        return { orders: data.length };
+        return { orders: await ctx.corabase.dataAsAdmin.table("orders").count() };
     }
 });
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 9cc4edd8314e7122
+sourceHash: 4fe0f48acdcf143a
 title: Données côté serveur typées
 sidebar_label: Données côté serveur typées
 description: "Enregistrez votre type Database généré une seule fois, et context.data, corabase.dataAsAdmin ainsi que le corabase reçu par une fonction ou un cron sont typés à partir de celui-ci : lignes, filtres, tris, includes et entrées d'écriture."
@@ -118,14 +118,14 @@ dans ce hook produit une erreur de type.
 
 ```ts
 // backend/functions/stats.ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
-    app.get("/", async (c) => {
-        const { data } = await corabase.dataAsAdmin.orders.find({
+    app.get("/", requireAdmin, async (c) => {
+        const paid = await corabase.dataAsAdmin.orders.count({
             where: { status: ["==", "paid"] },   // `status` et ses valeurs sont vérifiés
         });
-        return c.json({ paid: data.length });
+        return c.json({ paid });
     });
 });
 ```

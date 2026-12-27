@@ -1,5 +1,5 @@
 ---
-sourceHash: 9cc4edd8314e7122
+sourceHash: 4fe0f48acdcf143a
 title: Typisierte serverseitige Daten
 sidebar_label: Typisierte serverseitige Daten
 description: "Registrieren Sie Ihren generierten Database-Typ einmalig, und context.data, corabase.dataAsAdmin sowie das corabase, das eine Funktion oder ein Cron erhält, werden davon typisiert: Zeilen, Filter, Sortierungen, Includes und Schreib-Inputs."
@@ -118,14 +118,14 @@ in diesem Hook zu einem Typfehler.
 
 ```ts
 // backend/functions/stats.ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
-    app.get("/", async (c) => {
-        const { data } = await corabase.dataAsAdmin.orders.find({
+    app.get("/", requireAdmin, async (c) => {
+        const paid = await corabase.dataAsAdmin.orders.count({
             where: { status: ["==", "paid"] },   // `status` and its values are checked
         });
-        return c.json({ paid: data.length });
+        return c.json({ paid });
     });
 });
 ```
