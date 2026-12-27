@@ -13,7 +13,7 @@
 import React from "react";
 import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 type Row = Record<string, unknown>;
 
@@ -196,6 +196,22 @@ describe("the collection export", () => {
             await new Promise(r => setTimeout(r, 0));
         });
         expect(blobs).toHaveLength(1);
+    });
+
+    it("closed with Escape, an export stops as it does with Cancel", async () => {
+        let answer = () => undefined as void;
+        mockHeld = new Promise<void>(resolve => { answer = resolve; });
+        openExportAs("CSV");
+        fireEvent.click(screen.getByRole("button", { name: /download/i }));
+        fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+        mockHeld = undefined;
+        await act(async () => {
+            answer();
+            await new Promise(r => setTimeout(r, 0));
+        });
+        expect(mockEvents.filter(event => event.startsWith("find"))).toEqual(["find 0"]);
+        expect(blobs).toEqual([]);
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
     it("still builds JSON in one piece", async () => {
