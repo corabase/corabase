@@ -1962,6 +1962,7 @@ async function dbSchemaCommand(
             }
             if (databaseUrl) {
                 await ensureAuthSchemaAndFunctions(databaseUrl, schemaDir);
+                await recordRequestRolesForMigration(databaseUrl);
                 // An index made by hand that is identical to a declared one
                 // takes the declared name first, and the migration's
                 // `CREATE INDEX IF NOT EXISTS` then finds it.
@@ -2349,6 +2350,18 @@ async function ensureAuthSchemaAndFunctions(databaseUrl: string, schemaDir: stri
             process.exit(1);
         }
         outWarn(chalk.yellow(`  ⚠️  Failed to bootstrap the RLS helper functions: ${err instanceof Error ? err.message : String(err)}`));
+    }
+}
+
+/** See `recordRequestRolesBeforePolicies`. Never fatal: `ensureRlsUserRole` records them too, and says what is wrong. */
+async function recordRequestRolesForMigration(databaseUrl: string): Promise<void> {
+    try {
+        const { recordRequestRolesBeforePolicies } = await import("./security/record-request-roles");
+        await withAppClient(databaseUrl, client => recordRequestRolesBeforePolicies(
+            async (text) => (await client.query(text)).rows as Record<string, unknown>[]
+        ));
+    } catch (err) {
+        outWarn(chalk.yellow(`  ⚠️  The request roles could not be recorded before the migration: ${err instanceof Error ? err.message : String(err)}`));
     }
 }
 
