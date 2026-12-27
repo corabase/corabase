@@ -1208,6 +1208,9 @@ export function reportBootFailure(
     // inside an escaped JSON blob for whoever is reading `kubectl logs`
     // on a container that will not start.
     for (const line of describeCauseChain(err)) log.error(line);
+    if ("code" in failure && failure.code === "EADDRINUSE" && "port" in failure) {
+        log.error(`Another process is listening on port ${String(failure.port)}. Stop it, or set PORT to a free port.`);
+    }
 }
 
 
