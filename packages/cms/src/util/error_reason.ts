@@ -1,6 +1,5 @@
 import type { Properties } from "@corabase/cms-types";
 import { prettifyIdentifier } from "@corabase/utils";
-import type { Translate } from "./in_english";
 
 /**
  * What an error says to the person. Outside production the server sends a
@@ -39,8 +38,18 @@ export function refusedFields(error: unknown): RefusedField[] {
  * already has is told by its field's name and in the panel's language: the
  * database's sentence names the constraint (`customers_email_key`), which is
  * nothing to the person who typed the email.
+ *
+ * @example
+ * ```tsx
+ * const { t } = useTranslation();
+ * <Typography color="error">{refusalReason(savingError, collection.properties, t)}</Typography>
+ * ```
  */
-export function refusalReason(error: Error, properties: Properties | undefined, t: Translate): string {
+export function refusalReason(
+    error: Error,
+    properties: Properties | undefined,
+    t: (key: string, vars?: Record<string, string | number>) => string
+): string {
     const refused = refusedFields(error);
     // Unique together, no single one of them has to change.
     if (refused.length !== 1 || refused[0].code !== UNIQUE_VIOLATION) return errorReason(error);

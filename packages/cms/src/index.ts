@@ -159,6 +159,7 @@ export { addInitialSlash, removeInitialSlash, removeTrailingSlash, removeInitial
 
 // Moved from @corabase/common: only the panel asks these.
 export { hasRowId } from "./util/identity";
+export { refusalReason } from "./util/error_reason";
 export { getRelationTargetPath } from "./util/relations";
 
 // Selecting rows across a paginated view: the banner and the select-all
