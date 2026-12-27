@@ -4,6 +4,14 @@ sidebar_label: Quickstart
 description: Create a new Corabase project and get it running locally in under 2 minutes.
 ---
 
+## Prerequisites
+
+- **Node.js** 22.22+ — every scaffold, headless included, declares `"node": ">=22.22.0"`
+- **pnpm** (recommended) or npm
+- **On Windows**, read [Windows](/docs/getting-started/windows/) first: one tool, Atlas, needs its own Windows binary
+
+No database to install, and no Docker. `cora dev` runs a managed PostgreSQL for the project, with its data under `.corabase/`. See [Variant: use your own PostgreSQL](#variant-use-your-own-postgresql) if you would rather supply one — a local install, Neon, Supabase, or the container this scaffold ships.
+
 ## Create a New Project
 
 ```bash
@@ -18,14 +26,6 @@ This scaffolds a project with two packages. If any of *table*, *collection*,
 |--------|-------------|
 | `backend/` | Your tables (`backend/schema/`), what the runtime reads beside them (`resources.ts`, `storage.ts`), your functions and crons, and the generated Drizzle schema. There is no server file — the published runtime boots the project |
 | `frontend/` | React SPA — Vite + TypeScript with the Corabase admin UI, and its table customizations in `src/cms/` |
-
-## Prerequisites
-
-- **Node.js** 22.22+ — every scaffold, headless included, declares `"node": ">=22.22.0"`
-- **pnpm** (recommended) or npm
-- **On Windows**, read [Windows](/docs/getting-started/windows/) first: one tool, Atlas, needs its own Windows binary
-
-No database to install, and no Docker. `cora dev` runs a managed PostgreSQL for the project, with its data under `.corabase/`. See [Variant: use your own PostgreSQL](#variant-use-your-own-postgresql) if you would rather supply one — a local install, Neon, Supabase, or the container this scaffold ships.
 
 ## Your Environment Is Already Configured
 
@@ -70,53 +70,6 @@ Pin a port with `cora dev --port 3001`.
 | `--install` / `--no-install` | `init` | Run the package manager for you, or leave it |
 | `--docker` | `dev` | Use PostgreSQL in a container instead of the managed one. The other commands follow it until `cora dev` runs without it. A `DATABASE_URL` outranks it: then it starts nothing, and says so |
 | `--no-db` | `dev` | Start no database at all — not the container and not the managed one. Set `DATABASE_URL` yourself |
-
-## Variant: use your own PostgreSQL
-
-The managed database is a convenience, not a requirement. To point the project at
-a Postgres you run, uncomment `DATABASE_URL` in `.env`:
-
-```bash
-DATABASE_URL=postgresql://username:password@localhost:5432/your_database
-```
-
-Then start the dev servers as above. A `DATABASE_URL` that is set is never
-touched, and one pointing anywhere other than this machine is left alone
-entirely.
-
-The migration commands plan changes with [Atlas](https://atlasgo.io/), the
-schema-migration engine Corabase plans with, which needs a second empty database to
-compare against. On your own database Corabase makes one beside it; on the managed
-one, which serves exactly one database, it starts a throwaway PGlite for the
-length of the command.
-Either way:
-
-```bash
-pnpm run db:push
-```
-
-Boot already creates missing tables — and their
-[RLS](/docs/collections/security-rules/) policies, PostgreSQL's row-level
-security, which is how Corabase enforces who may read a row — additively, so
-`db push` is for what it deliberately leaves alone: any change that is not
-purely additive — a narrowed type or a removed field.
-
-The scaffold also ships a `docker-compose.yml` with a PostgreSQL service, if you
-want a container rather than an installed Postgres:
-
-```bash
-docker compose up -d db
-```
-
-## Introspect an Existing Database (Optional)
-
-If you are connecting to an existing database with pre-existing tables, you can introspect it to generate a `defineTable` file for each one:
-
-```bash
-pnpm cora schema introspect
-```
-
-This reads every table, column, foreign key and row-level security policy and writes `backend/schema/<table>.ts` and the `index.ts` that exports them, so you don't have to write them by hand. See [`schema introspect`](/docs/cli/schema/#cora-schema-introspect).
 
 ## First Login
 
@@ -207,6 +160,53 @@ It runs on the
 managed database as on your own.
 
 A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
+
+## Variant: use your own PostgreSQL
+
+The managed database is a convenience, not a requirement. To point the project at
+a Postgres you run, uncomment `DATABASE_URL` in `.env`:
+
+```bash
+DATABASE_URL=postgresql://username:password@localhost:5432/your_database
+```
+
+Then start the dev servers as above. A `DATABASE_URL` that is set is never
+touched, and one pointing anywhere other than this machine is left alone
+entirely.
+
+The migration commands plan changes with [Atlas](https://atlasgo.io/), the
+schema-migration engine Corabase plans with, which needs a second empty database to
+compare against. On your own database Corabase makes one beside it; on the managed
+one, which serves exactly one database, it starts a throwaway PGlite for the
+length of the command.
+Either way:
+
+```bash
+pnpm run db:push
+```
+
+Boot already creates missing tables — and their
+[RLS](/docs/collections/security-rules/) policies, PostgreSQL's row-level
+security, which is how Corabase enforces who may read a row — additively, so
+`db push` is for what it deliberately leaves alone: any change that is not
+purely additive — a narrowed type or a removed field.
+
+The scaffold also ships a `docker-compose.yml` with a PostgreSQL service, if you
+want a container rather than an installed Postgres:
+
+```bash
+docker compose up -d db
+```
+
+## Introspect an Existing Database (Optional)
+
+If you are connecting to an existing database with pre-existing tables, you can introspect it to generate a `defineTable` file for each one:
+
+```bash
+pnpm cora schema introspect
+```
+
+This reads every table, column, foreign key and row-level security policy and writes `backend/schema/<table>.ts` and the `index.ts` that exports them, so you don't have to write them by hand. See [`schema introspect`](/docs/cli/schema/#cora-schema-introspect).
 
 ## Database Commands Reference
 

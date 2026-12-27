@@ -1,5 +1,5 @@
 ---
-sourceHash: 0f4bf7d5f3bd0242
+sourceHash: af0ad1d1155893e8
 title: Estructura del proyecto
 sidebar_label: Estructura del proyecto
 description: "La estructura de un proyecto de Corabase: las tablas en backend/schema, los módulos de backend que lee el runtime y las personalizaciones del panel de administración en frontend/src/cms, con y sin el panel."
@@ -248,9 +248,8 @@ El panel que sirve el frontend tiene dos partes. **Studio** es la parte para des
 detrás del selector en el menú lateral, no en un despliegue separado. Consulta [Studio](/docs/studio/).
 
 Si en cambio deseas tomar el control del proceso (tu propio middleware, rutas y configuración
-de autenticación), ejecuta `cora eject`. **Todo lo que se encuentra debajo de este párrafo es solo para proyectos que han ejecutado eject**:
-un proyecto generado inicialmente no tiene ninguno de esos archivos y nada en él llama a
-`initializeCorabaseBackend`. El comando escribe un punto de entrada que llama directamente a
+de autenticación), ejecuta `cora eject`.
+El comando escribe un punto de entrada que llama directamente a
 `initializeCorabaseBackend`, además de un Dockerfile y un archivo compose que lo
 construye; a partir de ese momento, tú mantienes el servidor y las actualizaciones del runtime de la plataforma ya no
 llegarán al proyecto. Dicha interfaz está documentada en

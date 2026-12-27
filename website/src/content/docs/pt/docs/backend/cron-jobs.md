@@ -1,5 +1,5 @@
 ---
-sourceHash: be12ecdc70c01f1a
+sourceHash: 8b4dd86e6be6ffbf
 title: Tarefas Cron
 sidebar_label: Tarefas Cron
 description: Agende tarefas recorrentes em segundo plano com o sistema de cron jobs integrado do Corabase. Defina tarefas como arquivos TypeScript, monitore-as no Studio e gerencie-as por meio da API REST.
@@ -281,7 +281,8 @@ export default defineCron({
             status: string;
         }>("users");
 
-        const { data: trials } = await users.find({
+        // Every match: find() answers one page, 50 rows by default.
+        const trials = await users.findAll({
             where: {
                 trial_status: ["==", "active"],
                 trial_ends_at: ["<", new Date().toISOString()]
@@ -443,16 +444,13 @@ const job: CronJobDefinition = {
 
         // Admin-scoped data access — see `ctx.corabase` above.
         const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-        const expired = await ctx.corabase.dataAsAdmin.sessions.findAll({
+        const deletedSessions = await ctx.corabase.dataAsAdmin.sessions.deleteWhere({
             where: { last_seen_at: ["<", cutoff] }
         });
-        for (const session of expired) {
-            await ctx.corabase.dataAsAdmin.sessions.delete(session.id as string);
-        }
 
-        ctx.log(`Cleaned up ${expired.length} expired sessions`);
+        ctx.log(`Cleaned up ${deletedSessions} expired sessions`);
 
-        return { deletedSessions: expired.length };
+        return { deletedSessions };
     },
 };
 

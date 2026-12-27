@@ -1,5 +1,5 @@
 ---
-sourceHash: 0f4bf7d5f3bd0242
+sourceHash: af0ad1d1155893e8
 title: Structure du projet
 sidebar_label: Structure du projet
 description: "L'organisation d'un projet Corabase — les tables dans backend/schema, les modules backend que le runtime lit, et les personnalisations du panneau d'administration dans frontend/src/cms — avec et sans le panneau."
@@ -248,9 +248,8 @@ la console SQL, l'explorateur de politiques RLS, le diagramme de schéma — et 
 le commutateur dans le panneau latéral, et non dans un déploiement séparé. Voir [Studio](/docs/studio/).
 
 Pour prendre plutôt le contrôle complet du processus — vos propres middlewares, routes et
-configuration d'authentification — exécutez `cora eject`. **Tout ce qui suit ce paragraphe s'applique uniquement après un eject** :
-un projet initialisé ne contient aucun de ces fichiers, et rien n'y appelle
-`initializeCorabaseBackend`. Cette commande génère un point d'entrée qui appelle
+configuration d'authentification — exécutez `cora eject`.
+Cette commande génère un point d'entrée qui appelle
 directement `initializeCorabaseBackend`, ainsi qu'un Dockerfile et un fichier compose qui
 le compile ; dès lors, vous maintenez vous-même le serveur et les mises à niveau de la plateforme ne
 s'appliquent plus au projet. Cette surface est documentée dans

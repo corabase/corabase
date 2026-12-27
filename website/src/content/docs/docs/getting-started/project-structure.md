@@ -247,9 +247,8 @@ the SQL console, the RLS policy browser, the schema diagram — and it is behind
 the toggle in the drawer, not a separate deployment. See [Studio](/docs/studio/).
 
 To take ownership of the process instead — your own middleware, routes and auth
-wiring — run `cora eject`. **Everything below this paragraph is ejected-only**:
-a scaffolded project has none of those files, and nothing in it calls
-`initializeCorabaseBackend`. It writes an entry point that calls
+wiring — run `cora eject`.
+It writes an entry point that calls
 `initializeCorabaseBackend` directly, plus a Dockerfile and a compose file that
 builds it; from then on you maintain the server and platform runtime upgrades no
 longer reach the project. That surface is documented in
