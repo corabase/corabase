@@ -51,7 +51,7 @@ Use `listen()` to receive updates whenever records in a table change:
 
 ```typescript
 const unsubscribe = client.data.products.listen(
-  undefined, // FindParams — pass undefined for all records
+  undefined, // FindParams; undefined is the first 50 rows
   (response) => {
     console.log("Products updated:", response.data);
     console.log("Total:", response.meta.total);

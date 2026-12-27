@@ -1,5 +1,5 @@
 ---
-sourceHash: bf93c1f077fbe0fc
+sourceHash: 538971b9b7c88235
 title: Tempo Real & WebSocket
 sidebar_label: Tempo Real
 description: Sincronização de dados em tempo real, canais de broadcast e rastreamento de presença via WebSocket.
@@ -52,7 +52,7 @@ Use `listen()` para receber atualizações sempre que registros em uma tabela fo
 
 ```typescript
 const unsubscribe = client.data.products.listen(
-  undefined, // FindParams — pass undefined for all records
+  undefined, // FindParams; undefined is the first 50 rows
   (response) => {
     console.log("Products updated:", response.data);
     console.log("Total:", response.meta.total);

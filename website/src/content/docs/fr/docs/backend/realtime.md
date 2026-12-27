@@ -1,5 +1,5 @@
 ---
-sourceHash: bf93c1f077fbe0fc
+sourceHash: 538971b9b7c88235
 title: Temps réel & WebSocket
 sidebar_label: Temps réel
 description: Synchronisation des données en temps réel, canaux de diffusion et suivi de présence via WebSocket.
@@ -52,7 +52,7 @@ Utilisez `listen()` pour recevoir des mises à jour dès que des enregistrements
 
 ```typescript
 const unsubscribe = client.data.products.listen(
-  undefined, // FindParams — pass undefined for all records
+  undefined, // FindParams; undefined is the first 50 rows
   (response) => {
     console.log("Products updated:", response.data);
     console.log("Total:", response.meta.total);

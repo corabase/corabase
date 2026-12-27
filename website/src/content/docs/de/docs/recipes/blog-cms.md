@@ -1,5 +1,5 @@
 ---
-sourceHash: 14caaf0cea0278e1
+sourceHash: 0ae0aa6406cb091d
 title: "Rezept: Blog-CMS"
 sidebar_label: Blog-CMS
 description: Erstellen Sie ein vollständiges Blog-CMS mit Artikeln, Autoren, Kategorien, Rich-Text-Bearbeitung und Bild-Uploads – Tabellen in backend/schema, Darstellung in frontend/src/cms.
@@ -34,7 +34,8 @@ export const authors = defineTable("authors", {
     columns: {
         id:     col.uuid().primaryKey().defaultRandom(),
         name:   col.text().notNull(),
-        email:  col.text().notNull().unique().validate({ email: true }),
+        // The table is public to read; the address is for staff.
+        email:  col.text().notNull().unique().validate({ email: true }).access({ read: ["editor", "writer"] }),
         avatar: col.storage({ path: "avatars/", accept: ["image/*"], maxBytes: "2MB" }),
         bio:    col.text(),
     },
@@ -205,7 +206,7 @@ export const authorsCms = customizeTable<typeof authors>("authors", {
    `backend/schema/index.ts` – ein `defineTable`, das der Index nicht exportiert,
    verhindert den Systemstart.
 2. Speichern Sie die Anpassungsdateien in `frontend/src/cms/` und fügen Sie sie zu
-   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]}>` in `App.tsx` hinzu.
+   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]} uiConfig={uiConfig} />` in `App.tsx` hinzu.
 3. Wenn `cora dev` läuft, ist das schon alles: Das Speichern generiert das Schema neu,
    startet das Backend neu, und beim Hochfahren werden die Tabellen, die Verknüpfungstabelle und
    ihre Row-Level-Security-Policies erstellt. Führen Sie außerhalb von `cora dev` mit Ihrer eigenen

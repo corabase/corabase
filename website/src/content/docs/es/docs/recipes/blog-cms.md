@@ -1,5 +1,5 @@
 ---
-sourceHash: 14caaf0cea0278e1
+sourceHash: 0ae0aa6406cb091d
 title: "Receta: Blog CMS"
 sidebar_label: Blog CMS
 description: Crea un CMS de blog completo con artículos, autores, categorías, edición de texto enriquecido y subida de imágenes — tablas en backend/schema, presentación en frontend/src/cms.
@@ -34,7 +34,8 @@ export const authors = defineTable("authors", {
     columns: {
         id:     col.uuid().primaryKey().defaultRandom(),
         name:   col.text().notNull(),
-        email:  col.text().notNull().unique().validate({ email: true }),
+        // The table is public to read; the address is for staff.
+        email:  col.text().notNull().unique().validate({ email: true }).access({ read: ["editor", "writer"] }),
         avatar: col.storage({ path: "avatars/", accept: ["image/*"], maxBytes: "2MB" }),
         bio:    col.text(),
     },
@@ -205,7 +206,7 @@ export const authorsCms = customizeTable<typeof authors>("authors", {
    `backend/schema/index.ts`: un `defineTable` que el index no exporte
    impedirá el arranque.
 2. Guarda los archivos de personalización en `frontend/src/cms/` y añádelos a
-   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]}>` en `App.tsx`.
+   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]} uiConfig={uiConfig} />` en `App.tsx`.
 3. Con `cora dev` en ejecución, eso es todo: al guardar se regenera el esquema,
    se reinicia el backend y el arranque crea las tablas, la tabla de unión y
    sus políticas de seguridad a nivel de fila. Fuera de `cora dev`, contra tu

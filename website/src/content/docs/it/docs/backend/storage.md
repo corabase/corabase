@@ -1,5 +1,5 @@
 ---
-sourceHash: d41630a7f529b416
+sourceHash: 0ec3f1d1be38411c
 title: Configurazione dello storage
 sidebar_label: Configurazione dello storage
 description: Configura backend di storage su filesystem locale, compatibili con S3 o GCS/Firebase per il caricamento di file, immagini e contenuti multimediali.
@@ -23,7 +23,18 @@ Corabase supporta tre backend di storage:
 La mappa completa si trova in [Panoramica del backend](/docs/backend/#where-each-option-lives).
 :::
 
-Lo storage viene configurato nel blocco `storage` di `initializeCorabaseBackend`:
+In un progetto creato con `cora init`, lo storage si configura in `.env`. Per un bucket S3:
+
+```bash
+# .env
+STORAGE_TYPE=s3
+S3_BUCKET=my-app-uploads
+S3_REGION=us-east-1
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+```
+
+Tutte le variabili sono in [Configurazione](/docs/getting-started/configuration/). Gli esempi qui sotto valgono per un backend dopo `cora eject`, dove le stesse impostazioni vanno nel blocco `storage` di `initializeCorabaseBackend`:
 
 ### Storage locale
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 14caaf0cea0278e1
+sourceHash: 0ae0aa6406cb091d
 title: "Recette : CMS de Blog"
 sidebar_label: CMS de Blog
 description: Créez un CMS de blog complet avec articles, auteurs, catégories, édition en texte enrichi et téléversement d'images — tables dans backend/schema, présentation dans frontend/src/cms.
@@ -34,7 +34,8 @@ export const authors = defineTable("authors", {
     columns: {
         id:     col.uuid().primaryKey().defaultRandom(),
         name:   col.text().notNull(),
-        email:  col.text().notNull().unique().validate({ email: true }),
+        // The table is public to read; the address is for staff.
+        email:  col.text().notNull().unique().validate({ email: true }).access({ read: ["editor", "writer"] }),
         avatar: col.storage({ path: "avatars/", accept: ["image/*"], maxBytes: "2MB" }),
         bio:    col.text(),
     },
@@ -205,7 +206,7 @@ export const authorsCms = customizeTable<typeof authors>("authors", {
    `backend/schema/index.ts` — un `defineTable` non exporté par l'index
    empêchera le démarrage.
 2. Enregistrez les fichiers de personnalisation dans `frontend/src/cms/` et ajoutez-les à
-   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]}>` dans `App.tsx`.
+   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]} uiConfig={uiConfig} />` dans `App.tsx`.
 3. Avec `cora dev` en cours d'exécution, c'est tout : la sauvegarde regénère le schéma,
    redémarre le backend, et le démarrage crée les tables, la table de jonction et
    leurs politiques de sécurité au niveau des lignes (RLS). En dehors de `cora dev`, sur votre propre
