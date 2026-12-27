@@ -12,7 +12,7 @@ import * as fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
 import chalk from "chalk";
-import { DEFAULT_DATA_SOURCE_KEY, LEGACY_SCHEMA_VERSION_PREFIX, type ColumnDescriptor, type ColumnType, type CompiledTable, type TableDescriptor } from "@corabase/types";
+import { CORABASE_SCHEMA, DEFAULT_DATA_SOURCE_KEY, LEGACY_SCHEMA_VERSION_PREFIX, type ColumnDescriptor, type ColumnType, type CompiledTable, type TableDescriptor } from "@corabase/types";
 import { CATALOGUE_COLUMNS, CATALOGUE_FOREIGN_KEYS } from "./catalogue-columns";
 import { generateSchema } from "./generate-drizzle-schema-logic";
 import { readCatalogueSchema } from "./catalogue-schema";
@@ -893,7 +893,10 @@ export async function checkTablesVsDatabase(
                         table: fullTableName,
                         column: fkColName,
                         message: `Column "${fkColName}" exists but has no FOREIGN KEY constraint referencing "${targetSchemaName === "public" ? targetTableName : `${targetSchemaName}.${targetTableName}`}".`,
-                        fix: "Run `cora db push` or add the constraint manually"
+                        // Push keeps off Corabase's own schema; boot adds the keys into it.
+                        fix: targetSchemaName === CORABASE_SCHEMA
+                            ? "Start the server: it adds this constraint when it boots. `cora db push` leaves keys to Corabase's own tables to it"
+                            : "Run `cora db push` or add the constraint manually"
                     });
                 }
             }
