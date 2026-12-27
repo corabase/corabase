@@ -337,6 +337,40 @@ describe("renderReport", () => {
         expect(text.indexOf("MEDIUM")).toBeLessThan(text.indexOf("LOW"));
     });
 
+    describe("one fault on many tables", () => {
+        const onTable = (table: string, overrides: Partial<Finding> = {}) => finding({
+            id: "rls-enabled-not-forced",
+            severity: "medium",
+            title: `public.${table}: policies do not apply to its owner postgres`,
+            target: { schema: "public", table },
+            detail: "Policies on this table do not apply to its owner.",
+            impact: "Any connection made as postgres reads every row.",
+            fix: `-- Connect your application as another role.\nALTER TABLE "public"."${table}" FORCE ROW LEVEL SECURITY;`,
+            ...overrides
+        });
+
+        it("is explained once, with every table and every statement", () => {
+            const text = renderReport(result({ findings: ["a", "b", "c"].map(t => onTable(t)) }), { color: false, width: 100, failOn: "high" });
+            expect(text.match(/Any connection made as postgres/g)).toHaveLength(1);
+            expect(text.match(/Connect your application as another role/g)).toHaveLength(1);
+            for (const table of ["a", "b", "c"]) {
+                expect(text).toContain(`public.${table}: policies do not apply`);
+                expect(text).toContain(`ALTER TABLE "public"."${table}" FORCE ROW LEVEL SECURITY;`);
+            }
+            expect(text).toContain("rls-enabled-not-forced  3 objects");
+            expect(text).toContain("3 findings");
+        });
+
+        it("stays apart where the explanation differs, or a statement spans lines", () => {
+            const differs = renderReport(result({ findings: [onTable("a"), onTable("b", { impact: "Something else." })] }), { color: false, width: 100, failOn: "high" });
+            expect(differs).not.toContain("2 objects");
+            const spans = ["a", "b"].map(t => onTable(t, { fix: `ALTER POLICY "p" ON "public"."${t}"\n    USING (true);` }));
+            const text = renderReport(result({ findings: spans }), { color: false, width: 100, failOn: "high" });
+            expect(text).not.toContain("2 objects");
+            expect(text.match(/ {4}USING \(true\);/g)).toHaveLength(2);
+        });
+    });
+
     it("prints the privilege caveat only when the scanner bypasses RLS", () => {
         expect(renderReport(result({ scannerIsPrivileged: true }), options)).toContain(
             "row-level security cannot constrain"
