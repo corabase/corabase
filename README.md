@@ -364,7 +364,7 @@ It speaks MCP over stdio and needs no login: while `cora dev` is running it read
 ### 3. Troubleshooting Database Permissions in Studio
 If your AI coding agent or database role permissions cause a `permission denied for table <table_name>` error when executing queries in the **Corabase Studio SQL Editor**:
 - Add `DISABLE_DB_ROLE_SWITCHING=true` to your `.env` file.
-- This forces the SQL Editor queries to execute under the default connection owner user (e.g. `rebase`) rather than trying to perform a PostgreSQL role switch to a non-existent database-level role.
+- This forces the SQL Editor queries to execute under the default connection owner user (e.g. `postgres`) rather than trying to perform a PostgreSQL role switch to a non-existent database-level role.
 
 ---
 

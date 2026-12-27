@@ -49,7 +49,7 @@ of it resolves too: Node has supported `require(esm)` since 22.12.
 | `realtime` | `boolean` | `true` | Open the WebSocket — `false` lets a one-shot script exit |
 | `tables` | `Record<string, string>` | — | Maps accessor names to table slugs: the generated `tablesDictionary`. With it, an unknown accessor throws `UNKNOWN_TABLE` |
 | `offline` | `boolean \| OfflineConfig` | `false` | Local-first sync — see [the docs](https://corabase.dev/docs/sdk/offline) |
-| `debug` | `boolean` | `false` | Log the realtime connection's progress with `console.debug`. One browser can turn it on with `localStorage.setItem("rebase_debug", "1")` — see [Connection logging](https://corabase.dev/docs/sdk#connection-logging) |
+| `debug` | `boolean` | `false` | Log the realtime connection's progress with `console.debug`. One browser can turn it on with `localStorage.setItem("corabase_debug", "1")` — see [Connection logging](https://corabase.dev/docs/sdk#connection-logging) |
 
 ### Tokens
 

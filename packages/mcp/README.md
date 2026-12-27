@@ -26,7 +26,7 @@ pnpm exec corabase-mcp
 
 `@corabase/mcp` implements the [Model Context Protocol](https://modelcontextprotocol.io) over stdio, allowing AI assistants (Gemini, Claude, Cursor, etc.) to interact with a Corabase project. It provides tools and exposes collection definitions and generated schemas as MCP resources. It has native support for managing multiple local and remote projects.
 
-It also serves the 24 Corabase agent skills (from `@corabase/agent-skills`) over the MCP skills extension (`io.modelcontextprotocol/skills`). A client on protocol revision 2026-07-28 or later lists them and loads one when it needs it; Claude Code names them `/rebase:rebase-tables` and so on. The server speaks 2026-07-28 and the 2025 revisions over stdio.
+It also serves the 24 Corabase agent skills (from `@corabase/agent-skills`) over the MCP skills extension (`io.modelcontextprotocol/skills`). A client on protocol revision 2026-07-28 or later lists them and loads one when it needs it; Claude Code names them `/corabase:corabase-tables` and so on. The server speaks 2026-07-28 and the 2025 revisions over stdio.
 
 ## Multi-Project Support
 
