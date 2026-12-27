@@ -93,13 +93,14 @@ export function compileTableRulePolicies(
     }
     assertShorthandColumns(table, rule);
     const policyNames = getPolicyNamesForRule(rule, tableName);
-    const { usingExpr, withCheckExpr } = securityRuleToConditions(rule, { table: tableName });
+    const shape = declaredRlsPolicyShape(table.database ?? DEFAULT_DATA_SOURCE_KEY);
+    const supabaseIdentity = shape.identity === "supabase";
+    const { usingExpr, withCheckExpr } = securityRuleToConditions(rule, { table: tableName, supabaseIdentity });
     const mode = rule.mode ?? "permissive";
     // `rls.policyTarget: "requestRole"`: a grant is for the request roles only.
     // In the compiler, not on the rule, because a policy's name hashes the rule
     // — narrowing it there would rename every policy in every database. Never on
     // a restrictive policy: it can only take access away, from everyone.
-    const shape = declaredRlsPolicyShape(table.database ?? DEFAULT_DATA_SOURCE_KEY);
     const narrowed = mode === "permissive" && shape.policyTarget === "requestRole";
     const forRequestRoles = (clause: string): string => narrowed ? `(${clause}) AND ${RLS_IS_REQUEST_ROLE_SQL}` : clause;
     // A grant only the server context or an admin can pass goes `TO
@@ -124,8 +125,8 @@ export function compileTableRulePolicies(
         const forAdmins = adminOnly
             && (!needsUsing || requiresServerOrAdmin(usingExpr))
             && (!needsWithCheck || requiresServerOrAdmin(withCheckExpr));
-        let using = needsUsing && usingExpr ? compilePolicyExpression(usingExpr, table, options) : null;
-        let withCheck = needsWithCheck && withCheckExpr ? compilePolicyExpression(withCheckExpr, table, options) : null;
+        let using = needsUsing && usingExpr ? compilePolicyExpression(usingExpr, table, { ...options, supabaseIdentity }) : null;
+        let withCheck = needsWithCheck && withCheckExpr ? compilePolicyExpression(withCheckExpr, table, { ...options, supabaseIdentity }) : null;
         // A clause that compiled to nothing denies rather than opens.
         if (!using && needsUsing) using = "false";
         if (!withCheck && needsWithCheck) withCheck = "false";

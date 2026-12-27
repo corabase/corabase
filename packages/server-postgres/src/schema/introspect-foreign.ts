@@ -251,6 +251,14 @@ export function renderLeftBehindSql(schema: string, items: readonly LeftBehind[]
 }
 
 
+/** Whether a fragment of policy SQL calls a function of Supabase's `auth` schema. */
+export const callsSupabaseAuth = (sql: string): boolean => /\bauth\.(uid|jwt|role|email)\(\)/i.test(sql);
+
+/** One row when `auth.uid()` is Supabase's: it returns uuid. The one Corabase made before 1.0 returned text. */
+export const SUPABASE_AUTH_QUERY = `
+    SELECT 1 AS supabase FROM pg_proc f JOIN pg_namespace n ON n.oid = f.pronamespace
+    WHERE n.nspname = 'auth' AND f.proname = 'uid' AND f.pronargs = 0 AND f.prorettype = 'uuid'::regtype`;
+
 /** Whether a schema uses Supabase's conventions: an `auth.uid()` default, a foreign key to `auth.users`, a policy for its roles. */
 export function looksLikeSupabase(metadata: Pick<SchemaMetadata, "columns" | "externalFks" | "policies">): boolean {
     return metadata.columns.some(col => /\bauth\.uid\(\)/i.test(col.column_default ?? ""))

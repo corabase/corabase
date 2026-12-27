@@ -25,7 +25,8 @@ import { detectCmsDir, projectEnvNames } from "./introspect-db-project";
 import { countRowsUpTo, isUsableFileName, otherSchemas, quoteRelation, readSchemaMetadata } from "./introspect-db-queries";
 import { classifyTables, lookupCandidates, LOOKUP_MAX_ROWS } from "./introspect-db-structure";
 import { parseCheckConstraints } from "./introspect-db-constraints";
-import { looksLikeSupabase, renderLeftBehindSql } from "./introspect-foreign";
+import { looksLikeSupabase, renderLeftBehindSql, SUPABASE_AUTH_QUERY } from "./introspect-foreign";
+import { SUPABASE_RLS_DECLARATION } from "./supabase-policies-kept";
 import { out, outWarn, outError } from "../cli-output";
 import { promptAnswer } from "../cli-prompt";
 import { diagnoseDbError } from "../cli-errors";
@@ -218,6 +219,7 @@ async function main() {
             }
         }
 
+        const supabaseAuth = from !== "supabase" && (await client.query(SUPABASE_AUTH_QUERY)).rows.length > 0;
         const generation = generateSchemaModules({
             metadata,
             classifications,
@@ -225,6 +227,7 @@ async function main() {
             samples,
             leaveOut: unusable,
             ...(from === "supabase" ? { from: "supabase" as const } : {}),
+            supabaseAuth,
             ...(cmsDir ? { cms: { tableImport: (table: string) => relativeImport(cmsDir, path.join(outDir, `${table}.ts`)) } } : {})
         });
         for (const { table, reason } of generation.failed) {
@@ -357,7 +360,9 @@ async function main() {
             outWarn("");
             outWarn(chalk.yellow("⚠ This schema uses Supabase's conventions (auth.uid() defaults, auth.users foreign keys, TO anon / TO authenticated)."));
             outWarn(chalk.gray("  Leaving Supabase? Run again with --from supabase to translate them for a Corabase database."));
-            outWarn(chalk.gray("  Keep them as they are only if Corabase will run on this same database, beside Supabase."));
+            outWarn(chalk.gray("  Running Corabase on this same database, beside Supabase? Keep them, and before the first `cora dev` or"));
+            outWarn(chalk.gray("  `cora db push` declare in backend/resources.ts that requests carry Supabase's identity:"));
+            for (const line of SUPABASE_RLS_DECLARATION) outWarn(chalk.gray(`    ${line}`));
         }
 
         // What the files do not carry, said rather than left to silence: a

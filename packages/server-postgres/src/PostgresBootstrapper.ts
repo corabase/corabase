@@ -1637,7 +1637,7 @@ async function openDriver(
         // Raw policy SQL written against the pre-1.0 helper schema. It
         // is rewritten on compile, so this is the only place the project
         // is ever told the spelling moved.
-        warnOnLegacyRlsFunctions(tablesHere);
+        warnOnLegacyRlsFunctions(tablesHere, { supabaseIdentity: declaredRlsPolicyShape(sourceKey).identity === "supabase" });
     }
 
     // Ensure branch metadata table exists when branching is available

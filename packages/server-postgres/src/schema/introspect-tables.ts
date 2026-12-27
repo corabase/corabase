@@ -47,7 +47,7 @@ import {
     LEGACY_CORABASE_USER_ROLE
 } from "@corabase/types";
 import { CORABASE_USER_ROLE, isCorabaseInternalTable, policyToSecurityRule, tableGeneratedPolicyNames } from "@corabase/common";
-import { detailsLeftBehind, isAuthUsersReference, isCallerIdDefault, objectsLeftBehind, plainIndexes, translateSupabaseRoles, type LeftBehind } from "./introspect-foreign";
+import { callsSupabaseAuth, detailsLeftBehind, isAuthUsersReference, isCallerIdDefault, objectsLeftBehind, plainIndexes, translateSupabaseRoles, type LeftBehind } from "./introspect-foreign";
 import { firstFreeKey, toWireKey } from "@corabase/utils";
 
 import {
@@ -181,6 +181,12 @@ export interface DescribeTablesOptions extends IntrospectTablesOptions {
      * API still relies on them.
      */
     from?: "supabase";
+    /**
+     * `auth.uid()` in this database is Supabase's function, and stays: a rule
+     * is written with it, for `rls.identity: "supabase"` to compile as it is.
+     * Otherwise it is Corabase's own from before 1.0, and reads as `cora.uid()`.
+     */
+    supabaseAuth?: boolean;
     /** The caller writes each table's rules itself, so nothing is noted about the ones read here. */
     ownRules?: boolean;
 }
@@ -404,6 +410,7 @@ export function describeTables(metadata: SchemaMetadata, options: DescribeTables
         checkFacts: options.checkFacts ?? new Map(),
         note,
         leftBehind,
+        supabaseAuth: options.supabaseAuth === true,
         supabase: options.from === "supabase",
         ownRules: options.ownRules === true
     };
@@ -471,6 +478,8 @@ interface TableContext {
     supabase: boolean;
     /** See {@link DescribeTablesOptions.ownRules}. */
     ownRules: boolean;
+    /** See {@link DescribeTablesOptions.supabaseAuth}. */
+    supabaseAuth: boolean;
 }
 
 /** A foreign key that becomes a `belongsTo`. */
@@ -1277,6 +1286,10 @@ function rlsOf(row: TableRow, table: string, context: TableContext): RlsDescript
             }
             return rule;
         }
+            if (context.supabaseAuth) {
+                if (policy.qual && callsSupabaseAuth(policy.qual)) rule.using = policy.qual;
+                if (policy.with_check && callsSupabaseAuth(policy.with_check)) rule.withCheck = policy.with_check;
+            }
         const translated = translateSupabaseRoles(readRule(policy));
         if (translated.note) context.note(table, translated.note, "remark");
         return translated.rule;

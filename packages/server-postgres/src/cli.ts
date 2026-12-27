@@ -734,6 +734,21 @@ function reportLockNotes(notes: readonly string[]): void {
     for (const line of notes) outWarn(`       ${line}`);
     outWarn("");
 }
+/** Stop, before anything is written, over a Supabase app's policies the rules would take from it. See `schema/supabase-policies-kept.ts`. */
+async function refuseRewrittenSupabasePolicies(databaseUrl: string, schemaDir: string): Promise<void> {
+    const { rewrittenSupabasePolicies, rewrittenSupabasePolicyLines } = await import("./schema/supabase-policies-kept");
+    const { loadTables } = await import("./schema/load-tables");
+    const tables = await loadTables(schemaDir);
+    const rewritten = await withAppClient(databaseUrl, client => rewrittenSupabasePolicies(
+        { query: async (text, values) => ({ rows: (await client.query(text, values)).rows }) },
+        tables
+    ));
+    if (rewritten.length === 0) return;
+    outError(chalk.red("  ✗ Aborting: this would take policies from the Supabase app on this database. Nothing was applied."));
+    for (const line of rewrittenSupabasePolicyLines(rewritten)) outError(`    ${line}`);
+    throw new CommandStopped("Policies of a Supabase app would be rewritten.");
+}
+
 
 /** The SQLSTATE Postgres gave an error, if it did. */
 function sqlStateOf(err: unknown): string | undefined {
@@ -1365,6 +1380,7 @@ async function dbSchemaCommand(
             // but only once nothing below has refused it: until then they are
             // named, as a dry run names them.
             const missingIndexes = databaseUrl ? await readMissingIndexes(databaseUrl, schemaDir) : [];
+            if (databaseUrl && argsList["--allow-destructive"] !== true) await refuseRewrittenSupabasePolicies(databaseUrl, schemaDir);
             const prebuilt = missingIndexes.map(index => `${index.schema}.${index.indexName}`);
             const unfinished = databaseUrl ? await dropUnfinishedIndexes(databaseUrl, schemaDir, dryRun) : [];
 
@@ -1892,6 +1908,7 @@ async function dbSchemaCommand(
             }
             if (databaseUrl) {
                 await ensureAuthSchemaAndFunctions(databaseUrl);
+            if (databaseUrl && schemaDir) await refuseRewrittenSupabasePolicies(databaseUrl, schemaDir);
                 // An index made by hand that is identical to a declared one
                 // takes the declared name first, and the migration's
                 // `CREATE INDEX IF NOT EXISTS` then finds it.

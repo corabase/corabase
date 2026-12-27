@@ -1,4 +1,4 @@
-import { ANONYMOUS_USER_IDS, PolicyExpression, PolicyOperand, PolicyCompareOperator, ExistsInPolicyExpression, RLS_IS_ANONYMOUS_SQL, RLS_JWT_SQL, RLS_ROLES_SQL, RLS_UID_SQL, rewriteLegacyRlsFunctions } from "@corabase/types";
+import { ANONYMOUS_USER_IDS, PolicyExpression, PolicyOperand, PolicyCompareOperator, ExistsInPolicyExpression, RLS_IS_ANONYMOUS_SQL, RLS_JWT_SQL, RLS_ROLES_SQL, RLS_UID_SQL, rewriteLegacyRlsFunctions, rewriteLegacySchemaRlsFunctions } from "@corabase/types";
 import { toSnakeCase } from "@corabase/utils";
 import type { ClaimCastType, PolicyColumn, PolicyTable, ResolvePolicyTable } from "./policy-table";
 
@@ -13,7 +13,21 @@ export interface PolicyCompileOptions {
      * back to a snake_cased slug.
      */
     resolveTable?: ResolvePolicyTable;
+    /**
+     * `rls.identity: "supabase"`: the rules' SQL calls Supabase's `auth.uid()`
+     * and `auth.jwt()`, which read the settings a request then carries, so it
+     * is written as it stands. Rewritten to `cora.uid()`, as the pre-1.0 name
+     * is, a policy admitted Corabase's requests and refused the Supabase
+     * clients it was written for.
+     */
+    supabaseIdentity?: boolean;
 }
+
+/** A call of a function Supabase's `auth` schema has. */
+const SUPABASE_AUTH_CALL = /\bauth\s*\.\s*(uid|jwt|role|email)\s*\(\s*\)/i;
+
+/** Whether a fragment of policy SQL calls Supabase's `auth.uid()`, `auth.jwt()`, `auth.role()` or `auth.email()`. */
+export const callsSupabaseAuth = (sql: string): boolean => SUPABASE_AUTH_CALL.test(sql);
 
 /**
  * The lexical scope threaded through compilation. It changes when we descend
@@ -42,6 +56,8 @@ interface CompileScope {
      * that is false. Not inside an `existsIn` there: a `WHERE` takes both alike.
      */
     negated: boolean;
+    /** See {@link PolicyCompileOptions.supabaseIdentity}. */
+    supabaseIdentity?: boolean;
 }
 
 /**
@@ -85,7 +101,8 @@ export function compilePolicyExpression(expr: PolicyExpression, table?: PolicyTa
         resolveTable: options?.resolveTable,
         alias: { n: 0 },
         inInitPlan: false,
-        negated: false
+        negated: false,
+        supabaseIdentity: options?.supabaseIdentity
     });
 }
 
@@ -253,7 +270,9 @@ function compile(expr: PolicyExpression, scope: CompileScope): string {
             // The counterpart is `warnOnLegacyRlsFunctions`, which says so once
             // at boot with the file to edit — silence here would leave the old
             // spelling working forever and make the migration permanent.
-            const sqlText = rewriteLegacyRlsFunctions(expr.sql);
+            const sqlText = scope.supabaseIdentity && callsSupabaseAuth(expr.sql)
+                ? rewriteLegacySchemaRlsFunctions(expr.sql)
+                : rewriteLegacyRlsFunctions(expr.sql);
 
             // Full-power escape hatch: `{column}` denotes a column of the outer
             // RLS row. It must be table-qualified, not bare: raw SQL may open its
@@ -401,7 +420,8 @@ function compileExistsIn(expr: ExistsInPolicyExpression, scope: CompileScope): s
         resolveTable: scope.resolveTable,
         alias: scope.alias,
         inInitPlan: scope.inInitPlan,
-        negated: false
+        negated: false,
+        supabaseIdentity: scope.supabaseIdentity
     };
     return `EXISTS (SELECT 1 FROM "${joinSchema}"."${joinTable}" "${alias}" WHERE ${compile(expr.where, innerScope)})`;
 }

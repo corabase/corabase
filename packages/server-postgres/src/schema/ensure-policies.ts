@@ -62,6 +62,7 @@ import { policyTableFromDescriptor } from "@corabase/common";
 import { toPostgresIdentifier } from "@corabase/utils";
 import { planTablePolicies, type PolicyPlanOptions, type TablePolicyPlan } from "./generate-postgres-ddl-logic";
 import { isGeneratedPolicyName, isPolicyStamp, isWrittenByCorabase, POLICY_STAMP_PREFIX } from "../security/policy-drift";
+import { rewrittenSupabasePolicies, rewrittenSupabasePolicyLines } from "./supabase-policies-kept";
 import { describeDriverError, type Queryable } from "./ensure-tables";
 import { extractPgError } from "../utils/pg-error-utils";
 import { assertSafeIdentifier } from "./plan/diff-plan";
@@ -875,6 +876,8 @@ export async function ensureTablePolicies(
     let written: PolicyPlanOptions = { adminRequestRoleAvailable: options.adminRequestRoleAvailable };
     let plans = planTablePolicies(compiledTables, written);
     if (plans.length === 0) return result;
+    const theirs = await rewrittenSupabasePolicies(client, compiledTables);
+    if (theirs.length > 0) throw new Error(`No policy was changed. ${rewrittenSupabasePolicyLines(theirs).join("\n")}`);
     // The server-or-admin policies are written `TO cora_admin`
     // (`rls.adminPolicies: "adminRole"`), and CREATE POLICY refuses a role that
     // does not exist; nothing guarantees this step runs after the one that

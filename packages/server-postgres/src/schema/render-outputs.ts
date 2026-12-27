@@ -34,16 +34,17 @@ import { planSchema } from "./plan/plan-schema";
 /**
  * Process state the planner reads besides its arguments.
  *
- * `declaredRlsPolicyShape` reads these three variables and the global database
+ * `declaredRlsPolicyShape` reads these variables and the global database
  * registry, so the same collections plan differently on a host that exports
- * one. Every render runs with all three unset and the registry empty.
+ * one. Every render runs with all of them unset and the registry empty.
  *
  * @group Schema
  */
 export const PLANNER_ENV_VARIABLES = [
     "CORABASE_RLS_POLICY_TARGET",
     "CORABASE_RLS_ADMIN_POLICIES",
-    "CORABASE_RLS_DEFAULT_POLICIES"
+    "CORABASE_RLS_DEFAULT_POLICIES",
+    "CORABASE_RLS_IDENTITY"
 ] as const;
 
 /**

@@ -14,6 +14,8 @@ import {
 export interface PolicyConditionSite {
     table?: string;
     clause?: "condition" | "check";
+    /** `rls.identity: "supabase"`: `auth.uid()` is Supabase's function. See `PolicyCompileOptions.supabaseIdentity`. */
+    supabaseIdentity?: boolean;
 }
 
 /**
