@@ -377,6 +377,7 @@ from their own servers and cannot reach `localhost`.
 | `cora generate view <slug>` | Scaffold a custom admin screen; `--collection <slug>` makes it a record tab (`--name`, `--icon`, `--dry-run`, `--force`) |
 | `cora storage orphans` | List the stored files no row names (`--delete` to delete them) |
 | `cora storage move` | Copy a folder of files to another storage source (`--from`, `--to`, `--prefix`, `--delete-source`, which asks first) |
+| `cora migrate supabase <source> [dir]` | Turn a `supabase` folder or a Supabase database (connection string) into a Corabase project, with a report of what needs a person. The source is only read. `--dry-run`, `--json`, `--force`, `--expose-schema <name>`. See `corabase-backend-postgres` |
 | `cora migrate collections-to-tables [dir]` | Move a project from `config/collections` to `backend/schema` + `frontend/src/cms`, proven by byte-identical SQL. `--dry-run`, `--check`, `--json`, `--force`, `--skip-sdk-calls`. See `corabase-tables/references/migrate-from-collections.md` |
 | `cora migrate sdk-calls [dir]` | Rewrite the project's own SDK calls for the rename: `data.collection("x")` → `data.table("x")` and the rest. `--dry-run`, `--json`, `--force` |
 | `cora cloud …` | Corabase Cloud: `login`, `link`, `deploy`, `tokens create`, and more — `cora cloud --help` (see the `corabase-cloud` skill) |

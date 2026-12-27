@@ -1,6 +1,6 @@
 ---
 name: corabase-backend-postgres
-description: Guide for setting up and managing the Corabase PostgreSQL backend with Drizzle ORM. Use this skill when the user needs help with database setup, schema generation, migrations, connection pooling, read replicas, direct connections, Drizzle configuration, or backend initialization.
+description: Guide for setting up and managing the Corabase PostgreSQL backend with Drizzle ORM. Use this skill when the user needs help with database setup, schema generation, migrations, connection pooling, read replicas, direct connections, Drizzle configuration, backend initialization, or moving a Supabase project or database to Corabase.
 ---
 
 # Corabase PostgreSQL Backend
@@ -583,10 +583,31 @@ Do not run them by hand, and do not put them in a boot hook:
 keys) to `backend/sql/_introspected-left-behind.sql`. Review it, make it safe
 to run again, and rename it without the leading `_` to have it applied.
 
-### Adopting a Supabase database
+### Moving a Supabase project here
 
-`cora schema introspect --from supabase` translates Supabase's conventions
-for a database you are leaving: an `auth.uid()` default becomes
+**Start with `cora migrate supabase`** (0.43+). It only reads the source, a
+`supabase` folder or a connection string as the `postgres` role, and writes a
+whole project: tables, policies, accounts table, buckets, functions, triggers.
+
+```bash
+cora migrate supabase ./supabase my-app --dry-run   # the report, nothing written
+cora migrate supabase ./supabase my-app
+```
+
+Then follow `SUPABASE-MIGRATION.md` in the new project, in order:
+
+1. "Needs a person": each item is closed or switched off until somebody decides.
+   A table whose policy could not be translated is `rls: "admin-only"`. Ask
+   before opening one.
+2. "Next steps" has the exact commands for the first `cora db push`, the
+   accounts, the rows and the files. Do not write your own: the order matters.
+3. Never set `DATABASE_URL` to the Supabase database: a push changes it.
+
+Edge functions, scheduled jobs and `supabase.rpc()` calls are listed, not
+converted. Docs: `/docs/recipes/migrate-from-supabase/`.
+
+`cora schema introspect --from supabase` is the older way, for only the table
+files. It translates Supabase's conventions: an `auth.uid()` default becomes
 `.onCreateUser()`, a column holding a Supabase user id becomes
 `col.text().userId()` (`cora.users.id` and `cora.uid()` are text), and a
 policy `TO authenticated` / `TO anon` becomes a signed-in / signed-out
