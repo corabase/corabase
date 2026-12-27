@@ -699,26 +699,28 @@ async function restoreLiftedViews(session: RawSqlRunner, names: string[]): Promi
 async function syncCompatViewGrants(session: RawSqlRunner, skipped: string[]): Promise<void> {
     const invoker = await hasSecurityInvoker(session);
     const views = await session(`
-        SELECT v.relname AS name, v.oid AS view_oid, t.oid AS table_oid,
+        SELECT v.relname AS name, v.oid::text AS view_oid, t.oid::text AS table_oid,
                pg_has_role(current_user, v.relowner, 'USAGE') AS mine
         FROM pg_class v
         JOIN pg_class t ON t.relnamespace = to_regnamespace('${CORABASE_SCHEMA}') AND t.relname = v.relname
         WHERE v.relnamespace = to_regnamespace('${LEGACY_CORABASE_SCHEMA}') AND v.relkind = 'v'
     `);
-    const grantee = "CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END";
+    if (views.length === 0) return;
+    // One read for all of them: every boot asks, over whatever distance there
+    // is to the database, and a moved database has a view for each table.
+    const grants = await session(`
+        SELECT c.oid::text AS relation, a.privilege_type AS privilege,
+               CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END AS grantee
+        FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+        WHERE c.oid IN (${views.flatMap((view) => [String(view.view_oid), String(view.table_oid)]).join(", ")})
+          AND a.grantee <> c.relowner
+    `);
+    const mirroredPrivileges = new Set(["SELECT", "INSERT", "UPDATE", "DELETE"]);
     for (const view of views) {
         const name = `${LEGACY_CORABASE_SCHEMA}.${ident(String(view.name))}`;
-        const held = await session(`
-            SELECT ${grantee} AS grantee, a.privilege_type AS privilege
-            FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
-            WHERE c.oid = ${Number(view.view_oid)} AND a.grantee <> c.relowner
-        `);
-        const wanted = !invoker && String(view.name) !== "schema_meta" ? [] : await session(`
-            SELECT ${grantee} AS grantee, a.privilege_type AS privilege
-            FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
-            WHERE c.oid = ${Number(view.table_oid)} AND a.grantee <> c.relowner
-              AND a.privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
-        `);
+        const held = grants.filter((row) => row.relation === view.view_oid);
+        const wanted = !invoker && String(view.name) !== "schema_meta" ? [] : grants.filter((row) =>
+            row.relation === view.table_oid && mirroredPrivileges.has(String(row.privilege)));
         const key = (row: Record<string, unknown>) => `${String(row.grantee)} ${String(row.privilege)}`;
         const heldKeys = new Set(held.map(key));
         const wantedKeys = new Set(wanted.map(key));
@@ -769,6 +771,21 @@ async function syncCompatFunctions(session: RawSqlRunner, skipped: string[]): Pr
         ORDER BY p.proname, p.oid
     `);
     const [creatable] = await session(`SELECT has_schema_privilege('${LEGACY_CORABASE_SCHEMA}', 'CREATE') AS ok`);
+    // Matched on the argument TYPES, as Postgres identifies a function: the
+    // identity arguments carry parameter names too (`p_queue text`), so a
+    // renamed parameter would find no wrapper, and the replace below would
+    // then be refused for renaming an input parameter, every boot. Read once
+    // for all of them, as the views' grants are.
+    const signature = (row: Record<string, unknown>) => `${String(row.name)}(${String(row.argtypes)})`;
+    const mirrors = new Map((await session(`
+        SELECT p.proname AS name, p.proargtypes::text AS argtypes,
+               obj_description(p.oid, 'pg_proc') AS note,
+               pg_get_function_identity_arguments(p.oid) AS identity,
+               p.prokind AS kind,
+               pg_has_role(current_user, p.proowner, 'USAGE') AS mine
+        FROM pg_proc p
+        WHERE p.pronamespace = to_regnamespace('${LEGACY_CORABASE_SCHEMA}')
+    `)).map((row) => [signature(row), row]));
     for (const fn of functions) {
         const name = String(fn.name);
         const identity = String(fn.identity);
@@ -777,21 +794,8 @@ async function syncCompatFunctions(session: RawSqlRunner, skipped: string[]): Pr
         // Recreated only when the function it mirrors changed: the digest of
         // that function's definition rides on the compatibility one's comment.
         const stamp = `${COMPAT_SCHEMA_MARKER} ${String(fn.digest)}`;
-        // Matched on the argument TYPES, as Postgres identifies a function:
-        // the identity arguments carry parameter names too (`p_queue text`),
-        // so a renamed parameter would find no wrapper, and the replace below
-        // would then be refused for renaming an input parameter, every boot.
-        const [existing] = await session(`
-            SELECT true AS present, obj_description(p.oid, 'pg_proc') AS note,
-                   pg_get_function_identity_arguments(p.oid) AS identity,
-                   p.prokind AS kind,
-                   pg_has_role(current_user, p.proowner, 'USAGE') AS mine
-            FROM pg_proc p
-            WHERE p.pronamespace = to_regnamespace('${LEGACY_CORABASE_SCHEMA}')
-              AND p.proname = ${literal(name)}
-              AND p.proargtypes = (SELECT s.proargtypes FROM pg_proc s WHERE s.oid = ${Number(fn.oid)})
-        `);
-        const present = existing?.present === true;
+        const existing = mirrors.get(signature(fn));
+        const present = existing !== undefined;
         if (present && existing?.note === stamp) continue;
         if (present ? existing?.mine !== true : creatable?.ok !== true) {
             skipped.push(`function ${target}`);
@@ -830,7 +834,7 @@ async function syncCompatFunctions(session: RawSqlRunner, skipped: string[]): Pr
         await session(`COMMENT ON ${kind} ${target} IS ${literal(stamp)}`);
         await mirrorExecuteGrants(session, Number(fn.oid), target);
     }
-    await pruneCompatFunctions(session, new Set(functions.map((fn) => `${String(fn.name)}(${String(fn.argtypes)})`)), skipped);
+    await pruneCompatFunctions(session, new Set(functions.map(signature)), skipped);
 }
 
 /**
