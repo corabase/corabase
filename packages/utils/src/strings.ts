@@ -72,7 +72,7 @@ export function slugify(text?: string, separator = "_", lowercase = true) {
         // "É" is "E" and a separate accent once decomposed, in either case.
         .normalize("NFD")
         .replace(/\p{M}/gu, "")
-        .replace(/[ßẞæÆœŒøØđĐðÐþÞłŁı]/g, letter => WRITTEN_OUT[letter])
+        .replace(/[ß\u1e9eæÆ\u0153\u0152øØ\u0111\u0110ðÐþÞ\u0142\u0141\u0131]/g, letter => WRITTEN_OUT[letter])
         .replace(/[·/_,:;-]/g, () => separator);
 
     text = text
