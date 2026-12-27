@@ -448,6 +448,12 @@ export interface ViewPlan {
      * `["admin"]`). See `viewRowsName`.
      */
     roles: string[];
+    /**
+     * Materialized only: Supabase's API reaches this database
+     * (`rls.identity: "supabase"`), so a session without a Corabase user is the
+     * server only when it switched to no role.
+     */
+    supabaseIdentity: boolean;
     /** The `isId` columns: a materialized view gets a unique index on them, which `REFRESH … CONCURRENTLY` needs. */
     idColumns: string[];
     /** Materialized only: the `CREATE INDEX` of each declared index, on the stored rows. */

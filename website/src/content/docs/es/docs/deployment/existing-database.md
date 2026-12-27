@@ -1,5 +1,5 @@
 ---
-sourceHash: a73079b0fc9e908d
+sourceHash: b8c3f142cd40983f
 title: Ejecución en una base de datos existente o compartida
 sidebar_label: Base de datos existente o compartida
 description: Ejecuta Corabase en una base de datos PostgreSQL que no le pertenece — un clúster compartido con otras aplicaciones, un segundo proyecto de Corabase, Supabase o una base de datos restringida por un DBA — con la configuración de rls, cora doctor --database y cora db request-role migrate.
@@ -123,7 +123,7 @@ el nombre del rol cuando staging y producción comparten un clúster.
 
 Las formas de función de `requestRole` e `identity` solo se aceptan en el
 propio bloque `rls` del driver, que admite las mismas configuraciones.
-`policyTarget`, `adminPolicies` y `defaultPolicies` modifican el SQL de
+`policyTarget`, `adminPolicies`, `defaultPolicies` y la `identity` con nombre modifican el SQL de
 políticas que escribe `cora db generate`, y la CLI no puede leer el código
 del driver, así que defínelos en la declaración o en el entorno. Un arranque que
 solo los encuentre en el código del driver se negará a iniciar.
@@ -207,8 +207,9 @@ export const main = database({
   `auth.uid()`. Sin ellos, cualquier comprobación `auth.uid() = owner_id`
   fallará, o se superará cuando no debería.
 - `policyTarget: "requestRole"` evita que las políticas propias de Corabase se
-  apliquen a sesiones que no son solicitudes de Corabase, como la Data API de
-  Supabase.
+  apliquen a otros logins de la base de datos. La Data API de Supabase también se
+  ejecuta como `anon` y `authenticated`, así que tus reglas permisivas se aplican
+  también a sus sesiones: escríbelas con `auth.uid()`.
 
 Sin esa identidad, una regla que llama a `auth.uid()` se compila como
 `cora.uid()`, que está vacío para los clientes propios de Supabase. Por eso

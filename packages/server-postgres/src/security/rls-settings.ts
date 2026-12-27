@@ -190,6 +190,8 @@ export interface RlsSettings {
      */
     adminRoles: ReadonlyMap<string, string>;
     defaultPolicies: boolean;
+    /** The named `identity`; `"function"` when the driver's code gives one, which no compiler can read. */
+    identity: "corabase" | "supabase" | "function";
     inheritRoles: readonly string[];
     /**
      * The request roles {@link inheritRoles} are granted to: the one role, or
@@ -390,11 +392,14 @@ export function resolveRlsSettings(config: PostgresRlsConfig | undefined): RlsSe
 
     const identity = config?.identity ?? "corabase";
     let settingsFor: RequestIdentity["settingsFor"];
+    let identityMode: RlsSettings["identity"];
     if (typeof identity === "function") {
         settingsFor = identity;
+        identityMode = "function";
         nonDefaults.push("identity=(function)");
     } else {
         const mode = currentIdentityMode(oneOf(identity, ["corabase", "supabase", "rebase"] as const, "rls.identity") ?? "corabase", "rls.identity");
+        identityMode = mode;
         settingsFor = mode === "supabase" ? supabaseSettings : () => [];
         if (mode !== "corabase") nonDefaults.push(`identity=${mode}`);
     }
@@ -417,6 +422,7 @@ export function resolveRlsSettings(config: PostgresRlsConfig | undefined): RlsSe
         adminPolicies,
         adminRoles,
         defaultPolicies,
+        identity: identityMode,
         inheritRoles,
         inheritTo,
         sharedRole,

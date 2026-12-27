@@ -1,5 +1,5 @@
 ---
-sourceHash: a73079b0fc9e908d
+sourceHash: b8c3f142cd40983f
 title: Esecuzione su un database esistente o condiviso
 sidebar_label: Database esistente o condiviso
 description: Esegui Corabase su un database PostgreSQL di cui non è proprietario — un cluster condiviso con altre app, un secondo progetto Corabase, Supabase o un database bloccato da un DBA — con le impostazioni RLS, cora doctor --database e cora db request-role migrate.
@@ -120,8 +120,8 @@ come il nome del ruolo quando staging e produzione condividono un cluster.
 | `sharedRole` | `CORABASE_RLS_SHARED_ROLE` | `"warn"` quando un altro login può passare al ruolo di richiesta | `"refuse"`: blocca l'avvio. `"ignore"`: non segnala nulla. |
 
 Le forme funzionali di `requestRole` e `identity` sono accettate solo nel blocco `rls`
-del driver, che accetta le medesime impostazioni. `policyTarget`, `adminPolicies` e
-`defaultPolicies` modificano l'SQL delle policy generato da `cora db generate`, e la
+del driver, che accetta le medesime impostazioni. `policyTarget`, `adminPolicies`,
+`defaultPolicies` e la forma con nome di `identity` modificano l'SQL delle policy generato da `cora db generate`, e la
 CLI non può leggere il codice del driver, pertanto impostali nella dichiarazione o
 nell'ambiente. Un avvio che li trova unicamente nel codice del driver rifiuterà di
 partire.
@@ -202,7 +202,9 @@ export const main = database({
   Senza di essi, ogni verifica `auth.uid() = owner_id` fallisce, oppure ha esito
   positivo quando non dovrebbe.
 - `policyTarget: "requestRole"` evita che le policy interne di Corabase vengano applicate
-  a sessioni che non sono richieste Corabase, come la Data API di Supabase.
+  ad altri login del database. Anche la Data API di Supabase viene eseguita come `anon` e
+  `authenticated`, quindi le tue regole permissive valgono anche per le sue sessioni:
+  scrivile con `auth.uid()`.
 
 Senza questa identità, una regola che chiama `auth.uid()` viene compilata in `cora.uid()`, che è
 vuoto per i client propri di Supabase. Perciò `cora db push`, `cora db migrate` e un avvio si

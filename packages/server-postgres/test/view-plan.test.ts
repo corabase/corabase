@@ -57,7 +57,8 @@ describe("view plans", () => {
             expect.stringMatching(/^CREATE VIEW "public"\."top_artists" WITH \(security_barrier = true\) AS\nSELECT rows\.\*, rows\.xmin AS xmin FROM "public"\."top_artists_rebase_rows" rows\n.*&& ARRAY\['admin'\]::text\[\]$/s),
             `COMMENT ON VIEW "public"."top_artists" IS 'rebase:view:${plan.views[1].hash}'`
         ]);
-        expect(renderViewsDdl(plan)).toContain("EXECUTE 'REVOKE ALL ON \"public\".\"top_artists_rebase_rows\" FROM cora_user'");
+        // From every role the schema's default privileges gave them to, `cora_user` among them.
+        expect(renderViewsDdl(plan)).toContain("EXECUTE format('REVOKE ALL ON %s FROM %I', to_regclass('\"public\".\"top_artists_rebase_rows\"'), grantee)");
     });
 
     it("puts a materialized view's declared indexes on its stored rows", () => {

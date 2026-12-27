@@ -57,6 +57,7 @@ import type { TableMeta } from "./schema/introspect-db-logic";
 import { describeKept, describeSuperseded, describeUnconfirmed, findServedTableProtection, readPoliciesKey, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
 import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedGrants, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, openFrameworkTablesSql, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner, type UnprotectedTable } from "./security/rls-enforcement";
 import { planTablePolicies } from "./schema/generate-postgres-ddl-logic";
+import { assertPolicyShapeDeclared, assertServerRunsAsItsLogin } from "./security/policy-shape-checks";
 import { resolveRlsSettings, rlsConfigFromEnv, rlsHandoverNotes, type PostgresRlsConfig, type RlsSettings } from "./security/rls-settings";
 import { CDC_CHANNEL, installedCdcChannel, provisionTriggerCdc, settleInstalledCapture, type CdcTableRef } from "./services/cdc/trigger-cdc";
 import { CDC_PUBLICATION, installedCdcPublication, provisionWalPublication, reportUnpublishedTables, walCaptureBlocker, walFallbackNotice } from "./services/cdc/wal-cdc";
@@ -1343,20 +1344,8 @@ async function openDriver(
     // the driver's block by `postgresDriverConfigFromEnv`). Every default is
     // what Corabase did before.
     const rls = resolveRlsSettings({ ...declaredDatabaseRls(sourceKey), ...pgConfig.rls });
-    // The two policy settings change the SQL `cora db generate` writes, and
-    // the CLI sees the declaration and the environment but never the driver's
-    // code. Set only there, the boot and the CLI would compile different
-    // policies and correct each other forever.
     const policyShape = declaredRlsPolicyShape(sourceKey);
-    if (rls.policyTarget !== policyShape.policyTarget || rls.defaultPolicies !== policyShape.defaultPolicies
-        || rls.adminPolicies !== policyShape.adminPolicies) {
-        throw new Error(
-            "rls.policyTarget, rls.adminPolicies and rls.defaultPolicies shape the policy SQL that `cora db generate` " +
-            "writes, and the CLI cannot see the driver's code. Declare them on the database instead — " +
-            `database({ rls: { policyTarget: "${rls.policyTarget}", adminPolicies: "${rls.adminPolicies}", defaultPolicies: ${rls.defaultPolicies} } }) — ` +
-            "or set CORABASE_RLS_POLICY_TARGET / CORABASE_RLS_ADMIN_POLICIES / CORABASE_RLS_DEFAULT_POLICIES."
-        );
-    }
+    assertPolicyShapeDeclared(rls, policyShape);
     /** The tables a registry serves — collections, junctions — for `grants: "managed"`. */
     const managedTablesOf = (served: PostgresTableRegistry): ManagedTable[] => served.getPgTableNames().flatMap((name) => {
         const table = served.getPgTable(name);
@@ -1388,6 +1377,7 @@ async function openDriver(
         const managedSchemas = ["public", "cora", ...collectionSchemas];
 
         const posture = await detectConnectionPosture(runSql, managedSchemas);
+        if (policyShape.identity === "supabase") await assertServerRunsAsItsLogin(runSql, posture);
         if (posture.privileged) {
             // Two different failures hide behind one call here, and they
             // deserve different answers. A connection that bypasses RLS

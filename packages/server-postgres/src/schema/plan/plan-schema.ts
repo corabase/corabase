@@ -20,6 +20,7 @@
  */
 import {
     CORABASE_SCHEMA,
+    declaredRlsPolicyShape,
     LEGACY_CORABASE_SCHEMA,
     legacySchemaReferences,
     rewriteLegacySchemaReferences,
@@ -956,6 +957,7 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
             legacyReferences: legacySchemaReferences(authored),
             materialized,
             roles: materialized ? [...(view.roles ?? DEFAULT_VIEW_ROLES)] : [],
+            supabaseIdentity: materialized && declaredRlsPolicyShape(descriptor.database).identity === "supabase",
             idColumns,
             // A materialized view's own `indexes`, on its stored rows.
             indexes: materialized
@@ -1014,8 +1016,10 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
         createHash("sha256")
             // `gated`: a materialized view is its stored rows behind a view
             // that serves them to its roles (0.29.0 created the bare matview).
+            // `supabase`: that view also keeps Supabase's own users out.
             .update(JSON.stringify([qualified, authored, view.materialized, view.idColumns,
-                ...(view.materialized ? ["gated", view.roles, indexes] : [])]))
+                ...(view.materialized ? ["gated", view.roles, indexes] : []),
+                ...(view.supabaseIdentity ? ["supabase"] : [])]))
             .digest("hex")
             .slice(0, 16);
     return ordered.map(planned => {

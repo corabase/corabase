@@ -116,7 +116,7 @@ code, such as the role name when staging and production share a cluster.
 
 The function forms of `requestRole` and `identity` are accepted only in the
 driver's own `rls` block, which takes the same settings. `policyTarget`,
-`adminPolicies` and `defaultPolicies` change the policy SQL that `cora db
+`adminPolicies`, `defaultPolicies` and the named `identity` change the policy SQL that `cora db
 generate` writes, and the CLI cannot read the driver's code, so set those on
 the declaration or in the environment. A boot that finds them only in the driver's code refuses
 to start.
@@ -202,7 +202,9 @@ export const main = database({
   reads. Without them, every `auth.uid() = owner_id` test fails, or passes
   when it should not.
 - `policyTarget: "requestRole"` keeps Corabase's own policies from applying to
-  sessions that are not Corabase requests, such as Supabase's Data API.
+  other logins of the database. Supabase's Data API runs as `anon` and
+  `authenticated` too, so your permissive rules apply to its sessions as well:
+  write them on `auth.uid()`.
 
 Without that identity, a rule that calls `auth.uid()` compiles to `cora.uid()`,
 which is empty for Supabase's own clients. So `cora db push`, `cora db migrate`

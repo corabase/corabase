@@ -62,6 +62,8 @@ description: Every released change to Corabase — new features, fixes, and the 
 ### Security
 
 - **With `rls.identity: "supabase"`, a Supabase client no longer passes for the server.** Where Corabase cannot create its `cora_admin` role, or `adminPolicies` is `"public"`, its own policies apply to every role, and they took a session without a Corabase user for the server: every Supabase user, signed in or not, could read and write each table Corabase serves that Supabase's API reaches too. If you run Corabase beside Supabase's API, upgrade and run `cora db push`, or start the server, which writes the policies again. The same condition guards the accounts table and tenant tables.
+- **The same holds for a materialized view and for a link table on a named database.** Beside Supabase, any of its clients could read a materialized view, whatever roles it was declared for, and the rows stored behind it. The next push or start creates the view again.
+- **A start refuses `identity: "supabase"` given only in the driver's code.** The policies were then written as if no Supabase client reached the database. Declare it on the database, or set `CORABASE_RLS_IDENTITY`. It also refuses a login that switches to another role as it connects, which these policies would take for a Supabase client.
 
 ## [0.44.0] - 2026-12-26
 

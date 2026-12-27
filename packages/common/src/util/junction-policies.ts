@@ -484,10 +484,13 @@ export function junctionPolicyTable(junction: TableJunction): PolicyTable {
         const site = { schema: junction.schema, table: junction.table, column: column.column };
         columns[column.key] = { column: column.column, claimCast: claimCastOf(column.type, site) };
     }
+    // Both ends are in one database, whose declaration shapes the link's policies too.
+    const { database } = junction.endpoints[0].descriptor;
     return {
         slug: junction.table,
         table: junction.table,
         schema: junction.schema,
+        ...(database !== undefined ? { database } : {}),
         columns,
         links: {},
         idKey: "id",
