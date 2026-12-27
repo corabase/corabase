@@ -8,14 +8,18 @@
  * empty for supabase-js and PostgREST. The app that owned the database could no
  * longer reach its own rows.
  *
- * `rls.identity: "supabase"` compiles such a rule as it stands. Without it,
- * nothing replaces a policy Corabase did not write: the boot, `db migrate` and
- * `db push` stop here first.
+ * `rls.identity: "supabase"` compiles such a rule as it stands. Without it, the
+ * boot, `db migrate` and `db push` stop here before they replace one. A run
+ * with it stamps the policies, so a stamp does not make them Corabase's to
+ * move: a laptop or a CI job without the declaration would.
  */
-import type { CompiledTable } from "@corabase/types";
+import type { CompiledTable, SecurityRule } from "@corabase/types";
+import { getPolicyNamesForRule, toPostgresIdentifier } from "@corabase/utils";
 
 import { isPolicyStamp, type Queryable } from "../security/policy-drift";
+import { rawSqlIn } from "../security/rls-enforcement";
 import { planTablePolicies } from "./generate-postgres-ddl-logic";
+import { callsSupabaseAuth } from "./introspect-foreign";
 
 /** A policy the rules would move off Supabase's functions, as the messages name it. */
 export interface RewrittenSupabasePolicy {
@@ -48,15 +52,31 @@ const SUPABASE_POLICIES_SQL = `
 /** Corabase's own caller functions, in the SQL a rule compiles to. */
 const CORABASE_CALLER = /\bcora\.(uid|jwt)\s*\(\s*\)/i;
 
-/** The policies Corabase did not write that its rules would move from Supabase's functions to its own. */
+/** Every piece of SQL a rule was written with. */
+const sqlOf = (rule: SecurityRule): string[] =>
+    [rule.using, rule.withCheck, ...rawSqlIn(rule.condition), ...rawSqlIn(rule.check)].flatMap(sql => typeof sql === "string" ? [sql] : []);
+
+/** `schema.table` and a policy name, as Postgres would shorten it. */
+export const policyKey = (table: string, name: string): string => JSON.stringify([table, toPostgresIdentifier(name)]);
+
+/**
+ * The policies the rules would move from Supabase's functions to Corabase's.
+ *
+ * Not one Corabase stamped whose rule does not call `auth.uid()`: that rule was
+ * edited, or its policy is from before 1.0, and the move is what it says.
+ */
 export async function rewrittenSupabasePolicies(client: Queryable, compiledTables: readonly CompiledTable[]): Promise<RewrittenSupabasePolicy[]> {
     const { rows } = await client.query<{ table: string; name: string; comment: string | null }>(SUPABASE_POLICIES_SQL);
-    const theirs = rows.filter(row => !isPolicyStamp(row.comment));
-    if (theirs.length === 0) return [];
+    if (rows.length === 0) return [];
     const moved = new Set(planTablePolicies(compiledTables).flatMap(plan => plan.policies
         .filter(policy => policy.statements.some(statement => CORABASE_CALLER.test(statement)))
-        .map(policy => JSON.stringify([plan.qualified, policy.name]))));
-    return theirs.filter(row => moved.has(JSON.stringify([row.table, row.name]))).map(({ table, name }) => ({ table, name }));
+        .map(policy => policyKey(plan.qualified, policy.name))));
+    const asksSupabase = new Set(compiledTables.flatMap(({ descriptor: { schema, table, rls } }) => rls.rules
+        .filter(rule => sqlOf(rule).some(callsSupabaseAuth))
+        .flatMap(rule => getPolicyNamesForRule(rule, table).map(name => policyKey(`${schema ?? "public"}.${table}`, name)))));
+    return rows
+        .filter(row => moved.has(policyKey(row.table, row.name)) && (!isPolicyStamp(row.comment) || asksSupabase.has(policyKey(row.table, row.name))))
+        .map(({ table, name }) => ({ table, name }));
 }
 
 /** The declaration under which Supabase's policies hold for Corabase's requests as they are. */
