@@ -24,9 +24,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
  * directory and returns the same URL and format Node's own resolver would.
  *
  * Only the case Node would answer `format: "module"` without further thought
- * is taken: a `./` or `../` specifier ending in `.js`, from a `file:` parent,
- * naming an existing regular file whose nearest `package.json` says
- * `"type": "module"`. Everything else — bare specifiers, queries, hashes,
+ * is taken: a `./` or `../` specifier ending in `.js`, from a `file:` parent
+ * that is not TypeScript, naming an existing regular file whose nearest
+ * `package.json` says `"type": "module"`. Everything else — bare specifiers, queries, hashes,
  * percent-escapes, typeless packages, `require` calls, missing files,
  * directories, unreadable or invalid `package.json` files — goes to Node's
  * resolver unchanged, which also means its error messages are the ones a
@@ -79,6 +79,9 @@ export function resolveRelativeModule(
     if (!parentURL || !parentURL.startsWith("file:")) return undefined;
     if (!specifier.startsWith("./") && !specifier.startsWith("../")) return undefined;
     if (!specifier.endsWith(".js") || /[?#%\\]/.test(specifier)) return undefined;
+    // From TypeScript, `./posts.js` means `posts.ts` to tsx, even with a
+    // compiled `posts.js` left beside it: that is the loader's to answer.
+    if (/\.[cm]?tsx?(?:[?#]|$)/.test(parentURL)) return undefined;
     if (context.conditions.includes("require")) return undefined;
 
     let file: string;

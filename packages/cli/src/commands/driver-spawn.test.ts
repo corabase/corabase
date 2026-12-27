@@ -11,7 +11,10 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { fileURLToPath } from "url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 let scratch: string;
 let tsxBin: string | null = "/nonexistent/.bin/tsx";
@@ -58,7 +61,17 @@ describe("spawnDriverCli", () => {
         expect(command).toBe(process.execPath);
         expect(args.slice(0, 2)).toEqual(["--import", resolveTsxLoader(scratch)]);
         expect(args[1]).toMatch(/^file:\/\/.*\/tsx\/dist\/loader\.mjs$/);
-        expect(args.slice(2)).toEqual(["/tmp/corabase-test-plugin-cli.ts", "schema", "generate"]);
+        expect(args.slice(4)).toEqual(["/tmp/corabase-test-plugin-cli.ts", "schema", "generate"]);
+    });
+
+    it("gives the driver the resolve cache, asked before tsx's loader", async () => {
+        await runDriverSchemaCommand(["node", "cora", "schema", "generate"], { quiet: true });
+
+        const { args } = spawnCall(execaSpy.mock.calls[0]) ?? { args: [] };
+        expect(args[2]).toBe("--import");
+        const file = fileURLToPath(args[3]);
+        expect(path.relative(PACKAGE_ROOT, file)).toBe(path.join("runtime", "esm-resolve-cache.mjs"));
+        expect(fs.readFileSync(file, "utf8")).toMatch(/^installEsmResolveCache\(\);$/m);
     });
 
     it("resolves tsx from the project before this package", () => {

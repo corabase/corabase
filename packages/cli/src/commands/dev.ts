@@ -42,7 +42,7 @@ import { stripVTControlCharacters } from "util";
 import os from "os";
 import { createHash } from "crypto";
 import { StringDecoder } from "string_decoder";
-import { fileURLToPath } from "url";
+import { resolveRuntimeFile } from "../utils/runtime-file";
 import {
     cmsMountOf,
     findBackendApp,
@@ -238,24 +238,10 @@ export function backendWatchCommand(tsxBin: string, watchArgs: readonly string[]
     return { file: quoteForShell(tsxBin), args: watchArgs.map(quoteForShell) };
 }
 
-/**
- * Locate the dev runtime shim shipped with the CLI.
- *
- * Published under `runtime/` in the package rather than compiled into `dist/`,
- * because tsx executes it as a file and it must exist on disk at a stable path.
- */
+/** The dev runtime shim shipped with the CLI, which tsx runs as a file. */
 function resolveDevRuntimeEntry(): string {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    // Walk up from wherever this module ended up (src/ in development, dist/ in
-    // a published install) until the package root with `runtime/` is found.
-    let dir = here;
-    for (let i = 0; i < 5; i++) {
-        const candidate = path.join(dir, "runtime", "dev-server.mjs");
-        if (fs.existsSync(candidate)) return candidate;
-        const parent = path.dirname(dir);
-        if (parent === dir) break;
-        dir = parent;
-    }
+    const entry = resolveRuntimeFile("dev-server.mjs");
+    if (entry) return entry;
     throw new Error(
         "Could not find the Corabase dev runtime (runtime/dev-server.mjs). " +
         "Reinstall @corabase/cli, or add a backend/src/index.ts to run your own entrypoint."

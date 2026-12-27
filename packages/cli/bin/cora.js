@@ -317,6 +317,18 @@ if (!existsSync(distEntry)) {
     process.exit(1);
 }
 
+/**
+ * `db push` and `dev` load Drizzle, about two hundred files, and for each of
+ * them Node parses the 177 KB `exports` of its package.json again. The server's
+ * own bins answer those imports from one read. Without it the CLI works the same.
+ */
+try {
+    const { installEsmResolveCache } = await import("@corabase/server/esm-resolve-cache");
+    installEsmResolveCache();
+} catch {
+    /* ignore */
+}
+
 const { entry } = await import("../dist/index.es.js");
 
 /**
