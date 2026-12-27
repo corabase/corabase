@@ -131,6 +131,10 @@ export function buildHeadersMappingFromData(rows: object[], properties?: Propert
     const headersMapping: Record<string, string> = {};
     const targets = new Map<string, string>();
     const taken = new Set<string>();
+    // Every column of the file, at every depth, and only read when a name has to be slugged.
+    let present: Set<string> | undefined;
+    const isColumn = (column: string) => (present ??= new Set(rows.flatMap(row =>
+        row ? importColumns(row as Record<string, unknown>, undefined, name => name).map(each => each.column) : []))).has(column);
     const targetOf: ColumnTarget = (column, key, parent) => {
         const known = targets.get(column);
         if (known !== undefined) return known;
@@ -142,7 +146,7 @@ export function buildHeadersMappingFromData(rows: object[], properties?: Propert
         const pathOf = (name: string) => parent === undefined ? name : `${parent.target ?? parent.column}.${name}`;
         const readsAsField = siblings !== undefined && !Object.hasOwn(siblings, key) && Object.hasOwn(siblings, slug)
             && !taken.has(pathOf(slug))
-            && !(parent === undefined && rows.some(row => row && Object.hasOwn(row, slug)));
+            && !isColumn(parent === undefined ? slug : `${parent.column}.${slug}`);
         const target = pathOf(readsAsField ? slug : key);
         targets.set(column, target);
         taken.add(target);

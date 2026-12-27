@@ -502,6 +502,13 @@ describe("the mapping step", () => {
         expect(buildHeadersMappingFromData([{ "First Name": "A", "first-name": "B" }], fields))
             .toEqual({ "First Name": "first_name", "first-name": "first-name" });
         expect(buildHeadersMappingFromData([{ "École": "A" }], fields)).toEqual({ "École": "ecole" });
+        // Below a map too, in whichever row the exact name first appears.
+        const nested = { address: { type: "map", properties: { street: { type: "string" } } } } satisfies Properties;
+        const expected = { address: "address", "address.Street": "address.Street", "address.street": "address.street" };
+        expect(buildHeadersMappingFromData([{ address: { Street: "A", street: "B" } }], nested)).toEqual(expected);
+        expect(buildHeadersMappingFromData([{ address: { Street: "A" } }, { address: { street: "B" } }], nested)).toEqual(expected);
+        expect(buildHeadersMappingFromData([{ address: { Street: "A" } }], nested))
+            .toEqual({ address: "address", "address.Street": "address.street" });
     });
 
     // Only a value the export writes as an object is taken whole. An object
