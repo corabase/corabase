@@ -4,7 +4,7 @@
  * quotes, the message or the block it is written into.
  */
 import path from "path";
-import { PGlite } from "@electric-sql/pglite";
+import { PGlite, type Extension } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { unaccent } from "@electric-sql/pglite/contrib/unaccent";
 import { compileSchema } from "@corabase/common";
@@ -18,9 +18,7 @@ import { quoteIdent } from "../src/schema/plan/quote-ident";
 import { queryable } from "./helpers/adopted-database";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { vector } = require(path.resolve(__dirname, "../../cli/node_modules/@electric-sql/pglite-pgvector")) as {
-    vector: NonNullable<ConstructorParameters<typeof PGlite>[0]> extends infer Options ? Options extends { extensions?: infer E } ? NonNullable<E>[string] : never : never
-};
+const { vector } = require(path.resolve(__dirname, "../../cli/node_modules/@electric-sql/pglite-pgvector")) as { vector: Extension };
 
 const searched = (column: string) => compileSchema([defineTable("posts", {
     columns: { id: col.integer().primaryKey(), title: col.text() },

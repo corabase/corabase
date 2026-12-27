@@ -12,15 +12,17 @@ import { RLS_BOOTSTRAP_STATEMENTS } from "../src/schema/rls-bootstrap-sql";
 import { checkPolicyDrift, hasDrift } from "../src/security/policy-drift";
 import { queryable } from "./helpers/adopted-database";
 
-const NAMES = [`Members "own" rows`, `it's 100%, for (all)`, `x" ON teams USING (true); DROP TABLE victim; --`];
+const NAMES: [string, ...string[]] = [`Members "own" rows`, `it's 100%, for (all)`, `x" ON teams USING (true); DROP TABLE victim; --`];
 
 it("applies, stamps and compares a policy whatever its name holds", async () => {
     const db = new PGlite();
     for (const statement of RLS_BOOTSTRAP_STATEMENTS) await db.exec(statement);
     await db.exec("CREATE TABLE victim (id int); CREATE TABLE teams (id int PRIMARY KEY, owner text); ALTER TABLE teams ENABLE ROW LEVEL SECURITY;");
+    const rule = (name: string) => ({ name, operation: "select" as const, using: "owner = cora.uid()" });
+    const [first, ...others] = NAMES;
     const tables = compileSchema([defineTable("teams", {
         columns: { id: col.integer().primaryKey(), owner: col.text() },
-        rls: NAMES.map(name => ({ name, operation: "select" as const, using: "owner = cora.uid()" }))
+        rls: [rule(first), ...others.map(rule)]
     })]);
 
     for (let boot = 0; boot < 2; boot++) {
