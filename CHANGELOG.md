@@ -39,7 +39,7 @@
 - **A CSV header such as `Tel.` or `Order No.` is one column.** Its dot was read as a path.
 - **An import no longer lets two headers that read as one field (`École` and `ecole`) both fill it,** at any depth, and it says which columns the server fills in itself.
 - **Escape or a click outside the export dialog stops the export.** It read the table to its end and saved a file. The dialog opens without the last export's error.
-- **A value another record already has is reported by its field,** in the panel's language, in the form, the table and the import.
+- **A value another record already has is reported by its field,** in the panel's language, in the form, the table and the import. A refusal by another table no longer marks a field of this record.
 - **The dates on a record's page follow the app's date format.**
 - **`cora upgrade` says when the CLI is older than the release it moves to,** and names the command that checks your code for what the new release renamed.
 - **`cora cloud projects create` says what the project costs a month before it asks,** also in `--json` (`monthlyEur`) and when it refuses without `--yes`. With `--db none` the price includes the database the project still needs.
