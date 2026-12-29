@@ -33,7 +33,7 @@ const LOOPBACK_PROBE_TIMEOUT_MS = 300;
  * Is something already serving this port on loopback?
  *
  * Asked by *connecting*, not by binding, because binding cannot answer it.
- * The dev server binds `0.0.0.0`, and on Linux and macOS that succeeds while
+ * The dev server may bind `0.0.0.0` (`CORABASE_DEV_HOST`), and on Linux and macOS that succeeds while
  * another process holds `127.0.0.1:<port>` — the two sockets coexist, the
  * kernel routes loopback traffic to the more specific bind, and `EADDRINUSE`
  * never fires. Vite's default is exactly that bind.
@@ -71,6 +71,20 @@ async function loopbackInUse(port: number, timeoutMs = LOOPBACK_PROBE_TIMEOUT_MS
 export const DEV_PORT_FILENAME = PROJECT_FILES.devPort.name;
 
 /**
+ * The address a server listens on when none is given: every interface, or under
+ * `cora dev` this machine alone. A dev server makes its first visitor the
+ * administrator, prints sign-in links and has sample data, and on every interface
+ * that visitor could be anybody on the same Wi-Fi.
+ *
+ * `CORABASE_DEV_HOST=0.0.0.0` opens it again, for a phone on the same network or
+ * a `cora dev` inside a container.
+ */
+export function defaultListenHost(env: NodeJS.ProcessEnv = process.env): string {
+    const startedByCoraDev = Boolean(env.CORABASE_DEV_PROJECT_ROOT) && env.NODE_ENV !== "production";
+    return startedByCoraDev ? env.CORABASE_DEV_HOST?.trim() || "127.0.0.1" : "0.0.0.0";
+}
+
+/**
  * Try to `listen` on `startPort`. If the port is busy (`EADDRINUSE`), increment
  * and retry up to `maxAttempts` times.
  *
@@ -92,6 +106,7 @@ export function listenWithPortRetry(
     server: Server,
     startPort: number,
     options?: {
+        /** See {@link defaultListenHost} for what it is when not given. */
         host?: string;
         maxAttempts?: number;
         /** Absolute path to write the resolved port file into.  Defaults to `process.cwd()`. */
@@ -118,7 +133,7 @@ export function listenWithPortRetry(
         explicit?: boolean;
     }
 ): Promise<number> {
-    const host = options?.host ?? "0.0.0.0";
+    const host = options?.host ?? defaultListenHost();
     const maxAttempts = options?.maxAttempts ?? MAX_PORT_ATTEMPTS;
     const portFileDir = options?.portFileDir;
     const explicit = options?.explicit ?? parseEnvBoolean(process.env.CORABASE_DEV_PORT_EXPLICIT) === true;

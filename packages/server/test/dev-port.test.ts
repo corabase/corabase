@@ -19,7 +19,7 @@ import path from "path";
 import net from "net";
 import { createServer, type Server } from "http";
 import { spawnSync } from "child_process";
-import { cleanupDevPortFile, listenWithPortRetry, DEV_PORT_FILENAME } from "../src/utils/dev-port";
+import { cleanupDevPortFile, defaultListenHost, listenWithPortRetry, DEV_PORT_FILENAME } from "../src/utils/dev-port";
 import { logger } from "../src/utils/logger";
 
 /** A port nothing is listening on. */
@@ -422,5 +422,29 @@ describe("listenWithPortRetry", () => {
             expect(fs.existsSync(stateFile())).toBe(false);
             expect(fs.existsSync(portFile())).toBe(false);
         });
+    });
+});
+
+describe("the address a server listens on when none is given", () => {
+    it("is this machine alone under cora dev, and every interface otherwise", () => {
+        expect(defaultListenHost({ CORABASE_DEV_PROJECT_ROOT: "/p" })).toBe("127.0.0.1");
+        expect(defaultListenHost({ CORABASE_DEV_PROJECT_ROOT: "/p", CORABASE_DEV_HOST: " " })).toBe("127.0.0.1");
+        expect(defaultListenHost({ CORABASE_DEV_PROJECT_ROOT: "/p", CORABASE_DEV_HOST: "0.0.0.0" })).toBe("0.0.0.0");
+        expect(defaultListenHost({ CORABASE_DEV_PROJECT_ROOT: "/p", NODE_ENV: "production" })).toBe("0.0.0.0");
+        expect(defaultListenHost({})).toBe("0.0.0.0");
+    });
+
+    it("is what the server is bound to", async () => {
+        const before = process.env.CORABASE_DEV_PROJECT_ROOT;
+        process.env.CORABASE_DEV_PROJECT_ROOT = "/p";
+        const server = createServer();
+        try {
+            await listenWithPortRetry(server, 0);
+            expect(server.address()).toMatchObject({ address: "127.0.0.1" });
+        } finally {
+            if (before === undefined) delete process.env.CORABASE_DEV_PROJECT_ROOT;
+            else process.env.CORABASE_DEV_PROJECT_ROOT = before;
+            await new Promise(resolve => server.close(resolve));
+        }
     });
 });
