@@ -1,9 +1,10 @@
-import type { Hono } from "hono";
+import type { Hono, MiddlewareHandler } from "hono";
 import type { SQLAdmin } from "@corabase/types";
 import { ApiError } from "../api/errors";
 import type { HonoEnv } from "../api/types";
+import { requireScopeByMethod } from "../auth/access";
 import { hasScope } from "../functions/context";
-import { scopeMissing } from "../functions/guards";
+import { requireScope, scopeMissing } from "../functions/guards";
 import {
     assertIdent,
     assertOnAction,
@@ -32,6 +33,16 @@ import {
 
 /** Reading rows as the database owner. */
 const ROWS_SCOPE = "database:write";
+
+/** Those rows' path, wherever the routes are mounted. */
+const ROWS_PATH = /\/tables\/[^/]+\/rows\/?$/;
+
+const byMethod = requireScopeByMethod({ read: "database:read", write: "database:write" });
+const forRows = requireScope(ROWS_SCOPE);
+
+/** The gate in front of these routes: `database:read` for a GET, except of rows. */
+export const requireDatabaseScope: MiddlewareHandler<HonoEnv> = (c, next) =>
+    (ROWS_PATH.test(c.req.path) ? forRows : byMethod)(c, next);
 
 export type RunStatements = (
     statements: string[],

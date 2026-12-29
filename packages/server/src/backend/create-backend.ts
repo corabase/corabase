@@ -137,6 +137,7 @@ import {
 import { grantsUnfilteredReads } from "../baas/advisor-grade";
 import { announcesDdl, missingBaasCatalogTables } from "../baas/catalog-ddl";
 import { dbAdminRoutes } from "../baas/db-admin-routes";
+import { requireDatabaseScope } from "../baas/db-table-routes";
 import { isCorabaseOwnTable, LEGACY_WEBHOOK_DELIVERY_TASK, WebhookDispatcher, WEBHOOK_DELIVERY_TASK, type QueuedWebhookDelivery } from "../services/webhook-service";
 import { loadOpenApiGenerator, mountOpenApiDocs, type OpenApiDocsAudience, type OpenApiGenerator } from "../init/docs";
 import { createHealthCheck } from "../init/health";
@@ -2335,7 +2336,7 @@ async function buildCorabaseBackend(
      * it on a router; a surface mounted on a single path (the contract, the
      * private docs) takes the same list.
      */
-    type SurfaceScopes = AdminScope | { read: AdminScope; write: AdminScope };
+    type SurfaceScopes = AdminScope | { read: AdminScope; write: AdminScope } | MiddlewareHandler<HonoEnv>;
     // Who is calling, asked of the auth adapter the data routes ask — one
     // resolution for every surface that reads the caller (the admin gate,
     // `/schema/tables`, the OpenAPI document), so a backend with its own
@@ -2352,7 +2353,7 @@ async function buildCorabaseBackend(
         ...(apiKeyPreAuth ? [apiKeyPreAuth] : []),
         platformTokenPreAuth,
         callerResolution?.require ?? createRequireAuth({ serviceKey: internalServiceKey, ...adminGateIdentity }),
-        ...(scopes === undefined ? [] : [typeof scopes === "string" ? requireScope(scopes) : requireScopeByMethod(scopes)])
+        ...(scopes === undefined ? [] : [typeof scopes === "string" ? requireScope(scopes) : typeof scopes === "function" ? scopes : requireScopeByMethod(scopes)])
     ];
     const applyAdminGate = (router: Hono<HonoEnv>, surface: string, scopes: SurfaceScopes | undefined, mountedWith: MountGroup = "admin"): void => {
         if (!adminSurfacesGated) {
@@ -3659,7 +3660,7 @@ async function buildCorabaseBackend(
 
         if (defaultSqlAdmin && baasCatalogReady) {
             const dbRouter = new Hono<HonoEnv>();
-            applyAdminGate(dbRouter, "Database DDL admin", { read: "database:read", write: "database:write" });
+            applyAdminGate(dbRouter, "Database DDL admin", requireDatabaseScope);
             dbRouter.route("/", dbAdminRoutes({
                 admin: defaultSqlAdmin,
                 getServedTables: () => tableRegistry.list(),
