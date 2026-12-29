@@ -183,7 +183,7 @@ GET /api/data/:slug/:entityId/history
 | Status | Condition |
 |--------|-----------|
 | `404` | Table slug not found, or the entity does not exist / the caller may not read it (RLS — a 404, not a 403, so its existence is not confirmed) |
-| `400` | History not enabled for this table, or `limit` above 100 (`INVALID_LIMIT`) |
+| `400` | History not enabled for this table, `limit` above 100 (`INVALID_LIMIT`), or a bad `offset` (`INVALID_OFFSET`) |
 | `403` | `SCOPE_MISSING` — an API key without `data:read` on the table |
 
 Access is the row's: the route reads the entity through the caller's RLS-scoped driver first (a row in the trash included), and only then the history table.
@@ -272,7 +272,7 @@ History entries are returned in **reverse chronological order** (newest first).
 | Parameter | Default | Maximum | Minimum |
 |-----------|---------|---------|---------|
 | `limit` | `20` | `100` (above it: `400 INVALID_LIMIT`, not clamped) | — |
-| `offset` | `0` | N/A | `0` (clamped with `Math.max`) |
+| `offset` | `0` | N/A | `0` (a negative or fractional one is `400 INVALID_OFFSET`) |
 
 Use the `meta.hasMore` boolean in the response to determine if more pages are available:
 

@@ -1393,7 +1393,7 @@ export interface WriteOptions {
      * fits; one longer than the database can keep is refused with
      * `IDEMPOTENCY_KEY_TOO_LONG` (400).
      *
-     * The in-process accessor (`context.data`, `corabase.data`) has no store to
+     * The in-process accessor (`context.data`, `corabase.dataAsAdmin`) has no store to
      * keep keys in, and refuses one with `UNSUPPORTED_OPTION` rather than
      * writing as though it had been checked.
      */
@@ -1435,7 +1435,7 @@ export interface WriteOptions {
      * `"*"` asserts only that the row exists.
      *
      * Honoured on `update` and `delete` over HTTP. The in-process accessor
-     * (`context.data`, `corabase.data`) cannot check a precondition yet, and
+     * (`context.data`, `corabase.dataAsAdmin`) cannot check a precondition yet, and
      * refuses one with `UNSUPPORTED_OPTION` rather than writing unconditionally.
      */
     ifMatch?: string;
@@ -1460,7 +1460,7 @@ export interface RestoreOptions<M extends Record<string, unknown> = Record<strin
 /**
  * The trash of a table that declares `softDelete`: the rows a delete
  * stamped rather than removed. `client.data.<slug>.trash` in the browser,
- * `context.data.<slug>.trash` and `corabase.data.<slug>.trash` on the server.
+ * `context.data.<slug>.trash` and `corabase.dataAsAdmin.<slug>.trash` on the server.
  *
  * For a table that declares `softDelete`. On one that does not, `find`
  * and `count` answer for the live rows, `restore` is refused for a field the

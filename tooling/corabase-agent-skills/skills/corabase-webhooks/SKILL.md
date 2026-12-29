@@ -235,7 +235,7 @@ Every webhook sends a `POST` request with a JSON body containing:
 | `table` | `string` | The database table name where the change occurred. |
 | `record` | `object \| null` | The current state of the entity. `null` for DELETE events if no entity data available. |
 | `old_record` | `object \| undefined` | The previous state of the entity. **Only present for `UPDATE` events.** `undefined` for INSERT and DELETE. |
-| `schema` | `string` | Always `"public"`. |
+| `schema` | `string` | The table's Postgres schema on a webhook made in Studio. From a dispatcher of your own, `"public"` unless you pass `schema` as the last argument of `onEntityChange`; `enqueueEntityChange` always sends `"public"`. |
 | `timestamp` | `string` | ISO 8601 timestamp of when the webhook was dispatched. |
 
 ### Payload by Event Type

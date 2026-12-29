@@ -8,7 +8,8 @@ description: Comprehensive guide to the Corabase backend security architecture a
 **Authorization is PostgreSQL Row-Level Security.** Every authenticated request
 runs as the `cora_user` role, which holds table grants precisely so that RLS —
 not the grant — decides which rows it may see. A table with RLS disabled has no
-authorization model at all, so Corabase **does not serve it**, and says so at boot.
+authorization model at all, so Corabase **does not serve it**, and says so at boot,
+unless its declaration opts out (`rls: "unmanaged"` or `rlsRequired: false`).
 
 Everything below is **defense in depth on top of that**, not a substitute for it.
 The application layers authenticate the caller, scope the driver, enforce the
@@ -324,7 +325,7 @@ SELECT
 
 PostgreSQL RLS policies use `cora.uid()`, `cora.roles()`, `cora.is_anonymous()` and `cora.jwt()` to read these session variables and enforce row-level access control. `app.uid` is the canonical variable; write new policies against the functions, never against `app.user_id`. (Older spellings — `rebase.*` before 0.40, `auth.*` before 1.0 — are rewritten on compile and still work, but the backend names the tables still carrying them at boot: write `cora.*`. A database moved to 0.40 keeps a `rebase` compatibility schema of wrappers, so hand-written SQL that calls `rebase.uid()` keeps working; do not create objects in it.)
 
-> **IMPORTANT:** This layer is where authorization actually happens; the others narrow the request on the way to it. A table with RLS disabled is not served at all.
+> **IMPORTANT:** This layer is where authorization actually happens; the others narrow the request on the way to it. A table with RLS disabled is not served, unless its declaration opts out: `rls: "unmanaged"`, `rlsRequired: false`, or `database({ rls: { required: false } })`. Those are served with no row filter; look for them first in a security review.
 
 ---
 
@@ -441,7 +442,10 @@ default `"all"`), `operations` (several; one policy each), `roles` (Corabase
 application roles, ANDed with the rule), `mode` (`"restrictive"` makes the rule
 a gate that must also pass), `name` (else derived from the table, the operation
 and a hash of the rule), `pgRoles` (native Postgres roles for the `TO` clause —
-almost never what you want; `anon` / `authenticated` in `roles` match no user).
+almost never what you want). In `roles`, `anon` matches every request without a
+session (they run with the role `anon`), so it opens the rule to visitors;
+`authenticated` matches nobody unless your app has a role of that name: write
+`access: "authenticated"`.
 
 `ownerField` and shorthand `condition` / `check` keys name column keys (or a
 `belongsTo` relation, meaning its foreign-key column); a key that names no
@@ -534,8 +538,8 @@ and history snapshots (history is served as reads).
 `@corabase/firebase` talks to Firestore from the browser; Corabase policies and
 hooks never see those reads, and Firebase Security Rules are what enforce them.
 
-What this section is **not** is an alternative to writing policies. A table
-without RLS is not served, so "enforce it in the application instead" does not
+What this section is **not** is an alternative to writing policies. Unless it opts
+out, a table without RLS is not served, so "enforce it in the application instead" does not
 produce a working project. Write the `rls`.
 
 ### Strategy: global hooks for cross-cutting checks
