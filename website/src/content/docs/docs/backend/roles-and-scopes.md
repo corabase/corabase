@@ -43,7 +43,7 @@ all of it. Any other role holds what the app declares for it.
 | `schema:read` | admin | — | Read the schema, plan schema changes, run the RLS audit, read the private API docs |
 | `schema:write` | admin | — | Apply schema changes: edits the schema files and alters the database |
 | `database:read` | admin | — | List databases, tables, Postgres roles and branches |
-| `database:write` | admin | — | Run SQL as the database owner, outside row-level security, and create or delete branches |
+| `database:write` | admin | — | Run SQL and read any table's rows as the database owner, outside row-level security, and create or delete branches |
 | `backups:read` | admin | — | List and download backups: every row, outside row-level security |
 | `cron:read` | admin | — | List cron jobs and read their run history |
 | `cron:write` | admin | — | Trigger cron jobs and switch them on or off |

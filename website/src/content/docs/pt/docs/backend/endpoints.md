@@ -1,5 +1,5 @@
 ---
-sourceHash: 441dd6c8853cebda
+sourceHash: 70f224e46fb96e9a
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada rota HTTP que um backend Corabase monta — dados, autenticação, armazenamento, administração, meta — com o controle de acesso de cada uma e a página que a explica.
@@ -207,7 +207,7 @@ para uma tabela não acessa nada disso. Consulte [Papéis e escopos](/docs/backe
 | `DELETE` | `/api/admin/db/tables/:table/triggers/:trigger` | `database:write` | Remove um gatilho |
 | `POST` | `/api/admin/db/tables/:table/maintenance` | `database:write` | Executa `ANALYZE` ou `VACUUM (ANALYZE)` na tabela (`{ action }`) |
 | `POST` | `/api/admin/db/tables/:table/refresh` | `database:write` | Atualiza uma view materializada |
-| `GET` | `/api/admin/db/tables/:table/rows` | `database:read` | Linhas como o proprietário do banco de dados: `limit`, `offset`, `orderBy`, `direction` e `filters` (JSON); `format=csv` transmite todas as correspondências em fluxo |
+| `GET` | `/api/admin/db/tables/:table/rows` | `database:write` | Linhas como o proprietário do banco de dados: `limit`, `offset`, `orderBy`, `direction` e `filters` (JSON); `format=csv` transmite todas as correspondências em fluxo |
 | `POST` | `/api/admin/db/tables/:table/rows` | `database:write` | Insere linhas (`{ rows }`), todas ou nenhuma |
 | `PATCH` | `/api/admin/db/tables/:table/rows` | `database:write` | Atualiza uma linha por sua chave primária (`{ key, values }`) |
 | `DELETE` | `/api/admin/db/tables/:table/rows` | `database:write` | Exclui linhas por chave primária (`{ keys }`) |

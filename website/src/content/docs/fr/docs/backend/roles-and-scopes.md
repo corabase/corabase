@@ -1,5 +1,5 @@
 ---
-sourceHash: b77baf7f15b56d7e
+sourceHash: 61a8dd066096b80b
 title: Rôles et scopes
 sidebar_label: Rôles et scopes
 description: "Ce qu'un appelant peut faire : le plan de données dont chaque personne dispose, le plan d'administration octroyé par les rôles, les scopes qu'une application déclare pour elle-même et comment chaque identifiant les transporte."
@@ -44,7 +44,7 @@ en détient la totalité. Tout autre rôle détient ce que l'application déclar
 | `schema:read` | admin | — | Lire le schéma, planifier les modifications de schéma, exécuter l'audit RLS, lire la documentation de l'API privée |
 | `schema:write` | admin | — | Appliquer les modifications de schéma : modifie les fichiers de schéma et altère la base de données |
 | `database:read` | admin | — | Lister les bases de données, tables, rôles Postgres et branches |
-| `database:write` | admin | — | Exécuter du SQL en tant que propriétaire de la base de données, en dehors de la sécurité au niveau des lignes, et créer ou supprimer des branches |
+| `database:write` | admin | — | Exécuter du SQL et lire les lignes de toute table en tant que propriétaire de la base de données, en dehors de la sécurité au niveau des lignes, et créer ou supprimer des branches |
 | `backups:read` | admin | — | Lister et télécharger les sauvegardes : chaque ligne, en dehors de la sécurité au niveau des lignes |
 | `cron:read` | admin | — | Lister les tâches cron et consulter leur historique d'exécution |
 | `cron:write` | admin | — | Déclencher des tâches cron et les activer ou désactiver |

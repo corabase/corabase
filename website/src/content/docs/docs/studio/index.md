@@ -199,6 +199,8 @@ When the signed-in user does not hold any role listed in `allowedRoles`,
 Command Palette Studio actions, and Studio routes while keeping `<CorabaseCMS>`
 active.
 
+`allowedRoles` hides Studio in the browser and protects nothing: a person who holds `admin` can still call the API behind each tool. To keep somebody from SQL, policies or cron jobs, give them a role without those [scopes](/docs/backend/roles-and-scopes/) instead of `admin`.
+
 ## Next Steps
 
 - **[Plugins](/docs/plugins)** — Extend the framework with plugins

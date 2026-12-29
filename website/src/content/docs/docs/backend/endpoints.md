@@ -213,7 +213,7 @@ a table reaches none of this. See [Roles and scopes](/docs/backend/roles-and-sco
 | `DELETE` | `/api/admin/db/tables/:table/triggers/:trigger` | `database:write` | Drops a trigger |
 | `POST` | `/api/admin/db/tables/:table/maintenance` | `database:write` | Runs `ANALYZE` or `VACUUM (ANALYZE)` on the table (`{ action }`) |
 | `POST` | `/api/admin/db/tables/:table/refresh` | `database:write` | Refreshes a materialized view |
-| `GET` | `/api/admin/db/tables/:table/rows` | `database:read` | Rows as the database owner: `limit`, `offset`, `orderBy`, `direction` and `filters` (JSON); `format=csv` streams every match |
+| `GET` | `/api/admin/db/tables/:table/rows` | `database:write` | Rows as the database owner: `limit`, `offset`, `orderBy`, `direction` and `filters` (JSON); `format=csv` streams every match |
 | `POST` | `/api/admin/db/tables/:table/rows` | `database:write` | Inserts rows (`{ rows }`), all or none |
 | `PATCH` | `/api/admin/db/tables/:table/rows` | `database:write` | Updates one row by its primary key (`{ key, values }`) |
 | `DELETE` | `/api/admin/db/tables/:table/rows` | `database:write` | Deletes rows by primary key (`{ keys }`) |

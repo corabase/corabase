@@ -1,5 +1,5 @@
 ---
-sourceHash: 441dd6c8853cebda
+sourceHash: 70f224e46fb96e9a
 title: Endpunkt-Index
 sidebar_label: Endpunkt-Index
 description: Jede HTTP-Route, die ein Corabase-Backend bereitstellt – Daten, Auth, Speicher, Admin, Meta – mit dem jeweiligen Gate und der Seite, die sie erklärt.
@@ -207,7 +207,7 @@ eine Tabelle beschränkter Schlüssel erreicht hiervon nichts. Siehe [Rollen und
 | `DELETE` | `/api/admin/db/tables/:table/triggers/:trigger` | `database:write` | Löscht einen Trigger |
 | `POST` | `/api/admin/db/tables/:table/maintenance` | `database:write` | Führt `ANALYZE` oder `VACUUM (ANALYZE)` auf der Tabelle aus (`{ action }`) |
 | `POST` | `/api/admin/db/tables/:table/refresh` | `database:write` | Aktualisiert eine materialisierte View |
-| `GET` | `/api/admin/db/tables/:table/rows` | `database:read` | Zeilen als Datenbankbesitzer: `limit`, `offset`, `orderBy`, `direction` und `filters` (JSON); `format=csv` streamt alle Treffer |
+| `GET` | `/api/admin/db/tables/:table/rows` | `database:write` | Zeilen als Datenbankbesitzer: `limit`, `offset`, `orderBy`, `direction` und `filters` (JSON); `format=csv` streamt alle Treffer |
 | `POST` | `/api/admin/db/tables/:table/rows` | `database:write` | Fügt Zeilen ein (`{ rows }`), alle oder keine |
 | `PATCH` | `/api/admin/db/tables/:table/rows` | `database:write` | Aktualisiert eine Zeile anhand ihres Primärschlüssels (`{ key, values }`) |
 | `DELETE` | `/api/admin/db/tables/:table/rows` | `database:write` | Löscht Zeilen anhand des Primärschlüssels (`{ keys }`) |

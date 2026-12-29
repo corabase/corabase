@@ -172,6 +172,7 @@ answers.
 | `SUPABASE_ANON_KEY` | Supabase public `anon` (or publishable) key. When set alongside `SUPABASE_URL`, mounts `/api/auth/login`, `/refresh`, `/logout` and `/me` proxying directly to Supabase GoTrue so `<CorabaseShell>` signs in against the existing Supabase user pool. | — |
 | `SUPABASE_JWT_SECRET` | Supabase project JWT secret for verifying legacy `HS256`-signed user tokens (`ES256` and `RS256` tokens verify via GoTrue's JWKS automatically without a shared secret). | — |
 | `SUPABASE_ADMIN_USER_IDS` | Comma-separated Supabase user ids (the UID in Authentication → Users) granted the Corabase `admin` role. Ids, not email addresses: a Supabase token does not prove who owns its address. | — |
+| `SUPABASE_ADMIN_REQUIRE_MFA` | `true` gives the `admin` role only to a Supabase session that has passed a second factor (`aal2`). The built-in sign-in form asks for a password alone, so administrators then sign in where your app asks for the second factor. | `false` |
 
 ### Storage
 
@@ -427,6 +428,7 @@ Read by `cora`, not by the server. Nothing here affects a deployment.
 | `CORABASE_DEBUG` | `1` prints the underlying error and request detail instead of the short message. The first thing to set when a `cora cloud` command fails unhelpfully. | — |
 | `CORABASE_ATLAS_DEV_URL` | The empty database `cora db push`, `db generate` and `db migrate` plan against, instead of the `<db>_dev_diff` they create beside `DATABASE_URL`. Corabase neither creates nor drops a database named here, and refuses one equal to `DATABASE_URL`. On the managed development database the CLI sets it to a throwaway in-memory PGlite of its own, and starts one the same way wherever `CREATE DATABASE` is refused, so the variable need not be set. Set it to plan against the same Postgres version as production (PGlite is PostgreSQL 18). | `<db>_dev_diff` |
 | `CORABASE_ATLAS_DEV_DATABASE_ON_REQUEST` | Set to `1` by the CLI for the database driver it starts for `db push`, `db generate` and `db migrate`, to say it answers the driver's request, over the process's IPC channel, for that throwaway PGlite. Without the channel, setting it yourself does nothing: a driver run without the `cora` parent stops before Atlas and names the ways out. | — |
+| `CORABASE_DEV_HOST` | The address the `cora dev` backend listens on: this machine alone by default. `0.0.0.0` opens it to your network, for a phone or for `cora dev` in a container. The first person to register on a dev server becomes its administrator, so open it only on a network you trust. | `127.0.0.1` |
 | `CORABASE_DEV_NO_DB` | `cora dev` starts no database and provisions nothing — you bring your own. Same as `--no-db`. | — |
 | `CORABASE_FRONTEND_PORT` | Pins the frontend dev server's port, which `cora dev` otherwise derives from the project's path. Read from the shell environment, not from `.env`. | — |
 | `CORABASE_DEV_READY_TIMEOUT_MS` | How long `cora dev` waits for the backend to announce itself before saying it has not started. `0` disables the report. | `30000` |

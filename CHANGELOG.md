@@ -6,6 +6,12 @@
 
 - **A private or role-restricted JSON column can no longer be read through a filter.** A path with a space or an arrow before the column (`secret ->token`, `->secret->token`) passed the check that refuses `secret->token`, so a caller who could see a row could work out what the column holds. It affected `json` and `jsonb` columns with `.private()` or `.access({ read })`, in every place a filter is taken.
 - **An uploaded file is served as one content type, or downloaded.** A file stored as `image/png,text/html` was sent with that header, which a browser renders as a page on the API's origin. Files already stored are covered. A column's `accept` refuses such a type as well.
+- **A `$ref` in a batch is checked for what it stands for.** The value a reference became was written without the checks a value sent outright gets, so a caller could set a link's column that is closed to them, or get past a column's rules. The checks run again inside the transaction, and a refusal undoes the batch. A new user's `roles` can no longer be a reference.
+- **Browsing a table's rows in Studio takes `database:write`.** `GET /api/admin/db/tables/:table/rows` answers every row as the database owner, past row-level security, and took `database:read`, the scope that lists tables. A custom role or key that reads rows there needs the scope that runs SQL.
+- **`storageInsecureAllowAnyAuthenticated` no longer lets an anonymous caller in** on a backend with `auth.requireAuth: false`. They could read, replace, list and delete every file.
+- **A database's names stay names in `schema.generated.ts`.** A column, schema, table or role with a line break or a quote in its name could put code into the file the server loads. It mattered for a project introspected from a database somebody else made.
+- **`cora dev` listens on this machine alone.** It listened on every interface, where the first person to register becomes the administrator. Set `CORABASE_DEV_HOST=0.0.0.0` to reach it from a phone or from outside a container.
+- **Webhook and cron listings hide credentials from who may only read them.** Header values, and addresses that may hold a key, are shown to who may change the webhook or the job. Deleting a SQL cron job takes `database:write`, as changing one does.
 
 ## [0.45.0] - 2026-12-27
 

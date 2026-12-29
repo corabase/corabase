@@ -358,7 +358,7 @@ interface StorageRegistry { get, getDefault, getOrDefault, has, list, register, 
 interface StoredObjectInfo { contentType, lastModified, size }
 interface StoredObjectRange { end, start }
 interface StoredObjectStream { contentType, lastModified, range, size, stream }
-interface SupabaseAuthAdapterOptions { adminUserIds, anonKey, audience, cookieAuth, defaultRoles, externalLoginUrl, fetchImpl, issuer, jwtSecret, passwordResetRedirectTo, resolveRoles, serviceKey, supabaseUrl, transformAuthResponse, userManagement }
+interface SupabaseAuthAdapterOptions { adminUserIds, anonKey, audience, cookieAuth, defaultRoles, externalLoginUrl, fetchImpl, issuer, jwtSecret, passwordResetRedirectTo, requireMfaForAdmin, resolveRoles, serviceKey, supabaseUrl, transformAuthResponse, userManagement }
 interface SupabaseJwtClaims { aal, app_metadata, aud, email, email_verified, exp, iat, is_anonymous, iss, phone, role, session_id, sub, user_metadata }
 interface TableAfterReadProps { context, path, table, values }
 interface TableAfterSaveErrorProps { context, error, id, path, previousValues, status, table, values }
@@ -782,7 +782,7 @@ interface BackupsAPI { download, downloadUrl, list, stream }
 interface BaseValidation { requiredMessage }
 interface BatchRef { $ref }
 interface BatchResult { data, meta }
-interface BatchWriteOperation { id, onConflict, op, path, precondition, ref, values }
+interface BatchWriteOperation { checkValues, id, onConflict, op, path, precondition, ref, values }
 interface BatchWriteProps { operations, returning }
 interface BelongsToDef { access, brand, constraint, index, kind, localKey, notNull, onDelete, onUpdate, private, target, unique }
 interface BelongsToOptions { access, constraint, index, localKey, notNull, onDelete, onUpdate, private, unique }

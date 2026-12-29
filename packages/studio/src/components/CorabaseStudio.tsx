@@ -78,6 +78,10 @@ function userRolesOf(authController: object): string[] | undefined {
  * When `allowedRoles` is omitted (`undefined`), Studio is permitted for any
  * caller (subject to per-tool scopes). An empty `allowedRoles={[]}` disables
  * Studio for everyone.
+ *
+ * It decides what the browser shows, never what the server allows: an `admin`
+ * whom it hides Studio from can still call the API behind each tool. Keep
+ * somebody out with a role that lacks the scopes.
  */
 export function isStudioRolePermitted(
     allowedRoles: readonly string[] | undefined,

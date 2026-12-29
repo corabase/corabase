@@ -1,5 +1,5 @@
 ---
-sourceHash: b77baf7f15b56d7e
+sourceHash: 61a8dd066096b80b
 title: Papéis e escopos
 sidebar_label: Papéis e escopos
 description: "O que um chamador pode fazer: o plano de dados que cada pessoa detém, o plano de administração concedido por papéis, os escopos que um aplicativo declara para si mesmo e como cada credencial os carrega."
@@ -44,7 +44,7 @@ Qualquer outro papel detém o que a aplicação declarar para ele.
 | `schema:read` | admin | — | Ler o esquema, planejar alterações de esquema, executar a auditoria de RLS, ler a documentação da API privada |
 | `schema:write` | admin | — | Aplicar alterações de esquema: edita os arquivos de esquema e altera o banco de dados |
 | `database:read` | admin | — | Listar bancos de dados, tabelas, papéis do Postgres e branches |
-| `database:write` | admin | — | Executar SQL como proprietário do banco de dados, fora da segurança em nível de linha, e criar ou excluir branches |
+| `database:write` | admin | — | Executar SQL e ler as linhas de qualquer tabela como proprietário do banco de dados, fora da segurança em nível de linha, e criar ou excluir branches |
 | `backups:read` | admin | — | Listar e baixar backups: todas as linhas, fora da segurança em nível de linha |
 | `cron:read` | admin | — | Listar tarefas cron e ler seu histórico de execução |
 | `cron:write` | admin | — | Disparar tarefas cron e ativá-las ou desativá-las |

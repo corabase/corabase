@@ -1,5 +1,5 @@
 ---
-sourceHash: 212f3b768dad54b8
+sourceHash: 5ed61342b1606742
 title: Entorno y Configuración
 sidebar_label: Configuración
 description: Todas las variables de entorno y opciones de configuración para proyectos de Corabase.
@@ -172,6 +172,7 @@ respuestas.
 | `SUPABASE_ANON_KEY` | Clave pública `anon` (o publishable) de Supabase. Cuando se define junto con `SUPABASE_URL`, monta `/api/auth/login`, `/refresh`, `/logout` y `/me` haciendo proxy directo a Supabase GoTrue para que `<CorabaseShell>` inicie sesión contra el grupo de usuarios existente de Supabase. | — |
 | `SUPABASE_JWT_SECRET` | Secreto JWT del proyecto de Supabase para verificar tokens de usuario heredados firmados con `HS256` (los tokens `ES256` y `RS256` se verifican automáticamente mediante el JWKS de GoTrue sin secreto compartido). | — |
 | `SUPABASE_ADMIN_USER_IDS` | Ids de usuarios de Supabase (el UID en Authentication → Users), separados por comas, a los que se concede el rol `admin` de Corabase. Ids y no direcciones de correo: un token de Supabase no demuestra de quién es su dirección. | — |
+| `SUPABASE_ADMIN_REQUIRE_MFA` | `true` concede el rol `admin` solo a una sesión de Supabase que ha superado un segundo factor (`aal2`). El formulario de inicio de sesión integrado pide solo la contraseña, así que los administradores inician sesión donde tu app pide el segundo factor. | `false` |
 
 ### Almacenamiento
 
@@ -428,6 +429,7 @@ Leído por `cora`, no por el servidor. Ninguno de estos valores afecta a un desp
 | `CORABASE_DEBUG` | `1` imprime el error subyacente y el detalle de la petición en lugar del mensaje breve. Lo primero que se debe activar cuando un comando de `cora cloud` falla de manera poco descriptiva. | — |
 | `CORABASE_ATLAS_DEV_URL` | La base de datos vacía contra la que planifican `cora db push`, `db generate` y `db migrate`, en lugar de la base de datos `<db>_dev_diff` que crean junto a `DATABASE_URL`. Corabase no creará ni eliminará una base de datos nombrada aquí, y rechazará una idéntica a `DATABASE_URL`. En la base de datos de desarrollo gestionada, la CLI la configura en un PGlite en memoria efímero propio, y arranca uno del mismo modo allí donde se rechaza `CREATE DATABASE`, así que no hace falta definirla. Defínela para planificar contra la misma versión de Postgres que en producción (PGlite es PostgreSQL 18). | `<db>_dev_diff` |
 | `CORABASE_ATLAS_DEV_DATABASE_ON_REQUEST` | Definido en `1` por la CLI para el driver de base de datos que inicia en `db push`, `db generate` y `db migrate`, para indicar que responde, por el canal IPC del proceso, a la petición del driver de ese PGlite desechable. Sin ese canal, definirlo manualmente no hace nada: un driver ejecutado sin el proceso padre `cora` se detiene antes de Atlas e indica las alternativas. | — |
+| `CORABASE_DEV_HOST` | La dirección en la que escucha el backend de `cora dev`: por defecto, solo esta máquina. `0.0.0.0` lo abre a tu red, para un teléfono o para `cora dev` dentro de un contenedor. La primera persona que se registra en un servidor de desarrollo se convierte en su administradora, así que ábrelo solo en una red de confianza. | `127.0.0.1` |
 | `CORABASE_DEV_NO_DB` | `cora dev` no inicia ninguna base de datos ni aprovisiona nada —tú proporcionas la tuya. Equivalente a `--no-db`. | — |
 | `CORABASE_FRONTEND_PORT` | Fija el puerto del servidor de desarrollo del frontend, que de lo contrario `cora dev` deduce de la ruta del proyecto. Se lee del entorno del shell, no de `.env`. | — |
 | `CORABASE_DEV_READY_TIMEOUT_MS` | Tiempo que `cora dev` espera a que el backend anuncie su disponibilidad antes de notificar que no ha iniciado. `0` deshabilita el reporte. | `30000` |

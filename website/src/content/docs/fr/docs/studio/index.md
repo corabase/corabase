@@ -1,5 +1,5 @@
 ---
-sourceHash: f88c96880ec5cc70
+sourceHash: 51749266d6a908e9
 title: Outils Studio
 sidebar_label: Studio
 description: Corabase Studio fournit des outils de développement pour les requêtes SQL, les scripts JavaScript, la gestion des politiques RLS, un diagramme de schéma et l'exploration du stockage.
@@ -194,6 +194,8 @@ export function DeveloperStudio() {
 ```
 
 Lorsque l'utilisateur connecté ne détient aucun des rôles listés dans `allowedRoles`, `<CorabaseStudio>` laisse Studio non enregistré — masquant le sélecteur de mode du tiroir, les actions Studio de la palette de commandes et les routes Studio tout en gardant `<CorabaseCMS>` actif.
+
+`allowedRoles` masque Studio dans le navigateur et ne protège rien : une personne qui a le rôle `admin` peut toujours appeler l'API derrière chaque outil. Pour tenir quelqu'un à l'écart du SQL, des politiques ou des tâches cron, donnez-lui un rôle sans ces [scopes](/docs/backend/roles-and-scopes/) plutôt que `admin`.
 
 ## Étapes suivantes
 

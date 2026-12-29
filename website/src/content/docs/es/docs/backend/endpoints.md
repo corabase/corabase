@@ -1,5 +1,5 @@
 ---
-sourceHash: 441dd6c8853cebda
+sourceHash: 70f224e46fb96e9a
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada ruta HTTP que monta un backend de Corabase — datos, autenticación, almacenamiento, administración, meta — con el control de acceso en cada una y la página que la explica.
@@ -207,7 +207,7 @@ clave con alcance limitado a una tabla no accede a nada de esto. Consulta [Roles
 | `DELETE` | `/api/admin/db/tables/:table/triggers/:trigger` | `database:write` | Elimina un trigger |
 | `POST` | `/api/admin/db/tables/:table/maintenance` | `database:write` | Ejecuta `ANALYZE` o `VACUUM (ANALYZE)` en la tabla (`{ action }`) |
 | `POST` | `/api/admin/db/tables/:table/refresh` | `database:write` | Refresca una vista materializada |
-| `GET` | `/api/admin/db/tables/:table/rows` | `database:read` | Filas como el propietario de la base de datos: `limit`, `offset`, `orderBy`, `direction` y `filters` (JSON); `format=csv` transmite en streaming cada coincidencia |
+| `GET` | `/api/admin/db/tables/:table/rows` | `database:write` | Filas como el propietario de la base de datos: `limit`, `offset`, `orderBy`, `direction` y `filters` (JSON); `format=csv` transmite en streaming cada coincidencia |
 | `POST` | `/api/admin/db/tables/:table/rows` | `database:write` | Inserta filas (`{ rows }`), todas o ninguna |
 | `PATCH` | `/api/admin/db/tables/:table/rows` | `database:write` | Actualiza una fila mediante su clave primaria (`{ key, values }`) |
 | `DELETE` | `/api/admin/db/tables/:table/rows` | `database:write` | Elimina filas mediante clave primaria (`{ keys }`) |

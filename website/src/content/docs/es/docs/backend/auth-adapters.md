@@ -1,5 +1,5 @@
 ---
-sourceHash: a82d2948cda7e263
+sourceHash: d32aac6896de5d1e
 title: Adaptadores de autenticación personalizados
 sidebar_label: Adaptadores de autenticación personalizados
 description: Reemplaza la autenticación integrada de Corabase con Clerk, Firebase Auth o tu propio proveedor de identidad implementando el contrato AuthAdapter.
@@ -136,6 +136,7 @@ const supabaseAuth = createSupabaseAuthAdapter({
 - **Compatibilidad con `auth.uid()`:** El UUID `sub` verificado se conserva intacto como `user.uid`, coincidiendo con las políticas RLS de Postgres escritas sobre `auth.uid()` cuando se combina con `identity: "supabase"` en `backend/resources.ts`.
 - **Proxy opcional de inicio de sesión GoTrue:** Al proporcionar `anonKey` (`SUPABASE_ANON_KEY`), se montan `/api/auth/login`, `/refresh`, `/logout` y `/me` respaldados por Supabase GoTrue para que `<CorabaseShell>` inicie sesión con las credenciales existentes de Supabase y guarde los refresh tokens en una cookie `HttpOnly`. Omite `anonKey` para verificar únicamente tokens Bearer.
 - **Protección frente a escalada de privilegios:** Las claves de API `anon` y `service_role` de Supabase se rechazan si se envían como tokens Bearer de usuario, y los roles se leen únicamente desde `app_metadata` controlada por el servidor (`roles` / `role`), `adminUserIds`, `defaultRoles` y `resolveRoles` — nunca desde `user_metadata` editable por el usuario.
+- **Quién nunca es administrador:** `defaultRoles` (`AUTH_DEFAULT_ROLE`) no puede incluir `admin`, porque lo tendría cualquiera que pueda registrarse, y se rechaza el token de otra app que un usuario haya autorizado a través de tu proyecto de Supabase (OAuth, con `client_id`). `requireMfaForAdmin: true` (`SUPABASE_ADMIN_REQUIRE_MFA=true`) además concede `admin` solo a una sesión que ha superado un segundo factor.
 
 ---
 

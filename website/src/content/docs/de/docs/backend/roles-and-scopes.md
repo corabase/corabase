@@ -1,5 +1,5 @@
 ---
-sourceHash: b77baf7f15b56d7e
+sourceHash: 61a8dd066096b80b
 title: Rollen und Scopes
 sidebar_label: Rollen und Scopes
 description: "Was ein Aufrufer tun darf: die Datenebene, die jede Person besitzt, die Admin-Ebene, die durch Rollen gewährt wird, die Scopes, die eine App für sich selbst deklariert, und wie jedes Credential sie trägt."
@@ -47,7 +47,7 @@ für sie deklariert.
 | `schema:read` | admin | — | Das Schema lesen, Schema-Änderungen planen, das RLS-Audit ausführen, die privaten API-Docs lesen |
 | `schema:write` | admin | — | Schema-Änderungen anwenden: bearbeitet die Schema-Dateien und ändert die Datenbank |
 | `database:read` | admin | — | Datenbanken, Tabellen, Postgres-Rollen und Branches auflisten |
-| `database:write` | admin | — | SQL als Datenbank-Owner ausführen, außerhalb der Row-Level Security, und Branches erstellen oder löschen |
+| `database:write` | admin | — | SQL als Datenbank-Owner ausführen und die Zeilen jeder Tabelle lesen, außerhalb der Row-Level Security, und Branches erstellen oder löschen |
 | `backups:read` | admin | — | Backups auflisten und herunterladen: jede Zeile, außerhalb der Row-Level Security |
 | `cron:read` | admin | — | Cron-Jobs auflisten und deren Ausführungshistorie lesen |
 | `cron:write` | admin | — | Cron-Jobs auslösen und sie ein- oder ausschalten |

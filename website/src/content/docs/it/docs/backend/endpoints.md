@@ -1,5 +1,5 @@
 ---
-sourceHash: 441dd6c8853cebda
+sourceHash: 70f224e46fb96e9a
 title: Indice degli endpoint
 sidebar_label: Indice degli endpoint
 description: Tutte le route HTTP montate da un backend Corabase — data, auth, storage, admin, meta — con il gate di ciascuna e la pagina di spiegazione.
@@ -190,7 +190,7 @@ Tutto ciò che si trova sotto `/api/admin` richiede uno scope del piano amminist
 | `DELETE` | `/api/admin/db/tables/:table/triggers/:trigger` | `database:write` | Elimina un trigger |
 | `POST` | `/api/admin/db/tables/:table/maintenance` | `database:write` | Esegue `ANALYZE` o `VACUUM (ANALYZE)` sulla tabella (`{ action }`) |
 | `POST` | `/api/admin/db/tables/:table/refresh` | `database:write` | Aggiorna una vista materializzata |
-| `GET` | `/api/admin/db/tables/:table/rows` | `database:read` | Righe lette come proprietario del database: `limit`, `offset`, `orderBy`, `direction` e `filters` (JSON); `format=csv` trasmette in streaming tutte le corrispondenze |
+| `GET` | `/api/admin/db/tables/:table/rows` | `database:write` | Righe lette come proprietario del database: `limit`, `offset`, `orderBy`, `direction` e `filters` (JSON); `format=csv` trasmette in streaming tutte le corrispondenze |
 | `POST` | `/api/admin/db/tables/:table/rows` | `database:write` | Inserisce righe (`{ rows }`), tutte o nessuna |
 | `PATCH` | `/api/admin/db/tables/:table/rows` | `database:write` | Aggiorna una riga in base alla chiave primaria (`{ key, values }`) |
 | `DELETE` | `/api/admin/db/tables/:table/rows` | `database:write` | Elimina righe in base alla chiave primaria (`{ keys }`) |

@@ -1,5 +1,5 @@
 ---
-sourceHash: 441dd6c8853cebda
+sourceHash: 70f224e46fb96e9a
 title: Index des points de terminaison
 sidebar_label: Index des points de terminaison
 description: Toutes les routes HTTP montées par un backend Corabase — données, authentification, stockage, administration, méta — avec les conditions d'accès (gates) de chacune et la page associée.
@@ -190,7 +190,7 @@ Tout ce qui se trouve sous `/api/admin` nécessite un scope du plan d'administra
 | `DELETE` | `/api/admin/db/tables/:table/triggers/:trigger` | `database:write` | Supprime un déclencheur |
 | `POST` | `/api/admin/db/tables/:table/maintenance` | `database:write` | Exécute `ANALYZE` ou `VACUUM (ANALYZE)` sur la table (`{ action }`) |
 | `POST` | `/api/admin/db/tables/:table/refresh` | `database:write` | Rafraîchit une vue matérialisée |
-| `GET` | `/api/admin/db/tables/:table/rows` | `database:read` | Lignes en tant que propriétaire de la base de données : `limit`, `offset`, `orderBy`, `direction` et `filters` (JSON) ; `format=csv` transmet en flux chaque correspondance |
+| `GET` | `/api/admin/db/tables/:table/rows` | `database:write` | Lignes en tant que propriétaire de la base de données : `limit`, `offset`, `orderBy`, `direction` et `filters` (JSON) ; `format=csv` transmet en flux chaque correspondance |
 | `POST` | `/api/admin/db/tables/:table/rows` | `database:write` | Insère des lignes (`{ rows }`), tout ou rien |
 | `PATCH` | `/api/admin/db/tables/:table/rows` | `database:write` | Met à jour une ligne par sa clé primaire (`{ key, values }`) |
 | `DELETE` | `/api/admin/db/tables/:table/rows` | `database:write` | Supprime des lignes par clé primaire (`{ keys }`) |

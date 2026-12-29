@@ -1,5 +1,5 @@
 ---
-sourceHash: b77baf7f15b56d7e
+sourceHash: 61a8dd066096b80b
 title: Ruoli e scope
 sidebar_label: Ruoli e scope
 description: "Cosa può fare un chiamante: il data plane posseduto da ogni persona, l'admin plane concesso dai ruoli, gli scope che un'app dichiara per se stessa e come ogni credenziale li trasporta."
@@ -44,7 +44,7 @@ lo possiede interamente. Qualsiasi altro ruolo possiede ciò che l'app dichiara 
 | `schema:read` | admin | — | Legge lo schema, pianifica modifiche allo schema, esegue l'audit RLS, legge la documentazione privata delle API |
 | `schema:write` | admin | — | Applica le modifiche allo schema: modifica i file di schema e altera il database |
 | `database:read` | admin | — | Elenca database, tabelle, ruoli Postgres e branch |
-| `database:write` | admin | — | Esegue SQL come proprietario del database, al di fuori della row-level security, e crea o elimina branch |
+| `database:write` | admin | — | Esegue SQL e legge le righe di qualsiasi tabella come proprietario del database, al di fuori della row-level security, e crea o elimina branch |
 | `backups:read` | admin | — | Elenca e scarica i backup: ogni riga, al di fuori della row-level security |
 | `cron:read` | admin | — | Elenca i cron job e legge la cronologia delle loro esecuzioni |
 | `cron:write` | admin | — | Attiva i cron job e li abilita o disabilita |

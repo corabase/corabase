@@ -152,6 +152,7 @@ const supabaseAuth = createSupabaseAuthAdapter({
 - **`auth.uid()` compatibility:** The verified `sub` UUID is preserved verbatim as `user.uid`, matching Postgres RLS policies written against `auth.uid()` when paired with `identity: "supabase"` in `backend/resources.ts`.
 - **Optional GoTrue sign-in proxy:** Providing `anonKey` (`SUPABASE_ANON_KEY`) mounts `/api/auth/login`, `/refresh`, `/logout`, and `/me` backed by Supabase GoTrue so `<CorabaseShell>` signs users in with their existing Supabase credentials and stores refresh tokens in an `HttpOnly` cookie. Omit `anonKey` to verify Bearer tokens only.
 - **Privilege-escalation safety:** Supabase `anon` and `service_role` API keys are rejected if sent as user Bearer tokens, and roles are read only from server-controlled `app_metadata` (`roles` / `role`), `adminUserIds`, `defaultRoles`, and `resolveRoles` — never from user-writable `user_metadata`.
+- **Who is never an administrator:** `defaultRoles` (`AUTH_DEFAULT_ROLE`) cannot include `admin`, since anybody who can sign up would hold it, and the token of another app a user has authorized through your Supabase project (OAuth, with a `client_id`) is refused. `requireMfaForAdmin: true` (`SUPABASE_ADMIN_REQUIRE_MFA=true`) also gives `admin` only to a session that has passed a second factor.
 
 ---
 

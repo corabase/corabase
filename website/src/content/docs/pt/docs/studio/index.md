@@ -1,5 +1,5 @@
 ---
-sourceHash: f88c96880ec5cc70
+sourceHash: 51749266d6a908e9
 title: Ferramentas do Studio
 sidebar_label: Studio
 description: O Corabase Studio oferece ferramentas de desenvolvedor para consultas SQL, scripts JavaScript, gerenciamento de políticas RLS, diagrama de esquema e navegação de armazenamento.
@@ -167,6 +167,8 @@ export function DeveloperStudio() {
 ```
 
 Quando o usuário autenticado não possui nenhuma das roles listadas em `allowedRoles`, `<CorabaseStudio>` mantém o Studio não registrado — ocultando o seletor de modo no drawer, as ações do Studio na paleta de comandos e as rotas do Studio, enquanto mantém o `<CorabaseCMS>` ativo.
+
+`allowedRoles` oculta o Studio no navegador e não protege nada: quem tem a role `admin` ainda pode chamar a API por trás de cada ferramenta. Para manter alguém longe do SQL, das políticas ou dos cron jobs, dê a essa pessoa uma role sem esses [scopes](/docs/backend/roles-and-scopes/) em vez de `admin`.
 
 ## Próximos Passos
 
