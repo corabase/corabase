@@ -6,11 +6,12 @@
  * PostgreSQL 18.4 — including the merged form, which is the reason this works
  * per clause rather than per statement.
  */
+import { PGlite } from "@electric-sql/pglite";
 import { compileSchema } from "@corabase/common";
-import { col, defineTable, policy } from "@corabase/types";
+import { col, defineTable, policy, type CompiledTable } from "@corabase/types";
 
-import { parseExcludePatterns, stripCarvedOutStatements, withoutStatements } from "../src/schema/carved-out-migration";
-import { generatePostgresChecksDdl, migratedCheckPatterns } from "../src/schema/plan/check-constraints";
+import { dropIfPresent, parseExcludePatterns, stripCarvedOutStatements, withoutStatements } from "../src/schema/carved-out-migration";
+import { generatePostgresChecksDdl, migratedCheckPatterns, ownedCheckPatterns } from "../src/schema/plan/check-constraints";
 
 const SEARCH = ["public.talents.search_vector", "public.talents.talents_search_vector_gin"];
 
@@ -129,6 +130,41 @@ describe("the drop Atlas plans for a declared rule's CHECK", () => {
     it("stays where no rule declares the constraint", () => {
         const migration = 'ALTER TABLE "public"."order_items" DROP CONSTRAINT "order_items_ours", DROP CONSTRAINT "order_items_quantity_positive_check";\n';
         expect(stripCarvedOutStatements(migration, patterns).sql).toBe('ALTER TABLE "public"."order_items" DROP CONSTRAINT "order_items_ours";\n');
+    });
+});
+
+describe("the drop of a rule's CHECK the migrations add only where nothing else holds the rule", () => {
+    // `checks.sql` leaves the constraint out of a database whose own CHECK
+    // already says the same, and the replay Atlas diffs against has no such CHECK.
+    const items = (validate: { min?: number }): CompiledTable[] => compileSchema([defineTable("items", {
+        columns: { id: col.integer().primaryKey(), stock: col.integer().validate(validate) },
+        rls: "admin-only"
+    })]);
+    const carried = generatePostgresChecksDdl(items({ min: 0 }));
+
+    it("is a no-op where the constraint is not, and takes it where it is", () => {
+        const planned = '-- Modify "items" table\nALTER TABLE "public"."items" DROP CONSTRAINT "items_stock_min_check", ADD COLUMN "note" text NULL;\n';
+        expect(dropIfPresent(planned, ownedCheckPatterns(carried))).toBe(
+            '-- Modify "items" table\nALTER TABLE "public"."items" DROP CONSTRAINT IF EXISTS "items_stock_min_check", ADD COLUMN "note" text NULL;\n');
+    });
+
+    it("applies to an adopted database that holds the rule under its own name", async () => {
+        const adopted = new PGlite();
+        await adopted.exec("CREATE TABLE items (id integer PRIMARY KEY, stock integer CONSTRAINT stock_ok CHECK (stock >= 0));");
+        await adopted.exec(carried);
+        const names = async () => (await adopted.query<{ conname: string }>(
+            "SELECT conname FROM pg_constraint WHERE contype = 'c' AND conrelid = 'items'::regclass ORDER BY 1")).rows.map(row => row.conname);
+        expect(await names()).toEqual(["stock_ok"]);
+
+        const planned = 'ALTER TABLE "public"."items" DROP CONSTRAINT "items_stock_min_check";\n';
+        await adopted.exec(dropIfPresent(planned, ownedCheckPatterns(carried)) + generatePostgresChecksDdl(items({ min: 1 })));
+        expect(await names()).toEqual(["items_stock_min_check", "stock_ok"]);
+        await adopted.close();
+    });
+
+    it("leaves the drop of any other constraint, and one of the same name on another table, as Atlas wrote it", () => {
+        const planned = 'ALTER TABLE "public"."items" DROP CONSTRAINT "items_owner_fkey";\nALTER TABLE "shop"."items" DROP CONSTRAINT "items_stock_min_check";\n';
+        expect(dropIfPresent(planned, ownedCheckPatterns(carried))).toBe(planned);
     });
 });
 

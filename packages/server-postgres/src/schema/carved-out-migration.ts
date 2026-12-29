@@ -398,6 +398,36 @@ export function stripCarvedOutStatements(migrationSql: string, patterns: string[
 }
 
 /**
+ * Write `DROP CONSTRAINT` of each of `patterns` as `DROP CONSTRAINT IF EXISTS`,
+ * clause by clause. For constraints an earlier migration adds only where the
+ * database needs them: the replay Atlas plans against has them all, and a
+ * database without one stopped at the drop, and at every migration after it.
+ * Text this cannot split is returned as it is.
+ */
+export function dropIfPresent(migrationSql: string, patterns: string[]): string {
+    const conditional = parseExcludePatterns(patterns);
+    let sql = migrationSql;
+    for (const statement of (locateStatements(migrationSql) ?? []).reverse()) {
+        const alter = ALTER_TABLE_RE.exec(statement.body);
+        const target = alter ? splitQualifiedName(alter[1]) : null;
+        const clauses = alter ? splitClauses(alter[2]) : null;
+        if (!alter || !target || !clauses) continue;
+        const table = target[target.length - 1];
+        const schema = target.length > 1 ? target[target.length - 2] : undefined;
+        const written = clauses.map(clause => {
+            const drop = DROP_CONSTRAINT_RE.exec(clause);
+            const name = drop ? unquoteIdentifier(drop[1]) : undefined;
+            return drop && conditional.some(c => c.object === name && c.table === table && (schema === undefined || c.schema === schema))
+                ? `DROP CONSTRAINT IF EXISTS ${drop[1]}`
+                : clause;
+        });
+        if (written.every((clause, i) => clause === clauses[i])) continue;
+        sql = `${sql.slice(0, statement.bodyStart)}ALTER TABLE ${alter[1]} ${written.join(", ")};${sql.slice(statement.end)}`;
+    }
+    return sql;
+}
+
+/**
  * `migrationSql` without the statements `leaves` names, each with the comment
  * above it: `DROP TYPE` of a type a table outside this project is of too.
  */

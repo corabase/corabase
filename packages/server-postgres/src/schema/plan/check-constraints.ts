@@ -273,6 +273,20 @@ export function migratedCheckPatterns(tables: readonly CompiledTable[], migratio
         .map(check => atlasExcludePattern(check.schema, check.table, check.name));
 }
 
+/**
+ * Every CHECK `migrations` add, as `schema.table.object` patterns. They add one
+ * only where no other CHECK already holds the rule ({@link heldByAnotherSql}),
+ * so the drop of one is written for a database that may not have it
+ * (`dropIfPresent` in `carved-out-migration.ts`).
+ */
+export function ownedCheckPatterns(migrations: string): string[] {
+    const name = "\"((?:[^\"]|\"\")*)\"";
+    const comment = new RegExp(`COMMENT ON CONSTRAINT ${name} ON ${name}\\.${name} IS '${CHECK_COMMENT_PREFIX}`, "g");
+    const unquoted = (quoted: string): string => quoted.replace(/""/g, "\"");
+    return [...new Set([...migrations.matchAll(comment)].map(([, constraint, schema, table]) =>
+        atlasExcludePattern(unquoted(schema), unquoted(table), unquoted(constraint))))];
+}
+
 /** The planned constraint of `table` named `name`, if the schema declares one: what a `23514` is mapped back by. */
 export function checkConstraintNamed(table: TableDescriptor, name: string): CheckConstraintPlan | undefined {
     return planTableCheckConstraints(table).find(plan => plan.name === name);

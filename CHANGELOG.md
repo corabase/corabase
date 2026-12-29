@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`cora db migrate` no longer stops when a validation rule changes on a database that had the rule already.** Where the database's own CHECK holds a rule, Corabase adds none, but the migration for the changed or removed rule dropped one: `constraint "items_stock_min_check" does not exist`, and no later migration ran. If a migration of yours stopped there, delete the file and run `cora db generate` again.
+
 ## [0.45.0] - 2026-12-27
 
 ### Added
