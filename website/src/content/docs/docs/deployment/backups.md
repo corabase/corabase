@@ -224,9 +224,18 @@ only the rows the dumping role's policies admit. Two real ways out:
    ```
 
 2. **`cora db backup --enable-row-security`.** Corabase sets `app.uid` and
-   `app.user_roles` so the generated `admin_full_access` policy admits the
-   dump, and prints a warning saying what you have traded: a table whose
-   policies include no admin rule comes out short, and nothing says so.
+   `app.user_roles` so the policies that admit an administrator admit the dump.
+   Those policies are written `TO cora_admin`, so the dumping role must inherit it
+   (on PostgreSQL 15 and older, leave out the `WITH` clause):
+
+   ```sql
+   GRANT cora_admin TO my_backup_role WITH INHERIT TRUE, SET FALSE;
+   ```
+
+   Without that grant, every table only administrators may read comes out
+   **empty**, and `pg_dump` still exits 0. `cora db backup` warns when the grant
+   is missing. A table whose policies include no admin rule comes out short either
+   way. Prefer `BYPASSRLS`.
 
 ## Restore
 

@@ -18,7 +18,9 @@ import { redactConnectionPasswords } from "../utils/connection-string";
 import { promptTypedYes } from "../cli-prompt";
 import { checkDatabaseConnectivity } from "../cli-errors";
 import type { StorageController } from "@corabase/server";
+import { CORABASE_ADMIN_ROLE } from "@corabase/types";
 import {
+    ADMIN_POLICIES_MISSED_SQL,
     BackupDestination,
     type CorabaseSchemaMove,
     findCorabaseSchemaMove,
@@ -337,6 +339,19 @@ function excludesCorabaseMessage(pattern: string): string {
         "without it cannot be restored: it holds the users, roles and the functions every policy calls. Nothing was run.";
 }
 
+/** @see ADMIN_POLICIES_MISSED_SQL */
+async function adminPoliciesMissed(connectionString: string): Promise<{ missed: boolean; role: string }> {
+    const { Client } = await import("pg");
+    const client = new Client({ connectionString });
+    client.on("error", () => undefined);
+    await client.connect();
+    try {
+        return (await client.query<{ missed: boolean; role: string }>(ADMIN_POLICIES_MISSED_SQL)).rows[0] ?? { missed: false, role: "" };
+    } finally {
+        await client.end();
+    }
+}
+
 export async function backupCommand(rawArgs: string[]): Promise<void> {
     if (rawArgs.includes("--help")) {
         printBackupHelp();
@@ -392,10 +407,16 @@ export async function backupCommand(rawArgs: string[]): Promise<void> {
     if (rowSecurity) {
         outWarn("");
         outWarn(chalk.yellow("  ⚠  Dumping with row-level security ON."));
-        outWarn(chalk.gray(`     Reading as roles [${rowSecurity.roles.join(", ")}], which satisfies the generated`));
-        outWarn(chalk.gray("     `admin_full_access` policy. This backup contains exactly the rows those"));
+        outWarn(chalk.gray(`     Reading as roles [${rowSecurity.roles.join(", ")}], for the policies that admit`));
+        outWarn(chalk.gray("     an administrator. This backup contains exactly the rows those"));
         outWarn(chalk.gray("     policies admit — a table whose policies have no admin rule comes out short,"));
         outWarn(chalk.gray("     and pg_dump will not say so. Prefer granting the dumping role BYPASSRLS."));
+        const { missed, role } = await adminPoliciesMissed(connectionString);
+        if (missed) {
+            outWarn(chalk.yellow(`  ⚠  "${role}" does not inherit ${CORABASE_ADMIN_ROLE}, the role those policies are written for:`));
+            outWarn(chalk.yellow("     what only administrators may read comes out EMPTY wherever row-level security applies to it."));
+            outWarn(chalk.gray(`     GRANT ${CORABASE_ADMIN_ROLE} TO ${quoteIdentifier(role)}; and run it again.`));
+        }
         outWarn("");
     }
 
@@ -1121,7 +1142,9 @@ ${chalk.green.bold("Row-level security")}
 
   That refusal is the safe behaviour. --enable-row-security replaces it by
   reading as an admin subject: Corabase sets app.uid/app.user_roles so the
-  generated admin_full_access policy admits the dump. The dump then contains
+  policies that admit an administrator admit the dump. They are written TO
+  cora_admin, so the dumping role must inherit it: GRANT cora_admin TO <role>.
+  Without the grant, admin-only tables come out empty. The dump then contains
   exactly what those policies admit ${chalk.red("and no error is raised for what they do not")} —
   a table whose policies lack an admin rule comes out short, silently.
 

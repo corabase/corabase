@@ -6,7 +6,7 @@
  * not require a database.
  */
 
-import { CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA } from "@corabase/types";
+import { CORABASE_ADMIN_ROLE, CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA } from "@corabase/types";
 import { forLibpq } from "../utils/connection-string";
 
 /**
@@ -215,6 +215,22 @@ export function joinStorageKey(prefix: string, fileName: string): string {
 }
 
 /**
+ * `missed`: whether row-level security keeps the policies `TO cora_admin` from
+ * this connection's role. Setting `app.user_roles` cannot help there: a policy
+ * is only asked of the roles it is written for. False for a role that inherits
+ * `cora_admin`, for one row-level security does not bind, and where the role
+ * does not exist, since the policies are then `TO public`.
+ */
+export const ADMIN_POLICIES_MISSED_SQL = `
+    SELECT EXISTS (
+        SELECT 1 FROM pg_roles me, pg_roles admin
+        WHERE me.rolname = current_user AND admin.rolname = '${CORABASE_ADMIN_ROLE}'
+          AND NOT me.rolsuper AND NOT me.rolbypassrls
+          AND NOT pg_has_role(me.oid, admin.oid, 'USAGE')
+    ) AS missed, current_user::text AS role
+`;
+
+/**
  * The identity `pg_dump` reads rows as, when row security is left on.
  *
  * Not optional, and that is the whole design. `pg_dump --enable-row-security`
@@ -226,8 +242,9 @@ export function joinStorageKey(prefix: string, fileName: string): string {
  *
  * So the flag is unreachable without a subject to evaluate the policies
  * against. Corabase's generated policies read `app.uid` and `app.user_roles`;
- * supplying an admin role satisfies the `admin_full_access` rule and the dump
- * sees everything that rule sees.
+ * supplying an admin role satisfies the rules that admit an administrator, and
+ * the dump sees everything those rules see. They are written `TO cora_admin`, so
+ * the dumping role has to inherit that role as well ({@link ADMIN_POLICIES_MISSED_SQL}).
  */
 export interface RowSecurityIdentity {
     /** Written to `app.uid`. Any non-empty value — it is only an audit trail. */
@@ -318,10 +335,11 @@ export function diagnoseRowSecurityDumpFailure(error: unknown): string | null {
         "      dump then contains every row, which is what a backup should mean.",
         "",
         "    • Re-run with --enable-row-security to dump as an admin subject instead. Corabase",
-        "      sets `app.uid`/`app.user_roles` so the generated `admin_full_access` policy",
-        "      admits the dump. Read the warning it prints: the result contains exactly the",
-        "      rows those policies admit, and any table whose policies do not include an",
-        "      admin rule comes out short — with no error.",
+        "      sets `app.uid`/`app.user_roles` so the policies that admit an administrator admit",
+        `      the dump. They are written TO ${CORABASE_ADMIN_ROLE}, so the dumping role must inherit it:`,
+        `      GRANT ${CORABASE_ADMIN_ROLE} TO <role>. Read the warning the command prints: the result`,
+        "      contains exactly the rows those policies admit, and any table whose policies do",
+        "      not include an admin rule comes out short — with no error.",
         "",
         "  Do not reach for a bare `pg_dump --enable-row-security` by hand. Without the",
         "  settings above it succeeds and silently omits rows."
