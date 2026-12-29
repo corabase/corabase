@@ -4,7 +4,9 @@ import type { SQLAdmin } from "@corabase/types";
 import { ApiError, errorHandler } from "../api/errors";
 import type { HonoEnv } from "../api/types";
 import type { WebhookConfig, WebhookDispatcher } from "../services/webhook-service";
+import { hasScope } from "../functions/context";
 import { isMissingTable, notifySchemaChanged } from "./catalog-ddl";
+import { withheldHeaders, withheldUrl } from "./withheld";
 
 const EVENT_ALIASES: Record<string, string> = {
     create: "INSERT",
@@ -282,7 +284,16 @@ export function createWebhookAdminRoutes(
 
     router.get("/", async (c) => {
         const webhooks = await store.list();
-        return c.json({ webhooks: webhooks.map(redactWebhook) });
+        // Who may set a webhook up may read back what it sends. Who may only
+        // look sees where it goes, not the credentials it goes there with.
+        const inFull = hasScope(c, "database:write");
+        return c.json({
+            webhooks: webhooks.map(redactWebhook).map(webhook => inFull ? webhook : {
+                ...webhook,
+                url: withheldUrl(webhook.url),
+                ...(webhook.headers ? { headers: withheldHeaders(webhook.headers) } : {})
+            })
+        });
     });
 
     router.post("/", async (c) => {

@@ -16,6 +16,7 @@ import { ApiError, errorHandler } from "../api/errors";
 import type { HonoEnv } from "../api/types";
 import { getScopes, hasScope } from "../functions/context";
 import { scopeMissing } from "../functions/guards";
+import { WITHHELD, withheldHeaders, withheldUrl } from "./withheld";
 import type { CronScheduler } from "../cron/cron-scheduler";
 import { validateCronExpression } from "../cron/cron-scheduler";
 import { createOutboundPost, type OutboundResponse } from "../services/outbound-post";
@@ -694,13 +695,33 @@ function requireSqlJobScope(c: Context<HonoEnv>): void {
     if (!hasScope(c, SQL_JOB_SCOPE)) throw scopeMissing(c, SQL_JOB_SCOPE);
 }
 
+/**
+ * A job as this caller may see it: what it runs is for whoever may change it.
+ * A statement can hold a customer's address or a key, and a request its
+ * `Authorization` header.
+ */
+function jobFor(c: Context<HonoEnv>, job: StoredCronJob): StoredCronJob {
+    const { config } = job;
+    if (hasScope(c, config.kind === "sql" ? SQL_JOB_SCOPE : "cron:write")) return job;
+    if (config.kind === "sql") return { ...job, config: { kind: "sql", sql: WITHHELD } };
+    return {
+        ...job,
+        config: {
+            ...config,
+            url: withheldUrl(config.url),
+            ...(config.headers ? { headers: withheldHeaders(config.headers) } : {}),
+            ...(config.body === undefined ? {} : { body: WITHHELD })
+        }
+    };
+}
+
 export function createCronJobsAdminRoutes(store: CronJobsStore): Hono<HonoEnv> {
     const cronJobsRouter = new Hono<HonoEnv>();
     cronJobsRouter.onError(errorHandler);
 
     cronJobsRouter.get("/", async (c) => {
         const jobs = await store.list();
-        return c.json({ jobs });
+        return c.json({ jobs: jobs.map(job => jobFor(c, job)) });
     });
 
     cronJobsRouter.post("/", async (c) => {
@@ -742,6 +763,8 @@ export function createCronJobsAdminRoutes(store: CronJobsStore): Hono<HonoEnv> {
 
     cronJobsRouter.delete("/:id", async (c) => {
         const id = c.req.param("id");
+        // As on PATCH: a SQL job is changed, and so ended, by who may run SQL.
+        if ((await store.list()).find(job => job.id === id)?.kind === "sql") requireSqlJobScope(c);
         const deleted = await store.remove(id);
         if (!deleted) throw ApiError.notFound(`Cron job "${id}" not found.`);
         return c.json({ deleted: true, id });

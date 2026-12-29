@@ -120,4 +120,29 @@ describe("zero-code cron jobs: a SQL job takes database:write", () => {
         expect(res.status).toBe(200);
         expect(store.updated).toBe(1);
     });
+
+    it("takes database:write to delete a SQL job, and cron:write for an HTTP one", async () => {
+        const app = appFor(fakeStore([job("s", "sql"), job("h", "http")]), ["cron:write"]);
+        expect((await app.request("/jobs/s", { method: "DELETE" })).status).toBe(403);
+        expect((await app.request("/jobs/h", { method: "DELETE" })).status).toBe(200);
+        const mayRunSql = appFor(fakeStore([job("s", "sql")]), ["cron:write", "database:write"]);
+        expect((await mayRunSql.request("/jobs/s", { method: "DELETE" })).status).toBe(200);
+    });
+
+    it("shows what a job runs only to who may change it", async () => {
+        const http: StoredCronJob = {
+            ...job("h", "http"),
+            config: { kind: "http", url: "https://hooks.example.com/T0/secret-path?key=k1", headers: { Authorization: "Bearer k2" }, body: "k3" }
+        };
+        const read = async (scopes: string[]) => {
+            const answer = await (await appFor(fakeStore([job("s", "sql"), http]), scopes).request("/jobs")).json() as { jobs: StoredCronJob[] };
+            return answer.jobs.map(({ config }) => config);
+        };
+        expect(await read(["cron:read"])).toEqual([
+            { kind: "sql", sql: "•••" },
+            { kind: "http", url: "https://hooks.example.com/•••", headers: { Authorization: "•••" }, body: "•••" }
+        ]);
+        expect(await read(["cron:read", "cron:write"])).toEqual([{ kind: "sql", sql: "•••" }, http.config]);
+        expect(await read(["cron:read", "database:write"])).toMatchObject([{ kind: "sql", sql: "select 1" }, { body: "•••" }]);
+    });
 });
