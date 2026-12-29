@@ -99,7 +99,7 @@ export function translateSupabaseRoles(rule: SecurityRule): { rule: SecurityRule
 
 /**
  * The plain indexes of a table as `indexes` entries: columns only, no
- * expression, no predicate, btree / gin / brin, not unique (a unique index is
+ * expression, no predicate, btree / gin / brin, not unique (one over every row is
  * the column's `unique`), compared and ordered the default way, a btree's INCLUDE columns as its `include`. An index on a link's column alone is left out: the
  * relation indexes it. Everything else is returned in `unsupported`, with the
  * SQL that recreates it.
@@ -113,7 +113,7 @@ export function plainIndexes(
     const unsupported: IndexDefinitionRow[] = [];
     for (const row of rows) {
         const columns = Array.isArray(row.column_names) ? row.column_names : null;
-        if (row.unique && columns && columns.length === 1) continue;
+        if (row.unique && !row.predicate && columns && columns.length === 1) continue;
         if (columns && columns.length === 1 && linkColumns.has(columns[0]) && row.method === "btree" && row.plain !== false && !row.predicate) continue;
         const method = row.method === "btree" || row.method === "gin" || row.method === "brin" ? row.method : null;
         const keys = columns?.map(column => keyByColumn.get(column));
