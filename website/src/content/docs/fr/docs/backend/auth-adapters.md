@@ -1,5 +1,5 @@
 ---
-sourceHash: da1a997859600821
+sourceHash: a82d2948cda7e263
 title: Adaptateurs d'authentification personnalisés
 sidebar_label: Adaptateurs d'authentification personnalisés
 description: Remplacez l'authentification intégrée de Corabase par Clerk, Firebase Auth ou votre propre fournisseur d'identité en implémentant le contrat AuthAdapter.
@@ -114,7 +114,7 @@ SUPABASE_URL=https://xyzcompany.supabase.co
 SUPABASE_ANON_KEY=eyJ...
 # Optionnel — nécessaire uniquement si votre projet Supabase signe les jetons utilisateur en HS256 au lieu de JWKS ES256/RS256 :
 SUPABASE_JWT_SECRET=your-supabase-jwt-secret
-SUPABASE_ADMIN_EMAILS=ops@agency.example,founder@client.example
+SUPABASE_ADMIN_USER_IDS=8f14e45f-ceea-467f-9a36-dedd4bea2543,c9f0f895-fb98-4b91-8f6c-2d1a5e7b3c40
 ```
 
 Dans un backend personnalisé appelant `initializeCorabaseBackend`, instanciez directement l'adaptateur :
@@ -126,7 +126,7 @@ const supabaseAuth = createSupabaseAuthAdapter({
     supabaseUrl: process.env.SUPABASE_URL!,
     anonKey: process.env.SUPABASE_ANON_KEY,
     jwtSecret: process.env.SUPABASE_JWT_SECRET,
-    adminEmails: ["ops@agency.example"],
+    adminUserIds: ["8f14e45f-ceea-467f-9a36-dedd4bea2543"],
     defaultRoles: ["staff"],
     serviceKey: process.env.CORABASE_SERVICE_KEY
 });
@@ -135,7 +135,7 @@ const supabaseAuth = createSupabaseAuthAdapter({
 - **Empreinte nulle en base de données :** Aucune table `cora.users` ni `cora.refresh_tokens` n'est créée.
 - **Compatibilité `auth.uid()` :** L'UUID `sub` vérifié est conservé tel quel dans `user.uid`, ce qui correspond aux politiques RLS Postgres écrites avec `auth.uid()` lorsqu'il est associé à `identity: "supabase"` dans `backend/resources.ts`.
 - **Proxy de connexion GoTrue optionnel :** Fournir `anonKey` (`SUPABASE_ANON_KEY`) monte `/api/auth/login`, `/refresh`, `/logout` et `/me` adossés à Supabase GoTrue pour que `<CorabaseShell>` connecte les utilisateurs avec leurs identifiants Supabase existants et stocke les jetons de rafraîchissement dans un cookie `HttpOnly`. Omettez `anonKey` pour vérifier uniquement les jetons Bearer.
-- **Protection contre l'élévation de privilèges :** Les clés d'API Supabase `anon` et `service_role` sont rejetées si elles sont envoyées comme jetons Bearer utilisateur, et les rôles sont lus uniquement depuis `app_metadata` contrôlé côté serveur (`roles` / `role`), `adminEmails`, `defaultRoles` et `resolveRoles` — jamais depuis `user_metadata` modifiable par l'utilisateur.
+- **Protection contre l'élévation de privilèges :** Les clés d'API Supabase `anon` et `service_role` sont rejetées si elles sont envoyées comme jetons Bearer utilisateur, et les rôles sont lus uniquement depuis `app_metadata` contrôlé côté serveur (`roles` / `role`), `adminUserIds`, `defaultRoles` et `resolveRoles` — jamais depuis `user_metadata` modifiable par l'utilisateur.
 
 ---
 

@@ -130,7 +130,7 @@ SUPABASE_URL=https://xyzcompany.supabase.co
 SUPABASE_ANON_KEY=eyJ...
 # Optional — only needed if your Supabase project signs user tokens with HS256 instead of ES256/RS256 JWKS:
 SUPABASE_JWT_SECRET=your-supabase-jwt-secret
-SUPABASE_ADMIN_EMAILS=ops@agency.example,founder@client.example
+SUPABASE_ADMIN_USER_IDS=8f14e45f-ceea-467f-9a36-dedd4bea2543,c9f0f895-fb98-4b91-8f6c-2d1a5e7b3c40
 ```
 
 In a custom backend calling `initializeCorabaseBackend`, instantiate the adapter directly:
@@ -142,7 +142,7 @@ const supabaseAuth = createSupabaseAuthAdapter({
     supabaseUrl: process.env.SUPABASE_URL!,
     anonKey: process.env.SUPABASE_ANON_KEY,
     jwtSecret: process.env.SUPABASE_JWT_SECRET,
-    adminEmails: ["ops@agency.example"],
+    adminUserIds: ["8f14e45f-ceea-467f-9a36-dedd4bea2543"],
     defaultRoles: ["staff"],
     serviceKey: process.env.CORABASE_SERVICE_KEY
 });
@@ -151,7 +151,7 @@ const supabaseAuth = createSupabaseAuthAdapter({
 - **Zero database footprint:** No `cora.users` or `cora.refresh_tokens` tables are created.
 - **`auth.uid()` compatibility:** The verified `sub` UUID is preserved verbatim as `user.uid`, matching Postgres RLS policies written against `auth.uid()` when paired with `identity: "supabase"` in `backend/resources.ts`.
 - **Optional GoTrue sign-in proxy:** Providing `anonKey` (`SUPABASE_ANON_KEY`) mounts `/api/auth/login`, `/refresh`, `/logout`, and `/me` backed by Supabase GoTrue so `<CorabaseShell>` signs users in with their existing Supabase credentials and stores refresh tokens in an `HttpOnly` cookie. Omit `anonKey` to verify Bearer tokens only.
-- **Privilege-escalation safety:** Supabase `anon` and `service_role` API keys are rejected if sent as user Bearer tokens, and roles are read only from server-controlled `app_metadata` (`roles` / `role`), `adminEmails`, `defaultRoles`, and `resolveRoles` — never from user-writable `user_metadata`.
+- **Privilege-escalation safety:** Supabase `anon` and `service_role` API keys are rejected if sent as user Bearer tokens, and roles are read only from server-controlled `app_metadata` (`roles` / `role`), `adminUserIds`, `defaultRoles`, and `resolveRoles` — never from user-writable `user_metadata`.
 
 ---
 

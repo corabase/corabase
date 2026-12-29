@@ -82,7 +82,7 @@ describe("cora init --beside-supabase", () => {
         expect(dotEnv).toMatch(/^CORABASE_PROVISION=false$/m);
         expect(dotEnv).toMatch(/^SUPABASE_URL=/m);
         expect(dotEnv).toMatch(/^SUPABASE_ANON_KEY=$/m);
-        expect(dotEnv).toMatch(/^SUPABASE_ADMIN_EMAILS=$/m);
+        expect(dotEnv).toMatch(/^SUPABASE_ADMIN_USER_IDS=$/m);
 
         // 4. Shipped schema.generated.ts matches what `cora schema generate` writes for the empty index
         const { tables } = compileLoadedSchema(await loadBackendSchema(path.join(project, "backend", "schema")));

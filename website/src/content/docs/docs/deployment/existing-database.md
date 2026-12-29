@@ -189,7 +189,7 @@ cora init client-ops --beside-supabase --database-url "postgresql://postgres.<re
 `--beside-supabase` pre-configures `backend/resources.ts` with Supabase's
 `anon` / `authenticated` request roles and `grants: "none"`, sets
 `CORABASE_PROVISION=false` plus `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
-`SUPABASE_ADMIN_EMAILS` in `.env` (using `createSupabaseAuthAdapter`), and
+`SUPABASE_ADMIN_USER_IDS` in `.env` (using `createSupabaseAuthAdapter`), and
 introspects your existing tables with `rls: "external"` (`cora schema introspect --rls external`)
 so Corabase never alters your Supabase tables, roles, grants, or policies.
 

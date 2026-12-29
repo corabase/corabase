@@ -233,8 +233,8 @@ export const bootEnvExtension = z.object({
     SUPABASE_ANON_KEY: z.string().optional(),
     /** Supabase JWT secret for legacy `HS256`-signed tokens. */
     SUPABASE_JWT_SECRET: z.string().optional(),
-    /** Comma-separated verified email addresses granted the Corabase `admin` role. */
-    SUPABASE_ADMIN_EMAILS: z.string().optional(),
+    /** Comma-separated Supabase user ids granted the Corabase `admin` role. */
+    SUPABASE_ADMIN_USER_IDS: z.string().optional(),
 
     /**
      * OAuth providers, one `<PROVIDER>_CLIENT_ID` / `_CLIENT_SECRET` pair each.

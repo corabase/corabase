@@ -302,7 +302,7 @@ export function resolveAuthOptions(env: CorabaseBootEnv): CorabaseAuthConfig {
  * `SUPABASE_URL` is set in the environment, otherwise {@link resolveAuthOptions}.
  *
  * Refuses to boot if `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET` or
- * `SUPABASE_ADMIN_EMAILS` is set without `SUPABASE_URL` — silently falling back
+ * `SUPABASE_ADMIN_USER_IDS` is set without `SUPABASE_URL` — silently falling back
  * to built-in auth on a half-configured Supabase sidecar would create
  * `cora.users` instead of authenticating against Supabase.
  */
@@ -310,13 +310,13 @@ export function resolveBootAuth(env: CorabaseBootEnv): CorabaseAuthConfig | Auth
     const supabaseUrl = env.SUPABASE_URL?.trim();
     const anonKey = env.SUPABASE_ANON_KEY?.trim() || undefined;
     const jwtSecret = env.SUPABASE_JWT_SECRET?.trim() || undefined;
-    const adminEmailsRaw = env.SUPABASE_ADMIN_EMAILS?.trim() || undefined;
+    const adminUserIdsRaw = env.SUPABASE_ADMIN_USER_IDS?.trim() || undefined;
 
     if (!supabaseUrl) {
         const orphanVars = [
             anonKey ? "SUPABASE_ANON_KEY" : undefined,
             jwtSecret ? "SUPABASE_JWT_SECRET" : undefined,
-            adminEmailsRaw ? "SUPABASE_ADMIN_EMAILS" : undefined
+            adminUserIdsRaw ? "SUPABASE_ADMIN_USER_IDS" : undefined
         ].filter((name): name is string => Boolean(name));
         if (orphanVars.length > 0) {
             throw new BundleError(
@@ -336,9 +336,9 @@ export function resolveBootAuth(env: CorabaseBootEnv): CorabaseAuthConfig | Auth
         );
     }
 
-    const adminEmails = (adminEmailsRaw ?? "")
+    const adminUserIds = (adminUserIdsRaw ?? "")
         .split(",")
-        .map(email => email.trim())
+        .map(id => id.trim())
         .filter(Boolean);
 
     const defaultRole = env.AUTH_DEFAULT_ROLE?.trim();
@@ -347,7 +347,7 @@ export function resolveBootAuth(env: CorabaseBootEnv): CorabaseAuthConfig | Auth
         supabaseUrl,
         anonKey,
         jwtSecret,
-        ...(adminEmails.length > 0 ? { adminEmails } : {}),
+        ...(adminUserIds.length > 0 ? { adminUserIds } : {}),
         ...(defaultRole ? { defaultRoles: [defaultRole] } : {}),
         ...(env.CORABASE_SERVICE_KEY ? { serviceKey: env.CORABASE_SERVICE_KEY } : {}),
         cookieAuth: {

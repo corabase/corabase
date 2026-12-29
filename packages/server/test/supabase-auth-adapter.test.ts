@@ -71,7 +71,7 @@ describe("createSupabaseAuthAdapter", () => {
 
         const adapter = createSupabaseAuthAdapter({
             supabaseUrl: `${SUPABASE_URL}/`,
-            adminEmails: ["Founder@Agency.io"],
+            adminUserIds: [USER_UUID.toUpperCase()],
             defaultRoles: ["staff"],
             fetchImpl: fetchMock
         });
@@ -113,7 +113,7 @@ describe("createSupabaseAuthAdapter", () => {
         expect(user?.email).toBe("founder@agency.io");
         expect(user?.displayName).toBe("Ada Lovelace");
         expect(user?.photoUrl).toBe("https://example.com/ada.png");
-        // Includes defaultRoles ("staff"), app_metadata.roles ("ops"), and adminEmails ("admin"),
+        // Includes defaultRoles ("staff"), app_metadata.roles ("ops"), and adminUserIds ("admin"),
         // while ignoring user_metadata.roles ("super_hacker").
         expect(user?.roles).toEqual(["staff", "ops", "admin"]);
         expect(user?.isAdmin).toBe(true);
@@ -179,40 +179,38 @@ describe("createSupabaseAuthAdapter", () => {
         }
     });
 
-    it("does not grant adminEmails to anonymous sessions or unverified email claims", async () => {
+    it("never makes an admin of somebody by the address their token carries", async () => {
         const adapter = createSupabaseAuthAdapter({
             supabaseUrl: SUPABASE_URL,
             jwtSecret: HS256_SECRET,
-            adminEmails: ["admin@agency.io"]
+            adminUserIds: [USER_UUID]
         });
-
-        const unverifiedToken = jwt.sign(
-            {
-                sub: USER_UUID,
-                email: "admin@agency.io",
-                email_verified: false,
-                role: "authenticated"
-            },
+        const sign = (claims: Record<string, unknown>) => jwt.sign(
+            { email: "admin@agency.io", role: "authenticated", ...claims },
             HS256_SECRET,
             { algorithm: "HS256", issuer: ISSUER, audience: "authenticated", expiresIn: "1h" }
         );
-        const unverifiedUser = await adapter.verifyToken?.(unverifiedToken);
-        expect(unverifiedUser?.isAdmin).toBe(false);
-        expect(unverifiedUser?.roles).toEqual([]);
 
-        const anonToken = jwt.sign(
-            {
-                sub: USER_UUID,
-                email: "admin@agency.io",
-                is_anonymous: true,
-                role: "authenticated"
-            },
-            HS256_SECRET,
-            { algorithm: "HS256", issuer: ISSUER, audience: "authenticated", expiresIn: "1h" }
-        );
-        const anonUser = await adapter.verifyToken?.(anonToken);
-        expect(anonUser?.isAnonymous).toBe(true);
-        expect(anonUser?.isAdmin).toBe(false);
+        // Signed up by somebody else with the admin's address: Supabase says
+        // it is confirmed when "Confirm email" is off.
+        const stranger = await adapter.verifyToken?.(sign({
+            sub: "22222222-2222-4222-8222-222222222222",
+            email_verified: true,
+            user_metadata: { email_verified: true, sub: USER_UUID }
+        }));
+        expect(stranger?.roles).toEqual([]);
+        expect(stranger?.isAdmin).toBe(false);
+
+        const guest = await adapter.verifyToken?.(sign({ sub: USER_UUID, is_anonymous: true }));
+        expect(guest?.isAnonymous).toBe(true);
+        expect(guest?.isAdmin).toBe(false);
+
+        expect((await adapter.verifyToken?.(sign({ sub: USER_UUID })))?.isAdmin).toBe(true);
+    });
+
+    it("refuses an email address where it takes a user id", () => {
+        expect(() => createSupabaseAuthAdapter({ supabaseUrl: SUPABASE_URL, adminUserIds: ["admin@agency.io"] }))
+            .toThrow(/adminUserIds takes Supabase user ids/);
     });
 
     it("proxies /login, /refresh (cookie + probe + JSON flow), /me, and /logout against GoTrue when anonKey is provided", async () => {
@@ -278,7 +276,7 @@ describe("createSupabaseAuthAdapter", () => {
             supabaseUrl: SUPABASE_URL,
             anonKey: "sb-publishable-anon-key",
             jwtSecret: HS256_SECRET,
-            adminEmails: ["ops@agency.io"],
+            adminUserIds: [USER_UUID],
             cookieAuth: { sameSite: "Lax", secure: false },
             fetchImpl: fetchMock
         });
@@ -374,7 +372,7 @@ describe("resolveBootAuth", () => {
                 SUPABASE_URL,
                 SUPABASE_ANON_KEY: "sb-anon-key",
                 SUPABASE_JWT_SECRET: HS256_SECRET,
-                SUPABASE_ADMIN_EMAILS: "lead@agency.io, cto@agency.io "
+                SUPABASE_ADMIN_USER_IDS: `11111111-1111-4111-8111-111111111111, ${USER_UUID} `
             })
         );
         expect(isAuthAdapter(resolved)).toBe(true);

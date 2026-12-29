@@ -834,9 +834,9 @@ export function initNextSteps(input: InitNextStepsInput): string[] {
     if (besideSupabase) {
         lines.push(note("1. Fill in your Supabase project settings in .env:"));
         if (!ownDatabase) {
-            lines.push(note("   DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_ADMIN_EMAILS"));
+            lines.push(note("   DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_ADMIN_USER_IDS"));
         } else {
-            lines.push(note("   SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_ADMIN_EMAILS (DATABASE_URL is already set)"));
+            lines.push(note("   SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_ADMIN_USER_IDS (DATABASE_URL is already set)"));
         }
         lines.push(note("   (CORABASE_PROVISION=false is set so Corabase makes zero schema/policy changes on Supabase.)"));
         lines.push("");
@@ -854,7 +854,7 @@ export function initNextSteps(input: InitNextStepsInput): string[] {
         lines.push(runDev);
         lines.push("");
         lines.push(note("Sign in with an existing Supabase user email/password (or pass a Supabase JWT Bearer token)."));
-        lines.push(note("Verified emails listed in SUPABASE_ADMIN_EMAILS receive the Corabase `admin` role."));
+        lines.push(note("Users whose id is listed in SUPABASE_ADMIN_USER_IDS receive the Corabase `admin` role."));
         lines.push("");
         lines.push(chalk.bold("Once it is running:"));
         lines.push("");
@@ -2334,8 +2334,8 @@ export async function configureEnvFile(
                 "SUPABASE_ANON_KEY=",
                 "# Optional: set only if your Supabase project signs user JWTs with HS256 instead of ES256/RS256 JWKS.",
                 "# SUPABASE_JWT_SECRET=",
-                "# Comma-separated verified Supabase user emails granted the Corabase `admin` role:",
-                "SUPABASE_ADMIN_EMAILS="
+                "# Comma-separated Supabase user ids (Authentication → Users → UID) granted the Corabase `admin` role:",
+                "SUPABASE_ADMIN_USER_IDS="
             ].join("\n");
 
             envContent = /^#?\s*CORABASE_PROVISION=.*$/m.test(envContent)

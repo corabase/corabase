@@ -1,5 +1,5 @@
 ---
-sourceHash: 097ff182207b2d9d
+sourceHash: 212f3b768dad54b8
 title: Umgebung & Konfiguration
 sidebar_label: Konfiguration
 description: Alle Umgebungsvariablen und Konfigurationsoptionen für Corabase-Projekte.
@@ -171,7 +171,7 @@ mit dessen Sitzung authentifizierte Anfragen an den Dev-Server senden und die An
 | `SUPABASE_URL` | Basis-URL eines bestehenden Supabase-Projekts (zum Beispiel `https://xyzcompany.supabase.co`). Installiert beim Start `createSupabaseAuthAdapter` anstelle der integrierten Corabase-Authentifizierung: Benutzersitzungen werden gegen Supabase GoTrue (`ES256`/`RS256`-JWKS oder `HS256`-Secret) geprüft, wobei `sub`-UUIDs passend zu `auth.uid()` erhalten bleiben und keine `cora.users`-Tabellen angelegt werden. Ist eine andere `SUPABASE_*`-Variable ohne `SUPABASE_URL` gesetzt, verweigert der Server den Start. | — |
 | `SUPABASE_ANON_KEY` | Öffentlicher `anon`- (bzw. Publishable-)Schlüssel von Supabase. Zusammen mit `SUPABASE_URL` werden `/api/auth/login`, `/refresh`, `/logout` und `/me` als Proxy auf Supabase GoTrue bereitgestellt, sodass `<CorabaseShell>` Benutzer direkt gegen den bestehenden Supabase-Benutzerstamm anmeldet. | — |
 | `SUPABASE_JWT_SECRET` | Supabase-Projekt-JWT-Secret zur Prüfung älterer `HS256`-signierter Benutzer-Tokens (`ES256`- und `RS256`-Tokens werden automatisch ohne gemeinsames Secret über GoTrues JWKS geprüft). | — |
-| `SUPABASE_ADMIN_EMAILS` | Kommagetrennte Liste verifizierter Supabase-E-Mail-Adressen, denen bei der Token-Prüfung automatisch die Corabase-Rolle `admin` zugewiesen wird. | — |
+| `SUPABASE_ADMIN_USER_IDS` | Kommagetrennte Liste von Supabase-Benutzer-IDs (die UID unter Authentication → Users), denen die Corabase-Rolle `admin` zugewiesen wird. IDs statt E-Mail-Adressen: Ein Supabase-Token beweist nicht, wem seine Adresse gehört. | — |
 
 ### Storage
 

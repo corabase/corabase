@@ -274,7 +274,7 @@ export const ENV_REGISTRY = [
     { name: "STORAGE_PUBLIC_READ", visibility: "public" },
     { name: "STORAGE_RENDITION_CACHE", visibility: "public" },
     { name: "STORAGE_TYPE", visibility: "public" },
-    { name: "SUPABASE_ADMIN_EMAILS", visibility: "public" },
+    { name: "SUPABASE_ADMIN_USER_IDS", visibility: "public" },
     { name: "SUPABASE_ANON_KEY", visibility: "public" },
     { name: "SUPABASE_JWT_SECRET", visibility: "public" },
     { name: "SUPABASE_URL", visibility: "public" },

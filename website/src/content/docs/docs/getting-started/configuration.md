@@ -171,7 +171,7 @@ answers.
 | `SUPABASE_URL` | Base URL of an existing Supabase project (for example `https://xyzcompany.supabase.co`). Installs `createSupabaseAuthAdapter` at boot instead of built-in Corabase auth: user sessions are verified against Supabase GoTrue (`ES256`/`RS256` JWKS or `HS256` secret) keeping `sub` UUIDs aligned with `auth.uid()`, and no `cora.users` tables are created. Setting any other `SUPABASE_*` variable without `SUPABASE_URL` refuses to boot. | — |
 | `SUPABASE_ANON_KEY` | Supabase public `anon` (or publishable) key. When set alongside `SUPABASE_URL`, mounts `/api/auth/login`, `/refresh`, `/logout` and `/me` proxying directly to Supabase GoTrue so `<CorabaseShell>` signs in against the existing Supabase user pool. | — |
 | `SUPABASE_JWT_SECRET` | Supabase project JWT secret for verifying legacy `HS256`-signed user tokens (`ES256` and `RS256` tokens verify via GoTrue's JWKS automatically without a shared secret). | — |
-| `SUPABASE_ADMIN_EMAILS` | Comma-separated verified Supabase user email addresses granted the Corabase `admin` role automatically at verification time. | — |
+| `SUPABASE_ADMIN_USER_IDS` | Comma-separated Supabase user ids (the UID in Authentication → Users) granted the Corabase `admin` role. Ids, not email addresses: a Supabase token does not prove who owns its address. | — |
 
 ### Storage
 

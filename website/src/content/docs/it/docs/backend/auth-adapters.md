@@ -1,5 +1,5 @@
 ---
-sourceHash: da1a997859600821
+sourceHash: a82d2948cda7e263
 title: Adapter di autenticazione personalizzati
 sidebar_label: Adapter di autenticazione personalizzati
 description: Sostituisci l'autenticazione integrata di Corabase con Clerk, Firebase Auth o il tuo provider di identità implementando il contratto AuthAdapter.
@@ -114,7 +114,7 @@ SUPABASE_URL=https://xyzcompany.supabase.co
 SUPABASE_ANON_KEY=eyJ...
 # Facoltativo — necessario solo se il progetto Supabase firma i token utente con HS256 anziché JWKS ES256/RS256:
 SUPABASE_JWT_SECRET=your-supabase-jwt-secret
-SUPABASE_ADMIN_EMAILS=ops@agency.example,founder@client.example
+SUPABASE_ADMIN_USER_IDS=8f14e45f-ceea-467f-9a36-dedd4bea2543,c9f0f895-fb98-4b91-8f6c-2d1a5e7b3c40
 ```
 
 In un backend personalizzato che chiama `initializeCorabaseBackend`, istanzia direttamente l'adattatore:
@@ -126,7 +126,7 @@ const supabaseAuth = createSupabaseAuthAdapter({
     supabaseUrl: process.env.SUPABASE_URL!,
     anonKey: process.env.SUPABASE_ANON_KEY,
     jwtSecret: process.env.SUPABASE_JWT_SECRET,
-    adminEmails: ["ops@agency.example"],
+    adminUserIds: ["8f14e45f-ceea-467f-9a36-dedd4bea2543"],
     defaultRoles: ["staff"],
     serviceKey: process.env.CORABASE_SERVICE_KEY
 });
@@ -135,7 +135,7 @@ const supabaseAuth = createSupabaseAuthAdapter({
 - **Impronta zero sul database:** Non vengono create tabelle `cora.users` né `cora.refresh_tokens`.
 - **Compatibilità con `auth.uid()`:** L'UUID `sub` verificato viene mantenuto invariato come `user.uid`, allineandosi alle policy RLS Postgres scritte con `auth.uid()` quando abbinato a `identity: "supabase"` in `backend/resources.ts`.
 - **Proxy di accesso GoTrue facoltativo:** Fornendo `anonKey` (`SUPABASE_ANON_KEY`) vengono montate `/api/auth/login`, `/refresh`, `/logout` e `/me` collegate a Supabase GoTrue affinché `<CorabaseShell>` autentichi gli utenti con le credenziali Supabase esistenti e salvi i refresh token in un cookie `HttpOnly`. Ometti `anonKey` per verificare solo i token Bearer.
-- **Protezione dall'escalation dei privilegi:** Le chiavi API Supabase `anon` e `service_role` vengono rifiutate se inviate come token Bearer utente, e i ruoli vengono letti esclusivamente da `app_metadata` controllato dal server (`roles` / `role`), `adminEmails`, `defaultRoles` e `resolveRoles` — mai da `user_metadata` modificabile dall'utente.
+- **Protezione dall'escalation dei privilegi:** Le chiavi API Supabase `anon` e `service_role` vengono rifiutate se inviate come token Bearer utente, e i ruoli vengono letti esclusivamente da `app_metadata` controllato dal server (`roles` / `role`), `adminUserIds`, `defaultRoles` e `resolveRoles` — mai da `user_metadata` modificabile dall'utente.
 
 ---
 

@@ -84,11 +84,15 @@ export interface SupabaseAuthAdapterOptions {
     /** Expected JWT `iss` claim. Defaults to `${supabaseUrl}/auth/v1`. */
     issuer?: string;
     /**
-     * Email addresses (case-insensitive) granted the Corabase `"admin"` role
-     * automatically upon verification (only for non-anonymous accounts whose
-     * top-level `email_verified` claim is not `false`).
+     * Supabase user ids (the UUID in Authentication → Users, a token's `sub`)
+     * granted the Corabase `"admin"` role. An anonymous account is never
+     * granted it.
+     *
+     * By id, not by email address: a Supabase token does not prove who owns
+     * its address. With "Confirm email" off anybody can sign up with one that
+     * is not registered yet, and Supabase records it as confirmed.
      */
-    adminEmails?: readonly string[];
+    adminUserIds?: readonly string[];
     /**
      * Roles granted to every verified Supabase user before `app_metadata`
      * and `resolveRoles` are applied.
@@ -130,6 +134,9 @@ export interface SupabaseAuthAdapterOptions {
 }
 
 const SUPABASE_API_KEY_ROLES = new Set(["anon", "service_role"]);
+
+/** A Supabase user id, in lower case. */
+const SUPABASE_USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -227,7 +234,7 @@ function parseJsonBody<T>(schema: z.ZodType<T>, raw: unknown): T {
  * Security invariants:
  * - Rejects Supabase `anon` and `service_role` API keys if presented as Bearer tokens.
  * - Reads Corabase roles only from server-controlled `app_metadata` (`roles` / `role`),
- *   `adminEmails`, `defaultRoles`, and `resolveRoles` — never from end-user-writable
+ *   `adminUserIds`, `defaultRoles`, and `resolveRoles` — never from end-user-writable
  *   `user_metadata`.
  * - Prevents algorithm confusion by selecting JWKS vs HMAC strictly from the token
  *   header's `alg` against an explicit single-algorithm allowlist.
@@ -254,11 +261,20 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
     }
     const serviceKey = options.serviceKey;
 
-    const adminEmailSet = new Set(
-        (options.adminEmails ?? [])
-            .map(email => email.trim().toLowerCase())
+    const adminUserIds = new Set(
+        (options.adminUserIds ?? [])
+            .map(id => id.trim().toLowerCase())
             .filter(Boolean)
     );
+    for (const id of adminUserIds) {
+        if (!SUPABASE_USER_ID.test(id)) {
+            throw new Error(
+                `createSupabaseAuthAdapter: adminUserIds takes Supabase user ids (UUIDs), received ${JSON.stringify(id)}. ` +
+                "An email address is not accepted: a Supabase token does not prove who owns it. " +
+                "Copy the user's UID from Authentication → Users in the Supabase dashboard."
+            );
+        }
+    }
     const defaultRoles = (options.defaultRoles ?? [])
         .map(role => role.trim())
         .filter(Boolean);
@@ -411,12 +427,7 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
             roleList.push(singleAppRole);
         }
 
-        if (
-            !isAnonymous
-            && rawClaims.email_verified !== false
-            && email
-            && adminEmailSet.has(email.trim().toLowerCase())
-        ) {
+        if (!isAnonymous && adminUserIds.has(sub.toLowerCase())) {
             roleList.push("admin");
         }
 
