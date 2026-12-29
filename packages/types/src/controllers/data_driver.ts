@@ -525,6 +525,12 @@ export interface BatchWriteOperation<M extends Record<string, unknown> = Record<
     /** Names this operation's result, for a later `$ref`. */
     ref?: string;
     /**
+     * Judge the values as they are written, their `$ref`s resolved: what was
+     * checked before the transaction opened was the marker. Throw to refuse;
+     * the whole batch rolls back.
+     */
+    checkValues?: (values: Record<string, unknown>) => void;
+    /**
      * `update` and `delete` only: judge the row inside the batch's transaction,
      * read as this caller reads it, before it is written — locked first when
      * `lock` is set, so no other write lands between the check and the write.

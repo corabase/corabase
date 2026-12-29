@@ -464,30 +464,54 @@ export class RestApiGenerator {
                 if (operation.op === "upsert") assertNoUserUpsert(this.authAdapter, table, `Operation ${index}`);
                 this.assertNoUserAdministrationRef(table, operation, index);
                 if (!operation.values) return;
-                assertRelationWriteScopes(narrowedScopes(c), operation.values, table, this.lookup);
+                const sent = operation.values;
                 if (operation.op === "create" && createsUsers(this.authAdapter, table)) {
+                    const { authAdapter } = this;
                     // A user creation, as on `POST /users`: what it consumes,
                     // `password` included, is the adapter's to say.
-                    assertUserCreationBodyValid(this.authAdapter, served, operation.values, batchViewer, undefined, this.lookup);
-                    assertNoFieldOpsOnCreate(operation.values, `Operation ${index}`, table);
-                    userCreations.push({ index, adapter: this.authAdapter, served });
+                    const judgeUser = (values: Record<string, unknown>): void => {
+                        assertRelationWriteScopes(narrowedScopes(c), values, table, this.lookup);
+                        assertUserCreationBodyValid(authAdapter, served, values, batchViewer, undefined, this.lookup);
+                        assertNoFieldOpsOnCreate(values, `Operation ${index}`, table);
+                    };
+                    judgeUser(sent);
+                    userCreations.push({ index, adapter: authAdapter, served });
+                    if (containsBatchRef(sent)) {
+                        // What is written is the adapter's row, with columns no
+                        // caller may name: only what a reference became is judged.
+                        operation.checkValues = written => {
+                            const prepared = operation.values ?? {};
+                            judgeUser(Object.fromEntries([
+                                ...Object.entries(sent).filter(([, value]) => !containsBatchRef(value)),
+                                ...Object.entries(written).filter(([key]) => containsBatchRef(prepared[key]))
+                            ]));
+                        };
+                    }
                     return;
                 }
-                assertKnownWriteFields(operation.values, table, { viewer: batchViewer, relatedTables: this.lookup });
-                // A create or an upsert may insert, so `required` holds for it,
-                // as it does on `POST` and `POST /bulk` — here, before the
-                // transaction opens, rather than as the INSERT's NOT NULL error
-                // after the operations before it have written.
-                assertWriteValuesValid(operation.values, table, {
-                    status: operation.op === "update" ? undefined : "new"
-                });
-                if (operation.op === "update") {
-                    assertFieldOpsValid(operation.values, table, { operationIndex: index });
-                } else {
-                    // A create or an upsert may insert, so there is no stored
-                    // value for an operation to act on.
-                    assertNoFieldOpsOnCreate(operation.values, `Operation ${index}`, table);
-                }
+                const judge = (values: Record<string, unknown>): void => {
+                    assertRelationWriteScopes(narrowedScopes(c), values, table, this.lookup);
+                    assertKnownWriteFields(values, table, { viewer: batchViewer, relatedTables: this.lookup });
+                    // A create or an upsert may insert, so `required` holds for it,
+                    // as it does on `POST` and `POST /bulk` — here, before the
+                    // transaction opens, rather than as the INSERT's NOT NULL error
+                    // after the operations before it have written.
+                    assertWriteValuesValid(values, table, {
+                        status: operation.op === "update" ? undefined : "new"
+                    });
+                    if (operation.op === "update") {
+                        assertFieldOpsValid(values, table, { operationIndex: index });
+                    } else {
+                        // A create or an upsert may insert, so there is no stored
+                        // value for an operation to act on.
+                        assertNoFieldOpsOnCreate(values, `Operation ${index}`, table);
+                    }
+                };
+                judge(sent);
+                // A reference says nothing of the value it stands for: a link's
+                // closed columns, or a text over its limit, came in through one.
+                // So the same checks run again on what it became.
+                if (containsBatchRef(sent)) operation.checkValues = judge;
                 if (operation.op === "upsert") {
                     operation.onConflict = resolveConflictTarget(
                         operation.onConflict,
@@ -528,7 +552,8 @@ export class RestApiGenerator {
                             id: operation.id,
                             values: operation.values,
                             onConflict: operation.onConflict,
-                            ref: operation.ref
+                            ref: operation.ref,
+                            ...(operation.checkValues ? { checkValues: operation.checkValues } : {})
                         })),
                         ...(prefersMinimal(c) && userCreations.length === 0 ? { returning: false } : {})
                     });
@@ -609,6 +634,13 @@ export class RestApiGenerator {
         index: number
     ): void {
         if (!isAuthTable(table)) return;
+        if (operation.op === "create" && containsBatchRef(operation.values?.roles)) {
+            throw ApiError.badRequest(
+                `Operation ${index}: a new user's \`roles\` cannot carry a \`$ref\`. Which roles the caller may give is ` +
+                "decided before the batch's transaction opens, where a reference is not yet a value. Name the roles directly.",
+                "INVALID_BATCH_REF"
+            );
+        }
         const judged = operation.op === "delete"
             ? !!this.authAdapter?.prepareUserDeletions || !!this.authAdapter?.finalizeUserDeletions
             : operation.op === "update" && !!this.authAdapter?.prepareUserUpdates;

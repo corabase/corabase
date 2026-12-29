@@ -269,12 +269,29 @@ describe("no other door makes an administrator", () => {
         ["the data API, a create", () => support, "POST", "/data/users", { email: "n@example.com", ...escalation }],
         ["the data API, in bulk", () => support, "PATCH", "/data/users/bulk", { updates: [{ id: ANN, data: { roles: ["admin"] } }] }],
         ["a batch", () => support, "POST", "/data/_batch", { operations: [{ op: "update", table: "users", id: ANN, values: { roles: ["admin"] } }] }],
+        ["a batch that names the role by reference", () => support, "POST", "/data/_batch", {
+            operations: [
+                { op: "create", table: "teams", values: { id: 2, name: "admin" }, ref: "t" },
+                { op: "create", table: "users", values: { email: "n@example.com", roles: [{ $ref: "t.name" }] } }
+            ]
+        }],
         ["a create through a relation", () => support, "POST", "/data/teams/1/members", { email: "n@example.com", roles: ["admin"] }],
         ["a nested write", () => support, "PATCH", "/data/teams/1", { members: [{ id: ANN, roles: ["admin"] }] }]
     ])("%s", async (_door, bearer, method, path, body) => {
         await send(bearer(), method, path, body);
         expect(await admins()).toEqual([ROOT]);
         expect((await db.query("SELECT 1 FROM cora.users WHERE risk_note IS NOT NULL")).rows).toEqual([]);
+    });
+
+    it("and a batch still creates a user whose name is a reference", async () => {
+        const made = await send(root, "POST", "/data/_batch", {
+            operations: [
+                { op: "create", table: "teams", values: { id: 2, name: "Bo" }, ref: "t" },
+                { op: "create", table: "users", values: { email: "n@example.com", password: PASSWORD, displayName: { $ref: "t.name" } } }
+            ]
+        });
+        expect([made.status, made.code]).toEqual([200, undefined]);
+        expect((await db.query("SELECT display_name FROM cora.users WHERE email = 'n@example.com'")).rows).toEqual([{ display_name: "Bo" }]);
     });
 });
 

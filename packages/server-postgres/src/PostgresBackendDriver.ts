@@ -3140,6 +3140,7 @@ export class PostgresBackendDriver implements DataDriver {
                     const values = operation.values
                         ? resolveBatchRefs(operation.values, named) as Partial<M>
                         : undefined;
+                    if (values) operation.checkValues?.(values);
                     const rawId = operation.id !== undefined
                         ? resolveBatchRefs(operation.id, named)
                         : undefined;

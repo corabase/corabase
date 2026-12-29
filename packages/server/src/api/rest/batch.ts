@@ -40,6 +40,8 @@ export interface ParsedBatchOperation {
     onConflict?: string[];
     /** The name later operations may reference this one's result by. */
     ref?: string;
+    /** Judges the values once their references are resolved. Set when they carry any. */
+    checkValues?: (values: Record<string, unknown>) => void;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -95,7 +97,7 @@ export function resolveBatchRefs(
                 "INVALID_BATCH_REF"
             );
         }
-        if (!(field in row)) {
+        if (!Object.hasOwn(row, field)) {
             throw ApiError.badRequest(
                 `'${path}' references the field '${field}', which the row written by '${name}' does not have, or does not show you whole.`,
                 "INVALID_BATCH_REF"
