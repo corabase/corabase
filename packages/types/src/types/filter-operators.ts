@@ -368,6 +368,28 @@ export function parseCaseFoldedFieldPath(key: string): { fn: "lower" | "upper"; 
 }
 
 /**
+ * Read a JSON path, `metadata->address->>city`: the column it starts in and the
+ * keys walked from there, or `undefined` for any other key.
+ *
+ * The arrows are PostgREST's spelling and Postgres's own, and both mean the
+ * same here. Space around a segment is dropped, and so is an empty segment.
+ *
+ * The one reader of the spelling. What compiles a path to SQL and what decides
+ * whether the caller may read its column have to name the same column: a check
+ * with a reading of its own let `secret ->token` through as a column called
+ * `"secret "`, and compiled it to `secret`.
+ *
+ * Shared between Corabase packages; apps do not import it.
+ *
+ * @group Models
+ */
+export function parseJsonFieldPath(key: string): { columnKey: string; path: string[] } | undefined {
+    if (!key.includes("->")) return undefined;
+    const [columnKey, ...path] = key.split(/->>?/).map(segment => segment.trim()).filter(Boolean);
+    return columnKey !== undefined && path.length > 0 ? { columnKey, path } : undefined;
+}
+
+/**
  * Relaxed filter type that also accepts pre-serialized PostgREST strings.
  * **Internal only** — used at the wire-format boundary
  * (`serializeFilter` / `deserializeFilter` in `@corabase/common`).

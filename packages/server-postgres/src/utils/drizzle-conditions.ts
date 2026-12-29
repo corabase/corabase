@@ -4,7 +4,7 @@ import {
     ALL_WHERE_FILTER_OPS,
     FilterValues, WhereFilterOp, JoinStep, joinConditions, LogicalCondition, FilterCondition,
     type RelationDescriptor,
-    encodeRelationAggregateSort, parseCaseFoldedFieldPath, type RelationAggregateFn, type RelationAggregateSort
+    encodeRelationAggregateSort, parseCaseFoldedFieldPath, parseJsonFieldPath, type RelationAggregateFn, type RelationAggregateSort
 } from "@corabase/types";
 import {
     apiHiddenKeys,
@@ -506,36 +506,11 @@ type FilterTarget =
     };
 
 /**
- * Split `metadata->address->>city` into its column and its path.
- *
- * The arrows are PostgREST's spelling and Postgres's own, so the filter reads
- * the same as the SQL it becomes — and, more usefully, the same as what someone
- * would have written by hand in the SQL console while working out what to ask
- * for. A field with no arrow is not a JSON path and returns `undefined`, which
- * leaves every existing filter on exactly the path it took before.
- *
- * Both arrows are accepted and mean the same thing here: the extraction is
- * always compiled to `->>` (text) at the leaf, because that is the only form a
- * comparison can be made against. `->` is allowed because people write it out
- * of habit, and refusing it would be pedantry about a distinction this layer
- * erases anyway.
- */
-/**
  * A filter value written as a plain decimal number — the shape a JSON path's
  * leaf must have to be compared numerically (the guard in
  * `buildJsonPathCondition`), so both sides are read by one rule.
  */
 const NUMERIC_TEXT = /^-?[0-9]+(\.[0-9]+)?$/;
-
-function parseJsonFieldPath(field: string): { columnKey: string; path: string[] } | undefined {
-    if (!field.includes("->")) return undefined;
-
-    const segments = field.split(/->>?/).map(s => s.trim()).filter(Boolean);
-    if (segments.length < 2) return undefined;
-
-    const [columnKey, ...path] = segments;
-    return { columnKey, path };
-}
 
 /**
  * The operand of `in`/`not-in`, as a list.

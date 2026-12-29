@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Security
+
+- **A private or role-restricted JSON column can no longer be read through a filter.** A path with a space or an arrow before the column (`secret ->token`, `->secret->token`) passed the check that refuses `secret->token`, so a caller who could see a row could work out what the column holds. It affected `json` and `jsonb` columns with `.private()` or `.access({ read })`, in every place a filter is taken.
+
 ## [0.45.0] - 2026-12-27
 
 ### Added

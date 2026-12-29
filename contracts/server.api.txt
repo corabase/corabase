@@ -661,6 +661,7 @@ function parseAppAddress
 function parseCaseFoldedFieldPath
 function parseEnvBoolean
 function parseFrameAncestor
+function parseJsonFieldPath
 function parseRelationAggregateSort
 function parseScope
 function parseSimulatedContext

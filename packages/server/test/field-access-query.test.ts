@@ -402,3 +402,44 @@ describe("requestViewer", () => {
         expect(requestViewer(c)).toEqual({ roles: ["hr"] });
     });
 });
+
+/**
+ * The driver trims a JSON path's segments and drops the empty ones, so
+ * `profile ->ssn` and `->profile->ssn` read `profile`. The check has to read
+ * the key as the driver does: it once took the text before the first arrow as
+ * written, judged a column named `"profile "`, and let a private document be
+ * read one character at a time.
+ */
+describe("a JSON path into an unreadable column, however it is spelled", () => {
+    const people: LegacyCollectionConfig = {
+        slug: "people",
+        name: "People",
+        table: "people",
+        properties: {
+            id: { type: "number", isId: "increment" },
+            meta: { type: "map", keyValue: true },
+            pay: { type: "map", keyValue: true, access: { read: ["hr"] } },
+            secret: { type: "map", keyValue: true, excludeFromApi: true }
+        }
+    };
+    const plain = { ...queryAccessFor([people]), viewer: { roles: ["staff"] } };
+    const allowed = { ...queryAccessFor([people]), viewer: { roles: ["hr"] } };
+    const spellings = (column: string) => [
+        `${column}->a`, `${column} ->a`, ` ${column}->a`, `->${column}->a`, `->>${column}->>a`, `-> ->${column} -> a`, `\t${column}\t->>a`
+    ];
+
+    it.each(spellings("pay"))("refuses %j without the role", (key) => {
+        const where = JSON.stringify({ [key]: ["like", "9%"] });
+        expect(refusal(() => parseQueryOptions({ where }, {}, plain)).code).toBe("FIELD_NOT_READABLE");
+        expect(() => parseQueryOptions({ where }, {}, allowed)).not.toThrow();
+    });
+
+    it.each(spellings("secret"))("answers %j as a column that does not exist", (key) => {
+        const where = JSON.stringify({ [key]: ["like", "a%"] });
+        expect(refusal(() => parseQueryOptions({ where }, {}, allowed)).code).toBe("UNKNOWN_FILTER_FIELD");
+    });
+
+    it.each(spellings("meta"))("still reads %j", (key) => {
+        expect(() => parseQueryOptions({ where: JSON.stringify({ [key]: ["like", "a%"] }) }, {}, plain)).not.toThrow();
+    });
+});

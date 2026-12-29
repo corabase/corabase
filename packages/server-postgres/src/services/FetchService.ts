@@ -1,6 +1,6 @@
 import { and, asc, Column, count, desc, eq, getTableColumns, gt, gte, is, isNotNull, isNull, lt, lte, or, sql, SQL } from "drizzle-orm";
 import { AnyPgColumn, PgTable, PgTimestamp, PgTimestampString } from "drizzle-orm/pg-core";
-import { FilterValues, INCLUDE_COUNT_KEY, isPercentileFraction, JUNCTION_PIVOT_KEY, MAX_INCLUDE_DEPTH, OrderByTuple, type RelationDescriptor, LogicalCondition, type FilterCondition, parseRelationAggregateSort } from "@corabase/types";
+import { FilterValues, INCLUDE_COUNT_KEY, isPercentileFraction, JUNCTION_PIVOT_KEY, MAX_INCLUDE_DEPTH, OrderByTuple, type RelationDescriptor, LogicalCondition, type FilterCondition, parseJsonFieldPath, parseRelationAggregateSort } from "@corabase/types";
 import { isNumericColumnType, isTimeZoneName } from "@corabase/types";
 import type { ColumnDescriptor } from "@corabase/types";
 import { arrayElementType, isJsNumberType } from "@corabase/common";
@@ -1960,9 +1960,9 @@ target });
         // for the functions that add values up; a value that is not a number
         // is left out, as a numeric filter on the path leaves it out.
         const jsonLeafFor = (field: string, numeric: boolean): SQL | undefined => {
-            const path = field.includes("->") ? field.split(/->>?/).map(segment => segment.trim()).filter(Boolean) : [];
-            if (path.length < 2) return undefined;
-            const [columnKey, ...keys] = path;
+            const json = parseJsonFieldPath(field);
+            if (!json) return undefined;
+            const { columnKey, path: keys } = json;
             const column = columnFor(columnKey, field);
             const sqlType = column.getSQLType?.() ?? "";
             if (sqlType !== "jsonb" && sqlType !== "json") {

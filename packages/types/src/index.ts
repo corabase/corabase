@@ -122,6 +122,7 @@ export {
     NULL_OPS,
     parseAppAddress,
     parseCaseFoldedFieldPath,
+    parseJsonFieldPath,
     parseEnvBoolean,
     parseFrameAncestor,
     readUiTablePreferences,

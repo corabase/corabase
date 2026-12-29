@@ -1,5 +1,5 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import { AuthAdapter, DataDriver, JUNCTION_PIVOT_KEY, scopeGrants, type RelationDescriptor, type RowPrecondition, type TableDescriptor, type UserCreationFinalizeResult, type UserCreationPrepareResult } from "@corabase/types";
+import { AuthAdapter, DataDriver, JUNCTION_PIVOT_KEY, parseJsonFieldPath, scopeGrants, type RelationDescriptor, type RowPrecondition, type TableDescriptor, type UserCreationFinalizeResult, type UserCreationPrepareResult } from "@corabase/types";
 import { QueryOptions, HonoEnv } from "../types";
 import { driverServingAll } from "../../services/routed-driver";
 import { ApiError, declaredErrorAnswer, isDatabaseUnreachable } from "../errors";
@@ -2713,7 +2713,7 @@ export class RestApiGenerator {
         // so they are judged here.
         const groups = parseGroupBy(groupBy);
         // A JSON path reads the column it starts in.
-        const columnOf = (field: string): string => field.split("->")[0].trim();
+        const columnOf = (field: string): string => parseJsonFieldPath(field)?.columnKey ?? field;
         const groupFields = (groups ?? []).map(group => columnOf(typeof group === "string" ? group : group.field));
         const selected = aggregates.map(a => ({ fn: a.fn, field: a.field === undefined ? undefined : columnOf(a.field) }));
         const table = served.table;

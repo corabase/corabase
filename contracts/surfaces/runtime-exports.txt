@@ -995,6 +995,7 @@ parseByteSize
 parseCaseFoldedFieldPath
 parseEnvBoolean
 parseFrameAncestor
+parseJsonFieldPath
 parseRelationAggregateSort
 parseScope
 parseSimulatedContext

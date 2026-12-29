@@ -1,5 +1,5 @@
 import type { IncludeSpec, TableDescriptor } from "@corabase/types";
-import { type FilterCondition, type LogicalCondition, parseCaseFoldedFieldPath, parseRelationAggregateSort } from "@corabase/types";
+import { type FilterCondition, type LogicalCondition, parseCaseFoldedFieldPath, parseJsonFieldPath, parseRelationAggregateSort } from "@corabase/types";
 import {
     apiHiddenKeys,
     type FieldViewer,
@@ -265,8 +265,8 @@ function relationTarget(table: TableDescriptor, name: string, lookup: TableLooku
 }
 
 /**
- * The field a filter key reads on *this* collection: the column before a JSON
- * path's first arrow (`metadata->theme` reads `metadata`), the relation before
+ * The field a filter key reads on *this* collection: the column a JSON path
+ * starts in (`metadata->theme` reads `metadata`), the relation before
  * a relation path's dot (`author.email` reads `author`), the column a case
  * fold folds (`lower(email)` reads `email`), the key itself otherwise. A key
  * that is a property outright wins, as the driver resolves it.
@@ -274,8 +274,8 @@ function relationTarget(table: TableDescriptor, name: string, lookup: TableLooku
 function filterHead(name: string): string {
     const folded = parseCaseFoldedFieldPath(name);
     if (folded) return folded.field;
-    const arrow = name.indexOf("->");
-    if (arrow > 0) return name.slice(0, arrow);
+    const json = parseJsonFieldPath(name);
+    if (json) return json.columnKey;
     const dot = name.indexOf(".");
     if (dot > 0) return name.slice(0, dot);
     return name;
@@ -419,12 +419,9 @@ function nameShape(name: string, table: TableDescriptor, hidden: ReadonlySet<str
     const folded = parseCaseFoldedFieldPath(name);
     if (folded) return { hidden: hidden.has(folded.field), known: columns.has(folded.field) };
 
-    // `metadata->theme`: the column before the first arrow is what it names.
-    const arrow = name.indexOf("->");
-    if (arrow > 0) {
-        const head = name.slice(0, arrow);
-        return { hidden: hidden.has(head), known: columns.has(head) };
-    }
+    // `metadata->theme`: the column it starts in is what it names.
+    const json = parseJsonFieldPath(name);
+    if (json) return { hidden: hidden.has(json.columnKey), known: columns.has(json.columnKey) };
 
     // `author.email`: a field of the relation's target.
     const dot = name.indexOf(".");
