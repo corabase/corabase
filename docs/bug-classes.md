@@ -4561,3 +4561,17 @@ tells the outside.
 
 **Checked and stale:** six of the thirteen schema-pipeline findings left open on 2026-12-19 had been fixed by the
 hardening round. **Not covered:** `studio/` and `frontend/` pages, and most of `cli/cloud.md`.
+
+### Audit — 2026-12-28, the schema pipeline's backlog and the docs again
+
+| Found | Class | Now |
+|---|---|---|
+| A migration dropped the CHECK of a changed rule on a database that was never given it, because its own CHECK held the rule. No later migration ran. | 1 (starting state: adopted) | `DROP CONSTRAINT IF EXISTS` for the CHECKs the migrations own. `carved-out-migration.test.ts` applies it to an adopted database. |
+| Introspection skipped `UNIQUE (email) WHERE deleted_at IS NULL` without a word: one reader took it for `.unique()`, the other left partial indexes out. | two readers of one fact, each trusting the other | `introspect-adopted-indexes.test.ts` holds every index of a table to being written or named. |
+| `db backup --enable-row-security` as a login of its own dumped admin-only tables empty and exited 0. The help and the docs named a policy that had been renamed and given a role. | 55 | The command asks the server and warns. |
+| About fifteen errors named `config/resources.ts` as the remedy, a file nothing reads. | 72 (a name with two spellings) | `resources-file-name.test.ts` reads the sources, the scaffolds, the docs and the skills. |
+| The docs said `roles: ["anon"]` matches nobody; it admits every visitor. | 55 | The pages, the skill and the JSDoc. No guard. |
+
+**Checked and stale:** M1, H2, M4, M5, M6 and M7 of 2026-12-19. **Open:** `cora db migrate` shares PGlite's one
+session with a running `cora dev` and can fail; it now says so, but the socket proxy does not keep the two apart.
+**Not covered:** the platform pages under `deployment/`, `frontend/`, the `studio`, `admin` and `ui` skills.
