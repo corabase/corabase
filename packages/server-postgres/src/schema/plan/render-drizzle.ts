@@ -41,7 +41,12 @@ const JS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  * to be quoted, and `O'Brien` is an ordinary enum value. Interpolating them raw
  * ended the literal early.
  */
-const quote = (value: string): string => JSON.stringify(value);
+const quote = (value: string): string =>
+    // Both end a line in a comment, where JSON leaves them as they are.
+    JSON.stringify(value).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+
+/** The variable a Postgres schema is declared as: its name, with what no identifier takes left out. */
+const schemaVar = (schema: string): string => `${schema.replace(/[^A-Za-z0-9_$]/g, "_")}Schema`;
 
 /** An object key: verbatim when it is an identifier, quoted otherwise. */
 const propKey = (name: string): string => (JS_IDENTIFIER.test(name) ? name : quote(name));
@@ -232,12 +237,12 @@ const indexExtras = (table: TablePlan, uses: BuilderUses): string[] =>
         const on = spec.method === "btree"
             ? `.on(${keys.join(", ")})`
             : `.using(${quote(spec.method)}, ${keys.join(", ")})`;
-        const where = spec.predicate ? `.where(sql\`${renderPredicate(spec.predicate)}\`)` : "";
+        const where = spec.predicate ? `.where(${wrapSql(renderPredicate(spec.predicate))})` : "";
         // drizzle-orm has no INCLUDE in its index builder (0.45), so a covering
         // index is emitted here as its key columns alone. The database still
         // gets the INCLUDE — `schema.sql` and boot-ensure both emit it.
         const covering = spec.include.length > 0
-            ? ` // INCLUDE (${spec.include.join(", ")}) — drizzle cannot express it; schema.sql does`
+            ? ` // INCLUDE (${spec.include.map(propKey).join(", ")}) — drizzle cannot express it; schema.sql does`
             : "";
         return `    ${builder}(${quote(spec.indexName)})${on}${where},${covering}`;
     });
@@ -247,7 +252,7 @@ const policyExtra = (policy: PolicyPlan, uses: BuilderUses): string => {
     const parts = [
         `as: "${policy.mode}"`,
         `for: "${policy.operation}"`,
-        `to: [${policy.roles.map(r => `"${r}"`).join(", ")}]`
+        `to: [${policy.roles.map(quote).join(", ")}]`
     ];
     if (policy.using) parts.push(`using: ${wrapSql(policy.using)}`);
     if (policy.withCheck) parts.push(`withCheck: ${wrapSql(policy.withCheck)}`);
@@ -265,7 +270,7 @@ export function renderDrizzleSchema(plan: SchemaPlan, options: DrizzleRenderOpti
     if (plan.declaredSchemas.length > 0) {
         needs(uses, "pgSchema");
         plan.declaredSchemas.forEach(schema => {
-            schemaDeclarations += `export const ${schema}Schema = pgSchema("${schema}");\n`;
+            schemaDeclarations += `export const ${schemaVar(schema)} = pgSchema(${quote(schema)});\n`;
         });
         schemaDeclarations += "\n";
     }
@@ -278,7 +283,7 @@ export function renderDrizzleSchema(plan: SchemaPlan, options: DrizzleRenderOpti
         // and drizzle-kit looked for a type that does not exist in `public`.
         const labels = enumPlan.labels.map(quote).join(", ");
         const declaration = enumPlan.declaredSchema
-            ? `${enumPlan.declaredSchema}Schema.enum(${quote(enumPlan.name)}, [${labels}])`
+            ? `${schemaVar(enumPlan.declaredSchema)}.enum(${quote(enumPlan.name)}, [${labels}])`
             : `${needs(uses, "pgEnum")}(${quote(enumPlan.name)}, [${labels}])`;
         body += `export const ${enumPlan.varName} = ${declaration};\n`;
         if (!enumVars.includes(enumPlan.varName)) enumVars.push(enumPlan.varName);
@@ -288,9 +293,9 @@ export function renderDrizzleSchema(plan: SchemaPlan, options: DrizzleRenderOpti
     const tableVars: string[] = [];
     for (const table of plan.tables) {
         const creator = table.declaredSchema
-            ? `${table.declaredSchema}Schema.table`
+            ? `${schemaVar(table.declaredSchema)}.table`
             : needs(uses, "pgTable");
-        body += `export const ${table.varName} = ${creator}("${table.table}", {\n`;
+        body += `export const ${table.varName} = ${creator}(${quote(table.table)}, {\n`;
 
         // The implicit `id` goes last here and first in the SQL file: the DDL
         // generator unshifts it so the key leads the `CREATE TABLE`, and this
