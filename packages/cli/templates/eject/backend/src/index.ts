@@ -71,7 +71,10 @@ function pemFromEnv(value: string): string {
 const NOT_READ_HERE = [
     "STORAGE_POLICIES", "CORABASE_METRICS", "CORABASE_RLS_AUDIT", "CORABASE_LIVE_SCHEMA_REPOSITORY",
     "CORABASE_DATABASE_WAIT_SECONDS", "CORABASE_PROVISION_ONLY", "CORABASE_ROLE", "CORABASE_CRON_SCHEDULER",
-    "CORABASE_JOB_WORKERS", "CORABASE_FUNCTIONS_ONLY", "CORABASE_FUNCTIONS_EXCLUDE", "CORABASE_FUNCTIONS_UPSTREAM"
+    "CORABASE_JOB_WORKERS", "CORABASE_FUNCTIONS_ONLY", "CORABASE_FUNCTIONS_EXCLUDE", "CORABASE_FUNCTIONS_UPSTREAM",
+    // Users of a Supabase project: this file signs people in with Corabase's own
+    // accounts until `auth` below is given `createSupabaseAuthAdapter({ … })`.
+    "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_JWT_SECRET", "SUPABASE_ADMIN_USER_IDS", "SUPABASE_ADMIN_REQUIRE_MFA"
 ];
 const ignored = NOT_READ_HERE.filter(name => process.env[name]?.trim());
 if (ignored.length > 0) {
