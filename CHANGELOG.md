@@ -5,6 +5,7 @@
 ### Security
 
 - **A private or role-restricted JSON column can no longer be read through a filter.** A path with a space or an arrow before the column (`secret ->token`, `->secret->token`) passed the check that refuses `secret->token`, so a caller who could see a row could work out what the column holds. It affected `json` and `jsonb` columns with `.private()` or `.access({ read })`, in every place a filter is taken.
+- **An uploaded file is served as one content type, or downloaded.** A file stored as `image/png,text/html` was sent with that header, which a browser renders as a page on the API's origin. Files already stored are covered. A column's `accept` refuses such a type as well.
 
 ## [0.45.0] - 2026-12-27
 

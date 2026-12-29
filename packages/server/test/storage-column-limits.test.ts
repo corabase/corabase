@@ -83,6 +83,11 @@ describe("isAcceptedFile", () => {
         expect(isAcceptedFile(["text/csv"], "text/csv; charset=utf-8", "a.csv")).toBe(true);
     });
 
+    it("refuses a type that is a list, whose last entry a browser would render", () => {
+        expect(isAcceptedFile(["image/*"], "image/png,text/html", "x.png")).toBe(false);
+        expect(isAcceptedFile(["image/*"], "image/png; q=1", "x.png")).toBe(true);
+    });
+
     it("matches an extension, which is what <input accept> takes", () => {
         // A browser that sends `application/octet-stream` for a `.pdf` is why
         // extension entries exist at all.

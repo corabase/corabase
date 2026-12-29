@@ -10,6 +10,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
+import { charsetOf, mimeTypeOf } from "./content-type";
 import {
     StorageController,
     type StorageAuthorize,
@@ -260,9 +261,10 @@ export function resolveServedContentType(storedContentType: string): {
     attachment: boolean;
     contentSecurityPolicy?: string;
 } {
-    // Parameters (`; charset=utf-8`) are not part of the decision, and a
-    // trailing parameter must not be a way to slip past the prefix match.
-    const base = storedContentType.split(";")[0].trim().toLowerCase();
+    // Judged and sent as the one type it names, never as the stored text: see
+    // `./content-type.ts`. Parameters are not part of the decision.
+    const base = mimeTypeOf(storedContentType);
+    if (base === undefined) return { contentType: "application/octet-stream", attachment: true };
 
     // Exactly SVG, sandboxed. Any other type that mentions it is not a type a
     // browser renders as an image, so it is not one to render.
@@ -274,9 +276,9 @@ export function resolveServedContentType(storedContentType: string): {
         ? false
         : INLINE_CONTENT_TYPES.has(base) || INLINE_CONTENT_TYPE_PREFIXES.some((p) => base.startsWith(p));
 
-    return inline
-        ? { contentType: storedContentType, attachment: false }
-        : { contentType: "application/octet-stream", attachment: true };
+    if (!inline) return { contentType: "application/octet-stream", attachment: true };
+    const charset = charsetOf(storedContentType);
+    return { contentType: charset ? `${base}; charset=${charset}` : base, attachment: false };
 }
 
 export interface StorageRoutesConfig {

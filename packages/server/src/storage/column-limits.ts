@@ -1,4 +1,5 @@
 import type { JsonPathStep, TableDescriptor } from "@corabase/types";
+import { mimeTypeOf } from "./content-type";
 import { PUBLIC_STORAGE_PREFIX } from "@corabase/types";
 import { formatJsonPath, storageAt, storagePositions } from "@corabase/common";
 import { ApiError } from "../api/errors";
@@ -270,7 +271,7 @@ function matchesOne(entry: string, contentType: string | undefined, fileName: st
         return Boolean(fileName && fileName.toLowerCase().endsWith(rule));
     }
 
-    const type = (contentType ?? "").toLowerCase().split(";")[0].trim();
+    const type = mimeTypeOf(contentType);
     if (!type) return false;
     if (rule.endsWith("/*")) return type.startsWith(rule.slice(0, -1));
     return type === rule;

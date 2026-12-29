@@ -54,6 +54,37 @@ describe("resolveServedContentType", () => {
     });
 });
 
+/**
+ * A browser reads a `Content-Type` as a comma-separated list and takes the last
+ * type in it, `nosniff` or not: `image/png,text/html` is a page.
+ */
+describe("resolveServedContentType — a value that is more than one type", () => {
+    it.each([
+        "image/png,text/html",
+        "image/png, text/html",
+        "IMAGE/PNG,TEXT/HTML",
+        "video/mp4,text/html;charset=utf-8",
+        "text/plain,text/html",
+        "image/svg+xml,text/html",
+        "image/",
+        "image/png text/html",
+        "image/png\ttext/html"
+    ])("downloads %j", (type) => {
+        expect(resolveServedContentType(type)).toEqual({ contentType: "application/octet-stream", attachment: true });
+    });
+
+    it.each([
+        ["image/png;x=a,text/html", "image/png"],
+        ["text/plain;,text/html", "text/plain"],
+        ["text/plain;charset=utf-8,text/html", "text/plain"],
+        ["Image/PNG", "image/png"],
+        ["text/plain; charset=UTF-8", "text/plain; charset=utf-8"],
+        ["text/plain; charset=\"iso-8859-1\"", "text/plain; charset=iso-8859-1"]
+    ])("sends %j as %j, never the stored text", (stored, sent) => {
+        expect(resolveServedContentType(stored)).toEqual({ contentType: sent, attachment: false });
+    });
+});
+
 describe("resolveServedContentType — SVG", () => {
     it.each(["image/svg+xml", "image/svg+xml; charset=utf-8", "IMAGE/SVG+XML"])(
         "renders %s as an image under a sandboxing policy",
