@@ -5,7 +5,7 @@
 -- generatePostgresVectorDdl.
 
 -- pgvector is not installed from here: no database declared it. To let Corabase
--- install it, add database({ extensions: ["vector"] }) in config/resources.ts.
+-- install it, add database({ extensions: ["vector"] }) in backend/resources.ts.
 -- Otherwise install it once by hand; the column below needs the type either way.
 
 DO $cora_vector$

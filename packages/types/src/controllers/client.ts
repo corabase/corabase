@@ -512,7 +512,7 @@ export interface CorabaseClient<DB = unknown> {
      * The storage source a bucket handle names, ready to use.
      *
      * ```ts
-     * import { media } from "../../config/resources";
+     * import { media } from "../resources";
      * await corabase.bucket(media).putObject({ key, file });
      * ```
      *

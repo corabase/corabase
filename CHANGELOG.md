@@ -9,6 +9,7 @@
 - **`cora db backup --enable-row-security` warns when the backup will lack the admin-only rows.** The policies that admit an administrator are written for the role `cora_admin`, and a login that does not inherit it dumps those tables empty, with exit code 0. The warning gives the `GRANT`. **If you back up with this flag and a login of its own, check that your backups hold rows.**
 - **The docs and the agent skills say what `roles: ["anon"]` does: it admits every request without a session,** when `AUTH_REQUIRE=false`. They said it matched nobody. If you have such a rule, check that its table is meant to be public.
 - **The agent skills describe the current version:** the rules introspection carries over, tables served without row-level security, `provision: { tables, realtime }`, storage without a `bucket`, `corabase.dataAsAdmin` on the server. The sample function that features a product now asks for an administrator.
+- **Errors that ask you to declare a database, a bucket, a queue or a topic name `backend/resources.ts`.** About fifteen of them said `config/resources.ts`, which nothing reads.
 
 ## [0.45.0] - 2026-12-27
 

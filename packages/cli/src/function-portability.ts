@@ -97,7 +97,7 @@ export interface FunctionPortability {
     portable: boolean;
     /**
      * Names imported from the project's resources module — `import { media }
-     * from "../../config/resources"` — so the graph can record that this
+     * from "../resources"` — so the graph can record that this
      * function reaches `media` without evaluating it. Export names, not keys:
      * the derive step maps them through the evaluated module.
      */
@@ -169,8 +169,8 @@ function imports(source: string): Array<{ specifier: string; line: number; typeO
 /**
  * The names a file imports from the project's resources module.
  *
- * Matched on the specifier's last path segment — `../config/resources`,
- * `../../config/resources.js`, `@app/config/resources` — because that is the
+ * Matched on the specifier's last path segment — `../resources`,
+ * `../../backend/resources.js`, `@app/backend/resources` — because that is the
  * one convention `cora resources` reads declarations from, and a function
  * importing a handle from anywhere else has put its declaration somewhere
  * the graph does not look. Type-only imports are skipped: they reach nothing

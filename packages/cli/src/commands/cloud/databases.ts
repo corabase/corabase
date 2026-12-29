@@ -157,7 +157,7 @@ maxPositionals: 0 });
                     }
                     console.log(chalk.gray("  Connect to one with `cora cloud db connect --database <key>`."));
                 } else if (dbs.length > 0) {
-                    console.log(chalk.gray("  More databases: declare database(\"analytics\") in config/resources.ts and deploy;"));
+                    console.log(chalk.gray("  More databases: declare database(\"analytics\") in backend/resources.ts and deploy;"));
                     console.log(chalk.gray("  each is made on this server and bound as DATABASE_URL__<KEY>."));
                 }
                 console.log("");
@@ -281,7 +281,7 @@ async function createDatabase(rawArgs: string[]): Promise<void> {
     if (existing) {
         fail(
             `Project ${projectRef} already has a ${existing.type ?? "database"} database server attached (${existing.id}).`,
-            "A project has one database server. For more databases, declare them in config/resources.ts — "
+            "A project has one database server. For more databases, declare them in backend/resources.ts — "
             + "export const analytics = database(\"analytics\") — and deploy: each is made on that server and bound "
             + "as DATABASE_URL__<KEY>. `cora cloud db list` shows them.",
             "database_exists"

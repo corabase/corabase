@@ -172,7 +172,7 @@ export class DefaultStorageRegistry implements StorageRegistry {
                 "[StorageRegistry] No default storage registered, so an upload that names no " +
                 "`storageSource` has nowhere to go." +
                 (others.length > 0
-                    ? ` This process has ${others.map(k => `"${k}"`).join(", ")}. In \`config/resources.ts\`, ` +
+                    ? ` This process has ${others.map(k => `"${k}"`).join(", ")}. In \`backend/resources.ts\`, ` +
                       `either mark one — bucket("${others[0]}", { default: true }) — or declare the default ` +
                       "bucket alongside them: export const uploads = bucket();"
                     : ` Register one with id "${DEFAULT_STORAGE_ID}" or pass a single StorageController.`)

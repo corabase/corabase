@@ -120,7 +120,7 @@ describe("installing pgvector is opt-in", () => {
         // and the reader of this file is looking for exactly that absence.
         const sql = generatePostgresVectorDdl(compileSet(collections));
         expect(sql).toContain('database({ extensions: ["vector"] })');
-        expect(sql).toContain("config/resources.ts");
+        expect(sql).toContain("backend/resources.ts");
     });
 
     it("still creates the column and its index — the opt-in is about the install", () => {

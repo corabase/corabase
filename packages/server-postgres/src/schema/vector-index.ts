@@ -447,7 +447,7 @@ export const vectorExtensionHint = (message: string): string => {
     if (!/type "(vector|halfvec|sparsevec)" does not exist/i.test(message)) return "";
     return (
         "\n  pgvector is not installed on this database, and Corabase installs it only where a database says it may: " +
-        `add \`${VECTOR_EXTENSION_OPT_IN}\` in config/resources.ts, or install it once by hand with ` +
+        `add \`${VECTOR_EXTENSION_OPT_IN}\` in backend/resources.ts, or install it once by hand with ` +
         "`CREATE EXTENSION vector;`. Either way the server needs an image that ships the library — the scaffold's " +
         "`pgvector/pgvector:pg18` does, a stock `postgres:18` does not. Corabase then creates the column and its ANN " +
         "index automatically — see the `index` option on the property."

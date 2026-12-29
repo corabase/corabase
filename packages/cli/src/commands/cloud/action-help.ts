@@ -192,7 +192,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             + "than looping.",
             "`cora cloud db test` legitimately fails before the first deploy.",
             "A project has one database server — attaching a second is refused. For more databases, "
-            + "declare them in config/resources.ts (`export const analytics = database(\"analytics\")`) and "
+            + "declare them in backend/resources.ts (`export const analytics = database(\"analytics\")`) and "
             + "deploy: each is made on the project's server, bound as DATABASE_URL__<KEY>, backed up with it, "
             + "and listed by `cora cloud db list`."
         ]
@@ -208,7 +208,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             + "triggers, DO blocks) runs as one script and stops at the first error.",
         flags: [
             ["--file <path>", "Run the statements in a file instead of the argument"],
-            ["--database <key>", "One of the project's other databases (database(\"<key>\") in config/resources.ts). Default: the default database"]
+            ["--database <key>", "One of the project's other databases (database(\"<key>\") in backend/resources.ts). Default: the default database"]
         ],
         examples: [
             "cora cloud db query \"select count(*) from cora.users\"",
