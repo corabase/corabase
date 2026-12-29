@@ -483,7 +483,7 @@ Every generated SDK records the schema it came from:
 
 ```ts
 // generated/sdk/schema.meta.ts — generated
-export const SCHEMA_VERSION = "v1:c5d97d0f96b7f87a";
+export const SCHEMA_VERSION = "v2:497914bd91369ef2";
 ```
 
 And every project publishes its current one, without authentication, because a
@@ -491,13 +491,15 @@ version stamp reveals nothing about the schema it stands for:
 
 ```bash
 curl -s https://api.example.com/api/meta/schema-version
-# {"schemaVersion":"v1:c5d97d0f96b7f87a","runtime":{"version":"0.45.0","contract":1}}
+# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.45.0","contract":1}}
 ```
 
 Comparing the two in CI turns a silent mismatch into a failed check. The stamp
-changes when the generated types could change — a new property, a changed
-relation — and deliberately *not* when a hook, a security rule or an icon
-changes, so it does not cry wolf.
+is computed from the compiled tables. It changes with a column, a relation, a
+validation or a security rule, and when a table gains or loses a hook; it does
+not change when you edit a hook's code, a function or anything in
+`frontend/src/cms`. So a mismatch means the tables changed, not always that the
+types did: run `cora generate-sdk` and see whether `database.types.ts` differs.
 
 ## Client configuration
 

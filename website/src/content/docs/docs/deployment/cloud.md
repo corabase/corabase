@@ -248,7 +248,7 @@ Give it one of two kinds, then deploy again so the app picks it up:
 
 ```bash
 # A bucket Corabase runs for you. The console's Storage page does the same.
-cora cloud storage create
+cora cloud storage create <bucket>
 
 # Or your own S3-compatible bucket: AWS S3, Cloudflare R2, Backblaze B2, MinIO…
 cora cloud storage attach --bucket <name> \

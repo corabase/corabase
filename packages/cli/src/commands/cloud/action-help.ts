@@ -1172,7 +1172,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             "A row of the project's own that references a guest follows its foreign key: `ON DELETE CASCADE` deletes "
             + "it, `SET NULL` empties it, and a required link (`RESTRICT`) keeps both the row and the guest, reported as skipped. "
             + "A column without a foreign key keeps the id it holds.",
-            "It reads CORABASE_SERVICE_KEY the way `cloud env reveal` does, for this command only. A project on an older "
+            "It goes through the console with your own login, and needs no service key. A project on an older "
             + "runtime is told it needs a newer one."
         ]
     },
