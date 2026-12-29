@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, jest } from "@jest/globals";
+import { MemoryAuthStore } from "./helpers/memory-auth-store";
 import { Hono } from "hono";
 
 import * as fs from "fs";
@@ -160,6 +161,44 @@ describe("storage routes with no backend configured", () => {
 
         expect(res.status).not.toBe(501);
         expect(res.status).not.toBe(404);
+    });
+});
+
+/**
+ * `storageInsecureAllowAnyAuthenticated` trusts everybody signed in with every
+ * file. It took "anybody" at its word where the backend also lets anonymous
+ * callers in (`auth.requireAuth: false`).
+ */
+describe("storageInsecureAllowAnyAuthenticated on a backend that takes anonymous callers", () => {
+    let basePath: string;
+    beforeEach(async () => {
+        process.env.NODE_ENV = "production";
+        process.env.FORCE_LOCAL_STORAGE = "true";
+        configureJwt({ secret: "test-secret-key-for-jwt-testing-1234567890" });
+        basePath = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-any-authenticated-"));
+        await fs.promises.mkdir(path.join(basePath, "default"), { recursive: true });
+        await fs.promises.writeFile(path.join(basePath, "default", "invoice.txt"), "private");
+    });
+    afterEach(async () => {
+        delete process.env.FORCE_LOCAL_STORAGE;
+        await fs.promises.rm(basePath, { recursive: true, force: true });
+    });
+
+    it("lets a signed-in caller at a file, and an anonymous one at none", async () => {
+        const users = new MemoryAuthStore().repo();
+        const { id } = await users.createUser({ email: "u1@example.com" });
+        const app = await boot({ type: "local", basePath }, {
+            storageInsecureAllowAnyAuthenticated: true,
+            bootstrappers: [{ ...bootstrapper, initializeAuth: async () => ({ userService: {}, authRepository: users }) }],
+            cronPersistence: false,
+            auth: { jwtSecret: "test-secret-key-for-jwt-testing-1234567890", requireAuth: false }
+        });
+        const signedIn = { headers: { authorization: `Bearer ${await generateAccessToken(id, [])}` } };
+        for (const route of ["list?prefix=", "metadata/invoice.txt"]) {
+            const answers = [await app.request(`/api/storage/${route}`, signedIn), await app.request(`/api/storage/${route}`)];
+            expect(answers.map(({ status }) => status)).toEqual([200, 403]);
+        }
+        expect((await app.request("/api/storage/file/invoice.txt")).status).toBe(403);
     });
 });
 

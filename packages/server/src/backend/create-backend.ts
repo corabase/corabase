@@ -112,7 +112,7 @@ import { formatByteSize } from "../utils/byte-size";
 import { tsMorphInstallSentence } from "../utils/dev-dependency-command";
 import { configureMiddlewares } from "../init/middlewares";
 import { initializeStorage, assertStorageAccessControlConfigured } from "../init/storage";
-import { resolveStorageAccessControl } from "../storage/policies";
+import { anyAuthenticatedAuthorize, resolveStorageAccessControl } from "../storage/policies";
 import {
     SCHEMA_CHANGE_CHANNEL,
     ensureBaasCatalogTables,
@@ -2935,7 +2935,7 @@ async function buildCorabaseBackend(
         });
         const effectiveFallback = codeStorageFallback
             ?? (config.storageInsecureAllowAnyAuthenticated === true
-                ? () => true
+                ? anyAuthenticatedAuthorize
                 : undefined);
         storagePoliciesStore = createStoragePoliciesStore(defaultSqlAdmin, {
             fallback: effectiveFallback
@@ -2996,7 +2996,8 @@ async function buildCorabaseBackend(
                     && !codeStorageAccessControl
                     && config.storageInsecureAllowAnyAuthenticated !== true
             })
-            : codeStorageAccessControl;
+            : codeStorageAccessControl
+                ?? (config.storageInsecureAllowAnyAuthenticated === true ? anyAuthenticatedAuthorize : undefined);
         platformMcpStorage = {
             registry: storageRegistry ?? DefaultStorageRegistry.create(storageController ?? {}),
             authorize: storageAccessControl,

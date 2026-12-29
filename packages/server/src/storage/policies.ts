@@ -206,6 +206,14 @@ export function resolveStorageAccessControl(config: {
 }
 
 /**
+ * What `storageInsecureAllowAnyAuthenticated: true` means: every key, to any
+ * caller this backend knows — somebody signed in, or an API key, whose storage
+ * scopes the route has already checked. Not to an anonymous one, whom a backend
+ * with `auth.requireAuth: false` lets as far as this.
+ */
+export const anyAuthenticatedAuthorize: StorageAuthorize = ({ user }) => Boolean(user);
+
+/**
  * What `storagePublicRead: true` on its own has to mean.
  *
  * The flag says "reads are public", and it satisfies the boot guard that
