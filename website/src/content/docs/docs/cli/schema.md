@@ -488,6 +488,7 @@ For production, see [Migrations](/docs/cli/migrations/#production-workflow).
 | `db migrate` stops with "already has the tables your migrations create", or fails with `already exists (42710)` | Boot or `db push` already provisioned the schema — record it with the `cora db migrate --baseline <version>` it prints |
 | `db migrate` fails with `column … already exists (42701)` | `cora dev` added the column at boot — baseline that migration the same way |
 | `db push` on the managed database fails with `Error: EOF` | Atlas lost a connection the running `cora dev` holds. Run it again; if it keeps failing, stop `cora dev` first |
+| `db migrate` on the managed database fails with `unnamed prepared statement does not exist` or `bind message has … result formats` | Atlas shares the database's one session with the running `cora dev`. Stop `cora dev`, then run it again |
 
 ## Next Steps
 

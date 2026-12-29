@@ -498,6 +498,20 @@ describe("Atlas losing its connection", () => {
         expect(hint).toContain("Run the command again");
     });
 
+    // Seen from `db migrate` beside a running `cora dev`, a different one each
+    // time: both clients' unnamed statements are one session's.
+    it.each([
+        "Error: pq: unnamed prepared statement does not exist (26000)",
+        "Error: pq: bind message has 12 result formats but query has 10 columns (08P01)",
+        "Error: postgres: 36 schemas were found for \"cora\""
+    ])("on the managed database, says the dev server got in between: %s", async (stderr) => {
+        const context = { domain: "migrate" as const, args: ["apply", "--dir", "file://drizzle/migrations"], stderr };
+        const hint = await diagnoseAtlasFailure({ ...context, managedDatabase: true });
+        expect(hint).toContain("one session");
+        expect(hint).toMatch(/Stop .*cora dev/);
+        expect(await diagnoseAtlasFailure(context) ?? "").not.toContain("cora dev");
+    });
+
     it("names what closes connections on a real server", () => {
         const banner = formatConnectionEofBanner(false);
         expect(banner).toContain("a restart, a connection limit, or a reaper for idle connections");

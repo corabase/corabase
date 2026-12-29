@@ -10,6 +10,7 @@
 - **The docs and the agent skills say what `roles: ["anon"]` does: it admits every request without a session,** when `AUTH_REQUIRE=false`. They said it matched nobody. If you have such a rule, check that its table is meant to be public.
 - **The agent skills describe the current version:** the rules introspection carries over, tables served without row-level security, `provision: { tables, realtime }`, storage without a `bucket`, `corabase.dataAsAdmin` on the server. The sample function that features a product now asks for an administrator.
 - **Errors that ask you to declare a database, a bucket, a queue or a topic name `backend/resources.ts`.** About fifteen of them said `config/resources.ts`, which nothing reads.
+- **`cora db migrate` says why it failed beside a running `cora dev`.** On the managed development database the two share one session, and Atlas stopped with an error such as `unnamed prepared statement does not exist`. The message now says to stop `cora dev` and run it again.
 
 ## [0.45.0] - 2026-12-27
 

@@ -381,7 +381,10 @@ cora db branch merge <name> [--on-conflict abort|branch|target] [--skip-blocked]
 Writes the rows a branch inserted, updated and deleted onto the database it was made from. It prints the diff first and asks, then merges exactly that diff: the merge names the diff's fingerprint, so a parent that changed since is refused rather than merged. `--on-conflict` decides a row both sides changed — `abort` (the default) writes nothing, `branch` takes the branch's row, `target` keeps the parent's — and `--skip-blocked` merges the tables that can be and skips the rest. Schema and policy changes are never merged: migrations carry those. `delete` asks first too, and `--yes` answers both for a script.
 
 :::note[On the managed development database]
-`push`, `generate` and `migrate` work here as on any database.
+`push` and `generate` work here as on any database, and so does `migrate` with
+`cora dev` stopped: Atlas shares the database's one session with the dev server,
+and beside it `migrate` can fail with an error such as
+`unnamed prepared statement does not exist`. It is safe to run again.
 `push` and `generate` plan their work with Atlas, which needs a second
 empty database to compare against — and the managed PGlite serves exactly one. So
 on the managed database each of them starts a second, throwaway PGlite in memory

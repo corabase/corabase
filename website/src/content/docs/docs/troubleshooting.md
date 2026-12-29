@@ -205,6 +205,10 @@ The push closes its
 own connections before Atlas starts, which leaves Atlas room in the usual case,
 and the error says what happened.
 
+`cora db migrate` there can also fail with `unnamed prepared statement does not
+exist` or `bind message has … result formats`. The database is one session, which
+Atlas then shares with the dev server. Stop `cora dev` and run it again.
+
 ## The port is already in use
 
 ```

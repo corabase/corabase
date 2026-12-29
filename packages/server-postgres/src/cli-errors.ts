@@ -1107,6 +1107,33 @@ export function formatConnectionEofBanner(managed: boolean): string {
     );
 }
 
+/**
+ * Atlas reading another client's answer on the managed database. PGlite is one
+ * session, and Atlas's driver sends an unnamed statement in several round
+ * trips, so one the dev server prepares in between takes its place: the bind
+ * finds no statement or a different one, or a query returns the wrong rows.
+ */
+export function parseSharedSession(text: string): boolean {
+    return /unnamed prepared statement does not exist|bind message has \d+ (?:result|parameter) formats|bind message supplies \d+ parameters|\d+ schemas were found for "/.test(text);
+}
+
+/** What {@link parseSharedSession} means, and what to do. */
+export function formatSharedSessionBanner(): string {
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  The dev server and Atlas got in each other's way\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        `  The managed development database is one session, which everything\n` +
+        `  connected to it shares, and a running ${chalk.bold("cora dev")} used it at the same time.\n` +
+        `\n` +
+        `  Stop ${chalk.bold("cora dev")} and run the command again: it is safe to repeat.\n` +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
 /** `ALTER TABLE … SET NOT NULL` on a table that already holds rows (23502). */
 export function parseNotNullViolation(text: string): { table: string; column: string } | null {
     const match = /column "([^"]+)" of relation "([^"]+)" contains null values/.exec(text);
@@ -1671,6 +1698,7 @@ export async function diagnoseAtlasFailure(context: {
     const { domain, args, stderr, databaseUrl } = context;
 
     if (parseConnectionEof(stderr)) return formatConnectionEofBanner(context.managedDatabase === true);
+    if (context.managedDatabase && parseSharedSession(stderr)) return formatSharedSessionBanner();
 
     const refusedView = explainRefusedView(stderr);
     if (refusedView) return refusedView;
