@@ -171,7 +171,7 @@ export const BUILT_IN_SCOPE_DESCRIPTIONS: Readonly<Record<BuiltInScope, ScopeDes
     },
     "database:write": {
         label: "Run SQL",
-        description: "Run SQL as the database owner, outside row-level security, and create or delete branches."
+        description: "Run SQL and read any table's rows as the database owner, outside row-level security, and create or delete branches."
     },
     "backups:read": {
         label: "Download backups",

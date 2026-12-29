@@ -2199,7 +2199,7 @@ export const hi: CorabaseTranslations = {
     studio_scope_database_read_label: "डेटाबेस जाँचें",
     studio_scope_database_read_description: "डेटाबेस, टेबल, Postgres भूमिकाएँ और ब्रांच सूचीबद्ध करें।",
     studio_scope_database_write_label: "SQL चलाएँ",
-    studio_scope_database_write_description: "पंक्ति-स्तरीय सुरक्षा के बाहर, डेटाबेस स्वामी के रूप में SQL चलाएँ, और ब्रांच बनाएँ या हटाएँ।",
+    studio_scope_database_write_description: "पंक्ति-स्तरीय सुरक्षा के बाहर, डेटाबेस स्वामी के रूप में SQL चलाएँ और किसी भी तालिका की पंक्तियाँ पढ़ें, और ब्रांच बनाएँ या हटाएँ।",
     studio_scope_backups_read_label: "बैकअप डाउनलोड करें",
     studio_scope_backups_read_description: "डेटाबेस बैकअप सूचीबद्ध करें और डाउनलोड करें — हर पंक्ति, पंक्ति-स्तरीय सुरक्षा के बाहर।",
     studio_scope_cron_read_label: "क्रॉन जॉब देखें",

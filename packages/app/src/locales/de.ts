@@ -2199,7 +2199,7 @@ export const de: CorabaseTranslations = {
     studio_scope_database_read_label: "Datenbank untersuchen",
     studio_scope_database_read_description: "Datenbanken, Tabellen, Postgres-Rollen und Branches auflisten.",
     studio_scope_database_write_label: "SQL ausführen",
-    studio_scope_database_write_description: "SQL als Datenbankbesitzer ausführen, außerhalb der Row-Level-Security, und Branches anlegen oder löschen.",
+    studio_scope_database_write_description: "SQL als Datenbankbesitzer ausführen und die Zeilen jeder Tabelle lesen, außerhalb der Row-Level-Security, und Branches anlegen oder löschen.",
     studio_scope_backups_read_label: "Sicherungen herunterladen",
     studio_scope_backups_read_description: "Datenbanksicherungen auflisten und herunterladen – jede Zeile, außerhalb der Row-Level-Security.",
     studio_scope_cron_read_label: "Cron-Jobs ansehen",

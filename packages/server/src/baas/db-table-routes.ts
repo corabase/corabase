@@ -2,6 +2,8 @@ import type { Hono } from "hono";
 import type { SQLAdmin } from "@corabase/types";
 import { ApiError } from "../api/errors";
 import type { HonoEnv } from "../api/types";
+import { hasScope } from "../functions/context";
+import { scopeMissing } from "../functions/guards";
 import {
     assertIdent,
     assertOnAction,
@@ -27,6 +29,9 @@ import {
     primaryKeyColumns,
     valuesToFit
 } from "./db-table-rows";
+
+/** Reading rows as the database owner. */
+const ROWS_SCOPE = "database:write";
 
 export type RunStatements = (
     statements: string[],
@@ -236,7 +241,10 @@ export function mountTableRoutes(router: Hono<HonoEnv>, { admin, runStatements }
     });
 
     // ── Rows, read as the database owner: unserved tables and views included ──
+    // The scope that runs SQL as the owner, not the one that lists tables: what
+    // this answers is every row, past every rule and every closed column.
     router.get("/tables/:table/rows", async (c) => {
+        if (!hasScope(c, ROWS_SCOPE)) throw scopeMissing(c, ROWS_SCOPE);
         const table = assertIdent(c.req.param("table"), "Table name");
         const schema = assertSchema(c.req.query("schema"));
         const relation = await readCatalogRelation(admin, schema, table);

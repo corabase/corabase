@@ -2204,7 +2204,7 @@ export const pt: CorabaseTranslations = {
     studio_scope_database_read_label: "Inspecionar a base de dados",
     studio_scope_database_read_description: "Listar bases de dados, tabelas, papéis do Postgres e ramos.",
     studio_scope_database_write_label: "Executar SQL",
-    studio_scope_database_write_description: "Executar SQL como proprietário da base de dados, fora da segurança ao nível da linha, e criar ou eliminar ramos.",
+    studio_scope_database_write_description: "Executar SQL e ler as linhas de qualquer tabela como proprietário da base de dados, fora da segurança ao nível da linha, e criar ou eliminar ramos.",
     studio_scope_backups_read_label: "Transferir cópias de segurança",
     studio_scope_backups_read_description: "Listar e transferir cópias de segurança da base de dados — todas as linhas, fora da segurança ao nível da linha.",
     studio_scope_cron_read_label: "Ver tarefas cron",

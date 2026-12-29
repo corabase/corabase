@@ -5,7 +5,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
+import { Hono } from "hono";
 import type { SQLAdmin } from "@corabase/types";
+import type { HonoEnv } from "@corabase/server";
 import { createDbAdminRoutes } from "../../server/src/baas";
 import { ensureBaasCatalogTables } from "../../server/src/baas";
 import { buildRowsQuery, buildWhere } from "../../server/src/baas/db-table-rows";
@@ -33,9 +35,25 @@ function makePgliteSqlAdmin(db: PGlite): SQLAdmin {
 
 interface Json { [key: string]: unknown }
 
+/** The routes, called by somebody holding `scopes`. */
+function routesFor(admin: SQLAdmin, scopes = ["database:read", "database:write"]): Hono<HonoEnv> {
+    const app = new Hono<HonoEnv>();
+    app.use("/*", async (c, next) => {
+        c.set("user", { uid: "operator", roles: [] });
+        c.set("scopes", scopes);
+        await next();
+    });
+    app.route("/", createDbAdminRoutes({
+        admin,
+        getServedTables: () => [],
+        reloadSchema: async () => ({ tables: 0, revision: 1, unprotectedTables: [] })
+    }));
+    return app;
+}
+
 describe("per-table /api/admin/db routes (PGlite)", () => {
     let db: PGlite;
-    let app: ReturnType<typeof createDbAdminRoutes>;
+    let app: Hono<HonoEnv>;
 
     const call = async (method: string, path: string, body?: unknown): Promise<{ status: number; json: Json; text: string }> => {
         const res = await app.request(path, {
@@ -88,11 +106,7 @@ describe("per-table /api/admin/db routes (PGlite)", () => {
             INSERT INTO public.authors VALUES (1, 'Ursula'), (2, 'Italo');
             INSERT INTO public.events VALUES ('boot', now());
         `);
-        app = createDbAdminRoutes({
-            admin,
-            getServedTables: () => [],
-            reloadSchema: async () => ({ tables: 0, revision: 1, unprotectedTables: [] })
-        });
+        app = routesFor(admin);
     });
 
     afterAll(async () => {
@@ -228,6 +242,16 @@ describe("per-table /api/admin/db routes (PGlite)", () => {
         expect(update.status).toBe(400);
     });
 
+    it("shows rows to who may run SQL, and only the table to who may list them", async () => {
+        const reader = routesFor(makePgliteSqlAdmin(db), ["database:read"]);
+        for (const query of ["", "&format=csv"]) {
+            const answer = await reader.request(`/tables/events/rows?schema=public${query}`);
+            expect(answer.status).toBe(403);
+            expect(await answer.json()).toMatchObject({ error: { code: "SCOPE_MISSING", details: { requiredScope: "database:write" } } });
+        }
+        expect((await reader.request("/tables/events/details?schema=public")).status).toBe(200);
+    });
+
     it("streams the matching rows as CSV", async () => {
         const res = await app.request("/tables/authors/rows?format=csv&orderBy=id");
         expect(res.headers.get("content-type")).toContain("text/csv");
@@ -262,7 +286,7 @@ describe("per-table /api/admin/db routes (PGlite)", () => {
 
 describe("row values and row order (PGlite)", () => {
     let db: PGlite;
-    let app: ReturnType<typeof createDbAdminRoutes>;
+    let app: Hono<HonoEnv>;
 
     const message = (json: Json): string => {
         const { error } = json;
@@ -307,11 +331,7 @@ describe("row values and row order (PGlite)", () => {
             INSERT INTO loose SELECT 1, 'l' || i FROM generate_series(1, 40) i;
             CREATE VIEW loose_view AS SELECT * FROM loose;
         `);
-        app = createDbAdminRoutes({
-            admin,
-            getServedTables: () => [],
-            reloadSchema: async () => ({ tables: 0, revision: 1, unprotectedTables: [] })
-        });
+        app = routesFor(admin);
     });
     afterAll(() => db.close());
 

@@ -1088,7 +1088,7 @@ export const enStudio = {
     studio_scope_database_read_label: "Inspect the database",
     studio_scope_database_read_description: "List databases, tables, Postgres roles and branches.",
     studio_scope_database_write_label: "Run SQL",
-    studio_scope_database_write_description: "Run SQL as the database owner, outside row-level security, and create or delete branches.",
+    studio_scope_database_write_description: "Run SQL and read any table's rows as the database owner, outside row-level security, and create or delete branches.",
     studio_scope_backups_read_label: "Download backups",
     studio_scope_backups_read_description: "List and download database backups — every row, outside row-level security.",
     studio_scope_cron_read_label: "See cron jobs",

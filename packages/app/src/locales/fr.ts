@@ -2199,7 +2199,7 @@ export const fr: CorabaseTranslations = {
     studio_scope_database_read_label: "Inspecter la base de données",
     studio_scope_database_read_description: "Lister les bases de données, les tables, les rôles Postgres et les branches.",
     studio_scope_database_write_label: "Exécuter du SQL",
-    studio_scope_database_write_description: "Exécuter du SQL en tant que propriétaire de la base, hors de la sécurité au niveau des lignes, et créer ou supprimer des branches.",
+    studio_scope_database_write_description: "Exécuter du SQL et lire les lignes de toute table en tant que propriétaire de la base, hors de la sécurité au niveau des lignes, et créer ou supprimer des branches.",
     studio_scope_backups_read_label: "Télécharger les sauvegardes",
     studio_scope_backups_read_description: "Lister et télécharger les sauvegardes de la base de données — toutes les lignes, hors de la sécurité au niveau des lignes.",
     studio_scope_cron_read_label: "Voir les tâches cron",
