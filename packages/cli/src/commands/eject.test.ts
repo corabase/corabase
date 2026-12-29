@@ -589,6 +589,13 @@ describe("the ejected payload", () => {
         expect(() => read({ CORABASE_MAX_BODY_SIZE: "10MB" })).toThrow();
         const entrypoint = fs.readFileSync(path.join(scratch, "backend/src/index.ts"), "utf8");
         expect(entrypoint).toMatch(/^ +push: env\.CORABASE_PUSH,$/m);
+
+        // Supabase sign-in survives the eject: dropped, the server would make
+        // its own users table beside the Supabase users.
+        expect(read({ SUPABASE_URL: "", SUPABASE_ADMIN_EMAILS: "" }).SUPABASE_URL).toBeUndefined();
+        expect(read({ SUPABASE_URL: "https://ref.supabase.co", SUPABASE_ADMIN_EMAILS: "a@example.com, b@example.com" }))
+            .toMatchObject({ SUPABASE_URL: "https://ref.supabase.co", SUPABASE_ADMIN_EMAILS: ["a@example.com", "b@example.com"] });
+        expect(entrypoint).toContain("auth: env.SUPABASE_URL ? createSupabaseAuthAdapter({");
     });
 
     it("boots from backend/schema, and reads backend/storage.ts and backend/hooks.ts when they are there", async () => {

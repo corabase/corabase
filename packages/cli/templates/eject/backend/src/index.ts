@@ -7,6 +7,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
+    createSupabaseAuthAdapter,
     initializeCorabaseBackend,
     installShutdownHandlers,
     // {{#frontend}}
@@ -78,6 +79,15 @@ if (ignored.length > 0) {
     logger.warn(
         `Set, but not read by an ejected server: ${ignored.join(", ")}. ` +
         "Where an option replaces one, https://corabase.dev/docs/backend/#where-each-option-lives names it."
+    );
+}
+
+// Supabase sign-in, half configured. Falling back to Corabase's own accounts
+// would create `cora.users` beside the Supabase users, so this stops instead.
+if (!env.SUPABASE_URL && (env.SUPABASE_ANON_KEY || env.SUPABASE_JWT_SECRET || env.SUPABASE_ADMIN_EMAILS.length > 0)) {
+    throw new Error(
+        "SUPABASE_ANON_KEY, SUPABASE_JWT_SECRET or SUPABASE_ADMIN_EMAILS is set, but SUPABASE_URL is missing. " +
+        "Set SUPABASE_URL=https://<project-ref>.supabase.co, or unset them to use Corabase's own accounts."
     );
 }
 
@@ -243,8 +253,17 @@ async function startServer() {
         bootstrappers: drivers.map(driver => driver.bootstrapper),
         // Users live in the table `backend/schema` defines with
         // `defineAuthTable`; without one, auth falls back to its own default
-        // users table — the same fallback a headless bundle gets.
-        auth: {
+        // users table — the same fallback a headless bundle gets. With
+        // SUPABASE_URL set, users stay in Supabase and no users table is made.
+        auth: env.SUPABASE_URL ? createSupabaseAuthAdapter({
+            supabaseUrl: env.SUPABASE_URL,
+            anonKey: env.SUPABASE_ANON_KEY || undefined,
+            jwtSecret: env.SUPABASE_JWT_SECRET || undefined,
+            adminEmails: env.SUPABASE_ADMIN_EMAILS,
+            defaultRoles: env.AUTH_DEFAULT_ROLE ? [env.AUTH_DEFAULT_ROLE] : undefined,
+            serviceKey: env.CORABASE_SERVICE_KEY || undefined,
+            cookieAuth: { sameSite: env.AUTH_COOKIE_SAME_SITE, secure: env.AUTH_COOKIE_SECURE }
+        }) : {
             jwtSecret,
             signingKeys: env.JWT_PRIVATE_KEY
                 ? [{ kid: env.JWT_KEY_ID, privateKey: pemFromEnv(env.JWT_PRIVATE_KEY) }]

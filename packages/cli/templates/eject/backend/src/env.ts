@@ -86,6 +86,11 @@ export const env = loadEnv({
         AUTH_COOKIE_SAME_SITE: z.preprocess(blankIsUnset, z.enum(["Strict", "Lax", "None"]).default("Lax")),
         AUTH_COOKIE_SECURE: on,
         AUTH_DEFAULT_ROLE: text,
+        // Sign-in against an existing Supabase project, in place of Corabase's own accounts.
+        SUPABASE_URL: z.preprocess(blankIsUnset, z.string().url().optional()),
+        SUPABASE_ANON_KEY: text,
+        SUPABASE_JWT_SECRET: text,
+        SUPABASE_ADMIN_EMAILS: z.preprocess(split, z.array(z.string())),
         CAPTCHA_PROVIDER: z.preprocess(blankIsUnset, z.enum(["turnstile", "hcaptcha"]).optional()),
         CAPTCHA_SECRET: text,
         CAPTCHA_ROUTES: z.preprocess(split, z.array(z.enum(["register", "login", "forgotPassword", "magicLink", "emailOtp"]))),
