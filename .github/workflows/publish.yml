@@ -113,15 +113,15 @@ jobs:
       id-token: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0  # tags: the canary version is derived from the last release
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.x'
           registry-url: 'https://registry.npmjs.org'
@@ -337,6 +337,9 @@ jobs:
     permissions:
       contents: write   # push tags + create release
       id-token: write   # npm provenance, and the token exchanged for Artifact Registry
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tagged: ${{ steps.bump.outcome }}
 
     # The registry Corabase Cloud pulls from. Named here rather than inline because
     # three steps have to agree on it, and because the one thing worse than a
@@ -347,16 +350,16 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0  # full history for changelog extraction
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.x'
           registry-url: 'https://registry.npmjs.org'
@@ -778,11 +781,11 @@ jobs:
       # nothing was broken — the step simply did not exist.
       - name: Set up Docker Buildx
         if: ${{ !inputs.dry_run }}
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Log in to Docker Hub
         if: ${{ !inputs.dry_run }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -796,7 +799,7 @@ jobs:
       - name: Authenticate to Google Cloud
         id: gcp-auth
         if: ${{ !inputs.dry_run }}
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.GCP_RELEASE_SERVICE_ACCOUNT }}
@@ -804,7 +807,7 @@ jobs:
 
       - name: Log in to Artifact Registry
         if: ${{ !inputs.dry_run }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.FLEET_REGISTRY }}
           username: oauth2accesstoken
@@ -816,12 +819,12 @@ jobs:
       # silently stop verifying.
       - name: Set up gcloud
         if: ${{ !inputs.dry_run }}
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
 
       - name: Build and push the runtime image
         id: image
         if: ${{ !inputs.dry_run }}
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: infra/docker/server.Dockerfile
@@ -926,7 +929,7 @@ jobs:
       # two cannot drift apart by one of them failing quietly.
       - name: Set up Helm
         if: ${{ !inputs.dry_run }}
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           # The version the docs claim the chart is rendered against, and the one
           # `check:chart` runs locally. A guide that names a version CI does not
@@ -969,109 +972,11 @@ jobs:
             --version "$VERSION" --destination /tmp/chart-verify
           test -f "/tmp/chart-verify/corabase-${VERSION}.tgz"
 
-      # ── The stranger's first run, against the registry ──────
-      #
-      # Every other gate in this repository looks at the workspace. This one
-      # installs what was just published and follows the documented first run,
-      # which is the only check that can see the class of failure 0.17.3 shipped
-      # with: the CLI, the server and the driver were each correct, and the
-      # scaffold they produced together returned 500 on its first data read
-      # because nothing replaced the template's stub schema. Seventeen thousand
-      # workspace tests were green.
-      #
-      # It runs LAST, after npm, the images, the tag and the chart, because it
-      # can only test what exists on the registry. So it cannot prevent a bad
-      # publish — it reports one, loudly, while the release is still in
-      # somebody's hands. The wait is not optional: a package is listed by
-      # `npm view` minutes before its tarball can be downloaded by a fresh
-      # install.
-      - name: Smoke — install the published CLI and read a collection
-        if: ${{ !inputs.dry_run }}
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-
-          # Wait for EVERY package at this version, not just the CLI. `npx`
-          # resolves the CLI's whole dependency tree, and each package reaches
-          # the npm API on its own schedule. 0.21.0 waited for
-          # `@corabase/cli`, found it, then died with `ETARGET … No matching
-          # version found for @corabase/server-postgres@0.21.0` six seconds
-          # after the publish. That skipped everything after this step,
-          # GitHub Release included. The old loop also fell through to `npx`
-          # after its last attempt instead of failing.
-          #
-          # And wait until each one DOWNLOADS, not until `npm view` lists it.
-          # 0.32.0 (`cli`) and 0.42.0 (`cli`, `server-postgres`) both passed a
-          # wait on `npm view`, then `npx` hit a 404 on those tarballs, which
-          # stayed 404 for about 12 minutes after npm listed them. The wait
-          # allows 20 minutes.
-          # shellcheck disable=SC2046 # one argument per package name
-          node tooling/scripts/wait-for-npm-tarballs.mjs --version "$VERSION" \
-            $(node tooling/scripts/publishable-packages.mjs)
-
-          cd "$(mktemp -d)"
-
-          # `--yes` because there is no TTY here to answer the prompts.
-          npx --yes "@corabase/cli@${VERSION}" init smoke --yes
-          cd smoke
-          # `npx` scaffolds an npm project (init follows the tool that started
-          # it), so this installs and runs it the way its next steps say.
-          #
-          # Retried as a backstop: 0.34.1 passed the old `npm view` wait and
-          # then 404'd on studio-0.34.1.tgz seconds later, failing a release
-          # that was fine. The wait above now asks for the tarballs themselves.
-          for attempt in $(seq 1 6); do
-            npm install && break
-            if [ "$attempt" = "6" ]; then
-              echo "::error::npm install still failing after 6 attempts."
-              exit 1
-            fi
-            echo "install failed — the registry may still be serving ${VERSION}; retrying (${attempt}/6)…"
-            sleep 20
-          done
-
-          npm run dev > dev.log 2>&1 &
-          DEV_PID=$!
-          # The port is derived per project and printed; reading it back is the
-          # only way to know where the server actually is.
-          for _ in $(seq 1 60); do
-            PORT="$(grep -oE 'Server running at http://localhost:[0-9]+' dev.log | tail -1 | grep -oE '[0-9]+$' || true)"
-            [ -n "${PORT:-}" ] && break
-            sleep 2
-          done
-          if [ -z "${PORT:-}" ]; then
-            echo "::error::The dev server never announced a port."
-            cat dev.log
-            kill "$DEV_PID" 2>/dev/null || true
-            exit 1
-          fi
-
-          TOKEN="$(curl -sS -X POST "http://localhost:${PORT}/api/auth/register" \
-            -H 'Content-Type: application/json' \
-            -d '{"email":"smoke@example.com","password":"Password123!"}' \
-            | node -e 'let b="";process.stdin.on("data",d=>b+=d).on("end",()=>{process.stdout.write(JSON.parse(b).tokens.accessToken)})')"
-
-          STATUS="$(curl -sS -o /tmp/read.json -w '%{http_code}' \
-            -H "Authorization: Bearer ${TOKEN}" \
-            "http://localhost:${PORT}/api/data/posts")"
-
-          kill "$DEV_PID" 2>/dev/null || true
-
-          if [ "$STATUS" != "200" ]; then
-            echo "::error::A freshly published scaffold cannot read its own collections (HTTP ${STATUS})."
-            cat /tmp/read.json
-            echo "--- dev.log ---"
-            cat dev.log
-            exit 1
-          fi
-          echo "✓ Published ${VERSION}: init → dev → register → read returned 200."
-
       # ── GitHub Release ──────────────────────────────────────
       #
       # Guarded on the tag push, not on every step before it. By the time the
       # tag is on origin the release IS out: npm has it and the tag names it.
-      # A failure after that point (the image, the chart, the smoke test)
+      # A failure after that point (the image, the chart)
       # still fails the run, but it must not also leave the release without
       # its notes. Under the implicit `success()` it did: 0.16.0 lost its
       # GitHub Release to the chart-pull step and 0.21.0 to the smoke test,
@@ -1201,10 +1106,136 @@ jobs:
             exit 1
           fi
 
-          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" \
-            | tar xz mcp-publisher
+          # One version, checked against its digest: this binary runs with the
+          # identity that publishes to npm, and `latest` is whatever that
+          # repository released this hour.
+          curl -fsSLo mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.27/mcp-publisher_linux_amd64.tar.gz"
+          echo "a3cf5c66cc4c3fedaff7734482a6b3d043c8a420c5fa2726768e5c6d71fdd48b  mcp-publisher.tar.gz" | sha256sum --check
+          tar xzf mcp-publisher.tar.gz mcp-publisher
 
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
 
           echo "**🔌 MCP Registry:** \`io.github.corabase/corabase\` at \`${VERSION}\`" >> $GITHUB_STEP_SUMMARY
+
+  # ── The stranger's first run, against the registry ──────
+  #
+  # Every other gate in this repository looks at the workspace. This one
+  # installs what was just published and follows the documented first run,
+  # which is the only check that can see the class of failure 0.17.3 shipped
+  # with: the CLI, the server and the driver were each correct, and the
+  # scaffold they produced together returned 500 on its first data read
+  # because nothing replaced the template's stub schema. Seventeen thousand
+  # workspace tests were green.
+  #
+  # It runs AFTER the release, once npm, the images and the tag are out: it
+  # can only test what exists on the registry. So it cannot prevent a bad
+  # publish — it reports one, loudly, while the release is still in
+  # somebody's hands. The wait is not optional: a package is listed by
+  # `npm view` minutes before its tarball can be downloaded by a fresh
+  # install.
+  #
+  # A job of its own because of what it runs: every package a scaffold depends
+  # on, at whatever version npm serves today, install scripts included. As a step
+  # of `publish-stable` that code ran beside the token that pushes to this
+  # repository and the identity that publishes to npm. Here it finds neither.
+  smoke-stable:
+    needs: publish-stable
+    # On the tag, not on the whole job: a failure after it (the MCP Registry) must
+    # not hide whether the published packages work.
+    if: ${{ !cancelled() && !inputs.dry_run && needs.publish-stable.outputs.tagged == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.x'
+
+      - name: Smoke — install the published CLI and read a collection
+        env:
+          VERSION: ${{ needs.publish-stable.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          # Wait for EVERY package at this version, not just the CLI. `npx`
+          # resolves the CLI's whole dependency tree, and each package reaches
+          # the npm API on its own schedule. 0.21.0 waited for
+          # `@corabase/cli`, found it, then died with `ETARGET … No matching
+          # version found for @corabase/server-postgres@0.21.0` six seconds
+          # after the publish. That skipped everything after this step,
+          # GitHub Release included. The old loop also fell through to `npx`
+          # after its last attempt instead of failing.
+          #
+          # And wait until each one DOWNLOADS, not until `npm view` lists it.
+          # 0.32.0 (`cli`) and 0.42.0 (`cli`, `server-postgres`) both passed a
+          # wait on `npm view`, then `npx` hit a 404 on those tarballs, which
+          # stayed 404 for about 12 minutes after npm listed them. The wait
+          # allows 20 minutes.
+          # shellcheck disable=SC2046 # one argument per package name
+          node tooling/scripts/wait-for-npm-tarballs.mjs --version "$VERSION" \
+            $(node tooling/scripts/publishable-packages.mjs)
+
+          cd "$(mktemp -d)"
+
+          # `--yes` because there is no TTY here to answer the prompts.
+          npx --yes "@corabase/cli@${VERSION}" init smoke --yes
+          cd smoke
+          # `npx` scaffolds an npm project (init follows the tool that started
+          # it), so this installs and runs it the way its next steps say.
+          #
+          # Retried as a backstop: 0.34.1 passed the old `npm view` wait and
+          # then 404'd on studio-0.34.1.tgz seconds later, failing a release
+          # that was fine. The wait above now asks for the tarballs themselves.
+          for attempt in $(seq 1 6); do
+            npm install && break
+            if [ "$attempt" = "6" ]; then
+              echo "::error::npm install still failing after 6 attempts."
+              exit 1
+            fi
+            echo "install failed — the registry may still be serving ${VERSION}; retrying (${attempt}/6)…"
+            sleep 20
+          done
+
+          npm run dev > dev.log 2>&1 &
+          DEV_PID=$!
+          # The port is derived per project and printed; reading it back is the
+          # only way to know where the server actually is.
+          for _ in $(seq 1 60); do
+            PORT="$(grep -oE 'Server running at http://localhost:[0-9]+' dev.log | tail -1 | grep -oE '[0-9]+$' || true)"
+            [ -n "${PORT:-}" ] && break
+            sleep 2
+          done
+          if [ -z "${PORT:-}" ]; then
+            echo "::error::The dev server never announced a port."
+            cat dev.log
+            kill "$DEV_PID" 2>/dev/null || true
+            exit 1
+          fi
+
+          TOKEN="$(curl -sS -X POST "http://localhost:${PORT}/api/auth/register" \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"smoke@example.com","password":"Password123!"}' \
+            | node -e 'let b="";process.stdin.on("data",d=>b+=d).on("end",()=>{process.stdout.write(JSON.parse(b).tokens.accessToken)})')"
+
+          STATUS="$(curl -sS -o /tmp/read.json -w '%{http_code}' \
+            -H "Authorization: Bearer ${TOKEN}" \
+            "http://localhost:${PORT}/api/data/posts")"
+
+          kill "$DEV_PID" 2>/dev/null || true
+
+          if [ "$STATUS" != "200" ]; then
+            echo "::error::A freshly published scaffold cannot read its own collections (HTTP ${STATUS})."
+            cat /tmp/read.json
+            echo "--- dev.log ---"
+            cat dev.log
+            exit 1
+          fi
+          echo "✓ Published ${VERSION}: init → dev → register → read returned 200."
