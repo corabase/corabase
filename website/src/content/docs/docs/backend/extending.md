@@ -155,16 +155,16 @@ holds — leaving the insert to fail on the constraint instead.
 **Scope:** one URL under `/api/functions`.
 
 A Hono app in `backend/functions/`, discovered by filename the way cron jobs
-are, or passed as a value (`functions: { promote }`). Auth middleware has already run when your handler is reached,
-the driver is scoped to the caller, and `corabase` is in hand for storage, email,
-jobs and `dataAsAdmin`.
+are, or passed as a value (`functions: { promote }`). Auth middleware has already resolved the caller, but it does
+not refuse an anonymous one: guard each route yourself. The driver is scoped to
+the caller, and `corabase` is in hand for storage, email, jobs and `dataAsAdmin`.
 
 ```typescript
 // backend/functions/promote.ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin, requireAuth } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
-    app.post("/", async (c) => {
+    app.post("/", requireAuth, requireAdmin, async (c) => {
         const { id } = await c.req.json<{ id: string }>();
         await corabase.dataAsAdmin.table("products").update(id, { featured: true });
         return c.json({ ok: true });
@@ -279,7 +279,10 @@ Two cases are worth naming, because the ladder does not fit them.
 
 **Raw SQL.** You do not need to leave the framework to write a query the query
 builder cannot express. Narrow `driver.admin` with `isSQLAdmin` and use
-`executeSql`, from a custom function or a hook:
+`executeSql`, from a custom function or a hook. It runs on the owner connection:
+no policy applies, whoever is calling, even though the driver itself is scoped
+to the caller. For SQL that must see only the caller's rows, use
+[`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller).
 
 ```typescript
 import { isSQLAdmin, type DataDriver } from "@corabase/types";

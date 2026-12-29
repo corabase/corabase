@@ -299,7 +299,7 @@ are they not announced. See
 administration and your functions are not on it.
 
 Each table's own hooks run on every write, as on the server. The project's
-global hooks run only when you pass them as the `callbacks` option.
+global hooks run only when you pass them as the `hooks` option.
 `cora console` passes them for you: it reads the `hooks` your
 `backend/hooks.ts` exports, so a global `beforeSave` runs on its writes too. If
 that file cannot be imported (for example, it needs an environment variable the

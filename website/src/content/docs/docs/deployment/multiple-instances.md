@@ -36,7 +36,7 @@ some clients never see, or a page that shows different logs on every refresh.
 | Image transforms | An in-process cache | `STORAGE_RENDITION_CACHE=true` |
 | Studio's Logs view | A ring of the last 10,000 lines | Nothing — ship stdout to a log aggregator |
 | Cron timers | Every process that runs the scheduler | Claimed in the database: one run per slot. `CORABASE_CRON_SCHEDULER` picks where timers live |
-| Scheduled RLS audit | Every process that owns it | `CORABASE_RLS_AUDIT=false` on all but one |
+| Scheduled RLS audit (off by default) | Every process with `CORABASE_RLS_AUDIT=true` | Set it to `true` on one process only |
 | A static app's files | The instance's own disk | A new image or bundle on every instance, or one shared volume |
 | `/metrics` | Each process counts its own | Scrape every instance |
 
@@ -137,9 +137,9 @@ is Postgres. `CORABASE_CRON_SCHEDULER` and `CORABASE_JOB_WORKERS` decide which
 processes run timers and workers at all — see
 [Split processes](/docs/deployment/split-processes/).
 
-The scheduled RLS audit is the exception: it is not claimed, so every process
-that owns it scans on its own timer. That is redundant rather than unsafe; set
-`CORABASE_RLS_AUDIT=false` everywhere but one.
+The scheduled RLS audit, off unless `CORABASE_RLS_AUDIT=true`, is the exception:
+it is not claimed, so every process with it on scans on its own timer. That is
+redundant rather than unsafe; turn it on in one process.
 
 ## Static apps
 

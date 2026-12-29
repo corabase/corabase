@@ -107,7 +107,7 @@ Each hook receives a single props object. Common fields:
 `table` is always there. A global hook fires for every table, so it is the one
 tier that is registered independently of any of them — but it is still never
 handed a missing table. A request naming a path the server cannot resolve is
-refused with `404 NOT_FOUND` before any tier runs, which is the same answer the
+refused with `404 TABLE_NOT_FOUND` before any tier runs, which is the same answer the
 read and write paths give such a path anyway. The alternative — skipping the
 tier for those paths — would make `afterRead` a redaction step with a silent
 exception, so it is not on offer.
@@ -196,7 +196,7 @@ does not belong in the hook body:
 
 | Want | Do this instead |
 |---|---|
-| Call a third party, send mail, generate a file | Do it in `afterCommit`, with a timeout: [an example](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Work that must survive a crash goes in [a job](/docs/backend/jobs) (ejected backend). A job enqueued in a transaction that rolls back was never enqueued — which is the behaviour you want. |
+| Call a third party, send mail, generate a file | Do it in `afterCommit`, with a timeout: [an example](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Work that must survive a crash goes in [a job](/docs/backend/jobs) (or a declared `queue()`). A job enqueued in a transaction that rolls back was never enqueued — which is the behaviour you want. |
 | Tell other processes something happened | Publish on a [realtime channel](/docs/backend/realtime) after the write returns, not from inside the hook. |
 | Work in a [custom function](/docs/backend/custom-functions) that the caller need not wait for | `waitUntil(c, promise)` from `@corabase/server/functions` — it runs after the response, and the host waits for it before shutting down. |
 

@@ -28,11 +28,13 @@ A database someone already runs often breaks both:
 - **Grants cover whole schemas.** By default Corabase grants the request role
   `SELECT, INSERT, UPDATE, DELETE` on every table in `public` it may grant on,
   including tables another application owns.
-- **Default policies apply `TO public`.** The baseline policy Corabase adds to
-  every table lets in any session that never set Corabase's identity. That
-  is how the server's own queries pass, and it also lets in any other role
-  that holds a grant on the table, such as Supabase's `anon` through its Data
-  API.
+- **Some default policies apply `TO public`.** The baseline policy Corabase adds
+  to every table lets in any session that never set Corabase's identity, which
+  is how the server's own queries pass. It is written `TO cora_admin`, so other
+  roles do not reach it, except on the users table and on a database where
+  `cora_admin` could not be created. There it also lets in any other role that
+  holds a grant on the table, such as Supabase's `anon` through its Data API.
+  Your own permissive rules are `TO public` everywhere.
 - **Existing role-based policies never apply.** A policy written
   `TO authenticated` does not apply to `cora_user`, because `cora_user` does
   not inherit other roles' privileges.
