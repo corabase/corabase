@@ -202,7 +202,7 @@ name; ambiguity is an error that lists the matches) except `projects`.
 | 5d | `storage_get` | `project`, `source?`, `path`, `maxBytes?` (64 KB, ≤ 512 KB) | read-only | `project:studio` | tenant `storage_get`: text content, or size, type and a note for a binary |
 | 6 | `show_table` | as `query`, without `id` and `count`, plus `view?` | read-only, opens a view | `project:studio` | tenant `show_table`; the view is served by the connector |
 | 6b | `show_record` | `project`, `table`, `id?`, `values?` | read-only, opens a view | `project:studio` | tenant `show_record` |
-| 6c | `show_app` | `project`, `title?`, `tables`, `code` (a React component) | read-only, opens a view | `project:studio` | tenant `show_app`, which compiles the code |
+| 6c | `show_app` | `project`, `title?`, `tables`, `code` (a React component) | read-only, opens a view | `project:studio` | tenant `show_app` for the tables; the control plane compiles the code |
 | 7 | `write` | `project`, `table`, `action: "create" \| "update" \| "delete"`, `id?`, `data?`, `confirm?` | destructive, not idempotent | `project:studio` | tenant `create_row` / `update_row` / `delete_row`. Users are rows of the auth table, so this covers creating, editing and deleting users, under the auth rules the app's REST routes apply |
 | 8 | `deploy` | `project`, `action: "deploy" \| "rollback" \| "cancel"`, `branch?`, `deployment?`, `confirm?` | destructive, not idempotent | `project:deploy` | the control plane's deploy routes |
 | 9 | `env` | `project`, `action: "set" \| "unset"`, `vars?: { KEY: value }`, `keys?: string[]`, `confirm?` | destructive, idempotent | `project:env` | the control plane's env-vars routes |
@@ -347,13 +347,16 @@ implementation beside the OAuth store.
   version still read the current document. Both come from `@corabase/server`.
 - **The screen** is built by the tenant's own `show_table`,
   `show_record` or `show_app`, under the platform token: the tenant holds the
-  tables, checks the arguments as its read and write tools would (and
-  compiles show_app's code), and returns what the model reads plus `view` —
+  tables, checks the arguments as its read and write tools would, and
+  returns what the model reads plus `view` —
   the block to draw (payload version 3), and the tables' descriptors redacted
   for the caller, with per-table `grants` (no column they never receive,
   read-only where they may not write, a restrictive rule closing what the
   token does not grant). The connector forwards the arguments without
-  `project` and adds `actions`. A tenant on a runtime from before a tool
+  `project` and adds `actions`. It keeps only blocks of the kind the called
+  tool opens, and compiles show_app's code itself: the view runs an app as
+  the person, across every project of the connection, so the only code it
+  gets is what the model wrote in this call. A tenant on a runtime from before a tool
   answers "Unknown tool", which the connector words as "runs a Corabase runtime
   from before show_app".
 - **The view's own calls** (reads, saves, deletes) come back to the
@@ -398,7 +401,7 @@ gates → per tenant call, a 5-minute platform token for one project.
 | The customer has switched Studio access off | `isStudioEnabled` is checked before every mint |
 | A stolen MCP access token | 1 hour, audience-bound to the connector, purpose-quarantined (refused by `/api/*`), narrowed to the consented scopes; refresh tokens rotate and a replay revokes the family; the person can disconnect the client |
 | A stolen platform token | It never leaves the control plane → tenant hop; 5 minutes; audience is one project; the tenant grants at most its ceiling |
-| A malicious tenant (customer code) | It receives a token valid only for itself. Its replies are capped in size and time, stripped of `set-cookie`, and fenced as untrusted data before the model sees them, as the Studio proxy does |
+| A malicious tenant (customer code) | It receives a token valid only for itself. Its replies are capped in size and time, stripped of `set-cookie`, and fenced as untrusted data before the model sees them, as the Studio proxy does. A view gets no code from it, only data |
 | Prompt injection in rows or logs | Results are fenced in `untrustedEnvelope`. Mutations need the two-step, bound to exact arguments |
 | A confirmation reused, or used for other arguments | Single-use `jti`; bound to account, client, tool, project and argument hash; 5 minutes |
 | Cross-project confusion | `project` is resolved and gated on every call. A confirmation is bound to one project |
