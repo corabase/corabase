@@ -23,7 +23,7 @@ async function listedTo(scopes: string[], hook: StoredWebhook = HOOK): Promise<R
         c.set("scopes", scopes);
         await next();
     });
-    app.route("/webhooks", createWebhookAdminRoutes(store, new WebhookDispatcher([])));
+    app.route("/webhooks", createWebhookAdminRoutes(store, new WebhookDispatcher()));
     const { webhooks } = await (await app.request("/webhooks")).json() as { webhooks: Record<string, unknown>[] };
     return webhooks[0];
 }

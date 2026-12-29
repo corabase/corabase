@@ -14,6 +14,7 @@ import { corabaseEnvSchema } from "../src/env";
 import { bootEnvExtension, type CorabaseBootEnv } from "../src/boot/env";
 import type { HonoEnv } from "../src/api/types";
 import { isAuthAdapter } from "../src/auth/require-auth";
+import { honoRouter } from "./helpers/hono-router";
 import type { BackendServices } from "../src/backend/services";
 import { processAccessControl } from "../src/auth/access";
 import { defaultJwtService } from "../src/auth/jwt";
@@ -301,7 +302,7 @@ describe("createSupabaseAuthAdapter", () => {
                 c.set("services", services);
                 await next();
             });
-            app.route("/api/auth", adapter.createAuthRoutes!());
+            app.route("/api/auth", honoRouter(adapter.createAuthRoutes?.()));
             const post = (path: string, headers: Record<string, string> = {}) => app.request(`https://app.example.test/api/auth/${path}`, {
                 method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: "{}"
             });
