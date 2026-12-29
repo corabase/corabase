@@ -14,6 +14,11 @@ import { corabaseEnvSchema } from "../src/env";
 import { bootEnvExtension, type CorabaseBootEnv } from "../src/boot/env";
 import type { HonoEnv } from "../src/api/types";
 import { isAuthAdapter } from "../src/auth/require-auth";
+import type { BackendServices } from "../src/backend/services";
+import { processAccessControl } from "../src/auth/access";
+import { defaultJwtService } from "../src/auth/jwt";
+import { MemoryRateLimitStore } from "../src/auth/rate-limit-store";
+import { clientAddressReader, createAuthLimiters } from "../src/auth/rate-limiter";
 
 const SUPABASE_URL = "https://acmeproj.supabase.co";
 const ISSUER = `${SUPABASE_URL}/auth/v1`;
@@ -211,6 +216,135 @@ describe("createSupabaseAuthAdapter", () => {
     it("refuses an email address where it takes a user id", () => {
         expect(() => createSupabaseAuthAdapter({ supabaseUrl: SUPABASE_URL, adminUserIds: ["admin@agency.io"] }))
             .toThrow(/adminUserIds takes Supabase user ids/);
+    });
+
+    /** An HS256 token of `USER_UUID`, with `claims` on top. */
+    const tokenWith = (claims: Record<string, unknown>) => jwt.sign(
+        { sub: USER_UUID, email: "ops@agency.io", role: "authenticated", ...claims },
+        HS256_SECRET,
+        { algorithm: "HS256", issuer: ISSUER, audience: "authenticated", expiresIn: "1h" }
+    );
+
+    it("refuses admin as a role every account gets", () => {
+        expect(() => createSupabaseAuthAdapter({ supabaseUrl: SUPABASE_URL, defaultRoles: ["staff", "admin"] })).toThrow(/anybody who can sign up/);
+        expect(() => resolveBootAuth(buildBootEnv({ SUPABASE_URL, AUTH_DEFAULT_ROLE: " admin " }))).toThrow(BundleError);
+        expect(() => resolveBootAuth(buildBootEnv({ SUPABASE_URL, AUTH_DEFAULT_ROLE: "staff" }))).not.toThrow();
+    });
+
+    it("refuses the token of another app the user has authorized", async () => {
+        const adapter = createSupabaseAuthAdapter({ supabaseUrl: SUPABASE_URL, jwtSecret: HS256_SECRET, adminUserIds: [USER_UUID] });
+        expect(await adapter.verifyToken?.(tokenWith({}))).toMatchObject({ uid: USER_UUID });
+        expect(await adapter.verifyToken?.(tokenWith({ client_id: "9b1d" }))).toBeNull();
+    });
+
+    it("with requireMfaForAdmin, makes an administrator only of a session with a second factor", async () => {
+        const options = { supabaseUrl: SUPABASE_URL, jwtSecret: HS256_SECRET, adminUserIds: [USER_UUID], defaultRoles: ["staff"], resolveRoles: () => ["admin"] };
+        const strict = createSupabaseAuthAdapter({ ...options, requireMfaForAdmin: true });
+        for (const claims of [{}, { aal: "aal1" }, { aal: "aal1", app_metadata: { roles: ["admin"] } }]) {
+            expect(await strict.verifyToken?.(tokenWith(claims))).toMatchObject({ roles: ["staff"], isAdmin: false });
+        }
+        expect(await strict.verifyToken?.(tokenWith({ aal: "aal2" }))).toMatchObject({ roles: ["staff", "admin"], isAdmin: true });
+        expect(await createSupabaseAuthAdapter(options).verifyToken?.(tokenWith({ aal: "aal1" }))).toMatchObject({ isAdmin: true });
+    });
+
+    it("asks Supabase for its keys once, however many made-up key ids are sent", async () => {
+        const { privateKey, jwk } = createEs256Pair("real");
+        let requests = 0;
+        const adapter = createSupabaseAuthAdapter({
+            supabaseUrl: SUPABASE_URL,
+            fetchImpl: async () => { requests += 1; return new Response(JSON.stringify({ keys: [jwk] })); }
+        });
+        const signed = (keyid: string) => jwt.sign({ sub: USER_UUID, role: "authenticated" }, privateKey,
+            { algorithm: "ES256", keyid, issuer: ISSUER, audience: "authenticated", expiresIn: "1h" });
+        const answers = await Promise.all(Array.from({ length: 20 }, (_, i) => adapter.verifyToken!(signed(`made-up-${i}`))));
+        expect(answers.every(answer => answer === null)).toBe(true);
+        expect(await adapter.verifyToken!(signed("real"))).toMatchObject({ uid: USER_UUID });
+        expect(requests).toBe(1);
+    });
+
+    describe("its session routes", () => {
+        interface Upstream { logout?: (bearer: string | null) => number; refresh?: (token: string) => number }
+
+        /** The routes over a Supabase that answers as told, and what it was asked. */
+        function routes(upstream: Upstream = {}, secure = false) {
+            const asked: string[] = [];
+            const adapter = createSupabaseAuthAdapter({
+                supabaseUrl: SUPABASE_URL,
+                anonKey: "anon",
+                jwtSecret: HS256_SECRET,
+                cookieAuth: { sameSite: "Lax", secure },
+                fetchImpl: async (input, init) => {
+                    const url = String(input);
+                    if (url.includes("/logout")) {
+                        const bearer = new Headers(init?.headers).get("authorization");
+                        asked.push(`logout ${bearer === `Bearer ${fresh}` ? "fresh" : "sent"}`);
+                        return new Response(null, { status: upstream.logout?.(bearer) ?? 204 });
+                    }
+                    const { refresh_token } = JSON.parse(String(init?.body)) as { refresh_token: string };
+                    asked.push(`refresh ${refresh_token}`);
+                    const status = upstream.refresh?.(refresh_token) ?? 200;
+                    return new Response(JSON.stringify({ access_token: fresh, refresh_token: `${refresh_token}-next`, expires_in: 3600 }), { status });
+                }
+            });
+            const fresh = tokenWith({ session_id: "fresh" });
+            const services: BackendServices = {
+                jwt: defaultJwtService(),
+                access: processAccessControl,
+                authLimiters: createAuthLimiters(),
+                rateLimitStore: new MemoryRateLimitStore(),
+                clientAddress: clientAddressReader(),
+                tables: () => []
+            };
+            const app = new Hono<HonoEnv>();
+            // Limiters of its own, as each backend has: a test spends nobody else's.
+            app.use("*", async (c, next) => {
+                c.set("services", services);
+                await next();
+            });
+            app.route("/api/auth", adapter.createAuthRoutes!());
+            const post = (path: string, headers: Record<string, string> = {}) => app.request(`https://app.example.test/api/auth/${path}`, {
+                method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: "{}"
+            });
+            return { asked, post };
+        }
+        const COOKIE = "__rb_refresh";
+        const bearer = { Authorization: `Bearer ${tokenWith({})}` };
+
+        it("ends the session with the refresh token when the access token no longer does", async () => {
+            const { asked, post } = routes({ logout: sent => sent === bearer.Authorization ? 401 : 204 });
+            const answer = await post("logout", { ...bearer, Cookie: `${COOKIE}=kept` });
+            expect(answer.status).toBe(200);
+            expect(asked).toEqual(["logout sent", "refresh kept", "logout fresh"]);
+            expect(answer.headers.get("set-cookie")).toContain("Max-Age=0");
+        });
+
+        it("counts a session Supabase no longer knows as signed out", async () => {
+            const { post } = routes({ logout: () => 403, refresh: () => 400 });
+            expect((await post("logout", { ...bearer, Cookie: `${COOKIE}=gone` })).status).toBe(200);
+        });
+
+        it("does not say signed out when Supabase did not confirm it, and keeps the cookie to try again", async () => {
+            const { post } = routes({ logout: () => 503 });
+            const answer = await post("logout", { ...bearer, Cookie: `${COOKIE}=kept` });
+            expect(answer.status).toBe(503);
+            expect(answer.headers.get("set-cookie")).toBeNull();
+        });
+
+        it("refreshes a browser by the __Host- cookie, never by one a sibling host could have set", async () => {
+            const { asked, post } = routes({}, true);
+            const origin = { Origin: "https://app.example.test" };
+            expect((await post("refresh", { ...origin, Cookie: `${COOKIE}=planted` })).status).toBe(401);
+            expect((await post("refresh", { ...origin, Cookie: `${COOKIE}=planted; __Host-corabase_refresh=own` })).status).toBe(200);
+            expect(asked).toEqual(["refresh own"]);
+        });
+
+        it("limits how often one address has it ask Supabase", async () => {
+            const { asked, post } = routes();
+            let last = 0;
+            for (let i = 0; i <= 1000 && last !== 429; i++) last = (await post("refresh", { Cookie: `${COOKIE}=t` })).status;
+            expect(last).toBe(429);
+            expect(asked.length).toBeLessThanOrEqual(1000);
+        });
     });
 
     it("proxies /login, /refresh (cookie + probe + JSON flow), /me, and /logout against GoTrue when anonKey is provided", async () => {

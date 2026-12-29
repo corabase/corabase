@@ -1,4 +1,4 @@
-import type { AuthAdapter } from "@corabase/types";
+import { hasAdminRole, type AuthAdapter } from "@corabase/types";
 import type { LiveSchemaConfig, CorabaseAuthConfig } from "../backend/options";
 import { createSupabaseAuthAdapter } from "../auth/supabase-auth-adapter";
 import type { EmailConfig } from "../email";
@@ -301,8 +301,8 @@ export function resolveAuthOptions(env: CorabaseBootEnv): CorabaseAuthConfig {
  * Resolve the runtime's `auth` configuration: `createSupabaseAuthAdapter` when
  * `SUPABASE_URL` is set in the environment, otherwise {@link resolveAuthOptions}.
  *
- * Refuses to boot if `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET` or
- * `SUPABASE_ADMIN_USER_IDS` is set without `SUPABASE_URL` — silently falling back
+ * Refuses to boot if `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`,
+ * `SUPABASE_ADMIN_USER_IDS` or `SUPABASE_ADMIN_REQUIRE_MFA` is set without `SUPABASE_URL` — silently falling back
  * to built-in auth on a half-configured Supabase sidecar would create
  * `cora.users` instead of authenticating against Supabase.
  */
@@ -316,7 +316,8 @@ export function resolveBootAuth(env: CorabaseBootEnv): CorabaseAuthConfig | Auth
         const orphanVars = [
             anonKey ? "SUPABASE_ANON_KEY" : undefined,
             jwtSecret ? "SUPABASE_JWT_SECRET" : undefined,
-            adminUserIdsRaw ? "SUPABASE_ADMIN_USER_IDS" : undefined
+            adminUserIdsRaw ? "SUPABASE_ADMIN_USER_IDS" : undefined,
+            env.SUPABASE_ADMIN_REQUIRE_MFA ? "SUPABASE_ADMIN_REQUIRE_MFA" : undefined
         ].filter((name): name is string => Boolean(name));
         if (orphanVars.length > 0) {
             throw new BundleError(
@@ -342,6 +343,12 @@ export function resolveBootAuth(env: CorabaseBootEnv): CorabaseAuthConfig | Auth
         .filter(Boolean);
 
     const defaultRole = env.AUTH_DEFAULT_ROLE?.trim();
+    if (defaultRole && hasAdminRole([defaultRole])) {
+        throw new BundleError(
+            `AUTH_DEFAULT_ROLE is "${defaultRole}", which every Supabase account would be given: anybody who can sign up would administer this backend.`,
+            "Unset AUTH_DEFAULT_ROLE, and name the administrators' Supabase user ids in SUPABASE_ADMIN_USER_IDS."
+        );
+    }
 
     return createSupabaseAuthAdapter({
         supabaseUrl,
@@ -349,6 +356,7 @@ export function resolveBootAuth(env: CorabaseBootEnv): CorabaseAuthConfig | Auth
         jwtSecret,
         ...(adminUserIds.length > 0 ? { adminUserIds } : {}),
         ...(defaultRole ? { defaultRoles: [defaultRole] } : {}),
+        ...(env.SUPABASE_ADMIN_REQUIRE_MFA ? { requireMfaForAdmin: true } : {}),
         ...(env.CORABASE_SERVICE_KEY ? { serviceKey: env.CORABASE_SERVICE_KEY } : {}),
         cookieAuth: {
             sameSite: env.AUTH_COOKIE_SAME_SITE || "Lax",

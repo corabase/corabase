@@ -235,6 +235,8 @@ export const bootEnvExtension = z.object({
     SUPABASE_JWT_SECRET: z.string().optional(),
     /** Comma-separated Supabase user ids granted the Corabase `admin` role. */
     SUPABASE_ADMIN_USER_IDS: z.string().optional(),
+    /** `true`: the `admin` role only for a Supabase session that passed a second factor (`aal2`). */
+    SUPABASE_ADMIN_REQUIRE_MFA: z.enum(["true", "false", ""]).default("false").transform(v => v === "true"),
 
     /**
      * OAuth providers, one `<PROVIDER>_CLIENT_ID` / `_CLIENT_SECRET` pair each.

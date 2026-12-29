@@ -386,6 +386,20 @@ const STRICT_AUTH_LIMIT: NamedRateLimiterOptions = {
 export const strictAuthLimiter = createRateLimiter(STRICT_AUTH_LIMIT);
 
 /**
+ * `/refresh` and `/logout` of the Supabase adapter, which each cost a request to Supabase made from this
+ * server's address, whose own limits are per address: one caller could spend
+ * them for everybody. In a bucket of its own, as every page load refreshes: in
+ * the sign-in budget, an office behind one address would lock itself out.
+ */
+export const SUPABASE_SESSION_LIMIT: NamedRateLimiterOptions = {
+    name: "auth-supabase-session",
+    windowMs: 15 * 60 * 1000,
+    limit: 1000,
+    message: "Too many session requests, please try again later."
+};
+export const supabaseSessionLimiter = createRateLimiter(SUPABASE_SESSION_LIMIT);
+
+/**
  * Limiter for `POST /auth/send-verification`, keyed by the authenticated user.
  *
  * That route had no limiter at all while every one of its email-sending

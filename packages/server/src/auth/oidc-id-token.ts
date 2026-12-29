@@ -65,18 +65,37 @@ interface CachedJwks {
 }
 
 const JWKS_TTL_MS = 10 * 60 * 1000;
+/**
+ * How soon the keys may be asked for again over a `kid` they do not have. The
+ * `kid` is read before any signature is checked, so whoever sends tokens picks
+ * it: without this each made-up one was a request to the issuer.
+ */
+const JWKS_REFRESH_COOLDOWN_MS = 30 * 1000;
 const jwksCache = new Map<string, CachedJwks>();
+/** The request each issuer's keys are being read with, which callers at the same moment share. */
+const jwksInFlight = new Map<string, Promise<Jwk[]>>();
 
 /** Drops the JWKS cache. Exported for tests; nothing in the runtime calls it. */
 export function resetJwksCache(): void {
     jwksCache.clear();
+    jwksInFlight.clear();
 }
 
 async function loadJwks(jwksUri: string, fetchImpl: typeof fetch, forceRefresh: boolean): Promise<Jwk[]> {
     const cached = jwksCache.get(jwksUri);
-    if (!forceRefresh && cached && Date.now() - cached.fetchedAt < JWKS_TTL_MS) {
+    if (cached && Date.now() - cached.fetchedAt < (forceRefresh ? JWKS_REFRESH_COOLDOWN_MS : JWKS_TTL_MS)) {
         return cached.keys;
     }
+    const underWay = jwksInFlight.get(jwksUri);
+    if (underWay) return underWay;
+    const request = fetchJwks(jwksUri, fetchImpl).finally(() => {
+        if (jwksInFlight.get(jwksUri) === request) jwksInFlight.delete(jwksUri);
+    });
+    jwksInFlight.set(jwksUri, request);
+    return request;
+}
+
+async function fetchJwks(jwksUri: string, fetchImpl: typeof fetch): Promise<Jwk[]> {
     const response = await fetchImpl(jwksUri);
     if (!response.ok) {
         throw new Error(`JWKS fetch failed (${response.status})`);
