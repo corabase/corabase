@@ -1,5 +1,5 @@
 ---
-sourceHash: 2a44f4efd7e51edc
+sourceHash: 097ff182207b2d9d
 title: Ambiente e configurazione
 sidebar_label: Configurazione
 description: Tutte le variabili d'ambiente e le opzioni di configurazione per i progetti Corabase.
@@ -165,6 +165,10 @@ di effettuare richieste autenticate verso il dev server con la sua sessione e le
 | `CAPTCHA_PROVIDER` | Attiva la verifica captcha sulle route di autenticazione: `turnstile` o `hcaptcha`. Se non impostata, il captcha non è attivo. | — |
 | `CAPTCHA_SECRET` | Il segreto del provider, impiegato lato server per verificare il token trasmesso dal browser. Obbligatorio quando `CAPTCHA_PROVIDER` è configurato. | — |
 | `CAPTCHA_ROUTES` | Elenco separato da virgole delle route di autenticazione da proteggere, tra `register`, `login`, `forgotPassword`, `magicLink` e `emailOtp`. Se non impostato, le protegge tutte tranne `login`. Un altro nome blocca l'avvio. | — |
+| `SUPABASE_URL` | URL di base di un progetto Supabase esistente (ad esempio `https://xyzcompany.supabase.co`). Installa `createSupabaseAuthAdapter` all'avvio al posto dell'autenticazione integrata di Corabase: le sessioni utente vengono verificate tramite Supabase GoTrue (JWKS `ES256`/`RS256` o segreto `HS256`) mantenendo gli UUID `sub` allineati con `auth.uid()`, senza creare tabelle `cora.users`. Impostare qualsiasi altra variabile `SUPABASE_*` senza `SUPABASE_URL` blocca l'avvio. | — |
+| `SUPABASE_ANON_KEY` | Chiave pubblica `anon` (o publishable) di Supabase. Se impostata insieme a `SUPABASE_URL`, monta `/api/auth/login`, `/refresh`, `/logout` e `/me` come proxy diretto verso Supabase GoTrue così che `<CorabaseShell>` acceda tramite il bacino utenti Supabase esistente. | — |
+| `SUPABASE_JWT_SECRET` | Segreto JWT del progetto Supabase per verificare i token utente legacy firmati con `HS256` (i token `ES256` e `RS256` vengono verificati automaticamente tramite il JWKS di GoTrue senza segreto condiviso). | — |
+| `SUPABASE_ADMIN_EMAILS` | Elenco separato da virgole di indirizzi email Supabase verificati a cui viene assegnato automaticamente il ruolo `admin` di Corabase in fase di verifica. | — |
 
 ### Storage
 

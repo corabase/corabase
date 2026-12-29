@@ -1,0 +1,701 @@
+import { Hono, type MiddlewareHandler } from "hono";
+import jwt from "jsonwebtoken";
+import { z } from "zod";
+import {
+    hasAdminRole,
+    isReservedUserId,
+    type AuthAdapter,
+    type AuthAdapterCapabilities,
+    type AuthenticatedUser,
+    type AuthResponsePayload,
+    type TransformAuthResponseContext,
+    type UserManagementAdapter
+} from "@corabase/types";
+import { ApiError, errorHandler } from "../api/errors";
+import type { HonoEnv } from "../api/types";
+import { logger } from "../utils/logger";
+import { extractBearerToken } from "./bearer-token";
+import { clearRefreshCookie, readRefreshToken, redactRefreshToken, refuseForgedSignIn } from "./cookie-utils";
+import { safeCompare } from "./crypto-utils";
+import { verifyOidcIdToken } from "./oidc-id-token";
+import { defaultAuthLimiter, strictAuthLimiter } from "./rate-limiter";
+import type { CookieAuthConfig } from "./routes";
+
+/** The auth adapter identifier reported by {@link createSupabaseAuthAdapter}. */
+export const SUPABASE_AUTH_ADAPTER_ID = "supabase";
+
+/**
+ * Verified claims extracted from a Supabase GoTrue access token.
+ *
+ * `sub` is the user's UUID — the exact value Postgres's `auth.uid()` returns
+ * when Corabase runs with `identity: "supabase"`.
+ */
+export interface SupabaseJwtClaims {
+    sub: string;
+    iss: string;
+    aud: string | string[];
+    exp: number;
+    iat?: number;
+    email?: string;
+    phone?: string;
+    role?: string;
+    aal?: string;
+    session_id?: string;
+    is_anonymous?: boolean;
+    email_verified?: boolean;
+    app_metadata?: Record<string, unknown>;
+    user_metadata?: Record<string, unknown>;
+    [claim: string]: unknown;
+}
+
+/**
+ * Options for {@link createSupabaseAuthAdapter}.
+ */
+export interface SupabaseAuthAdapterOptions {
+    /**
+     * Base URL of the Supabase project (e.g. `https://xyzcompany.supabase.co`).
+     *
+     * Used to derive the default GoTrue issuer (`${supabaseUrl}/auth/v1`),
+     * JWKS verification endpoint (`${supabaseUrl}/auth/v1/.well-known/jwks.json`),
+     * and optional GoTrue sign-in/refresh proxy endpoints.
+     */
+    supabaseUrl: string;
+    /**
+     * Supabase public `anon` (or publishable) API key.
+     *
+     * When provided, the adapter mounts built-in `/api/auth/login`, `/refresh`,
+     * `/logout`, and `/me` routes that proxy directly to Supabase GoTrue so
+     * `<CorabaseShell>` / `<LoginView>` works out of the box without creating
+     * `cora.users` or `cora.refresh_tokens` tables in the database.
+     *
+     * When omitted, the adapter verifies incoming Bearer tokens only (`hasBuiltInAuthRoutes: false`).
+     */
+    anonKey?: string;
+    /**
+     * Supabase project JWT secret for verifying `HS256`-signed user tokens.
+     *
+     * Asymmetric tokens (`ES256` / `RS256`) are verified automatically against
+     * `${supabaseUrl}/auth/v1/.well-known/jwks.json` without a shared secret.
+     * Supply `jwtSecret` if the Supabase project signs tokens with `HS256`.
+     */
+    jwtSecret?: string;
+    /** Expected JWT `aud` claim. Defaults to `"authenticated"`. */
+    audience?: string;
+    /** Expected JWT `iss` claim. Defaults to `${supabaseUrl}/auth/v1`. */
+    issuer?: string;
+    /**
+     * Email addresses (case-insensitive) granted the Corabase `"admin"` role
+     * automatically upon verification (only for non-anonymous accounts whose
+     * top-level `email_verified` claim is not `false`).
+     */
+    adminEmails?: readonly string[];
+    /**
+     * Roles granted to every verified Supabase user before `app_metadata`
+     * and `resolveRoles` are applied.
+     */
+    defaultRoles?: readonly string[];
+    /**
+     * Optional callback to map verified Supabase JWT claims to additional
+     * Corabase role identifiers (e.g. querying a staff/team table).
+     */
+    resolveRoles?: (claims: SupabaseJwtClaims) => readonly string[] | Promise<readonly string[]>;
+    /**
+     * Cookie settings for storing the Supabase refresh token in an `HttpOnly`
+     * cookie when `anonKey` auth routes are active. Pass `false` to disable
+     * cookies and use JSON token responses only.
+     */
+    cookieAuth?: CookieAuthConfig | false;
+    /**
+     * Absolute URL passed as `redirect_to` when initiating a GoTrue password
+     * recovery email (`POST /api/auth/forgot-password`). When set alongside
+     * `anonKey`, `passwordReset: true` is advertised in `GET /api/auth/config`.
+     */
+    passwordResetRedirectTo?: string;
+    /**
+     * External login URL advertised when `anonKey` is omitted and sign-in
+     * happens in a separate host application.
+     */
+    externalLoginUrl?: string;
+    /** Optional Corabase service key (at least 32 characters) for server-to-server calls. */
+    serviceKey?: string;
+    /** Optional user management implementation for the admin panel. */
+    userManagement?: UserManagementAdapter;
+    /** Optional hook to transform auth responses returned by `/login` and `/refresh`. */
+    transformAuthResponse?: (
+        response: AuthResponsePayload,
+        context: TransformAuthResponseContext
+    ) => AuthResponsePayload | Promise<AuthResponsePayload>;
+    /** Custom `fetch` implementation for JWKS and GoTrue HTTP requests (for testing). */
+    fetchImpl?: typeof fetch;
+}
+
+const SUPABASE_API_KEY_ROLES = new Set(["anon", "service_role"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readString(record: Record<string, unknown> | undefined, key: string): string | undefined {
+    if (!record) return undefined;
+    const value = record[key];
+    return typeof value === "string" ? value : undefined;
+}
+
+function readNumber(record: Record<string, unknown> | undefined, key: string): number | undefined {
+    if (!record) return undefined;
+    const value = record[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function readStringArray(record: Record<string, unknown> | undefined, key: string): string[] {
+    if (!record) return [];
+    const value = record[key];
+    if (!Array.isArray(value)) return [];
+    const out: string[] = [];
+    for (const item of value) {
+        if (typeof item === "string" && item.trim().length > 0) {
+            out.push(item.trim());
+        }
+    }
+    return out;
+}
+
+function normalizeSupabaseBaseUrl(rawUrl: string): string {
+    const trimmed = rawUrl.trim();
+    let parsed: URL;
+    try {
+        parsed = new URL(trimmed);
+    } catch {
+        throw new Error(
+            `createSupabaseAuthAdapter: supabaseUrl must be a valid http(s) URL (e.g. "https://xyz.supabase.co"), received ${JSON.stringify(rawUrl)}.`
+        );
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error(
+            `createSupabaseAuthAdapter: supabaseUrl must use http or https, received "${parsed.protocol}".`
+        );
+    }
+    const withoutTrailing = trimmed.replace(/\/+$/, "");
+    return withoutTrailing.endsWith("/auth/v1")
+        ? withoutTrailing.slice(0, -"/auth/v1".length)
+        : withoutTrailing;
+}
+
+function validateHttpUrl(rawUrl: string, optionName: string): string {
+    const trimmed = rawUrl.trim();
+    let parsed: URL;
+    try {
+        parsed = new URL(trimmed);
+    } catch {
+        throw new Error(`createSupabaseAuthAdapter: ${optionName} must be a valid http(s) URL, received ${JSON.stringify(rawUrl)}.`);
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error(`createSupabaseAuthAdapter: ${optionName} must use http or https.`);
+    }
+    return trimmed;
+}
+
+const loginBodySchema = z.object({
+    email: z.string().trim().email("Invalid email address").max(255),
+    password: z.string().min(1, "Password is required").max(512)
+});
+
+const refreshBodySchema = z.object({
+    refreshToken: z.string().optional(),
+    probe: z.boolean().optional()
+});
+
+const forgotPasswordBodySchema = z.object({
+    email: z.string().trim().email("Invalid email address").max(255)
+});
+
+function parseJsonBody<T>(schema: z.ZodType<T>, raw: unknown): T {
+    const parsed = schema.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    const message = parsed.error.issues.map(issue => issue.message).join(". ") || "Invalid request body";
+    throw ApiError.badRequest(message, "INVALID_INPUT");
+}
+
+/**
+ * First-party Supabase Auth adapter for Corabase.
+ *
+ * Verifies Supabase GoTrue user JWTs (`ES256` / `RS256` via JWKS, or `HS256`
+ * when `jwtSecret` is provided) and preserves the user's Supabase UUID as
+ * `uid` so Postgres RLS policies written against `auth.uid()` work unchanged
+ * when paired with `identity: "supabase"`.
+ *
+ * Security invariants:
+ * - Rejects Supabase `anon` and `service_role` API keys if presented as Bearer tokens.
+ * - Reads Corabase roles only from server-controlled `app_metadata` (`roles` / `role`),
+ *   `adminEmails`, `defaultRoles`, and `resolveRoles` — never from end-user-writable
+ *   `user_metadata`.
+ * - Prevents algorithm confusion by selecting JWKS vs HMAC strictly from the token
+ *   header's `alg` against an explicit single-algorithm allowlist.
+ */
+export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): AuthAdapter {
+    const baseUrl = normalizeSupabaseBaseUrl(options.supabaseUrl);
+    const anonKey = options.anonKey?.trim() || undefined;
+    const jwtSecret = options.jwtSecret?.trim() || undefined;
+    const audience = options.audience?.trim() || "authenticated";
+    const issuer = (options.issuer?.trim() || `${baseUrl}/auth/v1`).replace(/\/+$/, "");
+    const jwksUri = `${issuer}/.well-known/jwks.json`;
+    const fetchImpl = options.fetchImpl ?? fetch;
+    const passwordResetRedirectTo = options.passwordResetRedirectTo
+        ? validateHttpUrl(options.passwordResetRedirectTo, "passwordResetRedirectTo")
+        : undefined;
+    const externalLoginUrl = options.externalLoginUrl
+        ? validateHttpUrl(options.externalLoginUrl, "externalLoginUrl")
+        : undefined;
+
+    if (options.serviceKey !== undefined && options.serviceKey.length < 32) {
+        throw new Error(
+            "CORABASE_SERVICE_KEY is too short. Must be at least 32 characters."
+        );
+    }
+    const serviceKey = options.serviceKey;
+
+    const adminEmailSet = new Set(
+        (options.adminEmails ?? [])
+            .map(email => email.trim().toLowerCase())
+            .filter(Boolean)
+    );
+    const defaultRoles = (options.defaultRoles ?? [])
+        .map(role => role.trim())
+        .filter(Boolean);
+
+    const cookieConfig: CookieAuthConfig | undefined = options.cookieAuth === false
+        ? undefined
+        : (options.cookieAuth ?? {
+            sameSite: "Lax",
+            secure: process.env.NODE_ENV === "production"
+        });
+
+    let warnedMissingHs256Secret = false;
+
+    const capabilities: AuthAdapterCapabilities = {
+        hasBuiltInAuthRoutes: Boolean(anonKey),
+        emailPasswordLogin: Boolean(anonKey),
+        registrationEnabled: false,
+        passwordReset: Boolean(anonKey && passwordResetRedirectTo),
+        adminPasswordReset: false,
+        sessionManagement: false,
+        profileUpdate: false,
+        emailVerification: false,
+        magicLink: false,
+        anonymousLogin: false,
+        enabledProviders: [],
+        ...(!anonKey && externalLoginUrl ? { externalLoginUrl } : {})
+    };
+
+    async function verifyRawClaims(token: string): Promise<Record<string, unknown> | null> {
+        const decoded = jwt.decode(token, { complete: true });
+        if (!isRecord(decoded) || !isRecord(decoded.header)) return null;
+
+        const alg = readString(decoded.header, "alg");
+        if (!alg) return null;
+
+        if (alg === "HS256") {
+            if (!jwtSecret) {
+                if (!warnedMissingHs256Secret) {
+                    warnedMissingHs256Secret = true;
+                    logger.warn(
+                        "[auth:supabase] Received an HS256-signed JWT, but no `jwtSecret` (`SUPABASE_JWT_SECRET`) is configured. " +
+                        "Set SUPABASE_JWT_SECRET for legacy HS256 Supabase projects, or enable asymmetric JWT signing keys in Supabase Auth."
+                    );
+                }
+                return null;
+            }
+            try {
+                const verified = jwt.verify(token, jwtSecret, {
+                    algorithms: ["HS256"],
+                    audience,
+                    issuer,
+                    clockTolerance: 60
+                });
+                return isRecord(verified) ? verified : null;
+            } catch {
+                return null;
+            }
+        }
+
+        if (alg === "ES256" || alg === "RS256") {
+            try {
+                const verified = await verifyOidcIdToken({
+                    idToken: token,
+                    jwksUri,
+                    issuer,
+                    audience,
+                    algorithms: [alg],
+                    clockToleranceSec: 60,
+                    fetchImpl
+                });
+                return isRecord(verified) ? verified : null;
+            } catch {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    function toTypedClaims(
+        rawClaims: Record<string, unknown>,
+        sub: string,
+        appMetadata: Record<string, unknown> | undefined,
+        userMetadata: Record<string, unknown> | undefined
+    ): SupabaseJwtClaims {
+        const rawAud = rawClaims.aud;
+        const aud: string | string[] = typeof rawAud === "string"
+            ? rawAud
+            : Array.isArray(rawAud) && rawAud.every((item): item is string => typeof item === "string")
+                ? rawAud
+                : audience;
+
+        return {
+            ...rawClaims,
+            sub,
+            iss: readString(rawClaims, "iss") ?? issuer,
+            aud,
+            exp: readNumber(rawClaims, "exp") ?? 0,
+            ...(readNumber(rawClaims, "iat") !== undefined ? { iat: readNumber(rawClaims, "iat") } : {}),
+            ...(readString(rawClaims, "email") !== undefined ? { email: readString(rawClaims, "email") } : {}),
+            ...(readString(rawClaims, "phone") !== undefined ? { phone: readString(rawClaims, "phone") } : {}),
+            ...(readString(rawClaims, "role") !== undefined ? { role: readString(rawClaims, "role") } : {}),
+            ...(readString(rawClaims, "aal") !== undefined ? { aal: readString(rawClaims, "aal") } : {}),
+            ...(readString(rawClaims, "session_id") !== undefined ? { session_id: readString(rawClaims, "session_id") } : {}),
+            ...(typeof rawClaims.is_anonymous === "boolean" ? { is_anonymous: rawClaims.is_anonymous } : {}),
+            ...(typeof rawClaims.email_verified === "boolean" ? { email_verified: rawClaims.email_verified } : {}),
+            ...(appMetadata ? { app_metadata: appMetadata } : {}),
+            ...(userMetadata ? { user_metadata: userMetadata } : {})
+        };
+    }
+
+    async function verifyToken(token: string): Promise<AuthenticatedUser | null> {
+        if (!token) return null;
+
+        if (serviceKey && safeCompare(token, serviceKey)) {
+            return {
+                uid: "service",
+                email: "service@corabase.internal",
+                roles: ["admin"],
+                isAdmin: true,
+                rawToken: token
+            };
+        }
+
+        const rawClaims = await verifyRawClaims(token);
+        if (!rawClaims) return null;
+
+        // Never accept Supabase project API keys (`anon` / `service_role`) as user sessions.
+        const pgRole = readString(rawClaims, "role");
+        if (pgRole && SUPABASE_API_KEY_ROLES.has(pgRole)) {
+            return null;
+        }
+
+        const sub = readString(rawClaims, "sub")?.trim();
+        if (!sub || isReservedUserId(sub)) {
+            return null;
+        }
+
+        const email = readString(rawClaims, "email") ?? "";
+        const isAnonymous = rawClaims.is_anonymous === true;
+        const appMetadata = isRecord(rawClaims.app_metadata) ? rawClaims.app_metadata : undefined;
+        const userMetadata = isRecord(rawClaims.user_metadata) ? rawClaims.user_metadata : undefined;
+
+        const roleList: string[] = [...defaultRoles];
+        for (const role of readStringArray(appMetadata, "roles")) {
+            if (!SUPABASE_API_KEY_ROLES.has(role)) roleList.push(role);
+        }
+        const singleAppRole = readString(appMetadata, "role")?.trim();
+        if (singleAppRole && !SUPABASE_API_KEY_ROLES.has(singleAppRole)) {
+            roleList.push(singleAppRole);
+        }
+
+        if (
+            !isAnonymous
+            && rawClaims.email_verified !== false
+            && email
+            && adminEmailSet.has(email.trim().toLowerCase())
+        ) {
+            roleList.push("admin");
+        }
+
+        const typedClaims = toTypedClaims(rawClaims, sub, appMetadata, userMetadata);
+        if (options.resolveRoles) {
+            const extraRoles = await options.resolveRoles(typedClaims);
+            for (const role of extraRoles) {
+                const trimmed = role.trim();
+                if (trimmed && !SUPABASE_API_KEY_ROLES.has(trimmed)) {
+                    roleList.push(trimmed);
+                }
+            }
+        }
+
+        const roles = [...new Set(roleList)];
+        const displayName = readString(userMetadata, "full_name") ?? readString(userMetadata, "name") ?? null;
+        const photoUrl = readString(userMetadata, "avatar_url") ?? readString(userMetadata, "picture") ?? null;
+
+        return {
+            uid: sub,
+            email,
+            displayName,
+            photoUrl,
+            roles,
+            isAdmin: hasAdminRole(roles),
+            ...(isAnonymous ? { isAnonymous: true } : {}),
+            rawToken: token,
+            claims: rawClaims
+        };
+    }
+
+    async function verifyRequest(request: Request): Promise<AuthenticatedUser | null> {
+        const token = extractBearerToken(request.headers.get("authorization"));
+        if (token === undefined) return null;
+        return verifyToken(token);
+    }
+
+    function buildUserPayload(user: AuthenticatedUser) {
+        const rawClaims = user.claims;
+        const appMetadata = isRecord(rawClaims?.app_metadata) ? rawClaims.app_metadata : undefined;
+        const userMetadata = isRecord(rawClaims?.user_metadata) ? rawClaims.user_metadata : undefined;
+        const providerId = readString(appMetadata, "provider") ?? "password";
+        const emailVerified = rawClaims?.email_verified !== false;
+
+        return {
+            uid: user.uid,
+            email: user.email,
+            displayName: user.displayName ?? null,
+            photoURL: user.photoUrl ?? null,
+            providerId,
+            isAnonymous: user.isAnonymous === true,
+            emailVerified,
+            roles: user.roles,
+            metadata: userMetadata ? { ...userMetadata } : {}
+        };
+    }
+
+    function createGoTrueRoutes(activeAnonKey: string): Hono<HonoEnv> {
+        const router = new Hono<HonoEnv>();
+        router.onError(errorHandler);
+        router.use("/*", refuseForgedSignIn(cookieConfig));
+
+        const rateLimitDefault: MiddlewareHandler<HonoEnv> = async (c, next) => {
+            const limiter = c.var.services?.authLimiters.default ?? defaultAuthLimiter;
+            return limiter(c, next);
+        };
+        const rateLimitStrict: MiddlewareHandler<HonoEnv> = async (c, next) => {
+            const limiter = c.var.services?.authLimiters.strict ?? strictAuthLimiter;
+            return limiter(c, next);
+        };
+
+        async function callGoTrue(pathAndQuery: string, init: RequestInit): Promise<Response> {
+            try {
+                return await fetchImpl(`${baseUrl}${pathAndQuery}`, {
+                    ...init,
+                    headers: {
+                        apikey: activeAnonKey,
+                        "Content-Type": "application/json",
+                        ...(init.headers ?? {})
+                    }
+                });
+            } catch (error) {
+                logger.error("[auth:supabase] Failed to reach Supabase GoTrue", {
+                    error: error instanceof Error ? error.message : String(error)
+                });
+                throw ApiError.serviceUnavailable(
+                    "Authentication service is temporarily unavailable. Please try again.",
+                    "UPSTREAM_AUTH_UNAVAILABLE"
+                );
+            }
+        }
+
+        async function parseTokenSession(
+            response: Response,
+            method: "login" | "refresh",
+            request: Request
+        ): Promise<{ payload: AuthResponsePayload; refreshToken: string }> {
+            const body: unknown = await response.json().catch(() => null);
+            if (!isRecord(body)) {
+                throw ApiError.serviceUnavailable(
+                    "Received an invalid response from Supabase Auth.",
+                    "UPSTREAM_AUTH_INVALID"
+                );
+            }
+
+            const accessToken = readString(body, "access_token");
+            const refreshToken = readString(body, "refresh_token");
+            if (!accessToken || !refreshToken) {
+                throw ApiError.serviceUnavailable(
+                    "Supabase Auth response did not include session tokens.",
+                    "UPSTREAM_AUTH_INVALID"
+                );
+            }
+
+            const verifiedUser = await verifyToken(accessToken);
+            if (!verifiedUser) {
+                throw ApiError.unauthorized(
+                    "Supabase issued an access token that could not be verified by this backend. Check SUPABASE_URL and SUPABASE_JWT_SECRET.",
+                    "INVALID_TOKEN"
+                );
+            }
+
+            const expiresAtSec = readNumber(body, "expires_at");
+            const expiresInSec = readNumber(body, "expires_in") ?? 3600;
+            const accessTokenExpiresAt = expiresAtSec !== undefined
+                ? expiresAtSec * 1000
+                : Date.now() + expiresInSec * 1000;
+
+            let payload: AuthResponsePayload = {
+                user: buildUserPayload(verifiedUser),
+                tokens: {
+                    accessToken,
+                    refreshToken,
+                    accessTokenExpiresAt
+                }
+            };
+
+            if (options.transformAuthResponse) {
+                payload = await options.transformAuthResponse(payload, {
+                    uid: verifiedUser.uid,
+                    method,
+                    request
+                });
+            }
+
+            return { payload, refreshToken };
+        }
+
+        router.post("/login", rateLimitDefault, async (c) => {
+            const rawBody: unknown = await c.req.json().catch(() => null);
+            const { email, password } = parseJsonBody(loginBodySchema, rawBody);
+
+            const response = await callGoTrue("/auth/v1/token?grant_type=password", {
+                method: "POST",
+                body: JSON.stringify({ email, password })
+            });
+
+            if (!response.ok) {
+                if (response.status === 429) {
+                    throw new ApiError(429, "RATE_LIMITED", "Too many sign-in attempts. Please wait and try again.");
+                }
+                if (response.status >= 500) {
+                    throw ApiError.serviceUnavailable(
+                        "Authentication service is temporarily unavailable. Please try again.",
+                        "UPSTREAM_AUTH_UNAVAILABLE"
+                    );
+                }
+                throw ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
+            }
+
+            const { payload, refreshToken } = await parseTokenSession(response, "login", c.req.raw);
+            return c.json(redactRefreshToken(payload, c, refreshToken, cookieConfig));
+        });
+
+        router.post("/refresh", async (c) => {
+            const rawBody: unknown = await c.req.json().catch(() => ({}));
+            const parsed = parseJsonBody(refreshBodySchema, rawBody);
+            const presented = readRefreshToken(c, parsed, cookieConfig);
+
+            if (!presented) {
+                if (parsed.probe === true) return c.body(null, 204);
+                throw ApiError.unauthenticated("No refresh token presented", "NO_SESSION");
+            }
+
+            const response = await callGoTrue("/auth/v1/token?grant_type=refresh_token", {
+                method: "POST",
+                body: JSON.stringify({ refresh_token: presented })
+            });
+
+            if (!response.ok) {
+                if (response.status === 429) {
+                    throw new ApiError(429, "RATE_LIMITED", "Too many token refresh requests. Please wait and try again.");
+                }
+                if (response.status >= 500) {
+                    throw ApiError.serviceUnavailable(
+                        "Authentication service is temporarily unavailable. Please try again.",
+                        "UPSTREAM_AUTH_UNAVAILABLE"
+                    );
+                }
+                clearRefreshCookie(c, cookieConfig);
+                throw ApiError.unauthorized("Invalid or expired refresh token", "INVALID_TOKEN");
+            }
+
+            const { payload, refreshToken } = await parseTokenSession(response, "refresh", c.req.raw);
+            return c.json(redactRefreshToken(payload, c, refreshToken, cookieConfig));
+        });
+
+        router.post("/logout", async (c) => {
+            const bearer = extractBearerToken(c.req.header("authorization"));
+            if (bearer) {
+                await fetchImpl(`${baseUrl}/auth/v1/logout?scope=local`, {
+                    method: "POST",
+                    headers: {
+                        apikey: activeAnonKey,
+                        Authorization: `Bearer ${bearer}`
+                    }
+                }).catch(() => undefined);
+            }
+            clearRefreshCookie(c, cookieConfig);
+            return c.json({ success: true, message: "Logged out successfully" });
+        });
+
+        router.get("/me", async (c) => {
+            const user = await verifyRequest(c.req.raw);
+            if (!user) {
+                throw ApiError.unauthenticated("Not authenticated");
+            }
+            return c.json({
+                user: {
+                    ...buildUserPayload(user),
+                    pendingEmail: null
+                }
+            });
+        });
+
+        if (passwordResetRedirectTo) {
+            router.post("/forgot-password", rateLimitStrict, async (c) => {
+                const rawBody: unknown = await c.req.json().catch(() => null);
+                const { email } = parseJsonBody(forgotPasswordBodySchema, rawBody);
+                const query = `?redirect_to=${encodeURIComponent(passwordResetRedirectTo)}`;
+                const response = await callGoTrue(`/auth/v1/recover${query}`, {
+                    method: "POST",
+                    body: JSON.stringify({ email })
+                });
+
+                if (response.status === 429) {
+                    throw new ApiError(429, "RATE_LIMITED", "Too many password reset attempts. Please wait and try again.");
+                }
+                if (response.status >= 500) {
+                    throw ApiError.serviceUnavailable(
+                        "Authentication service is temporarily unavailable. Please try again.",
+                        "UPSTREAM_AUTH_UNAVAILABLE"
+                    );
+                }
+
+                return c.json({
+                    success: true,
+                    message: "If an account exists for that email, a password reset link has been sent."
+                });
+            });
+        }
+
+        return router;
+    }
+
+    const normalizedTransformAuthResponse: AuthAdapter["transformAuthResponse"] = options.transformAuthResponse
+        ? async (response, context) => options.transformAuthResponse!(response, context)
+        : undefined;
+
+    return {
+        id: SUPABASE_AUTH_ADAPTER_ID,
+        serviceKey,
+        verifyRequest,
+        verifyToken,
+        userManagement: options.userManagement,
+        transformAuthResponse: normalizedTransformAuthResponse,
+        ...(anonKey ? { createAuthRoutes: () => createGoTrueRoutes(anonKey) } : {}),
+        getCapabilities() {
+            return capabilities;
+        }
+    };
+}

@@ -64,6 +64,31 @@ function heldScopesOf(authController: object): string[] | undefined {
     return Array.isArray(held) ? held.filter((scope): scope is string => typeof scope === "string") : undefined;
 }
 
+/** The role identifiers on the currently signed-in user, or `undefined` while signed out. */
+function userRolesOf(authController: object): string[] | undefined {
+    if (!("user" in authController)) return undefined;
+    const user = authController.user;
+    if (typeof user !== "object" || user === null || !("roles" in user)) return undefined;
+    const roles = user.roles;
+    return Array.isArray(roles) ? roles.filter((role): role is string => typeof role === "string") : undefined;
+}
+
+/**
+ * Whether the current caller holds a role permitted by `allowedRoles`.
+ * When `allowedRoles` is omitted (`undefined`), Studio is permitted for any
+ * caller (subject to per-tool scopes). An empty `allowedRoles={[]}` disables
+ * Studio for everyone.
+ */
+export function isStudioRolePermitted(
+    allowedRoles: readonly string[] | undefined,
+    userRoles: readonly string[] | undefined
+): boolean {
+    if (allowedRoles === undefined) return true;
+    const permittedSet = new Set(allowedRoles.map(role => role.trim()).filter(Boolean));
+    if (permittedSet.size === 0) return false;
+    return (userRoles ?? []).some(role => permittedSet.has(role));
+}
+
 /**
  * Studio: the developer tools, registered beside the admin.
  *
@@ -85,9 +110,10 @@ function warnUsersToolRenamed(): void {
         "Pass \"roles\" in `tools`; \"users\" still works and will be removed in a future release.");
 }
 
-function CorabaseStudioRegistration({ tools, devViews: extraViews }: CorabaseStudioConfig) {
+function CorabaseStudioRegistration({ tools, devViews: extraViews, allowedRoles }: CorabaseStudioConfig) {
     const dispatch = useCorabaseRegistryDispatch();
     const { t, i18n } = useTranslation();
+    const authController = useAuthController();
 
     /**
      * The tools whose first request the server refuses this user, as a value
@@ -95,7 +121,8 @@ function CorabaseStudioRegistration({ tools, devViews: extraViews }: CorabaseStu
      * link to one still opens on the server's reason. Empty until the scopes
      * are known, and for an auth controller that does not report them.
      */
-    const heldScopes = heldScopesOf(useAuthController());
+    const heldScopes = heldScopesOf(authController);
+    const permittedByRole = isStudioRolePermitted(allowedRoles, userRolesOf(authController));
     const refusedToolsKey = heldScopes
         ? Object.keys(TOOL_SCOPES).filter(slug => !scopeGrants(heldScopes, TOOL_SCOPES[slug])).join(",")
         : "";
@@ -288,17 +315,26 @@ view: suspense(<ApiKeysView/>) });
         [devViews, extraViewsKey]
     );
 
-    // Same reasoning for `tools`: it is registered as config, but a new array
-    // with the same contents must not count as a change.
+    // Same reasoning for `tools` and `allowedRoles`: registered as config, but
+    // a new inline array with the same contents must not count as a change.
     const toolsRef = React.useRef(tools);
     toolsRef.current = tools;
+    const allowedRolesRef = React.useRef(allowedRoles);
+    allowedRolesRef.current = allowedRoles;
 
     useLayoutEffect(() => {
-        dispatch.registerStudio({ tools: toolsRef.current,
-homePage: HOME_PAGE,
-devViews: allDevViews });
+        if (!permittedByRole) {
+            dispatch.unregisterStudio();
+            return;
+        }
+        dispatch.registerStudio({
+            tools: toolsRef.current,
+            allowedRoles: allowedRolesRef.current,
+            homePage: HOME_PAGE,
+            devViews: allDevViews
+        });
         return () => dispatch.unregisterStudio();
-    }, [dispatch, allDevViews]);
+    }, [dispatch, allDevViews, permittedByRole]);
 
     return null;
 }

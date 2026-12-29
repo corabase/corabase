@@ -110,6 +110,7 @@ const NC = "[0m";
  */
 const MOUNTS = new Map([
     ["packages/server/src/auth/routes.ts#router", "/api/auth"],
+    ["packages/server/src/auth/supabase-auth-adapter.ts#router", "/api/auth"],
     ["packages/server/src/auth/api-keys/api-key-routes.ts#router", "/api/admin/api-keys"],
     ["packages/server/src/auth/jwks-routes.ts#router", "/.well-known"],
     ["packages/server/src/storage/routes.ts#router", "/api/storage"],

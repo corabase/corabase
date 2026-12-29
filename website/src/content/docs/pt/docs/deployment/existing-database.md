@@ -1,5 +1,5 @@
 ---
-sourceHash: b8c3f142cd40983f
+sourceHash: ef823ff10a1dccf7
 title: Executando em um banco de dados existente ou compartilhado
 sidebar_label: Banco de dados existente ou compartilhado
 description: Execute o Corabase em um banco de dados PostgreSQL que ele não possui — um cluster compartilhado com outros aplicativos, um segundo projeto Corabase, Supabase ou um banco de dados bloqueado por um DBA — com as configurações de rls, cora doctor --database e cora db request-role migrate.
@@ -180,6 +180,14 @@ para impedir isso. O Corabase não executa isso por conta própria em um banco d
 dados que não gerencia integralmente.
 
 ### Supabase
+
+Para criar um back office não destrutivo ou um sidecar de API ao lado de um projeto Supabase existente em um único comando:
+
+```bash
+cora init client-ops --beside-supabase --database-url "postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres" --introspect --install
+```
+
+`--beside-supabase` pré-configura `backend/resources.ts` com as roles de requisição `anon` / `authenticated` do Supabase e `grants: "none"`, define `CORABASE_PROVISION=false` além de `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_ADMIN_EMAILS` no `.env` (usando `createSupabaseAuthAdapter`), e introspecta suas tabelas existentes com `rls: "external"` (`cora schema introspect --rls external`) para que o Corabase nunca altere suas tabelas, roles, permissões ou políticas do Supabase.
 
 Um esquema Supabase existente já possui `anon` e `authenticated`, além de
 políticas escritas para elas usando `auth.uid()`. Para que essas políticas se

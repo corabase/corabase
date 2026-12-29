@@ -164,17 +164,25 @@ const darkOnly: ModeController = {
 
 ## Logo and name
 
-`<CorabaseShell>` takes the name and logo shown in the drawer. The same logo appears on the built-in sign-in screen. Put the files in `frontend/public/`:
+`<CorabaseShell>` takes the name, logo, and optional white-label brand colours shown across the drawer, controls, portals, and sign-in screen. Put logo files in `frontend/public/`:
 
 ```tsx
 import { CorabaseShell } from "@corabase/cms";
 
 export function Shell() {
-    return <CorabaseShell title="Acme Ops" logo="/logo.svg" logoDark="/logo-dark.svg"/>;
+    return (
+        <CorabaseShell
+            title="Acme Ops"
+            logo="/logo.svg"
+            logoDark="/logo-dark.svg"
+            primaryColor="#0D9488"
+            secondaryColor="#F59E0B"
+        />
+    );
 }
 ```
 
-`logoDark` is optional. Use it when your logo is drawn in dark ink and would disappear on the dark theme; without it, `logo` is used in both.
+`primaryColor` and `secondaryColor` set `--color-primary` and `--color-secondary` directly on `:root` (`<CorabaseLayout>` accepts the same props when composed standalone), so derived tokens including `--color-on-primary` contrast-flipping apply without editing a CSS file. `logoDark` is optional: use it when your logo is drawn in dark ink and would disappear on the dark theme; without it, `logo` is used in both.
 
 The browser tab's title and icon come from `frontend/index.html`:
 

@@ -197,11 +197,12 @@ const SCHEMA_ACTION_HELP: Record<string, { usage: string; summary: string; notes
         notes: ["--watch regenerates on every change to a schema file.", `--schema-dir <dir>: ${SCHEMA_DIR_FLAG_HELP}.`]
     },
     introspect: {
-        usage: "cora schema introspect [--schema-dir <dir>] [--schema <name>] [--force] [--from supabase] [--data-inference | --no-data-inference] [--users]",
+        usage: "cora schema introspect [--schema-dir <dir>] [--schema <name>] [--force] [--from supabase | --rls <external|unmanaged>] [--data-inference | --no-data-inference] [--users]",
         summary: "Read an existing database and write its tables as defineTable modules into backend/schema.",
         notes: [
             "--force overwrites table modules that are already there.",
             `--schema-dir <dir>: where the tables are written — ${SCHEMA_DIR_FLAG_HELP}.`,
+            "--rls external writes `rls: \"external\"` on every generated table so Corabase leaves existing Postgres/Supabase policies untouched.",
             "--data-inference samples up to 100 rows per table to detect formats, constraints and UI settings; "
                 + "--no-data-inference reads the structure only. Without either it asks, and without a terminal "
                 + "it reads the structure only.",
@@ -285,6 +286,7 @@ ${chalk.green.bold("introspect Options")}
   ${chalk.blue("--data-inference")}   Sample rows to detect formats and constraints ${chalk.gray("(asked when omitted)")}
   ${chalk.blue("--no-data-inference")} Read the structure only, without asking
   ${chalk.blue("--users")}            Also write backend/schema/users.ts for cora.users
+  ${chalk.blue("--rls")}              Write ` + "`rls: \"external\"`" + ` or ` + "`\"unmanaged\"`" + ` on every generated table (for sidecar databases)
   ${chalk.blue("--from supabase")}    Translate Supabase's auth.uid(), auth.users and anon/authenticated for a Corabase database
 
 ${chalk.green.bold("stale Options")}

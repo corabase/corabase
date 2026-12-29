@@ -1,5 +1,5 @@
 ---
-sourceHash: 2a44f4efd7e51edc
+sourceHash: 097ff182207b2d9d
 title: Environnement & Configuration
 sidebar_label: Configuration
 description: Toutes les variables d'environnement et options de configuration pour les projets Corabase.
@@ -169,6 +169,10 @@ les réponses.
 | `CAPTCHA_PROVIDER` | Active la vérification par captcha sur les routes d'authentification : `turnstile` ou `hcaptcha`. Non défini signifie aucun captcha. | — |
 | `CAPTCHA_SECRET` | Secret du fournisseur, utilisé côté serveur pour vérifier le jeton envoyé par le navigateur. Requis dès que `CAPTCHA_PROVIDER` est défini. | — |
 | `CAPTCHA_ROUTES` | Liste séparée par des virgules des routes d'authentification à protéger, parmi `register`, `login`, `forgotPassword`, `magicLink` et `emailOtp`. Non défini les protège toutes sauf `login`. Un autre nom empêche le démarrage. | — |
+| `SUPABASE_URL` | URL de base d'un projet Supabase existant (par exemple `https://xyzcompany.supabase.co`). Installe `createSupabaseAuthAdapter` au démarrage à la place de l'authentification intégrée de Corabase : les sessions utilisateur sont vérifiées auprès de Supabase GoTrue (JWKS `ES256`/`RS256` ou secret `HS256`) en conservant les UUID `sub` alignés sur `auth.uid()`, et aucune table `cora.users` n'est créée. Définir une autre variable `SUPABASE_*` sans `SUPABASE_URL` bloque le démarrage. | — |
+| `SUPABASE_ANON_KEY` | Clé publique `anon` (ou publishable) de Supabase. Définie avec `SUPABASE_URL`, elle monte `/api/auth/login`, `/refresh`, `/logout` et `/me` en proxy direct vers Supabase GoTrue afin que `<CorabaseShell>` s'authentifie auprès du pool d'utilisateurs Supabase existant. | — |
+| `SUPABASE_JWT_SECRET` | Secret JWT du projet Supabase servant à vérifier les jetons utilisateur historiques signés en `HS256` (les jetons `ES256` et `RS256` sont vérifiés automatiquement via le JWKS de GoTrue sans secret partagé). | — |
+| `SUPABASE_ADMIN_EMAILS` | Liste d'adresses e-mail Supabase vérifiées, séparées par des virgules, auxquelles le rôle `admin` de Corabase est accordé automatiquement lors de la vérification. | — |
 
 ### Stockage (Storage)
 

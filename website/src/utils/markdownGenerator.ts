@@ -198,32 +198,78 @@ Corabase eliminates the custom boilerplate work between database, API, and UI by
   }
 
   if (page === "agencies") {
-    return `# Corabase for Agencies
+    const def = regionPrices().examples.default;
+    const start = fromPrice();
+    const defaultMonthly = eur(def.monthlyEur);
+    const fromMonthly = eur(start.amount);
+    return `# ${cleanHtml(tr("agencies.meta.title"))}
 
-## ${cleanHtml(tr("agencies.hero.title"))}
-${cleanHtml(tr("agencies.hero.subtitle"))}
+${cleanHtml(tr("agencies.meta.description"))}
 
-### ${cleanHtml(tr("agencies.weapon.title"))}
-${cleanHtml(tr("agencies.weapon.desc1"))}
-${cleanHtml(tr("agencies.weapon.desc2"))}
+## ${inline(tr("agencies.v2.hero.title"))}
 
-### ${cleanHtml(tr("agencies.accelerate.title"))}
-- **${cleanHtml(tr("agencies.accelerate.f1.title"))}**: ${cleanHtml(tr("agencies.accelerate.f1.desc"))}
-- **${cleanHtml(tr("agencies.accelerate.f2.title"))}**: ${cleanHtml(tr("agencies.accelerate.f2.desc"))}
-- **${cleanHtml(tr("agencies.accelerate.f3.title"))}**: ${cleanHtml(tr("agencies.accelerate.f3.desc"))}
+${cleanHtml(tr("agencies.v2.hero.lead"))}
 
-### Customization & Developer Experience
-${cleanHtml(tr("agencies.customize.title"))}
-- ${cleanHtml(tr("agencies.customize.desc1"))}
-- ${cleanHtml(tr("agencies.customize.desc2"))}
+${cleanHtml(tr("agencies.v2.hero.sub"))}
 
-### Agency Features
-- **${cleanHtml(tr("agencies.features.f1.title"))}**: ${cleanHtml(tr("agencies.features.f1.desc"))}
-- **${cleanHtml(tr("agencies.features.f2.title"))}**: ${cleanHtml(tr("agencies.features.f2.desc"))}
-- **${cleanHtml(tr("agencies.features.f3.title"))}**: ${cleanHtml(tr("agencies.features.f3.desc"))}
-- **${cleanHtml(tr("agencies.features.f4.title"))}**: ${cleanHtml(tr("agencies.features.f4.desc"))}
-- **${cleanHtml(tr("agencies.features.f5.title"))}**: ${cleanHtml(tr(offerKey("agencies.features.f5.desc")))}
-- **${cleanHtml(tr("agencies.features.f6.title"))}**: ${cleanHtml(tr("agencies.features.f6.desc"))}
+## 1. ${inline(tr("agencies.v2.tracks.title"))}
+
+${cleanHtml(tr("agencies.v2.tracks.desc"))}
+
+### ${inline(tr("agencies.v2.tracks.sidecar.title"))}
+${cleanHtml(tr("agencies.v2.tracks.sidecar.desc"))}
+- ${cleanHtml(tr("agencies.v2.tracks.sidecar.b1"))}
+- ${cleanHtml(tr("agencies.v2.tracks.sidecar.b2"))}
+- ${cleanHtml(tr("agencies.v2.tracks.sidecar.b3"))}
+
+### ${inline(tr("agencies.v2.tracks.fullstack.title"))}
+${cleanHtml(tr("agencies.v2.tracks.fullstack.desc"))}
+- ${cleanHtml(tr("agencies.v2.tracks.fullstack.b1"))}
+- ${cleanHtml(tr("agencies.v2.tracks.fullstack.b2"))}
+- ${cleanHtml(tr("agencies.v2.tracks.fullstack.b3"))}
+
+## 2. ${inline(tr("agencies.v2.handover.title"))}
+
+${cleanHtml(tr("agencies.v2.handover.desc"))}
+
+- **${inline(tr("agencies.v2.table.row.seats.label"))}** — ${cleanHtml(fill(tr("agencies.v2.table.row.seats.corabase"), { price: defaultMonthly, from: fromMonthly }))}
+- **${inline(tr("agencies.v2.table.row.security.label"))}** — ${cleanHtml(tr("agencies.v2.table.row.security.corabase"))}
+- **${inline(tr("agencies.v2.table.row.agents.label"))}** — ${cleanHtml(tr("agencies.v2.table.row.agents.corabase"))}
+- **${inline(tr("agencies.v2.table.row.handover.label"))}** — ${cleanHtml(tr("agencies.v2.table.row.handover.corabase"))}
+
+${cleanHtml(tr(offerKey("cloud.status")))}
+
+## 3. ${inline(tr("agencies.v2.agents.title"))}
+
+${cleanHtml(tr("agencies.v2.agents.p1"))}
+
+${cleanHtml(tr("agencies.v2.agents.p2"))}
+
+- ${cleanHtml(tr("agencies.v2.agents.b1"))}
+- ${cleanHtml(tr("agencies.v2.agents.b2"))}
+- ${cleanHtml(tr("agencies.v2.agents.b3"))}
+
+## 4. ${inline(tr("agencies.v2.react.title"))}
+
+${cleanHtml(tr("agencies.v2.react.desc"))}
+
+- **${inline(tr("agencies.v2.react.p1.title"))}** — ${cleanHtml(tr("agencies.v2.react.p1.desc"))}
+- **${inline(tr("agencies.v2.react.p2.title"))}** — ${cleanHtml(tr("agencies.v2.react.p2.desc"))}
+- **${inline(tr("agencies.v2.react.p3.title"))}** — ${cleanHtml(tr("agencies.v2.react.p3.desc"))}
+
+## 5. ${inline(tr("agencies.v2.partner.title"))}
+
+${cleanHtml(tr("agencies.v2.partner.desc"))}
+
+- **${inline(tr("agencies.v2.partner.p1.title"))}** — ${cleanHtml(tr("agencies.v2.partner.p1.desc"))}
+- **${inline(tr("agencies.v2.partner.p2.title"))}** — ${cleanHtml(tr("agencies.v2.partner.p2.desc"))}
+- **${inline(tr("agencies.v2.partner.p3.title"))}** — ${cleanHtml(tr("agencies.v2.partner.p3.desc"))}
+- **${inline(tr("agencies.v2.partner.p4.title"))}** — ${cleanHtml(tr("agencies.v2.partner.p4.desc"))}
+
+### ${inline(tr("agencies.v2.partner.lifecycleLabel"))}
+1. **${inline(tr("agencies.v2.partner.s1.title"))}** — ${cleanHtml(tr("agencies.v2.partner.s1.desc"))} (\`corabase cloud projects create --link\`)
+2. **${inline(tr("agencies.v2.partner.s2.title"))}** — ${cleanHtml(tr("agencies.v2.partner.s2.desc"))} (\`npx @corabase/rls-check $DATABASE_URL\`)
+3. **${inline(tr("agencies.v2.partner.s3.title"))}** — ${cleanHtml(tr("agencies.v2.partner.s3.desc"))} (\`corabase cloud deploy\`)
 `;
   }
 

@@ -119,6 +119,42 @@ export interface AuthenticatedUser {
 
 ---
 
+### Built-in Supabase Auth Adapter (`createSupabaseAuthAdapter`)
+
+When running Corabase as a sidecar beside an existing Supabase database (`cora init --beside-supabase`), Corabase ships a first-party `createSupabaseAuthAdapter` so you do not need `jose` or hand-rolled JWT middleware.
+
+On the stock bundle runtime (`cora dev`, `cora start`, Docker, or Corabase Cloud `--db byodb`), set the environment variables in `.env` and no code file is needed:
+
+```bash
+SUPABASE_URL=https://xyzcompany.supabase.co
+SUPABASE_ANON_KEY=eyJ...
+# Optional — only needed if your Supabase project signs user tokens with HS256 instead of ES256/RS256 JWKS:
+SUPABASE_JWT_SECRET=your-supabase-jwt-secret
+SUPABASE_ADMIN_EMAILS=ops@agency.example,founder@client.example
+```
+
+In a custom backend calling `initializeCorabaseBackend`, instantiate the adapter directly:
+
+```typescript
+import { createSupabaseAuthAdapter } from "@corabase/server";
+
+const supabaseAuth = createSupabaseAuthAdapter({
+    supabaseUrl: process.env.SUPABASE_URL!,
+    anonKey: process.env.SUPABASE_ANON_KEY,
+    jwtSecret: process.env.SUPABASE_JWT_SECRET,
+    adminEmails: ["ops@agency.example"],
+    defaultRoles: ["staff"],
+    serviceKey: process.env.CORABASE_SERVICE_KEY
+});
+```
+
+- **Zero database footprint:** No `cora.users` or `cora.refresh_tokens` tables are created.
+- **`auth.uid()` compatibility:** The verified `sub` UUID is preserved verbatim as `user.uid`, matching Postgres RLS policies written against `auth.uid()` when paired with `identity: "supabase"` in `backend/resources.ts`.
+- **Optional GoTrue sign-in proxy:** Providing `anonKey` (`SUPABASE_ANON_KEY`) mounts `/api/auth/login`, `/refresh`, `/logout`, and `/me` backed by Supabase GoTrue so `<CorabaseShell>` signs users in with their existing Supabase credentials and stores refresh tokens in an `HttpOnly` cookie. Omit `anonKey` to verify Bearer tokens only.
+- **Privilege-escalation safety:** Supabase `anon` and `service_role` API keys are rejected if sent as user Bearer tokens, and roles are read only from server-controlled `app_metadata` (`roles` / `role`), `adminEmails`, `defaultRoles`, and `resolveRoles` — never from user-writable `user_metadata`.
+
+---
+
 ### Quick Integration via `createCustomAuthAdapter`
 
 For standard scenarios (such as validating JWTs from a third-party service), you can use the `createCustomAuthAdapter` utility. This utility handles capabilities defaults and implements WebSocket token validation out-of-the-box by wrapping your `verifyRequest` implementation.

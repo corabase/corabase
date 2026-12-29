@@ -1,4 +1,6 @@
+import type { AuthAdapter } from "@corabase/types";
 import type { LiveSchemaConfig, CorabaseAuthConfig } from "../backend/options";
+import { createSupabaseAuthAdapter } from "../auth/supabase-auth-adapter";
 import type { EmailConfig } from "../email";
 import { createDevEmailSink, registerDevEmailSink } from "../email/dev-sink";
 import { captchaRouteNames, isCaptchaRoute, type CaptchaConfig, type CaptchaRoute } from "../auth/captcha";
@@ -293,6 +295,66 @@ export function resolveAuthOptions(env: CorabaseBootEnv): CorabaseAuthConfig {
     }
 
     return auth;
+}
+
+/**
+ * Resolve the runtime's `auth` configuration: `createSupabaseAuthAdapter` when
+ * `SUPABASE_URL` is set in the environment, otherwise {@link resolveAuthOptions}.
+ *
+ * Refuses to boot if `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET` or
+ * `SUPABASE_ADMIN_EMAILS` is set without `SUPABASE_URL` — silently falling back
+ * to built-in auth on a half-configured Supabase sidecar would create
+ * `cora.users` instead of authenticating against Supabase.
+ */
+export function resolveBootAuth(env: CorabaseBootEnv): CorabaseAuthConfig | AuthAdapter {
+    const supabaseUrl = env.SUPABASE_URL?.trim();
+    const anonKey = env.SUPABASE_ANON_KEY?.trim() || undefined;
+    const jwtSecret = env.SUPABASE_JWT_SECRET?.trim() || undefined;
+    const adminEmailsRaw = env.SUPABASE_ADMIN_EMAILS?.trim() || undefined;
+
+    if (!supabaseUrl) {
+        const orphanVars = [
+            anonKey ? "SUPABASE_ANON_KEY" : undefined,
+            jwtSecret ? "SUPABASE_JWT_SECRET" : undefined,
+            adminEmailsRaw ? "SUPABASE_ADMIN_EMAILS" : undefined
+        ].filter((name): name is string => Boolean(name));
+        if (orphanVars.length > 0) {
+            throw new BundleError(
+                `${orphanVars.join(", ")} ${orphanVars.length === 1 ? "is" : "are"} set, ` +
+                "but SUPABASE_URL is missing, so Supabase Auth cannot be initialized.",
+                "Set SUPABASE_URL=https://<project-ref>.supabase.co, or unset the SUPABASE_* variables to use built-in Corabase auth."
+            );
+        }
+        return resolveAuthOptions(env);
+    }
+
+    if (env.AUTH_COOKIE_SECURE === false) {
+        logger.warn(
+            "AUTH_COOKIE_SECURE=false — the refresh cookie is being sent without `Secure`, so it " +
+            "travels in cleartext over plain http. That is a long-lived credential: only do this " +
+            "on a network you control, and put TLS in front of this deployment before it is public."
+        );
+    }
+
+    const adminEmails = (adminEmailsRaw ?? "")
+        .split(",")
+        .map(email => email.trim())
+        .filter(Boolean);
+
+    const defaultRole = env.AUTH_DEFAULT_ROLE?.trim();
+
+    return createSupabaseAuthAdapter({
+        supabaseUrl,
+        anonKey,
+        jwtSecret,
+        ...(adminEmails.length > 0 ? { adminEmails } : {}),
+        ...(defaultRole ? { defaultRoles: [defaultRole] } : {}),
+        ...(env.CORABASE_SERVICE_KEY ? { serviceKey: env.CORABASE_SERVICE_KEY } : {}),
+        cookieAuth: {
+            sameSite: env.AUTH_COOKIE_SAME_SITE || "Lax",
+            secure: env.AUTH_COOKIE_SECURE
+        }
+    });
 }
 
 const LIVE_SCHEMA_DOCS = "See https://corabase.dev/docs/backend/live-schema-editing/ for live schema editing from a bundle.";

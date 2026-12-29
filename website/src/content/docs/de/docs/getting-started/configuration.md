@@ -1,5 +1,5 @@
 ---
-sourceHash: 2a44f4efd7e51edc
+sourceHash: 097ff182207b2d9d
 title: Umgebung & Konfiguration
 sidebar_label: Konfiguration
 description: Alle Umgebungsvariablen und Konfigurationsoptionen für Corabase-Projekte.
@@ -168,6 +168,10 @@ mit dessen Sitzung authentifizierte Anfragen an den Dev-Server senden und die An
 | `CAPTCHA_PROVIDER` | Aktiviert die Captcha-Verifizierung für Auth-Routen: `turnstile` oder `hcaptcha`. Nicht gesetzt bedeutet kein Captcha. | — |
 | `CAPTCHA_SECRET` | Das Secret des Anbieters, das serverseitig verwendet wird, um das vom Browser gesendete Token zu überprüfen. Erforderlich, sobald `CAPTCHA_PROVIDER` gesetzt ist. | — |
 | `CAPTCHA_ROUTES` | Kommagetrennte Auth-Routen, die geschützt werden sollen, aus `register`, `login`, `forgotPassword`, `magicLink` und `emailOtp`. Nicht gesetzt schützt alle außer `login`. Ein anderer Name verhindert den Start. | — |
+| `SUPABASE_URL` | Basis-URL eines bestehenden Supabase-Projekts (zum Beispiel `https://xyzcompany.supabase.co`). Installiert beim Start `createSupabaseAuthAdapter` anstelle der integrierten Corabase-Authentifizierung: Benutzersitzungen werden gegen Supabase GoTrue (`ES256`/`RS256`-JWKS oder `HS256`-Secret) geprüft, wobei `sub`-UUIDs passend zu `auth.uid()` erhalten bleiben und keine `cora.users`-Tabellen angelegt werden. Ist eine andere `SUPABASE_*`-Variable ohne `SUPABASE_URL` gesetzt, verweigert der Server den Start. | — |
+| `SUPABASE_ANON_KEY` | Öffentlicher `anon`- (bzw. Publishable-)Schlüssel von Supabase. Zusammen mit `SUPABASE_URL` werden `/api/auth/login`, `/refresh`, `/logout` und `/me` als Proxy auf Supabase GoTrue bereitgestellt, sodass `<CorabaseShell>` Benutzer direkt gegen den bestehenden Supabase-Benutzerstamm anmeldet. | — |
+| `SUPABASE_JWT_SECRET` | Supabase-Projekt-JWT-Secret zur Prüfung älterer `HS256`-signierter Benutzer-Tokens (`ES256`- und `RS256`-Tokens werden automatisch ohne gemeinsames Secret über GoTrues JWKS geprüft). | — |
+| `SUPABASE_ADMIN_EMAILS` | Kommagetrennte Liste verifizierter Supabase-E-Mail-Adressen, denen bei der Token-Prüfung automatisch die Corabase-Rolle `admin` zugewiesen wird. | — |
 
 ### Storage
 

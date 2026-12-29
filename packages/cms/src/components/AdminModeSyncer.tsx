@@ -2,7 +2,7 @@ import type { AppView } from "@corabase/cms-types";
 import React, { useEffect } from "react";
 import { useLocation } from "react-router";
 import { useUrlController } from "../hooks/navigation/contexts/UrlContext";
-import { useAdminModeController } from "@corabase/app";
+import { useAdminModeController, useCorabaseRegistry } from "@corabase/app";
 import { modePath } from "../util/mode_path";
 
 export interface AdminModeSyncerProps {
@@ -25,6 +25,8 @@ export function AdminModeSyncer({ devViews }: AdminModeSyncerProps) {
     const location = useLocation();
     const urlController = useUrlController();
     const adminModeController = useAdminModeController();
+    const registry = useCorabaseRegistry();
+    const studioEnabled = Boolean(registry.studioConfig);
 
     // Keep track of the current mode using a ref to avoid adding it to the dependency array
     const currentModeRef = React.useRef(adminModeController.mode);
@@ -35,6 +37,13 @@ export function AdminModeSyncer({ devViews }: AdminModeSyncerProps) {
     setModeRef.current = adminModeController.setMode;
 
     useEffect(() => {
+        if (!studioEnabled) {
+            if (currentModeRef.current === "studio") {
+                setModeRef.current("cms");
+            }
+            return;
+        }
+
         const path = location.pathname;
         const isContentRoute = urlController.isUrlCollectionPath(path) || path === modePath("cms", urlController.basePath);
 
@@ -50,7 +59,7 @@ export function AdminModeSyncer({ devViews }: AdminModeSyncerProps) {
         } else if (isContentRoute && currentModeRef.current !== "cms") {
             setModeRef.current("cms");
         }
-    }, [location.pathname, urlController, devViews]);
+    }, [location.pathname, urlController, devViews, studioEnabled]);
 
     return null;
 }

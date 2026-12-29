@@ -168,6 +168,10 @@ answers.
 | `CAPTCHA_PROVIDER` | Turn on captcha verification on the auth routes: `turnstile` or `hcaptcha`. Unset means no captcha. | — |
 | `CAPTCHA_SECRET` | The provider's secret, used server-side to verify the token the browser sends. Required once `CAPTCHA_PROVIDER` is set. | — |
 | `CAPTCHA_ROUTES` | Comma-separated auth routes to protect, from `register`, `login`, `forgotPassword`, `magicLink` and `emailOtp`. Unset protects all of them but `login`. Another name stops the boot. | — |
+| `SUPABASE_URL` | Base URL of an existing Supabase project (for example `https://xyzcompany.supabase.co`). Installs `createSupabaseAuthAdapter` at boot instead of built-in Corabase auth: user sessions are verified against Supabase GoTrue (`ES256`/`RS256` JWKS or `HS256` secret) keeping `sub` UUIDs aligned with `auth.uid()`, and no `cora.users` tables are created. Setting any other `SUPABASE_*` variable without `SUPABASE_URL` refuses to boot. | — |
+| `SUPABASE_ANON_KEY` | Supabase public `anon` (or publishable) key. When set alongside `SUPABASE_URL`, mounts `/api/auth/login`, `/refresh`, `/logout` and `/me` proxying directly to Supabase GoTrue so `<CorabaseShell>` signs in against the existing Supabase user pool. | — |
+| `SUPABASE_JWT_SECRET` | Supabase project JWT secret for verifying legacy `HS256`-signed user tokens (`ES256` and `RS256` tokens verify via GoTrue's JWKS automatically without a shared secret). | — |
+| `SUPABASE_ADMIN_EMAILS` | Comma-separated verified Supabase user email addresses granted the Corabase `admin` role automatically at verification time. | — |
 
 ### Storage
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 38fe6d67f0ebd95c
+sourceHash: 99eb9dd2aa34f8ba
 title: Theming & Branding
 sidebar_label: Theming & Branding
 description: Verleihen Sie dem Admin-Bereich Ihre Markenidentität – Farben, Schriftarten, Ecken, Oberflächen, Hell- und Dunkelmodus, Logo und Anmeldebildschirm –, indem Sie eine Handvoll CSS-Tokens überschreiben, anstatt Komponenten neu zu schreiben.
@@ -165,17 +165,25 @@ const darkOnly: ModeController = {
 
 ## Logo und Name
 
-`<CorabaseShell>` nimmt den Namen und das Logo entgegen, die im Drawer angezeigt werden. Dasselbe Logo erscheint auch auf dem integrierten Anmeldebildschirm. Legen Sie die Dateien in `frontend/public/` ab:
+`<CorabaseShell>` nimmt den Namen, das Logo sowie optionale White-Label-Markenfarben entgegen, die im Drawer, in Steuerelementen, Portalen und auf dem Anmeldebildschirm verwendet werden. Legen Sie Logodateien in `frontend/public/` ab:
 
 ```tsx
 import { CorabaseShell } from "@corabase/cms";
 
 export function Shell() {
-    return <CorabaseShell title="Acme Ops" logo="/logo.svg" logoDark="/logo-dark.svg"/>;
+    return (
+        <CorabaseShell
+            title="Acme Ops"
+            logo="/logo.svg"
+            logoDark="/logo-dark.svg"
+            primaryColor="#0D9488"
+            secondaryColor="#F59E0B"
+        />
+    );
 }
 ```
 
-`logoDark` ist optional. Verwenden Sie es, wenn Ihr Logo dunkel gestaltet ist und auf dem dunklen Theme nicht sichtbar wäre; ohne diese Angabe wird `logo` für beide Themes verwendet.
+`primaryColor` und `secondaryColor` setzen `--color-primary` und `--color-secondary` direkt auf `:root` (`<CorabaseLayout>` akzeptiert dieselben Props bei eigenständiger Verwendung), sodass abgeleitete Tokens einschließlich der Kontrastanpassung für `--color-on-primary` ohne Bearbeitung einer CSS-Datei greifen. `logoDark` ist optional: Verwenden Sie es, wenn Ihr Logo dunkel gestaltet ist und auf dem dunklen Theme nicht sichtbar wäre; ohne diese Angabe wird `logo` für beide Themes verwendet.
 
 Titel und Icon des Browser-Tabs stammen aus `frontend/index.html`:
 

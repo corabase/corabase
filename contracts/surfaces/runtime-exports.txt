@@ -444,6 +444,7 @@ createSourceBundle
 createSpotifyProvider
 createStorageController
 createStorageRoutes
+createSupabaseAuthAdapter
 createTwitterProvider
 createUnconfiguredEmailService
 createUploadConstraintResolver
@@ -617,6 +618,7 @@ resolveApiKey
 resolveAuthHooks
 resolveAuthOptions
 resolveBatchRefs
+resolveBootAuth
 resolveConflictTarget
 resolveCorsOrigin
 resolveDataSources
@@ -665,6 +667,7 @@ StoragePolicyError
 storageRuleProblems
 subscriptionIdOf
 summarizeRlsScan
+SUPABASE_AUTH_ADAPTER_ID
 TableRegistry
 tablesReachedByRead
 tablesReachedByWrite

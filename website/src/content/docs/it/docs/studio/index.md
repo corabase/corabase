@@ -1,5 +1,5 @@
 ---
-sourceHash: 45e65296156dd337
+sourceHash: f88c96880ec5cc70
 title: Strumenti Studio
 sidebar_label: Studio
 description: Corabase Studio fornisce strumenti per sviluppatori per query SQL, scripting JavaScript, gestione delle policy RLS, un diagramma dello schema e l'esplorazione dello storage.
@@ -186,6 +186,20 @@ ad esempio, una console in hosting che dispone già del proprio browser di stora
 
 L'elenco viene valutato per *contenuto*, non per identità di riferimento, quindi definirlo inline è sicuro: un
 nuovo rendering dell'host non distrugge né rimonta lo strumento attualmente mostrato sullo schermo.
+
+### Limitare Studio ai ruoli sviluppatore (`allowedRoles`)
+
+Nei deployment per agenzie o clienti in cui lo staff `admin` o `ops` del cliente utilizza il CMS mentre solo gli ingegneri devono vedere gli strumenti di sviluppo (console SQL, editor RLS, cron job e route `/s/*`), passa `allowedRoles`:
+
+```tsx
+import { CorabaseStudio } from "@corabase/studio";
+
+export function DeveloperStudio() {
+    return <CorabaseStudio allowedRoles={["developer"]} />;
+}
+```
+
+Quando l'utente autenticato non possiede alcuno dei ruoli elencati in `allowedRoles`, `<CorabaseStudio>` non registra Studio — nascondendo il selettore di modalità nel drawer, le azioni Studio nella Command Palette e le route di Studio, mantenendo attivo `<CorabaseCMS>`.
 
 ## Prossimi passi
 

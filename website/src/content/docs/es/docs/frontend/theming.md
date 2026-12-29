@@ -1,5 +1,5 @@
 ---
-sourceHash: 38fe6d67f0ebd95c
+sourceHash: 99eb9dd2aa34f8ba
 title: Theming y personalización de marca
 sidebar_label: Theming y personalización de marca
 description: Aplica tu marca en el panel de administración — color, fuentes, esquinas, superficies, modo claro y oscuro, logotipo y pantalla de inicio de sesión — sobrescribiendo un puñado de tokens de CSS, sin tener que reescribir componentes.
@@ -165,17 +165,25 @@ const darkOnly: ModeController = {
 
 ## Logotipo y nombre
 
-`<CorabaseShell>` recibe el nombre y el logotipo que se muestran en el drawer. El mismo logotipo aparece en la pantalla de inicio de sesión integrada. Coloca los archivos en `frontend/public/`:
+`<CorabaseShell>` recibe el nombre, el logotipo y los colores de marca white-label opcionales que se muestran en el drawer, los controles, los portales y la pantalla de inicio de sesión. Coloca los archivos de logotipo en `frontend/public/`:
 
 ```tsx
 import { CorabaseShell } from "@corabase/cms";
 
 export function Shell() {
-    return <CorabaseShell title="Acme Ops" logo="/logo.svg" logoDark="/logo-dark.svg"/>;
+    return (
+        <CorabaseShell
+            title="Acme Ops"
+            logo="/logo.svg"
+            logoDark="/logo-dark.svg"
+            primaryColor="#0D9488"
+            secondaryColor="#F59E0B"
+        />
+    );
 }
 ```
 
-`logoDark` es opcional. Utilízalo cuando tu logotipo esté dibujado con tinta oscura y desaparecería en el tema oscuro; sin él, se utiliza `logo` en ambos.
+`primaryColor` y `secondaryColor` definen `--color-primary` y `--color-secondary` directamente en `:root` (`<CorabaseLayout>` acepta las mismas propiedades cuando se compone de forma independiente), por lo que los tokens derivados —incluido el ajuste automático de contraste `--color-on-primary`— se aplican sin editar archivos CSS. `logoDark` es opcional: utilízalo cuando tu logotipo esté dibujado con tinta oscura y desaparecería en el tema oscuro; sin él, se utiliza `logo` en ambos.
 
 El título y el icono de la pestaña del navegador proceden de `frontend/index.html`:
 

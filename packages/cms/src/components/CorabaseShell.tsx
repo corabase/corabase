@@ -11,6 +11,7 @@ import { CorabaseNavigation } from "./CorabaseNavigation";
 import { SideDialogs } from "./SideDialogs";
 import { CorabaseLayout } from "./CorabaseLayout";
 import { CorabaseRouteDefs } from "./CorabaseRouteDefs";
+import { useBrandColors } from "../hooks/useBrandColors";
 
 export interface CorabaseShellProps {
     title?: string;
@@ -25,6 +26,16 @@ export interface CorabaseShellProps {
      * disappear on the dark admin. Falls back to `logo`.
      */
     logoDark?: string;
+    /**
+     * Primary brand color (any valid CSS color, e.g. `"#0D9488"`), applied to
+     * `--color-primary` on `:root` across the sign-in screen, controls, and portals.
+     */
+    primaryColor?: string;
+    /**
+     * Secondary accent color (any valid CSS color), applied to
+     * `--color-secondary` on `:root`.
+     */
+    secondaryColor?: string;
     children?: React.ReactNode;
 }
 
@@ -51,8 +62,12 @@ export function CorabaseShell(props: CorabaseShellProps) {
         defaultDrawerOpen = false,
         logo,
         logoDark,
+        primaryColor,
+        secondaryColor,
         children
     } = props;
+
+    useBrandColors({ primaryColor, secondaryColor });
 
     const registry = useCorabaseRegistry();
     const embed = useCorabaseEmbedHost();

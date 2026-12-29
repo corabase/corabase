@@ -1,5 +1,5 @@
 ---
-sourceHash: 2a44f4efd7e51edc
+sourceHash: 097ff182207b2d9d
 title: Entorno y Configuración
 sidebar_label: Configuración
 description: Todas las variables de entorno y opciones de configuración para proyectos de Corabase.
@@ -168,6 +168,10 @@ respuestas.
 | `CAPTCHA_PROVIDER` | Habilita la verificación por captcha en las rutas de autenticación: `turnstile` o `hcaptcha`. Sin definir significa sin captcha. | — |
 | `CAPTCHA_SECRET` | Secreto del proveedor, utilizado en el servidor para verificar el token enviado por el navegador. Requerido una vez definido `CAPTCHA_PROVIDER`. | — |
 | `CAPTCHA_ROUTES` | Rutas de autenticación a proteger separadas por comas, de entre `register`, `login`, `forgotPassword`, `magicLink` y `emailOtp`. Si no se define, protege todas menos `login`. Otro nombre impide el arranque. | — |
+| `SUPABASE_URL` | URL base de un proyecto existente de Supabase (por ejemplo `https://xyzcompany.supabase.co`). Instala `createSupabaseAuthAdapter` al arrancar en lugar de la autenticación integrada de Corabase: las sesiones de usuario se verifican contra Supabase GoTrue (JWKS `ES256`/`RS256` o secreto `HS256`) conservando los UUID `sub` alineados con `auth.uid()`, y no se crean tablas `cora.users`. Definir cualquier otra variable `SUPABASE_*` sin `SUPABASE_URL` impide el arranque. | — |
+| `SUPABASE_ANON_KEY` | Clave pública `anon` (o publishable) de Supabase. Cuando se define junto con `SUPABASE_URL`, monta `/api/auth/login`, `/refresh`, `/logout` y `/me` haciendo proxy directo a Supabase GoTrue para que `<CorabaseShell>` inicie sesión contra el grupo de usuarios existente de Supabase. | — |
+| `SUPABASE_JWT_SECRET` | Secreto JWT del proyecto de Supabase para verificar tokens de usuario heredados firmados con `HS256` (los tokens `ES256` y `RS256` se verifican automáticamente mediante el JWKS de GoTrue sin secreto compartido). | — |
+| `SUPABASE_ADMIN_EMAILS` | Direcciones de correo verificadas de usuarios de Supabase, separadas por comas, a las que se concede automáticamente el rol `admin` de Corabase al verificar su sesión. | — |
 
 ### Almacenamiento
 

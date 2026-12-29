@@ -38,6 +38,7 @@ const RUNTIME_PROBE_PATHS { liveness, readiness, startup }
 const RUNTIME_STARTUP_BUDGET_SECONDS
 const SHOW_APP_CODE_GUIDE
 const SHOW_APP_ESSENTIALS
+const SUPABASE_AUTH_ADAPTER_ID
 const TOPOLOGY_ENV_VARS
 const UPLOAD_COLUMN_FIELD
 const UPLOAD_TABLE_FIELD
@@ -94,6 +95,7 @@ function createJwtService
 function createMicrosoftProvider
 function createSourceBundle
 function createStorageController
+function createSupabaseAuthAdapter
 function createUserThroughAuthTable
 function createWebPushSender
 function createZeroCodeBundle
@@ -356,6 +358,8 @@ interface StorageRegistry { get, getDefault, getOrDefault, has, list, register, 
 interface StoredObjectInfo { contentType, lastModified, size }
 interface StoredObjectRange { end, start }
 interface StoredObjectStream { contentType, lastModified, range, size, stream }
+interface SupabaseAuthAdapterOptions { adminEmails, anonKey, audience, cookieAuth, defaultRoles, externalLoginUrl, fetchImpl, issuer, jwtSecret, passwordResetRedirectTo, resolveRoles, serviceKey, supabaseUrl, transformAuthResponse, userManagement }
+interface SupabaseJwtClaims { aal, app_metadata, aud, email, email_verified, exp, iat, is_anonymous, iss, phone, role, session_id, sub, user_metadata }
 interface TableAfterReadProps { context, path, table, values }
 interface TableAfterSaveErrorProps { context, error, id, path, previousValues, status, table, values }
 interface TableAfterSaveProps { context, id, path, previousValues, status, table, values }

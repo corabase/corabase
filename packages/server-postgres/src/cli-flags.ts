@@ -135,6 +135,8 @@ export const DRIVER_FLAG_SPECS: Record<string, arg.Spec> = {
         "--no-data-inference": Boolean,
         // Translate Supabase's conventions (`introspect-foreign.ts`).
         "--from": String,
+        // Set `rls: "external"` or `rls: "unmanaged"` on generated tables (`--beside-supabase`).
+        "--rls": String,
         // Also write `backend/schema/users.ts` for `cora.users`.
         "--users": Boolean
     },

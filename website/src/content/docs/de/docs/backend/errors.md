@@ -1,5 +1,5 @@
 ---
-sourceHash: a91fdbddc87992c8
+sourceHash: a41ab707935f5d8a
 title: Fehlercodes
 sidebar_label: Fehlercodes
 description: Jeder Fehlercode, den ein Corabase-Backend zurückgeben kann, samt HTTP-Status, Bedeutung und Maßnahme – plus Response-Envelope, X-Request-ID und Details-Regeln.
@@ -185,6 +185,8 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `PROOF_REQUIRED` | 409 | `POST /auth/verify-email`: Das Konto enthält ein Passwort oder eine Identität, die nicht nachgewiesen wurden, und die Anfrage belegt keines von beiden. Das Token wird nicht verbraucht. | Senden Sie `password`, um es beizubehalten, oder `removeUnproven: true`, um ohne Nachweis zu verifizieren. |
 | `UNDELIVERABLE_ADDRESS` | 400 / 409 | Eine Verifizierungs-E-Mail wurde für eine unzustellbare Adresse angefordert – die eines Gastes oder ein Platzhalter von X (400) – oder es wurde versucht, ein Konto auf eine solche Adresse umzustellen (409, `POST /auth/change-email`). | Hinterlegen Sie zuerst eine echte Adresse. |
 | `EMAIL_UNCHANGED` | 400 | `POST /auth/change-email` hat die aktuelle Adresse des Kontos angegeben. | Nichts zu ändern. |
+| `UPSTREAM_AUTH_INVALID` | 503 | Ein externer Auth-Anbieter (etwa Supabase GoTrue hinter `createSupabaseAuthAdapter`) hat auf eine Anmelde- oder Refresh-Anfrage mit einer ungültigen Antwort oder ohne Sitzungstokens geantwortet. | Prüfen Sie `SUPABASE_URL` und `SUPABASE_ANON_KEY` und versuchen Sie es erneut. |
+| `UPSTREAM_AUTH_UNAVAILABLE` | 503 | Ein externer Auth-Anbieter (etwa Supabase GoTrue hinter `createSupabaseAuthAdapter`) war nicht erreichbar oder antwortete mit `5xx`. | Erneut versuchen; Verbindung zu `SUPABASE_URL` und Statusseite des Anbieters prüfen. |
 | `ANONYMOUS_USER` | 403 | Ein Gast hat versucht, seine E-Mail-Adresse zu ändern; ein Gast hat keine eigene Adresse. | Wandeln Sie ihn zuerst in ein reguläres Konto um (`POST /auth/anonymous/link`). |
 | `MFA_NOT_ENROLLED` | 400 | Wiederherstellungscodes wurden für ein Konto ohne verifizierten zweiten Faktor angefordert. | Richten Sie zuerst einen Faktor ein. |
 | `HOOK_REJECTED` | 400 | Ein `beforeUserCreate`-, `beforeLogin`-, `beforeUserDelete`- oder `beforeEmailChange`-Hook hat einen Fehler geworfen. Die Meldung stammt vom Hook; ein Hook, der einen 4xx-Status gewählt hat, antwortet damit. Dies ist der Code der Auth-Hooks; ein Tabellen-Hook antwortet mit `CALLBACK_REJECTED`. Ein `transformAuthResponse`, das fehlschlägt, antwortet stattdessen mit 500 `INTERNAL_ERROR` oder mit dem, was der geworfene `ApiError` angibt. | Siehe Fehlermeldung. |

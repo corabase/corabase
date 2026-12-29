@@ -1,5 +1,5 @@
 ---
-sourceHash: 607840d97d742be7
+sourceHash: da1a997859600821
 title: Adaptateurs d'authentification personnalisés
 sidebar_label: Adaptateurs d'authentification personnalisés
 description: Remplacez l'authentification intégrée de Corabase par Clerk, Firebase Auth ou votre propre fournisseur d'identité en implémentant le contrat AuthAdapter.
@@ -100,6 +100,42 @@ export interface AuthenticatedUser {
   scopes?: string[];              // Narrower than the user's roles (set for an API key)
 }
 ```
+
+---
+
+### Adaptateur Supabase Auth intégré (`createSupabaseAuthAdapter`)
+
+Lorsque vous exécutez Corabase en sidecar à côté d'une base de données Supabase existante (`cora init --beside-supabase`), Corabase fournit nativement `createSupabaseAuthAdapter` afin de ne nécessiter ni `jose` ni middleware JWT écrit à la main.
+
+Sur le runtime standard de bundle (`cora dev`, `cora start`, Docker ou Corabase Cloud `--db byodb`), définissez les variables d'environnement dans `.env` sans aucun fichier de code supplémentaire :
+
+```bash
+SUPABASE_URL=https://xyzcompany.supabase.co
+SUPABASE_ANON_KEY=eyJ...
+# Optionnel — nécessaire uniquement si votre projet Supabase signe les jetons utilisateur en HS256 au lieu de JWKS ES256/RS256 :
+SUPABASE_JWT_SECRET=your-supabase-jwt-secret
+SUPABASE_ADMIN_EMAILS=ops@agency.example,founder@client.example
+```
+
+Dans un backend personnalisé appelant `initializeCorabaseBackend`, instanciez directement l'adaptateur :
+
+```typescript
+import { createSupabaseAuthAdapter } from "@corabase/server";
+
+const supabaseAuth = createSupabaseAuthAdapter({
+    supabaseUrl: process.env.SUPABASE_URL!,
+    anonKey: process.env.SUPABASE_ANON_KEY,
+    jwtSecret: process.env.SUPABASE_JWT_SECRET,
+    adminEmails: ["ops@agency.example"],
+    defaultRoles: ["staff"],
+    serviceKey: process.env.CORABASE_SERVICE_KEY
+});
+```
+
+- **Empreinte nulle en base de données :** Aucune table `cora.users` ni `cora.refresh_tokens` n'est créée.
+- **Compatibilité `auth.uid()` :** L'UUID `sub` vérifié est conservé tel quel dans `user.uid`, ce qui correspond aux politiques RLS Postgres écrites avec `auth.uid()` lorsqu'il est associé à `identity: "supabase"` dans `backend/resources.ts`.
+- **Proxy de connexion GoTrue optionnel :** Fournir `anonKey` (`SUPABASE_ANON_KEY`) monte `/api/auth/login`, `/refresh`, `/logout` et `/me` adossés à Supabase GoTrue pour que `<CorabaseShell>` connecte les utilisateurs avec leurs identifiants Supabase existants et stocke les jetons de rafraîchissement dans un cookie `HttpOnly`. Omettez `anonKey` pour vérifier uniquement les jetons Bearer.
+- **Protection contre l'élévation de privilèges :** Les clés d'API Supabase `anon` et `service_role` sont rejetées si elles sont envoyées comme jetons Bearer utilisateur, et les rôles sont lus uniquement depuis `app_metadata` contrôlé côté serveur (`roles` / `role`), `adminEmails`, `defaultRoles` et `resolveRoles` — jamais depuis `user_metadata` modifiable par l'utilisateur.
 
 ---
 

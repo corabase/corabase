@@ -271,10 +271,10 @@ export type {
 export type {
     RecoveryCode
 } from "./auth/interfaces";
-export { requireAuth, requireAdmin, extractUserFromToken, hashPassword, verifyPassword, validatePasswordStrength, createBuiltinAuthAdapter, createCustomAuthAdapter, createGoogleProvider, createGitHubProvider, createMicrosoftProvider, createAppleProvider, requireScope, hasScope, safeCompare, configureJwt, configureAccess } from "./auth";
+export { requireAuth, requireAdmin, extractUserFromToken, hashPassword, verifyPassword, validatePasswordStrength, createBuiltinAuthAdapter, createCustomAuthAdapter, createSupabaseAuthAdapter, SUPABASE_AUTH_ADAPTER_ID, createGoogleProvider, createGitHubProvider, createMicrosoftProvider, createAppleProvider, requireScope, hasScope, safeCompare, configureJwt, configureAccess } from "./auth";
 /** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { optionalAuth, queryTokenAuth, fileTokenAuth, generateSecurePassword, resolveAuthHooks, createLinkedinProvider, createFacebookProvider, createTwitterProvider, createDiscordProvider, createGitLabProvider, createBitbucketProvider, createSlackProvider, createSpotifyProvider, oauthCodeFlowSchema, pkceTokenParams, providerVerifiedEmail, verifyOidcIdToken, tryVerifyOidcIdToken, isApiKeyToken, validateApiKey, httpMethodToOperation, getJwks, hasAsymmetricSigningKey, createJwksRoutes, accessModelFromAuthTable } from "./auth";
-export type { JwtSigningKeyConfig, JwtSigningAlgorithm, PublicJwk, AccessTokenPayload, PasswordValidationResult, AuthHooks, AuthMethod, BuiltinAuthAdapterConfig, GoogleProviderConfig, AuthResult, ApiKey, ApiKeyKind, ApiKeyMasked, ApiKeyWithSecret, CreateApiKeyRequest, CreatePersonalKeyRequest, UpdateApiKeyRequest, ApiKeyStore } from "./auth";
+export type { JwtSigningKeyConfig, JwtSigningAlgorithm, PublicJwk, AccessTokenPayload, PasswordValidationResult, AuthHooks, AuthMethod, BuiltinAuthAdapterConfig, SupabaseAuthAdapterOptions, SupabaseJwtClaims, GoogleProviderConfig, AuthResult, ApiKey, ApiKeyKind, ApiKeyMasked, ApiKeyWithSecret, CreateApiKeyRequest, CreatePersonalKeyRequest, UpdateApiKeyRequest, ApiKeyStore } from "./auth";
 /** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export type { ResolvedAuthHooks, AuthMiddlewareOptions, DataOperation } from "./auth";
 // The other request boundaries — the realtime socket and `/mcp` — resolve keys
@@ -772,7 +772,7 @@ export type { CorabaseBootEnv } from "./boot/env";
 /** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export type { CorsOriginResolver } from "./boot/env";
 /** @internal Not part of the public API; kept at runtime for deployed bundles. */
-export { resolveAuthOptions, resolveEmailOptions } from "./boot/options";
+export { resolveAuthOptions, resolveBootAuth, resolveEmailOptions } from "./boot/options";
 export { resolveDataSources, resolveStorageSources, resolveStorageBackend } from "./boot/sources";
 /** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { ACCOUNT_SCOPED_STORAGE_BASES, envSuffixForKey, assertDistinctSuffixes } from "./boot/sources";

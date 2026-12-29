@@ -49,6 +49,7 @@ async function main() {
             "--data-inference": Boolean,
             "--no-data-inference": Boolean,
             "--from": String,
+            "--rls": String,
             // Also write `backend/schema/users.ts` for `cora.users`.
             "--users": Boolean,
             "-f": "--force"
@@ -65,11 +66,21 @@ async function main() {
     const force = args["--force"] || false;
     const pgSchema = args["--schema"] || "public";
     const from = args["--from"];
+    const rlsFlag = args["--rls"];
     const writeUsers = args["--users"] === true;
     if (from !== undefined && from !== "supabase") {
         outError(chalk.red(`✗ --from takes "supabase", not "${from}".`));
         process.exit(1);
     }
+    if (rlsFlag !== undefined && rlsFlag !== "external" && rlsFlag !== "unmanaged") {
+        outError(chalk.red(`✗ --rls takes "external" or "unmanaged", not "${rlsFlag}".`));
+        process.exit(1);
+    }
+    if (from !== undefined && rlsFlag !== undefined) {
+        outError(chalk.red(`✗ --from ${from} translates policies for a Corabase-managed database, while --rls ${rlsFlag} leaves policies outside Corabase. Pass one or the other.`));
+        process.exit(1);
+    }
+    const externalRlsPosture: "external" | "unmanaged" | undefined = rlsFlag;
 
     // Load env
     const envPaths = [
@@ -228,6 +239,14 @@ async function main() {
             leaveOut: unusable,
             ...(from === "supabase" ? { from: "supabase" as const } : {}),
             supabaseAuth,
+            ...(externalRlsPosture
+                ? {
+                    adjust: (descriptor) => ({
+                        ...descriptor,
+                        rls: { posture: externalRlsPosture, rules: [], defaultPolicies: false }
+                    })
+                }
+                : {}),
             ...(cmsDir ? { cms: { tableImport: (table: string) => relativeImport(cmsDir, path.join(outDir, `${table}.ts`)) } } : {})
         });
         for (const { table, reason } of generation.failed) {
@@ -307,17 +326,28 @@ async function main() {
         // And the tables whose access the push changes whatever their files
         // say: no table keeps row-level security off.
         const written = new Set(generatedFiles.map((file) => file.table));
-        const rlsOff = describeRlsOffTables(generation.rlsOff.filter((table) => written.has(table)));
-        if (rlsOff) {
-            const [headline, ...rest] = rlsOff.split("\n");
-            outWarn("");
-            outWarn(chalk.yellow(`⚠ ${headline}`));
-            for (const line of rest) outWarn(chalk.gray(`  ${line}`));
-            outWarn(chalk.gray("  `cora db push --dry-run` lists every policy it would create."));
+        const rlsOffWritten = generation.rlsOff.filter((table) => written.has(table));
+        if (externalRlsPosture === "external") {
+            if (rlsOffWritten.length > 0) {
+                outWarn("");
+                outWarn(chalk.yellow(
+                    `⚠ ${rlsOffWritten.length} table(s) have row-level security OFF in Postgres: ${[...rlsOffWritten].sort().join(", ")}.`
+                ));
+                outWarn(chalk.gray("  With rls: \"external\", Corabase emits no policy DDL and withholds tables whose Postgres RLS is off until you enable RLS on them."));
+            }
+        } else if (!externalRlsPosture) {
+            const rlsOff = describeRlsOffTables(rlsOffWritten);
+            if (rlsOff) {
+                const [headline, ...rest] = rlsOff.split("\n");
+                outWarn("");
+                outWarn(chalk.yellow(`⚠ ${headline}`));
+                for (const line of rest) outWarn(chalk.gray(`  ${line}`));
+                outWarn(chalk.gray("  `cora db push --dry-run` lists every policy it would create."));
+            }
         }
 
         for (const said of [
-            describeOwnPolicyTables(generation.ownPolicies.filter((table) => written.has(table))),
+            externalRlsPosture ? undefined : describeOwnPolicyTables(generation.ownPolicies.filter((table) => written.has(table))),
             describeOtherSchemas(pgSchema, await otherSchemas(client, pgSchema))
         ]) {
             if (!said) continue;
@@ -356,7 +386,7 @@ async function main() {
         // them: said, because left as they are the first push into a new
         // database fails (`schema "auth" does not exist`) or keeps policies for
         // roles it does not have.
-        if (from !== "supabase" && looksLikeSupabase(metadata)) {
+        if (from !== "supabase" && !externalRlsPosture && looksLikeSupabase(metadata)) {
             outWarn("");
             outWarn(chalk.yellow("⚠ This schema uses Supabase's conventions (auth.uid() defaults, auth.users foreign keys, TO anon / TO authenticated)."));
             outWarn(chalk.gray("  Leaving Supabase? Run again with --from supabase to translate them for a Corabase database."));

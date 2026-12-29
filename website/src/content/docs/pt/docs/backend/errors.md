@@ -1,5 +1,5 @@
 ---
-sourceHash: a91fdbddc87992c8
+sourceHash: a41ab707935f5d8a
 title: Códigos de erro
 sidebar_label: Códigos de erro
 description: Todos os códigos de erro que um backend Corabase pode retornar, com seu status HTTP, o que significa e o que fazer a respeito — além do envelope de resposta, X-Request-ID e as regras de details.
@@ -209,6 +209,8 @@ o ID recebido. Leia o cabeçalho da resposta.
 | `PROOF_REQUIRED` | 409 | `POST /auth/verify-email`: a conta possui uma senha ou identidade que ninguém comprovou, e a requisição não comprova nenhuma das duas. O token não é consumido. | Envie `password` para mantê-la, ou `removeUnproven: true` para verificar sem ela. |
 | `UNDELIVERABLE_ADDRESS` | 400 / 409 | Foi solicitada a verificação para um endereço que não pode receber mensagens — o de um convidado, ou o placeholder do X (400) — ou uma conta solicitou alteração para tal endereço (409, `POST /auth/change-email`). | Defina um endereço real primeiro. |
 | `EMAIL_UNCHANGED` | 400 | `POST /auth/change-email` informou o endereço atual da conta. | Nada a alterar. |
+| `UPSTREAM_AUTH_INVALID` | 503 | Um provedor externo de autenticação (como o Supabase GoTrue por trás de `createSupabaseAuthAdapter`) respondeu a um login ou refresh com uma resposta inválida ou sem tokens de sessão. | Verifique `SUPABASE_URL` e `SUPABASE_ANON_KEY` e tente novamente. |
+| `UPSTREAM_AUTH_UNAVAILABLE` | 503 | Um provedor externo de autenticação (como o Supabase GoTrue por trás de `createSupabaseAuthAdapter`) não pôde ser alcançado ou respondeu com `5xx`. | Tente novamente; verifique a conectividade com `SUPABASE_URL` e a página de status do provedor. |
 | `ANONYMOUS_USER` | 403 | Um convidado solicitou a alteração de seu endereço de e-mail; um convidado não possui endereço próprio. | Converta-o em uma conta primeiro (`POST /auth/anonymous/link`). |
 | `MFA_NOT_ENROLLED` | 400 | Códigos de recuperação foram solicitados para uma conta sem nenhum segundo fator verificado. | Cadastre um fator primeiro. |
 | `HOOK_REJECTED` | 400 | Um hook `beforeUserCreate`, `beforeLogin`, `beforeUserDelete` ou `beforeEmailChange` disparou um erro. A mensagem é a do hook; um hook que selecionou um status 4xx responde com ele. Este é o código dos hooks de autenticação; um hook de tabela responde `CALLBACK_REJECTED`. Um `transformAuthResponse` que falha responde, em vez disso, 500 `INTERNAL_ERROR`, ou o que disser o `ApiError` que ele lançou. | Veja a mensagem. |

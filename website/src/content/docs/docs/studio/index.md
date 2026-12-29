@@ -180,6 +180,25 @@ a hosted console that has its own storage browser, say, can leave that one out:
 The list is read by *contents*, not identity, so writing it inline is safe: a
 re-render of the host does not tear down and remount whichever tool is on screen.
 
+### Restricting Studio to developer roles (`allowedRoles`)
+
+In agency or client deployments where client `admin` or `ops` staff use the CMS
+while only engineers should see developer tools (the SQL console, RLS editor,
+cron jobs, and `/s/*` routes), pass `allowedRoles`:
+
+```tsx
+import { CorabaseStudio } from "@corabase/studio";
+
+export function DeveloperStudio() {
+    return <CorabaseStudio allowedRoles={["developer"]} />;
+}
+```
+
+When the signed-in user does not hold any role listed in `allowedRoles`,
+`<CorabaseStudio>` leaves Studio unregistered — hiding the drawer mode toggle,
+Command Palette Studio actions, and Studio routes while keeping `<CorabaseCMS>`
+active.
+
 ## Next Steps
 
 - **[Plugins](/docs/plugins)** — Extend the framework with plugins

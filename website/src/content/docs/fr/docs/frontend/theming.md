@@ -1,5 +1,5 @@
 ---
-sourceHash: 38fe6d67f0ebd95c
+sourceHash: 99eb9dd2aa34f8ba
 title: Thèmes et image de marque
 sidebar_label: Thèmes et image de marque
 description: Appliquez votre image de marque à l'interface d'administration — couleur, polices, arrondis, surfaces, modes clair et sombre, logo et écran de connexion — en surchargeant simplement quelques tokens CSS, sans réécrire de composants.
@@ -165,17 +165,25 @@ const darkOnly: ModeController = {
 
 ## Logo et nom
 
-`<CorabaseShell>` reçoit le nom et le logo affichés dans le volet latéral. Le même logo apparaît sur l'écran de connexion intégré. Placez les fichiers dans `frontend/public/` :
+`<CorabaseShell>` reçoit le nom, le logo ainsi que les couleurs de marque blanche optionnelles appliquées au volet latéral, aux contrôles, aux portails et à l'écran de connexion. Placez les fichiers de logo dans `frontend/public/` :
 
 ```tsx
 import { CorabaseShell } from "@corabase/cms";
 
 export function Shell() {
-    return <CorabaseShell title="Acme Ops" logo="/logo.svg" logoDark="/logo-dark.svg"/>;
+    return (
+        <CorabaseShell
+            title="Acme Ops"
+            logo="/logo.svg"
+            logoDark="/logo-dark.svg"
+            primaryColor="#0D9488"
+            secondaryColor="#F59E0B"
+        />
+    );
 }
 ```
 
-`logoDark` est optionnel. Utilisez-le lorsque votre logo est sombre et disparaîtrait sur le thème sombre ; sans cette propriété, `logo` est utilisé dans les deux thèmes.
+`primaryColor` et `secondaryColor` définissent `--color-primary` et `--color-secondary` directement sur `:root` (`<CorabaseLayout>` accepte les mêmes propriétés lorsqu'il est composé seul), de sorte que les jetons dérivés — y compris l'inversion de contraste `--color-on-primary` — s'appliquent sans modifier de fichier CSS. `logoDark` est optionnel : utilisez-le lorsque votre logo est sombre et disparaîtrait sur le thème sombre ; sans cette propriété, `logo` est utilisé dans les deux thèmes.
 
 Le titre et l'icône de l'onglet du navigateur proviennent de `frontend/index.html` :
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 38fe6d67f0ebd95c
+sourceHash: 99eb9dd2aa34f8ba
 title: Theming e branding
 sidebar_label: Theming e branding
 description: Applica il tuo brand al pannello di amministrazione — colori, font, angoli, superfici, modalità chiara e scura, logo e schermata di accesso — sovrascrivendo una manciata di token CSS, senza dover riscrivere i componenti.
@@ -165,17 +165,25 @@ const darkOnly: ModeController = {
 
 ## Logo e nome
 
-`<CorabaseShell>` accetta il nome e il logo visualizzati nel drawer. Lo stesso logo appare nella schermata di accesso predefinita. Posiziona i file in `frontend/public/`:
+`<CorabaseShell>` accetta il nome, il logo e i colori del brand white-label facoltativi mostrati nel drawer, nei controlli, nei portali e nella schermata di accesso. Posiziona i file del logo in `frontend/public/`:
 
 ```tsx
 import { CorabaseShell } from "@corabase/cms";
 
 export function Shell() {
-    return <CorabaseShell title="Acme Ops" logo="/logo.svg" logoDark="/logo-dark.svg"/>;
+    return (
+        <CorabaseShell
+            title="Acme Ops"
+            logo="/logo.svg"
+            logoDark="/logo-dark.svg"
+            primaryColor="#0D9488"
+            secondaryColor="#F59E0B"
+        />
+    );
 }
 ```
 
-`logoDark` è facoltativo. Usalo quando il tuo logo è realizzato con inchiostro scuro e risulterebbe invisibile sul tema scuro; se non impostato, `logo` viene utilizzato per entrambi.
+`primaryColor` e `secondaryColor` impostano `--color-primary` e `--color-secondary` direttamente su `:root` (`<CorabaseLayout>` accetta le stesse prop quando viene composto autonomamente), così i token derivati — incluso il contrasto automatico di `--color-on-primary` — si applicano senza modificare file CSS. `logoDark` è facoltativo: usalo quando il tuo logo è realizzato con inchiostro scuro e risulterebbe invisibile sul tema scuro; se non impostato, `logo` viene utilizzato per entrambi.
 
 Il titolo e l'icona della scheda del browser provengono da `frontend/index.html`:
 

@@ -16,6 +16,7 @@ import { CommandPalette } from "./CommandPalette";
 import type { AppView } from "@corabase/cms-types";
 import { useUrlController } from "../hooks/navigation/contexts/UrlContext";
 import { modePath } from "../util/mode_path";
+import { useBrandColors } from "../hooks/useBrandColors";
 
 export interface CorabaseLayoutProps {
     /** Title shown in the drawer. */
@@ -28,6 +29,10 @@ export interface CorabaseLayoutProps {
     logo?: string;
     /** The logo for the dark theme, when `logo` would not read on a dark background. Falls back to `logo`. */
     logoDark?: string;
+    /** Primary brand color applied to `--color-primary` on `:root`. */
+    primaryColor?: string;
+    /** Secondary accent color applied to `--color-secondary` on `:root`. */
+    secondaryColor?: string;
     /** Dev views passed to AdminModeSyncer (resolved from CorabaseNavigation). */
     devViews?: AppView[];
 }
@@ -66,8 +71,12 @@ export function CorabaseLayout(props: CorabaseLayoutProps) {
         defaultDrawerOpen = false,
         logo,
         logoDark,
+        primaryColor,
+        secondaryColor,
         devViews = []
     } = props;
+
+    useBrandColors({ primaryColor, secondaryColor });
 
     const adminModeController = useAdminModeController();
     const urlController = useUrlController();

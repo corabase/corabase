@@ -172,6 +172,8 @@ export interface InitOptions {
     templateDirectory: string;
     databaseUrl?: string;
     introspect?: boolean;
+    /** Non-destructive Supabase sidecar preset (`--beside-supabase`). */
+    besideSupabase?: boolean;
     /** Starter template preset. */
     preset: TemplatePreset;
     /** Whether `preset` came from an explicit --template rather than the default. */
@@ -369,6 +371,9 @@ ${chalk.bold("Usage")}
 ${chalk.bold("Options")}
   ${chalk.blue("-t, --template")} ${chalk.gray("<preset>")}   blog | ecommerce | blank ${chalk.gray("(default: blog)")}
   ${chalk.blue("--headless")}                Backend only — no admin panel, no backend/schema
+  ${chalk.blue("--beside-supabase")}         Non-destructive sidecar beside an existing Supabase database
+                            ${chalk.gray("(sets CORABASE_PROVISION=false, Supabase RLS identity, SUPABASE_* env vars,")}
+                            ${chalk.gray("and introspects tables with rls: \"external\")")}
   ${chalk.blue("-y, --yes")}                 Never prompt ${chalk.gray("(required for CI / non-TTY)")}: take every default,
                             ${chalk.gray("except that git init and the install are skipped unless")}
                             ${chalk.gray("--git / --install is passed")}
@@ -393,6 +398,7 @@ ${chalk.bold("What gets scaffolded")}
 
 ${chalk.bold("Examples")}
   ${chalk.gray("$")} cora init my-shop --template ecommerce --install
+  ${chalk.gray("$")} cora init client-ops --beside-supabase --database-url <supabase-url> --introspect --install
   ${chalk.gray("$")} cora init my-api --headless --yes
   ${chalk.gray("$")} cora init . --yes --git
   ${chalk.gray("$")} cora init my-app --yes --agent claude,cursor
@@ -440,6 +446,7 @@ export const INIT_FLAGS = {
     "--no-install": Boolean,
     "--database-url": String,
     "--introspect": Boolean,
+    "--beside-supabase": Boolean,
     "--template": String,
     "--headless": Boolean,
     "--project": String,
@@ -509,6 +516,7 @@ async function promptForOptions(rawArgs: string[], pm: PackageManager): Promise<
     }
 
     const headlessArg = args["--headless"] === true ? true : undefined;
+    const besideSupabase = args["--beside-supabase"] === true;
 
     // Resolved before any question, so a misspelt agent costs nothing.
     const namedAgents = resolveAgentNames(args["--agent"] ?? []);
@@ -535,7 +543,8 @@ async function promptForOptions(rawArgs: string[], pm: PackageManager): Promise<
             templateDirectory,
             databaseUrl: args["--database-url"] || undefined,
             introspect: args["--introspect"] || false,
-            preset: templateArg || "blog",
+            besideSupabase,
+            preset: besideSupabase ? "blank" : (templateArg || "blog"),
             explicitPreset: !!templateArg,
             headless: headlessArg ?? false,
             pm,
@@ -567,7 +576,7 @@ async function promptForOptions(rawArgs: string[], pm: PackageManager): Promise<
 
     const questions = buildInitQuestions({
         nameArg,
-        templateArg,
+        templateArg: besideSupabase ? (templateArg ?? "blank") : templateArg,
         headlessArg,
         hasGitFlag: !!args["--git"],
         hasInstallFlag,
@@ -594,7 +603,8 @@ async function promptForOptions(rawArgs: string[], pm: PackageManager): Promise<
         templateDirectory,
         databaseUrl: database.databaseUrl,
         introspect: database.introspect,
-        preset: templateArg || (answers.preset as TemplatePreset) || "blog",
+        besideSupabase,
+        preset: besideSupabase ? "blank" : (templateArg || (answers.preset as TemplatePreset) || "blog"),
         // Only a flag is "explicit" here: the interactive path never asks for a
         // preset once baas is chosen, so it can't produce a conflicting answer.
         explicitPreset: !!templateArg,
@@ -790,6 +800,8 @@ export interface InitNextStepsInput {
     introspected: boolean;
     /** Dependencies were installed. */
     installed: boolean;
+    /** `--beside-supabase` sidecar preset. */
+    besideSupabase?: boolean;
     /** What the reader types to enter the project; "" when they are in it. */
     cdTarget: string;
     pm: PMCommands;
@@ -809,7 +821,7 @@ export interface InitNextStepsInput {
  * named here to the scaffold it is printed for.
  */
 export function initNextSteps(input: InitNextStepsInput): string[] {
-    const { headless, ownDatabase, introspect, introspected, installed, cdTarget, pm, seed } = input;
+    const { headless, ownDatabase, introspect, introspected, installed, besideSupabase, cdTarget, pm, seed } = input;
     const cmd = (parts: string[]): string => `  ${chalk.cyan(parts.join(" "))}`;
     const note = (text: string): string => chalk.gray(`  # ${text}`);
     const runDev = cmd(pm.run("dev"));
@@ -818,6 +830,46 @@ export function initNextSteps(input: InitNextStepsInput): string[] {
     if (cdTarget) lines.push(`  ${chalk.cyan("cd")} ${cdTarget}`);
     if (!installed) lines.push(cmd(pm.install));
     lines.push("");
+
+    if (besideSupabase) {
+        lines.push(note("1. Fill in your Supabase project settings in .env:"));
+        if (!ownDatabase) {
+            lines.push(note("   DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_ADMIN_EMAILS"));
+        } else {
+            lines.push(note("   SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_ADMIN_EMAILS (DATABASE_URL is already set)"));
+        }
+        lines.push(note("   (CORABASE_PROVISION=false is set so Corabase makes zero schema/policy changes on Supabase.)"));
+        lines.push("");
+        if (!headless && !introspected) {
+            lines.push(note("2. Introspect your Supabase tables with external RLS:"));
+            lines.push(cmd(pm.exec("cora", ["schema", "introspect", "--rls", "external", "--force"])));
+            lines.push(cmd(pm.exec("cora", ["schema", "generate"])));
+            lines.push("");
+            lines.push(note("3. Start the sidecar server (frontend + backend):"));
+        } else {
+            lines.push(note(headless
+                ? "2. Start the headless sidecar API over your Supabase database:"
+                : "2. Database introspected into backend/schema with rls: \"external\". Start the sidecar:"));
+        }
+        lines.push(runDev);
+        lines.push("");
+        lines.push(note("Sign in with an existing Supabase user email/password (or pass a Supabase JWT Bearer token)."));
+        lines.push(note("Verified emails listed in SUPABASE_ADMIN_EMAILS receive the Corabase `admin` role."));
+        lines.push("");
+        lines.push(chalk.bold("Once it is running:"));
+        lines.push("");
+        if (headless) {
+            lines.push(note("1. Every Supabase table with RLS enabled is served under its own anon/authenticated policies."));
+            lines.push(note("2. Ship it to Corabase Cloud (--db byodb) or self-host with Docker:"));
+            lines.push(cmd(pm.run("deploy")));
+        } else {
+            lines.push(note("1. Customize how any introspected table looks in frontend/src/cms/<table>.tsx."));
+            lines.push(note("2. White-label the panel on <CorabaseShell title=\"...\" primaryColor=\"#...\" /> in frontend/src/App.tsx."));
+            lines.push(note("3. Ship it to Corabase Cloud (--db byodb) or self-host with Docker:"));
+            lines.push(cmd(pm.run("deploy")));
+        }
+        return lines;
+    }
 
     if (introspected) {
         lines.push(note("Database introspected: its tables are in backend/schema."));
@@ -1129,25 +1181,34 @@ async function createProject(options: InitOptions) {
         // preset to swap. Say so rather than accepting the flag and silently
         // dropping it.
         console.log(chalk.yellow(`  Ignoring --template ${options.preset}: a headless project declares no tables (no backend/schema).`));
+    } else if (options.besideSupabase && options.explicitPreset && options.preset !== "blank") {
+        console.log(chalk.yellow("  Ignoring --template: --beside-supabase starts with an empty schema ready to introspect your Supabase database."));
     }
     let applied: TemplatePreset | null = null;
     if (!options.headless) {
-        // When introspecting, the database is the source of truth: start from
-        // the blank preset so example tables never register on top of the
-        // tables the database has.
-        if (options.introspect && options.preset !== "blank") {
+        // When introspecting (or running beside Supabase), the database is the
+        // source of truth: start from the blank preset so example tables never
+        // register on top of the tables the database has.
+        if ((options.introspect || options.besideSupabase) && options.preset !== "blank") {
             console.log(chalk.gray("  Using the blank template: backend/schema will come from your database."));
         }
-        applied = await applyPreset(options.targetDirectory, options.introspect ? "blank" : options.preset);
+        applied = await applyPreset(
+            options.targetDirectory,
+            options.introspect || options.besideSupabase ? "blank" : options.preset
+        );
         writeShippedSchema(options.targetDirectory, applied);
     }
 
     // Reduce the project to the selected shape
     await applyHeadless(options.targetDirectory, options.headless);
 
+    if (options.besideSupabase) {
+        applyBesideSupabase(options.targetDirectory, options.headless);
+    }
+
     // Not when introspecting: the tables are about to come from the
     // database, and `cora build` writes the graph they declare.
-    if (!options.introspect) {
+    if (!options.introspect && !options.besideSupabase) {
         writeShippedResourceGraph(options.targetDirectory, options.headless ? "headless" : applied ?? "blog");
     }
 
@@ -1155,7 +1216,9 @@ async function createProject(options: InitOptions) {
     await replacePlaceholders(options);
 
     // Rename .env.example to .env if it exists and randomize secrets
-    await configureEnvFile(options.targetDirectory, options.databaseUrl);
+    await configureEnvFile(options.targetDirectory, options.databaseUrl, {
+        besideSupabase: options.besideSupabase
+    });
 
     // The manifest's build command is the project's package manager, not npm.
     // The template has to spell one of them, and `npm run build --workspace
@@ -1183,7 +1246,10 @@ async function createProject(options: InitOptions) {
 
     const { pm, pmCommands } = options;
     const installCmd = pmCommands.install;
-    const execCmd = pmCommands.exec("cora", ["schema", "introspect", "--force"]);
+    const introspectArgs = options.besideSupabase
+        ? ["schema", "introspect", "--rls", "external", "--force"]
+        : ["schema", "introspect", "--force"];
+    const execCmd = pmCommands.exec("cora", introspectArgs);
     // No --schema-dir: backend/schema is the default, and a path written
     // here is resolved from where the reader runs it — the project root.
     const generateCmd = pmCommands.exec("cora", ["schema", "generate"]);
@@ -1335,13 +1401,14 @@ async function createProject(options: InitOptions) {
         introspect: Boolean(options.introspect),
         introspected,
         installed,
+        besideSupabase: options.besideSupabase,
         // The path the user has to type, not the project's basename: `init
         // apps/my-app` must say `cd apps/my-app`, and `init .` needs no cd at all
         // because they are already standing in the project.
         cdTarget: formatCdTarget(process.cwd(), options.targetDirectory),
         pm: pmCommands,
         // The blog and e-commerce templates ship example rows; blank has no tables.
-        seed: !options.headless && !options.introspect && (applied ?? options.preset) !== "blank"
+        seed: !options.headless && !options.introspect && !options.besideSupabase && (applied ?? options.preset) !== "blank"
     });
     for (const line of nextSteps) console.log(line);
     console.log("");
@@ -1539,6 +1606,125 @@ export function shippedResourceGraphPath(shape: ScaffoldShape): string {
 /** Write the shape's resource graph to `corabase.resources.json`. */
 function writeShippedResourceGraph(targetDirectory: string, shape: ScaffoldShape): void {
     fs.copyFileSync(shippedResourceGraphPath(shape), path.join(targetDirectory, RESOURCE_GRAPH_FILENAME));
+}
+
+const BESIDE_SUPABASE_RLS_OPTIONS = {
+    requestRole: { anonymous: "anon", signedIn: "authenticated" },
+    identity: "supabase",
+    policyTarget: "requestRole",
+    grants: "none",
+    provisionRole: "never"
+} as const;
+
+const BESIDE_SUPABASE_RESOURCES_TS = `import { database } from "@corabase/types";
+
+/**
+ * Supabase sidecar database declaration (\`cora init --beside-supabase\`).
+ *
+ * Runs every request under Supabase's own \`anon\` and \`authenticated\` roles and
+ * sets the JWT claims Postgres's \`auth.uid()\` and \`auth.jwt()\` read, without
+ * creating \`cora.*\` roles, grants, or policies on the database.
+ */
+export const main = database({
+    rls: {
+        requestRole: { anonymous: "anon", signedIn: "authenticated" },
+        identity: "supabase",
+        policyTarget: "requestRole",
+        grants: "none",
+        provisionRole: "never"
+    }
+});
+`;
+
+const BESIDE_SUPABASE_EMPTY_SCHEMA_INDEX_TS = `/**
+ * Tables served by this Supabase sidecar.
+ *
+ * Populate this directory from your existing Supabase database with:
+ *
+ *     cora schema introspect --rls external --force
+ *     cora schema generate
+ *
+ * Each table uses \`rls: "external"\` so Corabase enforces your existing
+ * Postgres/Supabase row-level security policies without emitting DDL.
+ */
+export {};
+`;
+
+const BESIDE_SUPABASE_EMPTY_GENERATED_SCHEMA_TS =
+    "// This file is auto-generated by the Corabase Drizzle generator. Do not edit manually.\n\n" +
+    "import {  } from 'drizzle-orm/pg-core';\n" +
+    "import { relations as drizzleRelations, sql } from 'drizzle-orm';\n\n\n" +
+    "export const tables = {  };\n" +
+    "export const enums = {  };\n" +
+    "export const relations = {  };\n\n";
+
+/**
+ * Configure the scaffold as a non-destructive sidecar beside an existing
+ * Supabase project (`--beside-supabase`).
+ */
+function applyBesideSupabase(targetDirectory: string, headless: boolean): void {
+    const resourcesPath = path.join(targetDirectory, "backend", "resources.ts");
+    fs.mkdirSync(path.dirname(resourcesPath), { recursive: true });
+    fs.writeFileSync(resourcesPath, BESIDE_SUPABASE_RESOURCES_TS, "utf-8");
+
+    if (!headless) {
+        // Users live in Supabase's `auth.users`, not `cora.users`: drop the
+        // starter auth table so `CORABASE_PROVISION=false` never looks for
+        // `cora.users` and `cora schema introspect --force` does not preserve it.
+        fs.rmSync(path.join(targetDirectory, "backend", "schema", "users.ts"), { force: true });
+        fs.rmSync(path.join(targetDirectory, "frontend", "src", "cms", "users.tsx"), { force: true });
+        fs.rmSync(path.join(targetDirectory, "scripts", "seed.ts"), { force: true });
+
+        fs.writeFileSync(
+            path.join(targetDirectory, "backend", "schema", "index.ts"),
+            BESIDE_SUPABASE_EMPTY_SCHEMA_INDEX_TS,
+            "utf-8"
+        );
+        fs.writeFileSync(
+            path.join(targetDirectory, "backend", "src", "schema.generated.ts"),
+            BESIDE_SUPABASE_EMPTY_GENERATED_SCHEMA_TS,
+            "utf-8"
+        );
+
+        const appPath = path.join(targetDirectory, "frontend", "src", "App.tsx");
+        if (fs.existsSync(appPath)) {
+            const appSource = fs.readFileSync(appPath, "utf-8")
+                .replace(/^import\s+\{\s*usersCms\s*\}\s+from\s+["']\.\/cms\/users["'];?\r?\n/m, "")
+                .replace(/tableCustomizations=\{\[\s*usersCms\s*\]\}/, "tableCustomizations={[]}");
+            fs.writeFileSync(appPath, appSource, "utf-8");
+        }
+    }
+
+    const resourceGraph = {
+        $generated: "Generated from backend/resources.ts and backend/schema by `cora resources`. Edit the declarations, not this file.",
+        version: 1,
+        resources: [
+            {
+                kind: "database",
+                key: "(default)",
+                engine: "postgres",
+                transport: "server",
+                options: {
+                    rls: BESIDE_SUPABASE_RLS_OPTIONS
+                }
+            },
+            {
+                kind: "function",
+                key: "hello",
+                engine: "http",
+                transport: "server",
+                options: {
+                    portable: true,
+                    file: "backend/functions/hello.ts"
+                }
+            }
+        ]
+    };
+    fs.writeFileSync(
+        path.join(targetDirectory, RESOURCE_GRAPH_FILENAME),
+        `${JSON.stringify(resourceGraph, null, 4)}\n`,
+        "utf-8"
+    );
 }
 
 /**
@@ -1843,7 +2029,11 @@ export function disableSslOnLoopback(connectionString: string): string {
     return url.toString();
 }
 
-export async function configureEnvFile(targetDirectory: string, databaseUrl?: string) {
+export async function configureEnvFile(
+    targetDirectory: string,
+    databaseUrl?: string,
+    extraOptions?: { besideSupabase?: boolean }
+) {
     const envExamplePath = path.join(targetDirectory, ".env.example");
     const envPath = path.join(targetDirectory, ".env");
     if (fs.existsSync(envExamplePath) && !fs.existsSync(envPath)) {
@@ -2131,6 +2321,36 @@ export async function configureEnvFile(targetDirectory: string, databaseUrl?: st
                     `- "${dbPort}:5432"`
                 );
                 fs.writeFileSync(dockerComposePath, dockerComposeContent, "utf-8");
+            }
+        }
+
+        if (extraOptions?.besideSupabase) {
+            const supabaseBlock = [
+                "# ── Supabase Sidecar (`cora init --beside-supabase`) ──────────────────────────",
+                "# Make zero DDL, role, policy or grant changes on the Supabase database.",
+                "CORABASE_PROVISION=false",
+                "# Your Supabase project URL and public anon (or publishable) key:",
+                "SUPABASE_URL=https://your-project-ref.supabase.co",
+                "SUPABASE_ANON_KEY=",
+                "# Optional: set only if your Supabase project signs user JWTs with HS256 instead of ES256/RS256 JWKS.",
+                "# SUPABASE_JWT_SECRET=",
+                "# Comma-separated verified Supabase user emails granted the Corabase `admin` role:",
+                "SUPABASE_ADMIN_EMAILS="
+            ].join("\n");
+
+            envContent = /^#?\s*CORABASE_PROVISION=.*$/m.test(envContent)
+                ? envContent.replace(/^#?\s*CORABASE_PROVISION=.*$/m, "CORABASE_PROVISION=false")
+                : envContent;
+            envContent = `${envContent.trimEnd()}\n\n${supabaseBlock}\n`;
+
+            const envExampleReference = path.join(targetDirectory, ".env.example");
+            if (fs.existsSync(envExampleReference)) {
+                let exampleContent = fs.readFileSync(envExampleReference, "utf-8");
+                exampleContent = /^#?\s*CORABASE_PROVISION=.*$/m.test(exampleContent)
+                    ? exampleContent.replace(/^#?\s*CORABASE_PROVISION=.*$/m, "CORABASE_PROVISION=false")
+                    : exampleContent;
+                exampleContent = `${exampleContent.trimEnd()}\n\n${supabaseBlock}\n`;
+                fs.writeFileSync(envExampleReference, exampleContent, "utf-8");
             }
         }
 

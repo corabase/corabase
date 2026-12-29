@@ -214,6 +214,28 @@ export const bootEnvExtension = z.object({
     AUTH_COOKIE_SECURE: z.enum(["true", "false", ""]).default("true").transform(v => v !== "false"),
     AUTH_DEFAULT_ROLE: z.string().optional(),
 
+    // ── Supabase Auth sidecar ────────────────────────────────────────────────
+    /**
+     * Base URL of an existing Supabase project (e.g. `https://xyz.supabase.co`).
+     *
+     * When set, `bootFromBundle` installs `createSupabaseAuthAdapter` instead of
+     * built-in Corabase auth: user sessions are verified against Supabase GoTrue
+     * (JWKS for `ES256`/`RS256` or `SUPABASE_JWT_SECRET` for `HS256`) and no
+     * `cora.users` or `cora.refresh_tokens` tables are created.
+     */
+    SUPABASE_URL: optionalUrlEnvVar(),
+    /**
+     * Supabase public `anon` (or publishable) key. When set alongside
+     * `SUPABASE_URL`, mounts `/api/auth/login`, `/refresh`, `/logout`, and `/me`
+     * proxying directly to Supabase GoTrue so `<CorabaseShell>` signs in against
+     * the existing Supabase user pool.
+     */
+    SUPABASE_ANON_KEY: z.string().optional(),
+    /** Supabase JWT secret for legacy `HS256`-signed tokens. */
+    SUPABASE_JWT_SECRET: z.string().optional(),
+    /** Comma-separated verified email addresses granted the Corabase `admin` role. */
+    SUPABASE_ADMIN_EMAILS: z.string().optional(),
+
     /**
      * OAuth providers, one `<PROVIDER>_CLIENT_ID` / `_CLIENT_SECRET` pair each.
      *

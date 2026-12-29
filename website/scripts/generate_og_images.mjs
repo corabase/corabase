@@ -180,9 +180,9 @@ const CARDS = [
     },
     {
         slug: "agencies",
-        eyebrow: "For agencies",
-        title: "The client keeps the database. You keep the code.",
-        sub: "A backend and a back office on the client's own Postgres."
+        eyebrow: "For agencies & partners",
+        title: "Ship the backend, the admin panel, and the agent guardrails.",
+        sub: "Zero per-seat client handovers on Supabase, Postgres, Corabase Cloud or Docker."
     },
     {
         slug: "startups",

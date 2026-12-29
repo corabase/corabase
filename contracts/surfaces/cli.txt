@@ -899,6 +899,7 @@ cora generate-sdk --schema-dir String
 cora generate-sdk --token String
 cora generate-sdk -o --output
 cora init --agent [String]
+cora init --beside-supabase Boolean
 cora init --database-url String
 cora init --git Boolean
 cora init --headless Boolean

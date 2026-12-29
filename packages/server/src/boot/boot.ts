@@ -69,7 +69,7 @@ import {
 import { bundleResolutionRoots, initializeDataSources, probeDataSource, type InitializedDataSource } from "./driver";
 import { resolveRlsAuditOptions } from "./rls-audit-option";
 import { findProjectRoot } from "../schema-edit/project-root";
-import { resolveAuthOptions, resolveLiveSchemaOptions } from "./options";
+import { resolveBootAuth, resolveLiveSchemaOptions } from "./options";
 import { createMetricsRoutes, createMetricsMiddleware } from "../metrics";
 import { recordPoolWaits } from "../metrics/pool-wait";
 import { recordRealtimeCounts } from "../metrics/realtime";
@@ -541,7 +541,7 @@ export async function bootFromBundle(options: BootOptions = {}): Promise<BootedR
         storageInsecureAllowAnyAuthenticated: env.STORAGE_ALLOW_ANY_AUTHENTICATED,
         storageDownloadTokenTtl: env.STORAGE_DOWNLOAD_TOKEN_TTL,
         hooks: projectExports.hooks,
-        auth: resolveAuthOptions(env),
+        auth: resolveBootAuth(env),
         history: env.CORABASE_HISTORY,
         push: env.CORABASE_PUSH,
         rlsAudit,

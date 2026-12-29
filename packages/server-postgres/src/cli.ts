@@ -4178,6 +4178,7 @@ async function schemaCommand(
                 "--data-inference": Boolean,
                 "--no-data-inference": Boolean,
                 "--from": String,
+                "--rls": String,
                 "--users": Boolean,
                 "-f": "--force"
             },
@@ -4211,7 +4212,8 @@ async function schemaCommand(
             ...(argsList["--data-inference"] ? ["--data-inference"] : []),
             ...(argsList["--no-data-inference"] ? ["--no-data-inference"] : []),
             ...(argsList["--users"] ? ["--users"] : []),
-            ...(argsList["--from"] ? [`--from=${argsList["--from"]}`] : [])
+            ...(argsList["--from"] ? [`--from=${argsList["--from"]}`] : []),
+            ...(argsList["--rls"] ? [`--rls=${argsList["--rls"]}`] : [])
         ];
 
         try {

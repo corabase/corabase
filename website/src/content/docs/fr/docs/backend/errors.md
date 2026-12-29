@@ -1,5 +1,5 @@
 ---
-sourceHash: a91fdbddc87992c8
+sourceHash: a41ab707935f5d8a
 title: Codes d'erreur
 sidebar_label: Codes d'erreur
 description: Chaque code d'erreur qu'un backend Corabase peut renvoyer, avec son statut HTTP, sa signification et la marche à suivre — ainsi que l'enveloppe de réponse, X-Request-ID et les règles applicables aux détails.
@@ -185,6 +185,8 @@ Envoyer votre propre identifiant permet à une trace de traverser un saut de ré
 | `PROOF_REQUIRED` | 409 | `POST /auth/verify-email` : le compte détient un mot de passe ou une identité que personne n'a validé, et la requête n'en valide aucun. Le jeton n'est pas consommé. | Envoyez `password` pour le conserver, ou `removeUnproven: true` pour vérifier sans celui-ci. |
 | `UNDELIVERABLE_ADDRESS` | 400 / 409 | Un e-mail de vérification a été demandé pour une adresse inaccessible — celle d'un invité, ou l'adresse fictive de X (400) — ou un compte a demandé à adopter une telle adresse (409, `POST /auth/change-email`). | Définissez d'abord une véritable adresse. |
 | `EMAIL_UNCHANGED` | 400 | `POST /auth/change-email` a spécifié l'adresse actuelle du compte. | Aucun changement à effectuer. |
+| `UPSTREAM_AUTH_INVALID` | 503 | Un fournisseur d'authentification externe (tel que Supabase GoTrue derrière `createSupabaseAuthAdapter`) a répondu à une connexion ou à un rafraîchissement avec une réponse malformée ou sans jetons de session. | Vérifiez `SUPABASE_URL` et `SUPABASE_ANON_KEY`, puis réessayez. |
+| `UPSTREAM_AUTH_UNAVAILABLE` | 503 | Un fournisseur d'authentification externe (tel que Supabase GoTrue derrière `createSupabaseAuthAdapter`) est injoignable ou a répondu avec un statut `5xx`. | Réessayez ; vérifiez la connectivité vers `SUPABASE_URL` et la page d'état du fournisseur. |
 | `ANONYMOUS_USER` | 403 | Un invité a demandé à changer son adresse e-mail ; un invité n'en possède aucune. | Convertissez-le d'abord en compte (`POST /auth/anonymous/link`). |
 | `MFA_NOT_ENROLLED` | 400 | Des codes de récupération ont été demandés pour un compte sans second facteur vérifié. | Enregistrez d'abord un facteur. |
 | `HOOK_REJECTED` | 400 | Un hook `beforeUserCreate`, `beforeLogin`, `beforeUserDelete` ou `beforeEmailChange` a levé une exception. Le message est celui du hook ; un hook ayant choisi un statut 4xx répond avec celui-ci. C'est le code des hooks d'authentification ; un hook de table répond `CALLBACK_REJECTED`. Un `transformAuthResponse` qui échoue répond plutôt 500 `INTERNAL_ERROR`, ou ce qu'indique l'`ApiError` qu'il a levée. | Consultez le message d'erreur. |

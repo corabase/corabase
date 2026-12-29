@@ -1,5 +1,5 @@
 ---
-sourceHash: a91fdbddc87992c8
+sourceHash: a41ab707935f5d8a
 title: Codici di errore
 sidebar_label: Codici di errore
 description: Tutti i codici di errore che un backend Corabase può restituire, con il rispettivo stato HTTP, il loro significato e cosa fare al riguardo — oltre all'envelope di risposta, X-Request-ID e le regole per details.
@@ -209,6 +209,8 @@ l'ID ricevuto. Leggi l'header di risposta.
 | `PROOF_REQUIRED` | 409 | `POST /auth/verify-email`: l'account contiene una password o un'identità che nessuno ha dimostrato di possedere, e la richiesta non dimostra nessuna delle due. Il token non viene consumato. | Invia `password` per mantenerla, o `removeUnproven: true` per verificare l'indirizzo senza di essa. |
 | `UNDELIVERABLE_ADDRESS` | 400 / 409 | È stata richiesta un'email di verifica per un indirizzo non recapitabile — un ospite o il placeholder di X (400) — o un account ha richiesto di passare a un indirizzo simile (409, `POST /auth/change-email`). | Imposta prima un indirizzo reale. |
 | `EMAIL_UNCHANGED` | 400 | `POST /auth/change-email` ha specificato l'indirizzo attuale dell'account. | Nessuna modifica da apportare. |
+| `UPSTREAM_AUTH_INVALID` | 503 | Un provider di autenticazione esterno (come Supabase GoTrue dietro `createSupabaseAuthAdapter`) ha risposto a una richiesta di accesso o refresh con un payload non valido o privo dei token di sessione. | Verifica `SUPABASE_URL` e `SUPABASE_ANON_KEY`, quindi riprova. |
+| `UPSTREAM_AUTH_UNAVAILABLE` | 503 | Un provider di autenticazione esterno (come Supabase GoTrue dietro `createSupabaseAuthAdapter`) non è raggiungibile o ha risposto con un errore `5xx`. | Riprova; controlla la connettività verso `SUPABASE_URL` e la pagina di stato del provider. |
 | `ANONYMOUS_USER` | 403 | Un utente ospite ha richiesto di modificare il proprio indirizzo email; un ospite non ne possiede alcuno. | Convertilo prima in un account reale (`POST /auth/anonymous/link`). |
 | `MFA_NOT_ENROLLED` | 400 | Sono stati richiesti codici di recupero per un account privo di un secondo fattore verificato. | Registra prima un fattore. |
 | `HOOK_REJECTED` | 400 | Un hook `beforeUserCreate`, `beforeLogin`, `beforeUserDelete` o `beforeEmailChange` ha generato un errore. Il messaggio è quello dell'hook; un hook che specifica uno stato 4xx risponde con quest'ultimo. È il codice degli hook di autenticazione; un hook di tabella risponde `CALLBACK_REJECTED`. Un `transformAuthResponse` che fallisce risponde invece 500 `INTERNAL_ERROR`, o ciò che indica l'`ApiError` che ha lanciato. | Consulta il messaggio. |

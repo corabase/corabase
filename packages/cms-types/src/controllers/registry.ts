@@ -177,6 +177,15 @@ export interface CorabaseStudioConfig {
      * ```
      */
     devViews?: AppView[];
+
+    /**
+     * Restrict Corabase Studio (the Studio mode toggle, Command Palette Studio
+     * tools, and `/s/*` developer routes) to signed-in users holding at least
+     * one of these roles (for example `["developer"]`).
+     *
+     * When omitted, Studio uses its default scope-based tool visibility.
+     */
+    allowedRoles?: readonly string[];
 }
 
 /**

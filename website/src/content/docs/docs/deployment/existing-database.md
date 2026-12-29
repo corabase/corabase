@@ -179,6 +179,20 @@ it. Corabase does not run that itself on a database it does not own.
 
 ### Supabase
 
+To scaffold a non-destructive back office or API sidecar beside an existing
+Supabase project in one command:
+
+```bash
+cora init client-ops --beside-supabase --database-url "postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres" --introspect --install
+```
+
+`--beside-supabase` pre-configures `backend/resources.ts` with Supabase's
+`anon` / `authenticated` request roles and `grants: "none"`, sets
+`CORABASE_PROVISION=false` plus `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
+`SUPABASE_ADMIN_EMAILS` in `.env` (using `createSupabaseAuthAdapter`), and
+introspects your existing tables with `rls: "external"` (`cora schema introspect --rls external`)
+so Corabase never alters your Supabase tables, roles, grants, or policies.
+
 An existing Supabase schema already has `anon` and `authenticated`, and
 policies written against them with `auth.uid()`. To have those policies apply
 to Corabase's requests unchanged, declare this before the first `cora dev`,

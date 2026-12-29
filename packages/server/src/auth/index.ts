@@ -97,5 +97,7 @@ export type { KeyOwnerResolver } from "./access";
 export { createBuiltinAuthAdapter } from "./builtin-auth-adapter";
 export type { BuiltinAuthAdapterConfig } from "./builtin-auth-adapter";
 export { createCustomAuthAdapter } from "./custom-auth-adapter";
+export { createSupabaseAuthAdapter, SUPABASE_AUTH_ADAPTER_ID } from "./supabase-auth-adapter";
+export type { SupabaseAuthAdapterOptions, SupabaseJwtClaims } from "./supabase-auth-adapter";
 export { createAdapterAuthMiddleware } from "./adapter-middleware";
 export type { AdapterAuthMiddlewareOptions } from "./adapter-middleware";
