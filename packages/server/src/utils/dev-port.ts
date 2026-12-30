@@ -80,7 +80,10 @@ export const DEV_PORT_FILENAME = PROJECT_FILES.devPort.name;
  * a `cora dev` inside a container.
  */
 export function defaultListenHost(env: NodeJS.ProcessEnv = process.env): string {
-    const startedByCoraDev = Boolean(env.CORABASE_DEV_PROJECT_ROOT) && env.NODE_ENV !== "production";
+    // The port variable is on every backend `cora dev` starts; the project root
+    // only on one with no entrypoint of its own.
+    const startedByCoraDev = env.NODE_ENV !== "production" &&
+        (env.CORABASE_DEV_PORT_EXPLICIT !== undefined || Boolean(env.CORABASE_DEV_PROJECT_ROOT));
     return startedByCoraDev ? env.CORABASE_DEV_HOST?.trim() || "127.0.0.1" : "0.0.0.0";
 }
 

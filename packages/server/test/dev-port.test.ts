@@ -434,6 +434,14 @@ describe("the address a server listens on when none is given", () => {
         expect(defaultListenHost({})).toBe("0.0.0.0");
     });
 
+    it("is this machine alone for a project with an entrypoint of its own, which is told no project root", () => {
+        for (const explicit of ["true", "false"]) {
+            expect(defaultListenHost({ CORABASE_DEV_PORT_EXPLICIT: explicit })).toBe("127.0.0.1");
+            expect(defaultListenHost({ CORABASE_DEV_PORT_EXPLICIT: explicit, CORABASE_DEV_HOST: "0.0.0.0" })).toBe("0.0.0.0");
+            expect(defaultListenHost({ CORABASE_DEV_PORT_EXPLICIT: explicit, NODE_ENV: "production" })).toBe("0.0.0.0");
+        }
+    });
+
     it("is what the server is bound to", async () => {
         const before = process.env.CORABASE_DEV_PROJECT_ROOT;
         process.env.CORABASE_DEV_PROJECT_ROOT = "/p";
