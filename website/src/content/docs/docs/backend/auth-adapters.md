@@ -121,6 +121,8 @@ export interface AuthenticatedUser {
 
 ### Built-in Supabase Auth Adapter (`createSupabaseAuthAdapter`)
 
+<span class="since-badge" data-since="0.46">Since 0.46</span>
+
 When running Corabase as a sidecar beside an existing Supabase database (`cora init --beside-supabase`), Corabase ships a first-party `createSupabaseAuthAdapter` so you do not need `jose` or hand-rolled JWT middleware.
 
 On the stock bundle runtime (`cora dev`, `cora start`, Docker, or Corabase Cloud `--db byodb`), set the environment variables in `.env` and no code file is needed:

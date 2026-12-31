@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`cora init --beside-supabase` sets Corabase up beside a running Supabase project.** It creates nothing in the database and changes no policy: the tables are introspected with `rls: "external"`, and people sign in with the accounts they have in Supabase.
+- **Sign-in with Supabase accounts.** Set `SUPABASE_URL` and `SUPABASE_ANON_KEY`, and no `cora.users` table is made. Administrators are named by their Supabase user id in `SUPABASE_ADMIN_USER_IDS`, and `SUPABASE_ADMIN_REQUIRE_MFA=true` gives that role only to a session that passed a second factor. An ejected server and the self-host compose files read the same settings; a backend of your own calls `createSupabaseAuthAdapter`.
+- **`cora schema introspect --rls external`** (or `unmanaged`) writes that on every table, for a database whose policies something else manages.
+- **`primaryColor` and `secondaryColor` on `<CorabaseShell>`** put a client's colors on the panel and its sign-in screen.
+- **`allowedRoles` on `<CorabaseStudio>`** shows Studio only to the roles you name. It decides what the browser shows; what a role may do is still set by its scopes.
+
 ### Security
 
 - **A private or role-restricted JSON column can no longer be read through a filter.** A path with a space or an arrow before the column (`secret ->token`, `->secret->token`) passed the check that refuses `secret->token`, so a caller who could see a row could work out what the column holds. It affected `json` and `jsonb` columns with `.private()` or `.access({ read })`, in every place a filter is taken.

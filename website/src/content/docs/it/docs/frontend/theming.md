@@ -1,5 +1,5 @@
 ---
-sourceHash: 99eb9dd2aa34f8ba
+sourceHash: 8d35177ce26f4ee8
 title: Theming e branding
 sidebar_label: Theming e branding
 description: Applica il tuo brand al pannello di amministrazione — colori, font, angoli, superfici, modalità chiara e scura, logo e schermata di accesso — sovrascrivendo una manciata di token CSS, senza dover riscrivere i componenti.
@@ -183,7 +183,7 @@ export function Shell() {
 }
 ```
 
-`primaryColor` e `secondaryColor` impostano `--color-primary` e `--color-secondary` direttamente su `:root` (`<CorabaseLayout>` accetta le stesse prop quando viene composto autonomamente), così i token derivati — incluso il contrasto automatico di `--color-on-primary` — si applicano senza modificare file CSS. `logoDark` è facoltativo: usalo quando il tuo logo è realizzato con inchiostro scuro e risulterebbe invisibile sul tema scuro; se non impostato, `logo` viene utilizzato per entrambi.
+<span class="since-badge" data-since="0.46">Since 0.46</span> `primaryColor` e `secondaryColor` impostano `--color-primary` e `--color-secondary` direttamente su `:root` (`<CorabaseLayout>` accetta le stesse prop quando viene composto autonomamente), così i token derivati — incluso il contrasto automatico di `--color-on-primary` — si applicano senza modificare file CSS. `logoDark` è facoltativo: usalo quando il tuo logo è realizzato con inchiostro scuro e risulterebbe invisibile sul tema scuro; se non impostato, `logo` viene utilizzato per entrambi.
 
 Il titolo e l'icona della scheda del browser provengono da `frontend/index.html`:
 

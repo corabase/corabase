@@ -11,6 +11,25 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 
 ## [Unreleased]
 
+### Added
+
+- **`cora init --beside-supabase` sets Corabase up beside a running Supabase project.** It creates nothing in the database and changes no policy: the tables are introspected with `rls: "external"`, and people sign in with the accounts they have in Supabase.
+- **Sign-in with Supabase accounts.** Set `SUPABASE_URL` and `SUPABASE_ANON_KEY`, and no `cora.users` table is made. Administrators are named by their Supabase user id in `SUPABASE_ADMIN_USER_IDS`, and `SUPABASE_ADMIN_REQUIRE_MFA=true` gives that role only to a session that passed a second factor. An ejected server and the self-host compose files read the same settings; a backend of your own calls `createSupabaseAuthAdapter`.
+- **`cora schema introspect --rls external`** (or `unmanaged`) writes that on every table, for a database whose policies something else manages.
+- **`primaryColor` and `secondaryColor` on `<CorabaseShell>`** put a client's colors on the panel and its sign-in screen.
+- **`allowedRoles` on `<CorabaseStudio>`** shows Studio only to the roles you name. It decides what the browser shows; what a role may do is still set by its scopes.
+
+### Security
+
+- **A private or role-restricted JSON column can no longer be read through a filter.** A path with a space or an arrow before the column (`secret ->token`, `->secret->token`) passed the check that refuses `secret->token`, so a caller who could see a row could work out what the column holds. It affected `json` and `jsonb` columns with `.private()` or `.access({ read })`, in every place a filter is taken.
+- **An uploaded file is served as one content type, or downloaded.** A file stored as `image/png,text/html` was sent with that header, which a browser renders as a page on the API's origin. Files already stored are covered. A column's `accept` refuses such a type as well.
+- **A `$ref` in a batch is checked for what it stands for.** The value a reference became was written without the checks a value sent outright gets, so a caller could set a link's column that is closed to them, or get past a column's rules. The checks run again inside the transaction, and a refusal undoes the batch. A new user's `roles` can no longer be a reference.
+- **Browsing a table's rows in Studio takes `database:write`.** `GET /api/admin/db/tables/:table/rows` answers every row as the database owner, past row-level security, and took `database:read`, the scope that lists tables. A custom role or key that reads rows there needs the scope that runs SQL.
+- **`storageInsecureAllowAnyAuthenticated` no longer lets an anonymous caller in** on a backend with `auth.requireAuth: false`. They could read, replace, list and delete every file.
+- **A database's names stay names in `schema.generated.ts`.** A column, schema, table or role with a line break or a quote in its name could put code into the file the server loads. It mattered for a project introspected from a database somebody else made.
+- **`cora dev` listens on this machine alone.** It listened on every interface, where the first person to register becomes the administrator. Set `CORABASE_DEV_HOST=0.0.0.0` to reach it from a phone or from outside a container.
+- **Webhook and cron listings hide credentials from who may only read them.** Header values, and addresses that may hold a key, are shown to who may change the webhook or the job. Deleting a SQL cron job takes `database:write`, as changing one does.
+
 ## [0.45.0] - 2026-12-27
 
 ### Added

@@ -1,5 +1,5 @@
 ---
-sourceHash: d32aac6896de5d1e
+sourceHash: ea30c0b6a258daaa
 title: Adapter di autenticazione personalizzati
 sidebar_label: Adapter di autenticazione personalizzati
 description: Sostituisci l'autenticazione integrata di Corabase con Clerk, Firebase Auth o il tuo provider di identità implementando il contratto AuthAdapter.
@@ -104,6 +104,8 @@ export interface AuthenticatedUser {
 ---
 
 ### Adattatore Supabase Auth integrato (`createSupabaseAuthAdapter`)
+
+<span class="since-badge" data-since="0.46">Since 0.46</span>
 
 Quando esegui Corabase come sidecar accanto a un database Supabase esistente (`cora init --beside-supabase`), Corabase include `createSupabaseAuthAdapter` di prima parte senza bisogno di `jose` o di middleware JWT scritto a mano.
 

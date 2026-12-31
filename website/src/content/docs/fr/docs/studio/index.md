@@ -1,5 +1,5 @@
 ---
-sourceHash: 51749266d6a908e9
+sourceHash: 986d7d292abcd80d
 title: Outils Studio
 sidebar_label: Studio
 description: Corabase Studio fournit des outils de développement pour les requêtes SQL, les scripts JavaScript, la gestion des politiques RLS, un diagramme de schéma et l'exploration du stockage.
@@ -182,6 +182,8 @@ La liste est lue par son *contenu*, et non par son identité de référence, il 
 nouveau rendu du composant hôte ne détruit ni ne remonte l'outil actuellement affiché à l'écran.
 
 ### Restreindre Studio aux rôles développeur (`allowedRoles`)
+
+<span class="since-badge" data-since="0.46">Since 0.46</span>
 
 Dans les déploiements d'agence ou clients où les équipes `admin` ou `ops` du client utilisent le CMS tandis que seuls les ingénieurs doivent voir les outils développeur (console SQL, éditeur RLS, tâches cron et routes `/s/*`), passez `allowedRoles` :
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 51749266d6a908e9
+sourceHash: 986d7d292abcd80d
 title: Ferramentas do Studio
 sidebar_label: Studio
 description: O Corabase Studio oferece ferramentas de desenvolvedor para consultas SQL, scripts JavaScript, gerenciamento de políticas RLS, diagrama de esquema e navegação de armazenamento.
@@ -155,6 +155,8 @@ A lista é lida pelo *conteúdo*, não pela identidade, portanto escrevê-la inl
 nova renderização do host não desmonta e remonta a ferramenta que estiver na tela.
 
 ### Restringindo o Studio a roles de desenvolvedor (`allowedRoles`)
+
+<span class="since-badge" data-since="0.46">Since 0.46</span>
 
 Em implantações de agências ou clientes em que a equipe `admin` ou `ops` do cliente usa o CMS enquanto apenas engenheiros devem ver as ferramentas de desenvolvedor (console SQL, editor de RLS, cron jobs e rotas `/s/*`), informe `allowedRoles`:
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 99eb9dd2aa34f8ba
+sourceHash: 8d35177ce26f4ee8
 title: Theming & Branding
 sidebar_label: Theming & Branding
 description: Verleihen Sie dem Admin-Bereich Ihre Markenidentität – Farben, Schriftarten, Ecken, Oberflächen, Hell- und Dunkelmodus, Logo und Anmeldebildschirm –, indem Sie eine Handvoll CSS-Tokens überschreiben, anstatt Komponenten neu zu schreiben.
@@ -183,7 +183,7 @@ export function Shell() {
 }
 ```
 
-`primaryColor` und `secondaryColor` setzen `--color-primary` und `--color-secondary` direkt auf `:root` (`<CorabaseLayout>` akzeptiert dieselben Props bei eigenständiger Verwendung), sodass abgeleitete Tokens einschließlich der Kontrastanpassung für `--color-on-primary` ohne Bearbeitung einer CSS-Datei greifen. `logoDark` ist optional: Verwenden Sie es, wenn Ihr Logo dunkel gestaltet ist und auf dem dunklen Theme nicht sichtbar wäre; ohne diese Angabe wird `logo` für beide Themes verwendet.
+<span class="since-badge" data-since="0.46">Since 0.46</span> `primaryColor` und `secondaryColor` setzen `--color-primary` und `--color-secondary` direkt auf `:root` (`<CorabaseLayout>` akzeptiert dieselben Props bei eigenständiger Verwendung), sodass abgeleitete Tokens einschließlich der Kontrastanpassung für `--color-on-primary` ohne Bearbeitung einer CSS-Datei greifen. `logoDark` ist optional: Verwenden Sie es, wenn Ihr Logo dunkel gestaltet ist und auf dem dunklen Theme nicht sichtbar wäre; ohne diese Angabe wird `logo` für beide Themes verwendet.
 
 Titel und Icon des Browser-Tabs stammen aus `frontend/index.html`:
 

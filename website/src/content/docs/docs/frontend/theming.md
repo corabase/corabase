@@ -182,7 +182,7 @@ export function Shell() {
 }
 ```
 
-`primaryColor` and `secondaryColor` set `--color-primary` and `--color-secondary` directly on `:root` (`<CorabaseLayout>` accepts the same props when composed standalone), so derived tokens including `--color-on-primary` contrast-flipping apply without editing a CSS file. `logoDark` is optional: use it when your logo is drawn in dark ink and would disappear on the dark theme; without it, `logo` is used in both.
+<span class="since-badge" data-since="0.46">Since 0.46</span> `primaryColor` and `secondaryColor` set `--color-primary` and `--color-secondary` directly on `:root` (`<CorabaseLayout>` accepts the same props when composed standalone), so derived tokens including `--color-on-primary` contrast-flipping apply without editing a CSS file. `logoDark` is optional: use it when your logo is drawn in dark ink and would disappear on the dark theme; without it, `logo` is used in both.
 
 The browser tab's title and icon come from `frontend/index.html`:
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 99eb9dd2aa34f8ba
+sourceHash: 8d35177ce26f4ee8
 title: Thèmes et image de marque
 sidebar_label: Thèmes et image de marque
 description: Appliquez votre image de marque à l'interface d'administration — couleur, polices, arrondis, surfaces, modes clair et sombre, logo et écran de connexion — en surchargeant simplement quelques tokens CSS, sans réécrire de composants.
@@ -183,7 +183,7 @@ export function Shell() {
 }
 ```
 
-`primaryColor` et `secondaryColor` définissent `--color-primary` et `--color-secondary` directement sur `:root` (`<CorabaseLayout>` accepte les mêmes propriétés lorsqu'il est composé seul), de sorte que les jetons dérivés — y compris l'inversion de contraste `--color-on-primary` — s'appliquent sans modifier de fichier CSS. `logoDark` est optionnel : utilisez-le lorsque votre logo est sombre et disparaîtrait sur le thème sombre ; sans cette propriété, `logo` est utilisé dans les deux thèmes.
+<span class="since-badge" data-since="0.46">Since 0.46</span> `primaryColor` et `secondaryColor` définissent `--color-primary` et `--color-secondary` directement sur `:root` (`<CorabaseLayout>` accepte les mêmes propriétés lorsqu'il est composé seul), de sorte que les jetons dérivés — y compris l'inversion de contraste `--color-on-primary` — s'appliquent sans modifier de fichier CSS. `logoDark` est optionnel : utilisez-le lorsque votre logo est sombre et disparaîtrait sur le thème sombre ; sans cette propriété, `logo` est utilisé dans les deux thèmes.
 
 Le titre et l'icône de l'onglet du navigateur proviennent de `frontend/index.html` :
 
