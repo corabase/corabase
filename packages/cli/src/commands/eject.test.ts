@@ -589,6 +589,18 @@ describe("the ejected payload", () => {
         expect(() => read({ CORABASE_MAX_BODY_SIZE: "10MB" })).toThrow();
         const entrypoint = fs.readFileSync(path.join(scratch, "backend/src/index.ts"), "utf8");
         expect(entrypoint).toMatch(/^ +push: env\.CORABASE_PUSH,$/m);
+
+        // Supabase sign-in survives the eject: dropped, the server would make
+        // its own users table beside the Supabase users.
+        expect(read({ SUPABASE_URL: "", SUPABASE_ADMIN_USER_IDS: "", SUPABASE_ADMIN_REQUIRE_MFA: "" }).SUPABASE_URL).toBeUndefined();
+        // Off unless asked for: on by default, a project without Supabase would
+        // look half configured and refuse to start.
+        expect(read({}).SUPABASE_ADMIN_REQUIRE_MFA).toBe(false);
+        expect(read({ SUPABASE_URL: "https://ref.supabase.co", SUPABASE_ADMIN_USER_IDS: "7c9e6679-7425-40de-944b-e07fc1f90ae7, 550e8400-e29b-41d4-a716-446655440000", SUPABASE_ADMIN_REQUIRE_MFA: "true" }))
+            .toMatchObject({ SUPABASE_URL: "https://ref.supabase.co", SUPABASE_ADMIN_USER_IDS: ["7c9e6679-7425-40de-944b-e07fc1f90ae7", "550e8400-e29b-41d4-a716-446655440000"], SUPABASE_ADMIN_REQUIRE_MFA: true });
+        expect(entrypoint).toContain("auth: env.SUPABASE_URL ? createSupabaseAuthAdapter({");
+        expect(entrypoint).toMatch(/^ +adminUserIds: env\.SUPABASE_ADMIN_USER_IDS,$/m);
+        expect(entrypoint).toMatch(/^ +requireMfaForAdmin: env\.SUPABASE_ADMIN_REQUIRE_MFA,$/m);
     });
 
     it("boots from backend/schema, and reads backend/storage.ts and backend/hooks.ts when they are there", async () => {

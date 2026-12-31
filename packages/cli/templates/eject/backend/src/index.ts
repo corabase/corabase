@@ -7,6 +7,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
+    createSupabaseAuthAdapter,
     initializeCorabaseBackend,
     installShutdownHandlers,
     // {{#frontend}}
@@ -71,16 +72,24 @@ function pemFromEnv(value: string): string {
 const NOT_READ_HERE = [
     "STORAGE_POLICIES", "CORABASE_METRICS", "CORABASE_RLS_AUDIT", "CORABASE_LIVE_SCHEMA_REPOSITORY",
     "CORABASE_DATABASE_WAIT_SECONDS", "CORABASE_PROVISION_ONLY", "CORABASE_ROLE", "CORABASE_CRON_SCHEDULER",
-    "CORABASE_JOB_WORKERS", "CORABASE_FUNCTIONS_ONLY", "CORABASE_FUNCTIONS_EXCLUDE", "CORABASE_FUNCTIONS_UPSTREAM",
-    // Users of a Supabase project: this file signs people in with Corabase's own
-    // accounts until `auth` below is given `createSupabaseAuthAdapter({ … })`.
-    "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_JWT_SECRET", "SUPABASE_ADMIN_USER_IDS", "SUPABASE_ADMIN_REQUIRE_MFA"
+    "CORABASE_JOB_WORKERS", "CORABASE_FUNCTIONS_ONLY", "CORABASE_FUNCTIONS_EXCLUDE", "CORABASE_FUNCTIONS_UPSTREAM"
 ];
 const ignored = NOT_READ_HERE.filter(name => process.env[name]?.trim());
 if (ignored.length > 0) {
     logger.warn(
         `Set, but not read by an ejected server: ${ignored.join(", ")}. ` +
         "Where an option replaces one, https://corabase.dev/docs/backend/#where-each-option-lives names it."
+    );
+}
+
+// Supabase sign-in, half configured. Falling back to Corabase's own accounts
+// would create `cora.users` beside the Supabase users, so this stops instead.
+if (!env.SUPABASE_URL && (
+    env.SUPABASE_ANON_KEY || env.SUPABASE_JWT_SECRET || env.SUPABASE_ADMIN_USER_IDS.length > 0 || env.SUPABASE_ADMIN_REQUIRE_MFA
+)) {
+    throw new Error(
+        "SUPABASE_ANON_KEY, SUPABASE_JWT_SECRET, SUPABASE_ADMIN_USER_IDS or SUPABASE_ADMIN_REQUIRE_MFA is set, but SUPABASE_URL is missing. " +
+        "Set SUPABASE_URL=https://<project-ref>.supabase.co, or unset them to use Corabase's own accounts."
     );
 }
 
@@ -246,8 +255,18 @@ async function startServer() {
         bootstrappers: drivers.map(driver => driver.bootstrapper),
         // Users live in the table `backend/schema` defines with
         // `defineAuthTable`; without one, auth falls back to its own default
-        // users table — the same fallback a headless bundle gets.
-        auth: {
+        // users table — the same fallback a headless bundle gets. With
+        // SUPABASE_URL set, users stay in Supabase and no users table is made.
+        auth: env.SUPABASE_URL ? createSupabaseAuthAdapter({
+            supabaseUrl: env.SUPABASE_URL,
+            anonKey: env.SUPABASE_ANON_KEY || undefined,
+            jwtSecret: env.SUPABASE_JWT_SECRET || undefined,
+            adminUserIds: env.SUPABASE_ADMIN_USER_IDS,
+            requireMfaForAdmin: env.SUPABASE_ADMIN_REQUIRE_MFA,
+            defaultRoles: env.AUTH_DEFAULT_ROLE ? [env.AUTH_DEFAULT_ROLE] : undefined,
+            serviceKey: env.CORABASE_SERVICE_KEY || undefined,
+            cookieAuth: { sameSite: env.AUTH_COOKIE_SAME_SITE, secure: env.AUTH_COOKIE_SECURE }
+        }) : {
             jwtSecret,
             signingKeys: env.JWT_PRIVATE_KEY
                 ? [{ kid: env.JWT_KEY_ID, privateKey: pemFromEnv(env.JWT_PRIVATE_KEY) }]
