@@ -65,6 +65,9 @@ async function query(url: string, text: string, params: unknown[] = []): Promise
 async function restore(container: PgContainer, database: string, dump: string): Promise<string> {
     await psql(container, "rebase", `CREATE DATABASE ${database} OWNER app`);
     await psql(container, database, dump);
+    // The recorded session expires on 2027-01-05, and a boot deletes expired ones: the row
+    // these tests count would be gone from that day on, with nothing broken.
+    await psql(container, database, "UPDATE corabase.refresh_tokens SET expires_at = now() + interval '30 days'");
     return urlFor(container, database);
 }
 

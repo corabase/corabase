@@ -74,6 +74,9 @@ async function query(url: string, text: string, params: unknown[] = []): Promise
 async function restoreBaseline(container: PgContainer, database: string): Promise<void> {
     await psql(container, "rebase", `CREATE DATABASE ${database} OWNER app`);
     await psql(container, database, DATABASE_SQL);
+    // The recorded session expires on 2026-12-30, and a boot deletes expired ones: the row
+    // these tests count would be gone from that day on, with nothing broken.
+    await psql(container, database, "UPDATE rebase.refresh_tokens SET expires_at = now() + interval '30 days'");
 }
 
 /** The whole 0.40 server boot, as `app`, over the baseline project — declared, as it was, in `schema: "rebase"`. */
