@@ -1,5 +1,5 @@
 ---
-sourceHash: 8d35177ce26f4ee8
+sourceHash: 99eb9dd2aa34f8ba
 title: Theming y personalización de marca
 sidebar_label: Theming y personalización de marca
 description: Aplica tu marca en el panel de administración — color, fuentes, esquinas, superficies, modo claro y oscuro, logotipo y pantalla de inicio de sesión — sobrescribiendo un puñado de tokens de CSS, sin tener que reescribir componentes.
@@ -183,7 +183,7 @@ export function Shell() {
 }
 ```
 
-<span class="since-badge" data-since="0.46">Since 0.46</span> `primaryColor` y `secondaryColor` definen `--color-primary` y `--color-secondary` directamente en `:root` (`<CorabaseLayout>` acepta las mismas propiedades cuando se compone de forma independiente), por lo que los tokens derivados —incluido el ajuste automático de contraste `--color-on-primary`— se aplican sin editar archivos CSS. `logoDark` es opcional: utilízalo cuando tu logotipo esté dibujado con tinta oscura y desaparecería en el tema oscuro; sin él, se utiliza `logo` en ambos.
+`primaryColor` y `secondaryColor` definen `--color-primary` y `--color-secondary` directamente en `:root` (`<CorabaseLayout>` acepta las mismas propiedades cuando se compone de forma independiente), por lo que los tokens derivados —incluido el ajuste automático de contraste `--color-on-primary`— se aplican sin editar archivos CSS. `logoDark` es opcional: utilízalo cuando tu logotipo esté dibujado con tinta oscura y desaparecería en el tema oscuro; sin él, se utiliza `logo` en ambos.
 
 El título y el icono de la pestaña del navegador proceden de `frontend/index.html`:
 

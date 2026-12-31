@@ -182,8 +182,6 @@ re-render of the host does not tear down and remount whichever tool is on screen
 
 ### Restricting Studio to developer roles (`allowedRoles`)
 
-<span class="since-badge" data-since="0.46">Since 0.46</span>
-
 In agency or client deployments where client `admin` or `ops` staff use the CMS
 while only engineers should see developer tools (the SQL console, RLS editor,
 cron jobs, and `/s/*` routes), pass `allowedRoles`:

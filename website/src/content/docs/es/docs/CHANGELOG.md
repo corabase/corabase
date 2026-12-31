@@ -11,6 +11,8 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-31
+
 ### Added
 
 - **`cora init --beside-supabase` sets Corabase up beside a running Supabase project.** It creates nothing in the database and changes no policy: the tables are introspected with `rls: "external"`, and people sign in with the accounts they have in Supabase.

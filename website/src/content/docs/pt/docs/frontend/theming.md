@@ -1,5 +1,5 @@
 ---
-sourceHash: 8d35177ce26f4ee8
+sourceHash: 99eb9dd2aa34f8ba
 title: Temas e Marca
 sidebar_label: Temas e Marca
 description: Aplique a sua marca no admin — cores, fontes, cantos, superfícies, modo claro e escuro, logotipo e tela de login — substituindo alguns tokens de CSS, sem precisar reescrever componentes.
@@ -183,7 +183,7 @@ export function Shell() {
 }
 ```
 
-<span class="since-badge" data-since="0.46">Since 0.46</span> `primaryColor` e `secondaryColor` definem `--color-primary` e `--color-secondary` diretamente em `:root` (`<CorabaseLayout>` aceita as mesmas props quando composto separadamente), fazendo com que tokens derivados — incluindo o ajuste automático de contraste `--color-on-primary` — funcionem sem editar nenhum arquivo CSS. `logoDark` é opcional: use-o quando o seu logotipo tiver traços escuros que desapareceriam no tema escuro; sem ele, `logo` é usado em ambos.
+`primaryColor` e `secondaryColor` definem `--color-primary` e `--color-secondary` diretamente em `:root` (`<CorabaseLayout>` aceita as mesmas props quando composto separadamente), fazendo com que tokens derivados — incluindo o ajuste automático de contraste `--color-on-primary` — funcionem sem editar nenhum arquivo CSS. `logoDark` é opcional: use-o quando o seu logotipo tiver traços escuros que desapareceriam no tema escuro; sem ele, `logo` é usado em ambos.
 
 O título e o ícone da aba do navegador vêm de `frontend/index.html`:
 

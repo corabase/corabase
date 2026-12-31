@@ -1,5 +1,5 @@
 ---
-sourceHash: 32be25b1b3a1d083
+sourceHash: aaa90221332706f8
 title: Deploy di Corabase su Google Cloud Platform
 description: Esegui il deploy della tua istanza Corabase in modo sicuro su GCP utilizzando Cloud SQL e Cloud Run, con particolare attenzione alle regioni dei data center dell'UE.
 sidebar_label: Google Cloud
@@ -34,7 +34,7 @@ cora build
 Cloud Run esegue il pull da un registry, quindi incorpora il bundle in un'immagine derivata. Tre righe per bloccare esattamente ciò che viene eseguito:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.45.0
+FROM corabase/server:0.46.0
 COPY dist-bundle /bundle
 ```
 

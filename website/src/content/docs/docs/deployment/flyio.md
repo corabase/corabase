@@ -37,7 +37,7 @@ cora build
 Commit a three-line `Dockerfile` at the project root:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.45.0
+FROM corabase/server:0.46.0
 COPY dist-bundle /bundle
 ```
 

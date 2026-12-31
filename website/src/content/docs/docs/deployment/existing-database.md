@@ -186,7 +186,7 @@ Supabase project in one command:
 cora init client-ops --beside-supabase --database-url "postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres" --introspect --install
 ```
 
-<span class="since-badge" data-since="0.46">Since 0.46</span> `--beside-supabase` pre-configures `backend/resources.ts` with Supabase's
+`--beside-supabase` pre-configures `backend/resources.ts` with Supabase's
 `anon` / `authenticated` request roles and `grants: "none"`, sets
 `CORABASE_PROVISION=false` plus `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
 `SUPABASE_ADMIN_USER_IDS` in `.env` (using `createSupabaseAuthAdapter`), and

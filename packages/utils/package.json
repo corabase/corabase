@@ -1,6 +1,6 @@
 {
   "name": "@corabase/utils",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "description": "Utility functions for Corabase, the open-source Postgres BaaS",
   "keywords": [
     "corabase",

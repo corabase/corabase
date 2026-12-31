@@ -1,5 +1,5 @@
 ---
-sourceHash: 986d7d292abcd80d
+sourceHash: 51749266d6a908e9
 title: Studio-Werkzeuge
 sidebar_label: Studio
 description: Corabase Studio bietet Entwicklerwerkzeuge für SQL-Abfragen, JavaScript-Scripting, RLS-Policy-Management, ein Schema-Diagramm und einen Storage-Browser.
@@ -196,8 +196,6 @@ sodass die Inline-Definition sicher ist: Ein Re-Render der Host-Komponente führ
 dazu, dass das aktuell geöffnete Werkzeug unmounted und neu geladen wird.
 
 ### Studio auf Entwicklerrollen beschränken (`allowedRoles`)
-
-<span class="since-badge" data-since="0.46">Since 0.46</span>
 
 In Agentur- oder Kunden-Deployments, in denen `admin`- oder `ops`-Mitarbeitende des Kunden das CMS nutzen, während nur Entwickler Zugriff auf die Entwicklerwerkzeuge (SQL-Konsole, RLS-Editor, Cron-Jobs und `/s/*`-Routen) haben sollen, übergeben Sie `allowedRoles`:
 

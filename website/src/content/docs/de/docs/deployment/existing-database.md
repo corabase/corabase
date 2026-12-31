@@ -1,5 +1,5 @@
 ---
-sourceHash: afe326da42aca0f4
+sourceHash: 69a436f287b8704c
 title: Betrieb auf einer bestehenden oder geteilten Datenbank
 sidebar_label: Bestehende oder geteilte Datenbank
 description: Führen Sie Corabase auf einer PostgreSQL-Datenbank aus, die es nicht selbst besitzt – ein mit anderen Apps geteilter Cluster, ein zweites Corabase-Projekt, Supabase oder eine von einem DBA abgesicherte Datenbank – mit den rls-Einstellungen, cora doctor --database und cora db request-role migrate.
@@ -180,7 +180,7 @@ Um mit einem einzigen Befehl ein nicht-destruktives Backoffice oder API-Sidecar 
 cora init client-ops --beside-supabase --database-url "postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres" --introspect --install
 ```
 
-<span class="since-badge" data-since="0.46">Since 0.46</span> `--beside-supabase` konfiguriert `backend/resources.ts` vorab mit den Supabase-Request-Rollen `anon` / `authenticated` und `grants: "none"`, setzt `CORABASE_PROVISION=false` sowie `SUPABASE_URL`, `SUPABASE_ANON_KEY` und `SUPABASE_ADMIN_USER_IDS` in `.env` (über `createSupabaseAuthAdapter`) und introspektiert Ihre bestehenden Tabellen mit `rls: "external"` (`cora schema introspect --rls external`), sodass Corabase niemals Ihre Supabase-Tabellen, -Rollen, -Grants oder -Policies verändert.
+`--beside-supabase` konfiguriert `backend/resources.ts` vorab mit den Supabase-Request-Rollen `anon` / `authenticated` und `grants: "none"`, setzt `CORABASE_PROVISION=false` sowie `SUPABASE_URL`, `SUPABASE_ANON_KEY` und `SUPABASE_ADMIN_USER_IDS` in `.env` (über `createSupabaseAuthAdapter`) und introspektiert Ihre bestehenden Tabellen mit `rls: "external"` (`cora schema introspect --rls external`), sodass Corabase niemals Ihre Supabase-Tabellen, -Rollen, -Grants oder -Policies verändert.
 
 Ein bestehendes Supabase-Schema verfügt bereits über `anon` und `authenticated` sowie über
 Policies, die mit `auth.uid()` darauf abgestimmt sind. Damit diese Policies unverändert für
