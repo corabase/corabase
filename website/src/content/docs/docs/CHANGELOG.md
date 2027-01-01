@@ -7,14 +7,6 @@ description: Every released change to Corabase — new features, fixes, and the 
 
 ## [Unreleased]
 
-### Security
-
-Sign-in with Supabase accounts, new in 0.46.0:
-
-- **`admin` in a user's `app_metadata` no longer makes them an administrator.** An app that keeps its own roles there, such as the admin of one tenant, made that person an administrator of this backend, SQL console included. Administrators are the ids in `SUPABASE_ADMIN_USER_IDS` (`adminUserIds`), and whoever your own `resolveRoles` names. Other roles in `app_metadata` are read as before. **If you relied on it, add those users' ids.**
-- **A user with a database role of their own in Supabase is refused.** Supabase runs their requests as that role; Corabase ran them as `authenticated`, so they could reach rows their own role may not.
-- **A storage rule sees the claims of a caller signed in through an auth adapter.** They were left out, so a `storageAuthorize` that refuses guests by their claims let them in. The scopes an adapter names count for storage too.
-
 ### Fixed
 
 - **Nobody is signed out because Supabase is down or its project key was changed.** When Supabase's signing keys cannot be read, the last ones are used for up to a day, and without any the answer is 503, not "invalid token". When Supabase's gateway refuses the server's own key, sign-in, refresh and sign-out answer 503 and keep the session, and the log says which settings to check. Signing out said "done" there although the session was still open.
@@ -26,6 +18,14 @@ Sign-in with Supabase accounts, new in 0.46.0:
 - **The agent skills describe the current version:** the rules introspection carries over, tables served without row-level security, `provision: { tables, realtime }`, storage without a `bucket`, `corabase.dataAsAdmin` on the server. The sample function that features a product now asks for an administrator.
 - **Errors that ask you to declare a database, a bucket, a queue or a topic name `backend/resources.ts`.** About fifteen of them said `config/resources.ts`, which nothing reads.
 - **`cora db migrate` says why it failed beside a running `cora dev`.** On the managed development database the two share one session, and Atlas stopped with an error such as `unnamed prepared statement does not exist`. The message now says to stop `cora dev` and run it again.
+
+### Security
+
+Sign-in with Supabase accounts, new in 0.46.0:
+
+- **`admin` in a user's app metadata no longer makes them an administrator.** An app that keeps its own roles there, such as the admin of one tenant, made that person an administrator of this backend, SQL console included. Administrators are the ids in `SUPABASE_ADMIN_USER_IDS` (`adminUserIds`), and whoever your own `resolveRoles` names. Other roles in app metadata are read as before. **If you relied on it, add those users' ids.**
+- **A user with a database role of their own in Supabase is refused.** Supabase runs their requests as that role; Corabase ran them as `authenticated`, so they could reach rows their own role may not.
+- **A storage rule sees the claims of a caller signed in through an auth adapter.** They were left out, so a `storageAuthorize` that refuses guests by their claims let them in. The scopes an adapter names count for storage too.
 
 ## [0.46.0] - 2026-12-31
 

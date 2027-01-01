@@ -1,5 +1,5 @@
 ---
-sourceHash: 4970def57cacfe94
+sourceHash: 8a1c37291de3e34e
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Aggiungi endpoint API Hono personalizzati insieme alle tue route CRUD di Corabase. Individuazione automatica da una directory, con accesso completo all'istanza backend.
@@ -440,7 +440,7 @@ Viene eseguito tramite una connessione TCP verso il database, rendendolo l'unico
 :::caution[L'accesso diretto a Drizzle è esclusivo per Node]
 È possibile importare la propria istanza di Drizzle ed eseguire query direttamente (`db.execute(sql\`…\`)`). Il sistema lo supporta, e in un ambiente Node gestito o self-hosted non presenta problemi.
 
-Tuttavia, è bene considerare le implicazioni: una funzione che importa `drizzle-orm` e un pool `pg` resta vincolata in modo permanente a Node, bypassa gli hook di tabella eseguiti da `corabase.data` (nessuno dei due controlla `.validate()`, che si applica alle [richieste API](/docs/collections/validation-and-conditions/#where-validation-runs)) e acquisisce la connessione da una sorgente esterna rispetto alla richiesta corrente. Al contrario, `corabase.sql()` offre le stesse funzionalità di SQL nativo sfruttando la connessione integrata del framework, mentre `getSql(c)` le mette a disposizione rispettando i criteri del chiamante. È preferibile optare per queste soluzioni.
+Tuttavia, è bene considerare le implicazioni: una funzione che importa `drizzle-orm` e un pool `pg` resta vincolata in modo permanente a Node, bypassa gli hook di tabella eseguiti da `corabase.dataAsAdmin` (nessuno dei due controlla `.validate()`, che si applica alle [richieste API](/docs/collections/validation-and-conditions/#where-validation-runs)) e acquisisce la connessione da una sorgente esterna rispetto alla richiesta corrente. Al contrario, `corabase.sql()` offre le stesse funzionalità di SQL nativo sfruttando la connessione integrata del framework, mentre `getSql(c)` le mette a disposizione rispettando i criteri del chiamante. È preferibile optare per queste soluzioni.
 :::
 
 ## Configurazione e Segreti

@@ -1,5 +1,5 @@
 ---
-sourceHash: 4970def57cacfe94
+sourceHash: 8a1c37291de3e34e
 title: Fonctions personnalisées
 sidebar_label: Fonctions personnalisées
 description: Ajoutez des points de terminaison d'API Hono personnalisés aux côtés de vos routes CRUD Corabase. Détectés automatiquement à partir d'un répertoire, avec un accès complet à l'instance backend.
@@ -432,7 +432,7 @@ Il s'exécute sur une connexion TCP vers votre base de données, ce qui en fait 
 :::caution[L'accès direct à Drizzle est réservé à Node]
 Vous pouvez également importer votre propre instance de Drizzle et l'interroger directement (`db.execute(sql\`…\`)`). Cela fonctionne, et sur un déploiement Node auto-hébergé ou managé, cela ne pose aucun problème.
 
-Il est important de savoir ce que cela implique : une fonction qui importe `drizzle-orm` et un pool `pg` est définitivement une fonction Node, elle contourne les hooks de vos tables exécutés par `corabase.data` (aucun des deux ne vérifie `.validate()`, qui s'applique aux [requêtes d'API](/docs/collections/validation-and-conditions/#where-validation-runs)), et elle tire sa connexion d'ailleurs que de la requête. `corabase.sql()` vous fournit le même SQL brut via la propre connexion du framework, et `getSql(c)` vous l'offre sous les politiques de l'appelant. Préférez ces derniers.
+Il est important de savoir ce que cela implique : une fonction qui importe `drizzle-orm` et un pool `pg` est définitivement une fonction Node, elle contourne les hooks de vos tables exécutés par `corabase.dataAsAdmin` (aucun des deux ne vérifie `.validate()`, qui s'applique aux [requêtes d'API](/docs/collections/validation-and-conditions/#where-validation-runs)), et elle tire sa connexion d'ailleurs que de la requête. `corabase.sql()` vous fournit le même SQL brut via la propre connexion du framework, et `getSql(c)` vous l'offre sous les politiques de l'appelant. Préférez ces derniers.
 :::
 
 ## Configuration et secrets

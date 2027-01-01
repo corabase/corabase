@@ -1,5 +1,5 @@
 ---
-sourceHash: 4970def57cacfe94
+sourceHash: 8a1c37291de3e34e
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Fügen Sie benutzerdefinierte Hono-API-Endpunkte neben Ihren Corabase-CRUD-Routen hinzu. Automatisch aus einem Verzeichnis erkannt, mit vollem Zugriff auf die Backend-Instanz.
@@ -432,7 +432,7 @@ Es läuft über eine TCP-Verbindung zu Ihrer Datenbank, was es zum einzigen Acce
 :::caution[Direkter Drizzle-Zugriff ist nur unter Node möglich]
 Sie können auch Ihre eigene Drizzle-Instanz importieren und direkt abfragen (`db.execute(sql\`…\`)`). Das funktioniert und ist bei einem selbst gehosteten oder verwalteten Node-Deployment völlig in Ordnung.
 
-Es lohnt sich jedoch zu wissen, was dies mit sich bringt: Eine Funktion, die `drizzle-orm` und einen `pg`-Pool importiert, ist dauerhaft eine reine Node-Funktion; sie umgeht Ihre Tabellen-Hooks, die von `corabase.data` ausgeführt werden (keines von beiden prüft `.validate()`, was für [API-Anfragen](/docs/collections/validation-and-conditions/#where-validation-runs) gilt), und sie bezieht ihre Verbindung von außerhalb der Anfrage. `corabase.sql()` bietet Ihnen dasselbe Raw SQL über die frameworkeigene Verbindung, und `getSql(c)` stellt es Ihnen unter den Richtlinien des Aufrufers bereit. Bevorzugen Sie diese Varianten.
+Es lohnt sich jedoch zu wissen, was dies mit sich bringt: Eine Funktion, die `drizzle-orm` und einen `pg`-Pool importiert, ist dauerhaft eine reine Node-Funktion; sie umgeht Ihre Tabellen-Hooks, die von `corabase.dataAsAdmin` ausgeführt werden (keines von beiden prüft `.validate()`, was für [API-Anfragen](/docs/collections/validation-and-conditions/#where-validation-runs) gilt), und sie bezieht ihre Verbindung von außerhalb der Anfrage. `corabase.sql()` bietet Ihnen dasselbe Raw SQL über die frameworkeigene Verbindung, und `getSql(c)` stellt es Ihnen unter den Richtlinien des Aufrufers bereit. Bevorzugen Sie diese Varianten.
 :::
 
 ## Konfiguration und Secrets
