@@ -141,11 +141,11 @@ import type { CronJobDefinition } from "@corabase/types";
 const job: CronJobDefinition = {
     schedule: "0 */6 * * *",       // every 6 hours
     name: "Sync Exchange Rates",
-    description: "Pulls latest rates from Open Exchange Rates API",
+    description: "Pulls the European Central Bank daily rates",
     timeoutSeconds: 30,
 
     async handler(ctx) {
-        const res = await fetch("https://api.exchangerate.host/latest");
+        const res = await fetch("https://allratestoday.com/api/compat/exchangerate-host/latest");
         const data = (await res.json()) as { rates: Record<string, number> };
 
         ctx.log("Fetched rates for", Object.keys(data.rates).length, "currencies");
