@@ -25,7 +25,7 @@ Cutting the candidate and 1.0 stays the owner's call.
 | 2 | `cora schema introspect` no longer makes the server overwrite dates the app sends | Fixed |
 | 3 | Who may join a realtime channel is decided and written in [compatibility.md](../compatibility.md#decided-as-they-are) | Written |
 | 4 | Projects on 0.38, 0.40 and 0.42 upgrade to this version with data, policies and sessions intact, and `cora init` works from a registry install | Open |
-| 5 | One security pass over sign-in with Supabase accounts, new in 0.46 | Open |
+| 5 | One security pass over sign-in with Supabase accounts, new in 0.46 | Done on 1 January 2027: nobody outside can forge a session; five faults found, all fixed with a test each |
 | 6 | Every lane CI runs is green on the candidate's commit | Open |
 
 ## After the candidate

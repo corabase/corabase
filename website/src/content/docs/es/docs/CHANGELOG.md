@@ -11,8 +11,18 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 
 ## [Unreleased]
 
+### Security
+
+Sign-in with Supabase accounts, new in 0.46.0:
+
+- **`admin` in a user's `app_metadata` no longer makes them an administrator.** An app that keeps its own roles there, such as the admin of one tenant, made that person an administrator of this backend, SQL console included. Administrators are the ids in `SUPABASE_ADMIN_USER_IDS` (`adminUserIds`), and whoever your own `resolveRoles` names. Other roles in `app_metadata` are read as before. **If you relied on it, add those users' ids.**
+- **A user with a database role of their own in Supabase is refused.** Supabase runs their requests as that role; Corabase ran them as `authenticated`, so they could reach rows their own role may not.
+- **A storage rule sees the claims of a caller signed in through an auth adapter.** They were left out, so a `storageAuthorize` that refuses guests by their claims let them in. The scopes an adapter names count for storage too.
+
 ### Fixed
 
+- **Nobody is signed out because Supabase is down or its project key was changed.** When Supabase's signing keys cannot be read, the last ones are used for up to a day, and without any the answer is 503, not "invalid token". When Supabase's gateway refuses the server's own key, sign-in, refresh and sign-out answer 503 and keep the session, and the log says which settings to check. Signing out said "done" there although the session was still open.
+- **`cora schema introspect` leaves a date your app sends alone.** Every column with `DEFAULT now()` was written as `.onCreateNow()`, which has the server set it, so a `published_at` or `expires_at` sent through the API was discarded and the panel showed the field as read-only. Only `created_at` is written that way now; the others are `.defaultNow()`, which fills in the time when none is sent. **In a project introspected earlier, change `.onCreateNow()` to `.defaultNow()` on the dates your app sets.** The database does not change.
 - **`cora db migrate` no longer stops when a validation rule changes on a database that had the rule already.** Where the database's own CHECK holds a rule, Corabase adds none, but the migration for the changed or removed rule dropped one: `constraint "items_stock_min_check" does not exist`, and no later migration ran. If a migration of yours stopped there, delete the file and run `cora db generate` again.
 - **`cora schema introspect` names a unique index with a condition on one column,** such as `UNIQUE (email) WHERE deleted_at IS NULL`, among what it does not carry over, with its SQL. It said nothing, so a new database built from the files accepted duplicates. A database you already have keeps its index.
 - **A backup taken with row-level security on warns when it will lack the admin-only rows.** With `cora db backup --enable-row-security`, the policies that admit an administrator are written for the role `cora_admin`, and a login that does not inherit it dumps those tables empty, with exit code 0. The warning gives the `GRANT`. **If you back up with this flag and a login of its own, check that your backups hold rows.**
