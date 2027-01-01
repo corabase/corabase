@@ -394,6 +394,7 @@ The API audit found shapes that no decision changes. Each is frozen as it is at
 |---|---|
 | `count`, `aggregate`, `query` and `bulk` share the `/:slug/:id` space, so a row whose text key is one of those words cannot be read by id | Frozen as is |
 | OAuth provider ids mount at `/auth/<id>` with no reserved-name check | Frozen as is |
+| A realtime channel (broadcast, presence, retained history) is open to every client that can name it | Frozen as the default. Rules for who may join can be added in 1.x, for projects that ask for them |
 | Three SQL doors, where `corabase.sql` bypasses RLS under the plainest name and `sqlAsAdmin` and `getSql(c)` run under it | Frozen as is |
 | Seven flat `storage*` options beside the nested `jobs`, `push`, `mcp` and `history` in `CorabaseBackendOptions` | Frozen as is |
 | `setDefaultBackend`, `configureJwt` and `configureAccess` on the server root | Outside the promise |
