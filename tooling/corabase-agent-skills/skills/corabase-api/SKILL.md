@@ -653,7 +653,7 @@ Gated — needs `schema:read`: an admin, the service key, or an API key holding 
 GET /api/meta/schema-version
 ```
 
-Unauthenticated and deliberately tiny — `{ "schemaVersion": "a1b2c3…", "runtime": { "version": "0.25.1", "contract": 1 } }`. Use it in CI to tell whether a generated SDK is stale without holding admin credentials. Both responses also carry the value in an `x-rebase-schema` header.
+Unauthenticated and deliberately tiny — `{ "schemaVersion": "a1b2c3…", "runtime": { "version": "0.25.1", "contract": 1 } }`. Use it in CI to tell whether a generated SDK is stale without holding admin credentials. Both responses also carry the value in an `x-corabase-schema` header.
 
 
 ## Server Configuration (CorabaseBackendConfig)

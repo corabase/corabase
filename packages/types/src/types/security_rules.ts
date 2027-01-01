@@ -150,8 +150,9 @@ export interface SecurityRuleBase {
      * application-level roles.
      *
      * **Important:** These are NOT native PostgreSQL database roles — names
-     * like `public`, `anon` or `authenticated` belong to {@link pgRoles} and
-     * produce a condition no user can satisfy if used here. These are
+     * like `public` or `authenticated` belong to {@link pgRoles}, and match
+     * nobody here unless a user has a role of that name. `anon` is the role a
+     * request without a session carries, so it admits every visitor. These are
      * application roles managed by Corabase, stored as an inline `roles TEXT[]`
      * column on the users table, and injected into each transaction as
      * `app.user_roles` — which `cora.roles()` reads.

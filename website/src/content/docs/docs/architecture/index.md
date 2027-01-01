@@ -63,11 +63,11 @@ introspects the database into the same descriptors instead.
 
 ### Realtime Service
 
-Real-time sync uses PostgreSQL's native `LISTEN/NOTIFY` mechanism:
+Real-time sync reads the changes from PostgreSQL itself:
 
 1. A data mutation happens (insert, update, delete) — through the API, or anything else that writes the table: `psql`, a cron, the SQL editor
-2. A trigger on the table emits a `NOTIFY` on a channel (where the trigger cannot be installed, the backend emits it, for writes made through the API only)
-3. The `RealtimeService` receives the notification
+2. The server sees the change: from the write-ahead log where the database allows it (`wal_level=logical` and a role that may replicate), otherwise from a trigger that emits a `NOTIFY`. Where neither is possible, the backend announces the writes made through the API only
+3. The `RealtimeService` receives it
 4. It broadcasts the change to all connected WebSocket clients
 5. React components re-render with the new data
 

@@ -97,7 +97,7 @@ import {
     describeConflict
 } from "./schema/generated-column-conflicts";
 import { draftSqlFiles, sqlFilesDir, type SqlFilesPlan } from "./schema/sql-files";
-import { stripCarvedOutStatements, withoutStatements } from "./schema/carved-out-migration";
+import { dropIfPresent, stripCarvedOutStatements, withoutStatements } from "./schema/carved-out-migration";
 import type { ExistingConstraint } from "./schema/undeclarable-constraints";
 import { addsLabel, splitOffLabels } from "./schema/enum-labels";
 import { finishNewMigration, makeAuthTableCreateIdempotent } from "./schema/migration-post-process";
@@ -475,20 +475,29 @@ async function stripCarvedOutFromNewestMigration(schemaDir: string): Promise<boo
     // can never have pgvector. What follows from that is identical — the diff
     // replays a migration directory holding objects `schema.sql` omits, and
     // plans a drop for every one.
+    const migrations = listMigrationFiles().map(name =>
+        fs.readFileSync(path.resolve(process.cwd(), migrationsDir(), name), "utf-8")).join("\n");
     const patterns = [
         ...await getSearchExcludes(schemaDir),
         ...await getVectorExcludes(schemaDir),
         ...await getTriggerExcludes(schemaDir),
-        ...await getMigratedCheckPatterns(schemaDir, listMigrationFiles().map(name =>
-            fs.readFileSync(path.resolve(process.cwd(), migrationsDir(), name), "utf-8")).join("\n"))
+        ...await getMigratedCheckPatterns(schemaDir, migrations)
     ];
-    if (patterns.length === 0) return true;
 
     const newest = listMigrationFiles().at(-1);
     if (!newest) return false;
     const file = path.resolve(process.cwd(), migrationsDir(), newest);
 
-    const result = stripCarvedOutStatements(fs.readFileSync(file, "utf-8"), patterns);
+    // The drop that stays is of a changed or removed rule's CHECK, which a
+    // database holding the rule under a name of its own was never given.
+    // The caller hashes the directory again once the file is finished.
+    const { ownedCheckPatterns } = await import("./schema/plan/check-constraints");
+    const planned = fs.readFileSync(file, "utf-8");
+    const written = dropIfPresent(planned, ownedCheckPatterns(migrations));
+    if (written !== planned) fs.writeFileSync(file, written, "utf-8");
+    if (patterns.length === 0) return true;
+
+    const result = stripCarvedOutStatements(written, patterns);
 
     // Fail CLOSED, and loudly. A drop this could not rewrite stays in the file
     // exactly as Atlas wrote it, and the file is one somebody applies next week

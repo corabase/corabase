@@ -4,7 +4,7 @@ import { DEFAULT_DRIVER_ID } from "../services/driver-registry";
 
 /**
  * A SQL database the backend serves: the default one, or one declared with
- * `database("analytics")` in `config/resources.ts`, by its key.
+ * `database("analytics")` in `backend/resources.ts`, by its key.
  */
 export interface DbSqlSource {
     key: string;

@@ -26,10 +26,10 @@ external system.
 ## Enabling
 
 :::note[Where this goes]
-**Managed runtime** — nowhere. `jobs` takes handler *functions*, which no
-environment variable and no `backend/storage.ts` or `backend/hooks.ts` export can carry, so a scaffolded
-project cannot enable the queue. Run `cora eject` (or write a
-[custom server](/docs/backend/custom-server/)) to reach it. `CORABASE_JOB_WORKERS`
+**Managed runtime** — declare a [`queue()` or `topic()`](/docs/backend/multiple-sources/#topics-and-queues)
+in `backend/resources.ts`: that turns the queue on and registers its handler. The
+`jobs` block itself (`tasks`, `concurrency`, `timeoutMs`, …) has no managed form;
+`cora eject` or a [custom server](/docs/backend/custom-server/) reaches it. `CORABASE_JOB_WORKERS`
 in `.env` only decides whether an already-enabled queue's workers run in *this*
 process.
 

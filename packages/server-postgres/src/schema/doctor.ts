@@ -386,7 +386,7 @@ export function missingExtensionIssues(
         severity: "error",
         category: "missing_table",
         message: 'A table declares a vector column (`col.vector(...)`) and the pgvector extension is not installed on this database.',
-        fix: 'Declare it — `database({ extensions: ["vector"] })` in config/resources.ts — and use an image that ships the library '
+        fix: 'Declare it — `database({ extensions: ["vector"] })` in backend/resources.ts — and use an image that ships the library '
             + "(the scaffold's pgvector/pgvector:pg18; a stock postgres:18 does not). Or install it once by hand: CREATE EXTENSION vector;"
     }];
 }

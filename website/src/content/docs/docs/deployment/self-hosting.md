@@ -279,7 +279,7 @@ with the service key:
 curl -X POST https://app.example.com/api/admin/users \
   -H "Authorization: Bearer $CORABASE_SERVICE_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"<at least 12 characters>","roles":["admin"]}'
+  -d '{"email":"you@example.com","password":"<8 or more characters, with an upper-case letter, a lower-case letter and a digit>","roles":["admin"]}'
 ```
 
 For an account that is already there, `PUT /api/admin/users/:uid` with

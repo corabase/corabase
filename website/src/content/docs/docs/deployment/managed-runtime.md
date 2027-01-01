@@ -214,7 +214,7 @@ deploys or as storage for uploads. That is also why
 | Request body, `/api/*` routes without a limit of their own | 10 MiB, then `413 PAYLOAD_TOO_LARGE` | `CORABASE_MAX_BODY_SIZE`, in bytes |
 | Request body at the edge | 64 MiB | Fixed |
 | One file through `POST /api/storage/upload` | 50 MB | `STORAGE_MAX_FILE_SIZE` |
-| Anonymous calls to `/api/functions/*` | 3000 per IP per 15 minutes | `rateLimit.anonymousFunctions` |
+| Anonymous calls to `/api/functions/*` | 3000 per IP per 15 minutes | Not on the managed runtime; `rateLimit.anonymousFunctions` on `runtime: "custom"` |
 
 Some details:
 

@@ -773,7 +773,7 @@ All auth endpoints are mounted under `/api/auth`. Admin endpoints are under `/ap
 | `POST` | `/auth/forgot-password` | strict | No | Request password reset email. Body: `{ email }`. Always returns success (security). |
 | `POST` | `/auth/reset-password` | strict | No | Reset password with token. Body: `{ token, password }`. Invalidates all sessions. |
 | `GET` | `/auth/verify-email` | strict | No | Verify email. Query: `?token=<token>`. (`POST /auth/verify-email` takes `{ token }` in the body.) |
-| `GET` | `/auth/config` | default | No | Get auth capabilities for frontend: `{ needsSetup, registrationEnabled, passwordReset, emailVerification, magicLink, anonymousLogin, enabledProviders, … }`. |
+| `GET` | `/auth/config` | own (3000/15min) | No | Get auth capabilities for frontend: `{ needsSetup, registrationEnabled, passwordReset, emailVerification, magicLink, anonymousLogin, enabledProviders, … }`. |
 
 ### Authenticated Endpoints
 
@@ -781,7 +781,7 @@ All auth endpoints are mounted under `/api/auth`. Admin endpoints are under `/ap
 |---|---|---|---|
 | `GET` | `/auth/me` | Required | Get current user profile + roles. |
 | `PATCH` | `/auth/me` | Required | Update profile. Body: `{ displayName?, photoURL? }`. |
-| `POST` | `/auth/change-password` | Required | Change password. Body: `{ oldPassword, newPassword }`. Invalidates all sessions. |
+| `POST` | `/auth/change-password` | Required | Change password. Body: `{ oldPassword, newPassword }`. Ends every other session. The answer is a new session for this device (`user`, `tokens`): store it, the old tokens no longer work. The SDK does this for you. |
 | `POST` | `/auth/change-email` | Required | Ask to move the account to another address. Body: `{ newEmail, password }`: a link goes to the new address, a notice to the current one. `password` is the current one; an account without one must have signed in within the last 10 minutes. See below. |
 | `POST` | `/auth/confirm-email-change` | No | Follow that link. Body: `{ token }`. Sessions stay; provider sign-ins the old address vouched for are detached (`removedProviders`). |
 | `POST` | `/auth/send-verification` | Required | Send email verification link. Requires email service. |
@@ -1053,7 +1053,7 @@ Corabase uses a sliding-window rate limiter. The auth limiters below key by IP (
 
 | Limiter | Window | Limit | Applied To |
 |---|---|---|---|
-| `defaultAuthLimiter` | 15 minutes | 200 requests | `/auth/register`, `/auth/login`, `/auth/{provider}`, `/auth/link/{provider}`, `/auth/find-user`, `/auth/config` |
+| `defaultAuthLimiter` | 15 minutes | 200 requests | `/auth/register`, `/auth/login`, `/auth/{provider}`, `/auth/link/{provider}`, `/auth/find-user`. `/auth/config` has its own: 3,000 per 15 minutes per IP |
 | `strictAuthLimiter` | 15 minutes | 50 requests | `/auth/forgot-password`, `/auth/reset-password`, `/auth/verify-email`, `/auth/send-verification`, `/auth/anonymous`, `/auth/anonymous/link`, `/auth/magic-link*`, `/auth/otp*`, `/auth/change-email`, `/auth/mfa/*` |
 
 ### Rate Limit Response Headers

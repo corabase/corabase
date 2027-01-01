@@ -149,8 +149,10 @@ Every form also takes the shared keys:
 
 `roles` are Corabase application roles, stored in the users table's `roles`
 column and read inside a policy through `cora.roles()`. They are not Postgres
-roles: names like `anon` or `authenticated` belong to `pgRoles`, and in `roles`
-they produce a condition no user meets. Almost every project wants `roles`.
+roles. `authenticated` in `roles` matches nobody unless you give a user a role of
+that name; write `access: "authenticated"`. `anon` is the role a request without a
+session carries, so `roles: ["anon"]` admits every visitor when
+`AUTH_REQUIRE=false`. Almost every project wants `roles`.
 
 :::note[Rules migrated from 0.30]
 The 0.30 compiler read only one clause of a rule and knew no `access` value but
@@ -437,7 +439,7 @@ read.
 
 A request with no token reaches the policies only when `AUTH_REQUIRE=false`;
 otherwise the API answers 401 first. It then runs with `cora.uid()` set to
-`'anonymous'` and no roles: `access: "public"` rules admit it,
+`'anonymous'` and the single role `anon`: `access: "public"` rules admit it,
 `access: "authenticated"` and owner rules do not.
 
 A contact form takes inserts from anyone and is read by admins only:

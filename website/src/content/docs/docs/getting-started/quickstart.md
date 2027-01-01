@@ -219,7 +219,10 @@ This reads every table, column, foreign key and row-level security policy and wr
 | `cora db migrate` | Run pending migrations |
 
 The three `db`
-commands work on the managed database.
+commands work on the managed database. Stop `cora dev`
+before `cora db migrate` there: Atlas shares the database's one session with the dev
+server, and the command can fail with an error such as
+`unnamed prepared statement does not exist`. It is safe to run again.
 
 ## What's Next
 

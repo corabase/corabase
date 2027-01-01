@@ -162,7 +162,7 @@ describe("a database without pgvector", () => {
         await expect(ensureTables(client, compileSet([withVector])))
             .rejects.toThrow(/database\(\{ extensions: \["vector"\] \}\)/);
         await expect(ensureTables(client, compileSet([withVector])))
-            .rejects.toThrow(/config\/resources\.ts/);
+            .rejects.toThrow(/backend\/resources\.ts/);
         // And the other way out, for somebody who would rather not grant it.
         await expect(ensureTables(client, compileSet([withVector])))
             .rejects.toThrow(/CREATE EXTENSION vector;/);
@@ -182,7 +182,7 @@ describe("a database without pgvector", () => {
         await expect(ensureTables(client, compileSet([withVector]), undefined, optedIn))
             .rejects.toThrow(/pgvector was declared and could not be installed/);
         await expect(ensureTables(client, compileSet([withVector]), undefined, optedIn))
-            .rejects.not.toThrow(/config\/resources\.ts/);
+            .rejects.not.toThrow(/backend\/resources\.ts/);
     });
 
     it("says so when the role is not allowed to install it", async () => {

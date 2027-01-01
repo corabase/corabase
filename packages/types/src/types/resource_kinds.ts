@@ -469,7 +469,7 @@ export interface TopicRuntime {
  *
  * A module local is one per COPY of this package, and two copies in one
  * process is the normal layout rather than an accident: `@corabase/server`
- * inlines this package into its own dist, while `config/resources.ts` imports
+ * inlines this package into its own dist, while `backend/resources.ts` imports
  * it from `node_modules`. With locals, a project's `.handler()` and
  * `.subscription()` went into the project's copy and the worker read the
  * server's empty one (`Job queue started {"tasks":0}`), and the runtime the
@@ -520,7 +520,7 @@ type GlobalWithServer = typeof globalThis & { [SERVER_INSTANCE_SLOT]?: unknown; 
  *
  * Outside a backend — the CLI evaluating config, a script, a unit test — the
  * answer is that there is nothing to deliver to. Inside one it is not: the
- * backend installs a runtime at boot for what `config/resources.ts` declared,
+ * backend installs a runtime at boot for what `backend/resources.ts` declared,
  * so a missing one there means boot never saw the declaration, or the backend
  * carries a copy of this package too old to share the slot it installs into.
  * Saying "outside a backend" to somebody whose backend is running sends them
@@ -534,7 +534,7 @@ function missingRuntimeCause(kind: "queue" | "topic"): string {
             "(a build, a script, or a test without a harness).";
     }
     return `A Corabase backend is running in this process but installed no ${kind} runtime. It installs one at boot ` +
-        `when config/resources.ts declares a ${kind}, so either this ${kind} is declared somewhere boot does not ` +
+        `when backend/resources.ts declares a ${kind}, so either this ${kind} is declared somewhere boot does not ` +
         "read, or the backend's copy of @corabase/types predates the shared runtime slot this copy reads — keep " +
         "@corabase/server and @corabase/types on the same version.";
 }
@@ -931,18 +931,15 @@ function orphanSweepOf(option: unknown): { orphanSweep?: OrphanSweepOptions } {
 /**
  * The declared databases, as definitions.
  *
- * Both the frontend and a project's own backend entrypoint read this. The
- * frontend needs to know which sources exist and how they are reached — a
- * `direct`-transport source is one the browser talks to itself — and it imports
- * the same config package the backend does. Without these it would mean writing
- * the list a second time, by hand, next to the declarations, which is precisely
- * the two-homes problem this model removed everywhere else.
+ * A project's own backend entrypoint reads this (`cora eject` writes one):
+ * without it the list would be written a second time, by hand, next to the
+ * declarations.
  *
- * ```tsx
- * import "../config/resources";                 // registers them
+ * ```ts
+ * import "../resources";                 // registers them
  * import { declaredDataSources, declaredStorageSources } from "@corabase/types";
  *
- * <Corabase dataSources={declaredDataSources()} storageSources={declaredStorageSources()} />
+ * const dataSources = declaredDataSources();
  * ```
  *
  * The import is what registers them, so a bundler that drops an unused module

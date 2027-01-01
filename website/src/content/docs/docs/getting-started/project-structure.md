@@ -42,7 +42,7 @@ my-app/
 ├── docker-compose.yml      # Self-hosting: Postgres + the published runtime image
 ├── scripts/
 │   ├── example.ts          # Lists the tables and reads a few rows: `pnpm example`
-│   └── seed.ts             # Example rows: `pnpm run seed` (not in the blank template)
+│   └── seed.ts             # Example rows: `pnpm run seed` (a placeholder in the blank template)
 │
 ├── backend/
 │   ├── schema/             # Your tables

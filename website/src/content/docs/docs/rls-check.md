@@ -312,7 +312,7 @@ ALTER POLICY "your_policy" ON "public"."your_table"
 
 On a Corabase database the fix is the table's rule rather than that statement — see
 [change the rule, not the policy](#on-a-corabase-database-change-the-rule-not-the-policy). A
-stock scaffold reports this check on `posts`, `authors` and `tags` by design.
+stock scaffold reports this check on `authors` and `tags` by design. On `posts` it is a real finding.
 
 ### policy-anonymous-tautology
 

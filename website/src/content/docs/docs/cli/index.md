@@ -153,7 +153,8 @@ for a production server. `cora start --bundle ./dist-bundle` runs a bundle elsew
 
 `cora start` starts no database, and the scaffold's `.env` has no
 `DATABASE_URL`, so a local run on the database `cora dev` uses is
-`DATABASE_URL="$(cora db url)" cora start`.
+`DATABASE_URL="$(cora db url)" cora start`. Stop `cora dev` first: the managed database
+takes only a few connections, and with both running each answers `/health` with 503.
 Without one, it prints that line before booting. With `NODE_ENV=production` on your own machine, also set `ALLOW_LOCALHOST_IN_PRODUCTION=true`, `FRONTEND_URL` and, to keep files on disk, `FORCE_LOCAL_STORAGE=true`.
 
 ### `cora apps list`
@@ -262,15 +263,15 @@ whole `corabase.json`, and refuses to replace one that exists unless you pass
 
 A name argument is
 refused. `--force` keeps what inference cannot know from the file it replaces:
-each app's name, its `path` and its `cms` route. Everything else is inferred
-again, and a declared app it no longer finds is named as removed, so on a
-scaffold it writes back the `corabase.json` the scaffold shipped. The static
-app's build command uses the project's package manager.
+each app's name, and a static app's `path`, `cms`, `routes`, `frameAncestors`,
+`redirects` and `cleanUrls`. Everything else is inferred
+again, and a declared app it no longer finds is named as removed, so on a scaffold it writes back the
+`corabase.json` the scaffold shipped. The static app's build command uses the project's package manager.
 
-For a
-checkout not linked to a Cloud project, `apps config` says it is not linked,
-whether or not `cora dev` is running, and gives the backend's URL as
-`cora dev` serves it.
+For a static app the backend serves, which is what a scaffold has, `apps config`
+prints an empty `VITE_API_URL`: the app calls the API on its own origin. For any
+other app in a checkout that is not linked to a Cloud project, it says so and
+gives the URL `cora dev` serves the backend on.
 
 ### `cora apps add admin`
 
@@ -514,8 +515,8 @@ cora storage move --from "(default)" --to media --prefix avatars --delete-source
 included, past every `beforeQuery` and `afterRead` hook) and every
 [history](/docs/backend/history/) entry, since a revert restores what it holds.
 It lists the files of one source (`--source`, the default source when left out)
-that no string in any of them names: a key, a URL, a `rebase-storage:`
-reference in a text. Files newer than `--older-than` hours (24 by default) are left out,
+that no string in any of them names: a key, a URL, a `corabase-storage:`
+reference in a text (or `rebase-storage:`, as written before 0.43). Files newer than `--older-than` hours (24 by default) are left out,
 because the admin panel uploads a file before the row that names it is saved.
 The scan runs on the backend in the background, so a project too big to scan
 inside one request (behind an ingress that times it out) still finishes. The

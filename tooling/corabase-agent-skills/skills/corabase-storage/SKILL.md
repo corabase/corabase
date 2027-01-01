@@ -648,7 +648,7 @@ Create a new resumable upload.
 
 | Header | Description |
 |--------|-------------|
-| `Upload-Length` | Total file size in bytes (must be > 0 and within the source's limit — `413 PAYLOAD_TOO_LARGE` otherwise) |
+| `Upload-Length` | Total file size in bytes (a whole number, 0 included; above the source's limit is `413 PAYLOAD_TOO_LARGE`) |
 | `Upload-Metadata` | TUS metadata as `key base64value,key2 base64value2` |
 
 **Supported metadata keys:**

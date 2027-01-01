@@ -866,30 +866,31 @@ Full reference: [corabase.dev/docs/sdk/offline](https://corabase.dev/docs/sdk/of
 ```typescript
 // Upload file
 const result = await corabase.storage.putObject({
-    file: myFile,              // a File (`UploadFileProps.file` is typed `File`)
-    key: 'path/to/file.png',   // Storage key (required)
-    bucket: 'my-bucket',       // Optional bucket
+    file: myFile,              // a File or a Blob
+    key: 'path/to/file.png',   // Storage key
     metadata: { ... },         // Optional metadata
     public: false,             // Optional: true → token-less permanent URL
 });
 // result → { key, bucket, storageUrl }
 
 // Get signed download URL
-const { url, metadata } = await corabase.storage.getSignedUrl('path/to/file', 'bucket');
+const { url, metadata } = await corabase.storage.getSignedUrl('path/to/file.png');
 
 // Download file
-const file = await corabase.storage.getObject('path/to/file', 'bucket');
+const file = await corabase.storage.getObject('path/to/file.png');
 
 // Delete file
-await corabase.storage.deleteObject('path/to/file', 'bucket');
+await corabase.storage.deleteObject('path/to/file.png');
 
 // List files
 const { items, nextPageToken } = await corabase.storage.listObjects('prefix/', {
-    bucket: 'my-bucket',
     maxResults: 100,
     pageToken: 'next-page-token',
 });
 ```
+
+Leave `bucket` out: reads and deletes always use the default bucket. For a second
+bucket, declare a storage source and use `corabase.createStorageSource("media")`.
 
 ### Multi-Backend Storage
 
@@ -1035,25 +1036,31 @@ import { corabase } from '../client';
 import type { Database } from '../generated/sdk/database.types';
 
 export function useTable<T extends keyof Database>(
-    slug: T,
+    accessor: T,               // 'orderItems', as in corabase.data.orderItems
     // Tuples (`{ status: ['==', 'published'] }`), never bare strings
     options?: { limit?: number; where?: FindParams['where'] }
 ) {
     const [data, setData] = useState<Database[T]['Row'][]>([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<Error | null>(null);
 
     useEffect(() => {
-        const unsubscribe = corabase.data.table(slug).listen(
+        const unsubscribe = corabase.data[accessor].listen(
             { limit: options?.limit, where: options?.where },
             (response) => {
                 setData(response.data);
+                setError(null);
+                setLoading(false);
+            },
+            (err) => {
+                setError(err);
                 setLoading(false);
             }
         );
         return unsubscribe;
-    }, [slug]);
+    }, [accessor]);
 
-    return { data, loading };
+    return { data, loading, error };
 }
 ```
 

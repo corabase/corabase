@@ -49,7 +49,8 @@ ${chalk.bold("Usage")}
 ${chalk.bold("Options")}
   --json                       Machine-readable output
   --force                      Replace an existing corabase.json (apps init), keeping
-                               each app's name, path and cms
+                               each app's name, path, cms, routes, redirects,
+                               frameAncestors and cleanUrls
   --path <path>                Where the admin is served (apps add): a path or an https URL.
                                Default /, or /admin when another app is at /
   -h, --help                   Show this help
@@ -264,7 +265,7 @@ async function initManifest(force: boolean): Promise<void> {
     if (manifestExists(projectRoot)) {
         if (!force) {
             console.error(chalk.red("✗ corabase.json already exists."));
-            console.error(chalk.dim("  Pass --force to replace it with an inferred one, keeping each app's name, path and cms."));
+            console.error(chalk.dim("  Pass --force to replace it with an inferred one, keeping each app's name, path, cms, routes, redirects, frameAncestors and cleanUrls."));
             process.exit(ExitCode.Failure);
         }
         try {

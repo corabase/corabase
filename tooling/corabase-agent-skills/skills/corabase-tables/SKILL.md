@@ -655,7 +655,7 @@ export const contacts = defineTable("contacts", {
 
 For trimming and case alone, the `trim` / `lowercase` / `uppercase`
 validation rules need no code: the server applies them to every write (REST,
-SDK, `corabase.data`, the CMS) before the other rules judge the value and
+SDK, `corabase.dataAsAdmin`, the CMS) before the other rules judge the value and
 before any hook runs. What a hook or a transform returns is stored as returned.
 Rows already stored are not rewritten.
 
@@ -1019,7 +1019,7 @@ Security Rules decide access. The data source is registered with
 | Production | `cora db generate` (writes `drizzle/migrations/*.sql`), review, then `cora db migrate` |
 | Relax `NOT NULL` / drop columns on a deployed backend | `cora schema reconcile` (`--drop table.column`) |
 | Schema and database disagree | `cora doctor` |
-| Adopt an existing database | `cora schema introspect` (writes `defineTable` modules with `rls: "admin-only"`) |
+| Adopt an existing database | `cora schema introspect` (writes `defineTable` modules; the database's own policies become the `rls`, and a table without one gets `"admin-only"`: read each before serving it) |
 
 Every one of these compiles the tables first and stops with a
 `SchemaDefinitionError` listing each problem with the table, the column or

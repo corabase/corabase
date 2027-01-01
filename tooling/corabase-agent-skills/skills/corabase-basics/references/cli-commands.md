@@ -156,7 +156,7 @@ booting and prints that line.
 | Command | Description |
 |---------|-------------|
 | `cora schema generate` | Generate the Drizzle schema from the tables in `backend/schema` |
-| `cora schema introspect` | Read a live database → write one `defineTable` module per table into `backend/schema`, and an export line for each in its `index.ts`. Every table it writes says `rls: "admin-only"`: write the real rules before anyone but an admin needs the rows |
+| `cora schema introspect` | Read a live database → write one `defineTable` module per table into `backend/schema`, and an export line for each in its `index.ts`. Each table's existing row-level security policies become its `rls` rules, as permissive as they were (with `defaultPolicies: false` when the database has no admin baseline); a table with no policy of its own gets `rls: "admin-only"`. Read every generated `rls` before serving the tables |
 | `cora schema stale` | Report generated schema files the tables have moved past. `--fix` regenerates them |
 | `cora schema reconcile` | Through the running backend (Corabase Cloud included): relax NOT NULL on columns made nullable and on undeclared columns that block inserts (data kept), and drop the undeclared columns named with `--drop <table>.<column>`. Prints the plan and asks; show it to the human and never pass `--yes` for them |
 | `cora schema --help` | Show schema command help |
@@ -231,7 +231,7 @@ cora db branch switch --off   # back to the main database
 
 | Command | Description |
 |---------|-------------|
-| `cora console` | New in 0.25. A Node REPL with the project open: `corabase` (`dataAsAdmin`, `sql(query, { params })`, `withAuth(user)` → `{ data }`) and the project's tables (as `collections`) in scope, top-level await. Opening the database changes nothing in it |
+| `cora console` | New in 0.25. A Node REPL with the project open: `corabase` (`dataAsAdmin`, `sql(query, { params })`, `withAuth(user)` → `{ data }`) and the project's tables (as `tables`) in scope, top-level await. Opening the database changes nothing in it |
 
 | Option | Alias | Description |
 |--------|-------|-------------|

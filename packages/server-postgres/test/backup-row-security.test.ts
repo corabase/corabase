@@ -1,4 +1,7 @@
+import { PGlite } from "@electric-sql/pglite";
+
 import {
+    ADMIN_POLICIES_MISSED_SQL,
     buildPgDumpArgs,
     buildRowSecurityPgOptions,
     diagnoseRowSecurityDumpFailure
@@ -57,6 +60,33 @@ describe("dumping under row-level security", () => {
         });
     });
 
+    describe("ADMIN_POLICIES_MISSED_SQL", () => {
+        it("is true exactly for a role the policies TO cora_admin leave without rows", async () => {
+            const db = new PGlite();
+            await db.exec(`
+                CREATE ROLE dumper; CREATE ROLE heir; CREATE ROLE bypass BYPASSRLS;
+                CREATE TABLE secrets (id int); INSERT INTO secrets VALUES (1), (2);
+                ALTER TABLE secrets ENABLE ROW LEVEL SECURITY;
+                GRANT SELECT ON secrets TO dumper, heir, bypass;`);
+            const asRole = async (role: string) => {
+                await db.exec(`SET ROLE ${role}`);
+                const missed = (await db.query<{ missed: boolean }>(ADMIN_POLICIES_MISSED_SQL)).rows[0].missed;
+                const seen = (await db.query("SELECT * FROM secrets")).rows.length;
+                await db.exec("RESET ROLE");
+                return { missed, seen };
+            };
+            // No admin role yet: the policies are written TO public.
+            await db.exec("CREATE POLICY admins ON secrets USING (current_setting('app.user_roles', true) = 'admin'); SET app.user_roles = 'admin';");
+            expect(await asRole("dumper")).toEqual({ missed: false, seen: 2 });
+
+            await db.exec("CREATE ROLE cora_admin; ALTER POLICY admins ON secrets TO cora_admin; GRANT cora_admin TO heir;");
+            expect(await asRole("dumper")).toEqual({ missed: true, seen: 0 });
+            expect(await asRole("heir")).toEqual({ missed: false, seen: 2 });
+            expect(await asRole("bypass")).toEqual({ missed: false, seen: 2 });
+            await db.close();
+        });
+    });
+
     describe("diagnoseRowSecurityDumpFailure", () => {
         const failure = {
             stderr: 'pg_dump: error: query failed: ERROR:  query would be affected by ' +
@@ -68,6 +98,7 @@ describe("dumping under row-level security", () => {
             expect(message).toContain('"company_leads"');
             expect(message).toContain("BYPASSRLS");
             expect(message).toContain("--enable-row-security");
+            expect(message).toContain("GRANT cora_admin TO");
         });
 
         it("warns that the flag can produce a short dump", () => {

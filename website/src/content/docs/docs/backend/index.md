@@ -82,7 +82,7 @@ Both paths reach the same `CorabaseBackendConfig`. This is the whole map.
 | `functionsTimeoutMs` | `CORABASE_FUNCTIONS_TIMEOUT_MS` |
 | `crons`, `cronsDir` | `backend/crons/` |
 | `bootstrappers`, `database` | `DATABASE_URL`, plus a `database("<key>")` declaration in `backend/resources.ts` for every database beyond the default |
-| `auth` | `JWT_SECRET`, the `OAUTH_*` variables, and the table `backend/schema` declares with `defineAuthTable` |
+| `auth` | `JWT_SECRET`, the `AUTH_*`, `SMTP_*` and `CAPTCHA_*` variables, each provider's `<PROVIDER>_CLIENT_ID` and `<PROVIDER>_CLIENT_SECRET`, and the table `backend/schema` declares with `defineAuthTable` |
 | `storage` | the `STORAGE_*` variables, plus a `bucket("<key>")` declaration in `backend/resources.ts` for every bucket beyond the default |
 | `storageAuthorize` | `export const storageAuthorize` from `backend/storage.ts` |
 | `storagePolicies` | `STORAGE_POLICIES`, as JSON rules — see [Storage authorization](/docs/backend/storage-authorization/#as-data-storage_policies) |
@@ -111,7 +111,7 @@ only from a hand-written `initializeCorabaseBackend` call — `cora eject`, or a
 [custom server](/docs/backend/custom-server/):
 
 `rateLimit` · `jobs` · `csrf` · `cronPersistence` ·
-`storagePolicies` · `storageTriggers` · `baas` · `schemaTables` ·
+`storagePolicies` in its code form (predicates) · `storageTriggers` · `baas` · `schemaTables` ·
 `history` in its object form (`{ retention }`) ·
 `push` in its object form (`{ allowedHosts, sender, vapid }`)
 
@@ -347,7 +347,7 @@ search. [Endpoints](/docs/backend/endpoints/) is the index of every route the
 server mounts, generated ones included.
 
 A parameter the server does not reserve is read as a filter on the column of
-that name, so an invented one does not fail: it silently matches nothing.
+that name, so an invented one is refused with `400 UNKNOWN_FILTER_FIELD`.
 
 ## WebSocket
 

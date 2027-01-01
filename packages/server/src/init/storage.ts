@@ -75,7 +75,7 @@ export async function initializeStorage(
                         "The default storage source has no backend configured on this deployment, so uploads " +
                         "that name no `storageSource` answer 501 STORAGE_NOT_CONFIGURED. Bind it with " +
                         "STORAGE_TYPE=s3 and S3_BUCKET (or STORAGE_TYPE=gcs and GCS_BUCKET), or send those " +
-                        `uploads to a named bucket by marking it in \`config/resources.ts\`: ` +
+                        `uploads to a named bucket by marking it in \`backend/resources.ts\`: ` +
                         `bucket("${namedSources[0]}", { default: true }).`
                     );
                     return undefined;
@@ -169,7 +169,7 @@ export async function initializeStorage(
             logger.error(
                 `No default storage source: this process serves ${named.map(k => `"${k}"`).join(", ")} and ` +
                 "none of them receives an upload that names no `storageSource`, so those uploads are " +
-                "refused. In `config/resources.ts`, either mark one — " +
+                "refused. In `backend/resources.ts`, either mark one — " +
                 `bucket("${named[0]}", { default: true }) — or declare the default bucket alongside them: ` +
                 "export const uploads = bucket();"
             );

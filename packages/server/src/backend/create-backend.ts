@@ -3847,7 +3847,7 @@ async function buildCorabaseBackend(
             throw new Error(
                 `No storage source "${key}" is configured on this backend. ` +
                 `Configured: ${storageRegistry.list().map(k => `"${k}"`).join(", ") || "(none)"}. ` +
-                "Declare it in config/resources.ts and bind it — `cora status` shows which variable."
+                "Declare it in backend/resources.ts and bind it — `cora status` shows which variable."
             );
         }
         if (storageController && key === DEFAULT_STORAGE_ID) return storageController;
@@ -3856,7 +3856,7 @@ async function buildCorabaseBackend(
         }
         throw new Error(
             `No storage source "${key}" is configured: this backend has no storage at all. ` +
-            "Declare a bucket in config/resources.ts and bind it — `cora status` shows which variable."
+            "Declare a bucket in backend/resources.ts and bind it — `cora status` shows which variable."
         );
     };
 
@@ -3926,7 +3926,7 @@ async function buildCorabaseBackend(
                 const known = bootstrappers.map(b => `"${b.id || b.type}"`).join(", ");
                 throw new Error(
                     `corabase.sql: no data source "${key}" is configured on this backend. ` +
-                    `Configured: ${known}. Declare it with database("${key}") in config/resources.ts ` +
+                    `Configured: ${known}. Declare it with database("${key}") in backend/resources.ts ` +
                     "and bind it — `cora status` shows which variable."
                 );
             }

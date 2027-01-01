@@ -240,9 +240,9 @@ when the mail domain gets blocklisted.
 start. A challenge that is silently absent while the config says it is there is
 the one failure this cannot have.
 
-The caller is told only that the challenge failed — never whether the token was
-absent, malformed, already used, or unverifiable. Which one it was goes to the
-log, because telling a script tells it how to get closer.
+A request with no token answers `CAPTCHA_REQUIRED`. For any other failure the
+caller is told only `CAPTCHA_FAILED`, never whether the token was malformed,
+already used, or unverifiable. Which one it was goes to the log, because telling a script tells it how to get closer.
 
 ### Email in development
 

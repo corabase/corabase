@@ -20,7 +20,7 @@ import { createSourceResolver, DEFAULT_SOURCE_KEY, type DbSqlSource } from "./db
  * databases never shows, cancels or terminates another database's sessions.
  *
  * A backend can serve several databases (`database("analytics")` in
- * `config/resources.ts`). Every route takes `?source=<key>` to answer for one
+ * `backend/resources.ts`). Every route takes `?source=<key>` to answer for one
  * of them; without it, the default database answers. `GET /sources` lists them.
  */
 

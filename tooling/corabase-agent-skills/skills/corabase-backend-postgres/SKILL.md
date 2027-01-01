@@ -731,9 +731,10 @@ The `shutdown(timeoutMs?: number, options?: { server })` method (default timeout
 ## Important Notes
 
 - **To import a legacy database**, use `cora schema introspect`: it writes one `defineTable`
-  module per table into `backend/schema/` and an export for each in `index.ts`, with
-  `rls: "admin-only"` on every table — write the real rules before anyone but an admin needs
-  the rows.
+  module per table into `backend/schema/` and an export for each in `index.ts`. Each table's
+  existing row-level security policies become its `rls` rules, as permissive as they were (with
+  `defaultPolicies: false` when the database has no admin baseline); a table with no policy of its
+  own gets `rls: "admin-only"`. Read every generated `rls` before serving the tables.
 - **Never use `schema introspect` then `db migrate`** — introspected databases already have the tables
 - **Always backup before production migrations** — `ALTER COLUMN` or `DROP COLUMN` can cause data loss
 - **Tables not in schema are ignored** — custom tables and internal Corabase tables are safe

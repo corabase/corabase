@@ -227,7 +227,7 @@ export function noDefaultStorageSourceError(sources: string[]): ApiError {
         "STORAGE_NOT_CONFIGURED",
         "No default storage source is configured on this deployment, so a request that names no " +
         `storage source has nowhere to go. This deployment serves ${sources.map(k => `"${k}"`).join(", ")}: ` +
-        "name one with `storageId`, or give the project a default bucket in `config/resources.ts` — " +
+        "name one with `storageId`, or give the project a default bucket in `backend/resources.ts` — " +
         `bucket("${sources[0]}", { default: true }), or export const uploads = bucket(); — and redeploy.`,
         { storageSources: sources }
     );

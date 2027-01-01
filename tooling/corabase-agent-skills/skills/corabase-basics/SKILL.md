@@ -256,7 +256,7 @@ pieces you can call yourself:
 - **`provision` is required on `createCorabaseBackend`:** `true` creates what the
   backend serves (tables, RLS policies, change capture), `false` changes nothing
   in the database (a script, a test, a second process), and
-  `{ collections, realtime }` picks (`collections` is the table schema). `initializeCorabaseBackend` passes `true`
+  `{ tables, realtime }` picks (`tables` is the declared tables' schema and policies). `initializeCorabaseBackend` passes `true`
   (`false` under `CORABASE_PROVISION=false`).
 - **Functions and crons are values** (0.25+): `functions: { "send-invoice": sendInvoice }`
   and `crons: { nightly: defineCron({ … }) }`, or `functions: await loadFunctions(dir)`
@@ -313,7 +313,7 @@ await corabase.close();
   it), those writes are refused with `HISTORY_UNAVAILABLE`. Reads still work.
 
 `cora console` opens the same object in a Node REPL, with `corabase` and the
-project's tables (loaded from `backend/schema`, in scope as `collections`) and
+project's tables (loaded from `backend/schema`, in scope as `tables`) and
 top-level await. It finds the database the
 way `cora db push` does, the managed one included. `cora console -e "<code>"`
 runs one snippet and prints its result as JSON on stdout; every log line goes to

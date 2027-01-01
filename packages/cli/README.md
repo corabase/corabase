@@ -90,7 +90,7 @@ cora cloud tokens create --project shop --can deploy,logs --expires-in 90
 CORABASE_TOKEN=rk_live_… cora cloud deploy --project shop
 ```
 
-`--can` takes `deploy`, `logs`, `env`, `database` and `backups`. A token cannot
+`--can` takes `deploy`, `logs`, `env`, `database` and `backups` on a project, and `billing`, `audit` and `notifications` on an organization (`--org`). A token cannot
 create, list or revoke tokens, and none can restore a backup.
 
 ## Quick Start

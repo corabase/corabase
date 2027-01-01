@@ -11,6 +11,16 @@ A tradução está pendente. O conteúdo abaixo está em inglês.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`cora db migrate` no longer stops when a validation rule changes on a database that had the rule already.** Where the database's own CHECK holds a rule, Corabase adds none, but the migration for the changed or removed rule dropped one: `constraint "items_stock_min_check" does not exist`, and no later migration ran. If a migration of yours stopped there, delete the file and run `cora db generate` again.
+- **`cora schema introspect` names a unique index with a condition on one column,** such as `UNIQUE (email) WHERE deleted_at IS NULL`, among what it does not carry over, with its SQL. It said nothing, so a new database built from the files accepted duplicates. A database you already have keeps its index.
+- **A backup taken with row-level security on warns when it will lack the admin-only rows.** With `cora db backup --enable-row-security`, the policies that admit an administrator are written for the role `cora_admin`, and a login that does not inherit it dumps those tables empty, with exit code 0. The warning gives the `GRANT`. **If you back up with this flag and a login of its own, check that your backups hold rows.**
+- **The docs and the agent skills say what `roles: ["anon"]` does: it admits every request without a session,** when `AUTH_REQUIRE=false`. They said it matched nobody. If you have such a rule, check that its table is meant to be public.
+- **The agent skills describe the current version:** the rules introspection carries over, tables served without row-level security, `provision: { tables, realtime }`, storage without a `bucket`, `corabase.dataAsAdmin` on the server. The sample function that features a product now asks for an administrator.
+- **Errors that ask you to declare a database, a bucket, a queue or a topic name `backend/resources.ts`.** About fifteen of them said `config/resources.ts`, which nothing reads.
+- **`cora db migrate` says why it failed beside a running `cora dev`.** On the managed development database the two share one session, and Atlas stopped with an error such as `unnamed prepared statement does not exist`. The message now says to stop `cora dev` and run it again.
+
 ## [0.46.0] - 2026-12-31
 
 ### Added

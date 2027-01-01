@@ -603,7 +603,7 @@ console.log(channel.sequence); // highest seq delivered so far
 - **`seq` is per-channel, dense and increasing.** It appears on `BroadcastEvent.seq` only for retained channels; ephemeral broadcasts have no `seq`.
 - **`replayed: true`** marks a message delivered by catch-up rather than live. Handlers usually ignore it.
 - **Replays overlap, and duplicates are dropped by the SDK.** Anything at or below the last delivered sequence is discarded, so handlers never see a message twice.
-- **Your own messages are not filtered out of a replay.** A reconnect assigns a new client id, so filtering by sender would fail in exactly the case catch-up exists for. Operations must be idempotent.
+- **Your own messages are filtered out of a replay**, including ones sent before a reconnect. A new channel object (after a page reload) does not know them, so there they are delivered like anyone else's: operations must be idempotent.
 - **A message that cannot be persisted is not delivered**, and the sender gets a `CHANNEL_HISTORY_WRITE_FAILED` error. Delivering it would leave a gap no replay could repair.
 - **Live messages are held back during catch-up** so ordering holds, bounded by a 10s timeout.
 
@@ -802,7 +802,7 @@ The client SDK handles authentication automatically:
 
 - On connect, if `getAuthToken` is configured, the client authenticates immediately.
 - On-demand authentication: if a non-auth message is sent before authentication, the client calls `ensureAuthenticated()` with up to 3 retries and backoff.
-- The socket resolves its token exactly as HTTP does: `client.setAuthTokenGetter(getter)` first, then the token the client holds (its session, `client.setToken()`, or the `token` option). One `client.setAuthTokenGetter()` call — for a host signing users in with Clerk, Firebase Auth or its own session — authenticates HTTP **and** the socket (0.25+), and rebuilds an open socket as the new credential. `client.ws.setAuthTokenGetter()` is deprecated: it still works, replaces only the socket's getter and warns once. In 0.24 and earlier `client.setAuthTokenGetter()` reached HTTP only, and the socket needed `client.ws.setAuthTokenGetter()` as well.
+- The socket resolves its token exactly as HTTP does: `client.setAuthTokenGetter(getter)` first, then the token the client holds (its session, `client.setToken()`, or the `token` option). One `client.setAuthTokenGetter()` call — for a host signing users in with Clerk, Firebase Auth or its own session — authenticates HTTP **and** the socket (0.25+), and rebuilds an open socket as the new credential. `client.ws.setAuthTokenGetter()` was removed in 0.43; use `client.setAuthTokenGetter()`. In 0.24 and earlier `client.setAuthTokenGetter()` reached HTTP only, and the socket needed `client.ws.setAuthTokenGetter()` as well.
 - `reauthenticate()` forces re-authentication (call after token refresh).
 
 ### Auth Failure Recovery
@@ -906,7 +906,7 @@ With more than one Postgres database in a single instance (`database("warehouse"
 
 For multi-instance deployments (behind a load balancer), Corabase uses PostgreSQL `LISTEN/NOTIFY` to synchronize changes.
 
-With database-level change capture active, a write is heard whichever process or tool made it, and the path below is not used. `REALTIME_CDC=auto`, the default, reads changes from the write-ahead log where the database allows it (`wal_level=logical`, a role that may replicate, a free replication slot and a direct connection): a write then runs no trigger and sends no `NOTIFY`. Elsewhere it falls back to capture triggers, which publish on `rebase_cdc` that every instance listens on, and logs the fallback as info. Trigger capture's `NOTIFY` takes a server-wide commit lock, so under heavy concurrent writes WAL capture is the one to enable. A WAL instance keeps the capture triggers while any other realtime instance may still listen on them (a replica that fell back, an older version mid-rollout); realtime connections name their role in `application_name` (`corabase-realtime:<instance>:cdc` / `:wal` / `:entity`). `REALTIME_CDC=trigger` forces triggers. Without capture:
+With database-level change capture active, a write is heard whichever process or tool made it, and the path below is not used. `REALTIME_CDC=auto`, the default, reads changes from the write-ahead log where the database allows it (`wal_level=logical`, a role that may replicate, a free replication slot and a direct connection): a write then runs no trigger and sends no `NOTIFY`. Elsewhere it falls back to capture triggers, which publish on `cora_cdc` that every instance listens on, and logs the fallback as info. Trigger capture's `NOTIFY` takes a server-wide commit lock, so under heavy concurrent writes WAL capture is the one to enable. A WAL instance keeps the capture triggers while any other realtime instance may still listen on them (a replica that fell back, an older version mid-rollout); realtime connections name their role in `application_name` (`corabase-realtime:<instance>:cdc` / `:wal` / `:entity`). `REALTIME_CDC=trigger` forces triggers. Without capture:
 
 - A mutation on Instance A triggers `pg_notify('cora_entity_changes', ...)`.
 - Instance B receives the notification via its dedicated `LISTEN` connection.

@@ -192,7 +192,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             + "than looping.",
             "`cora cloud db test` legitimately fails before the first deploy.",
             "A project has one database server — attaching a second is refused. For more databases, "
-            + "declare them in config/resources.ts (`export const analytics = database(\"analytics\")`) and "
+            + "declare them in backend/resources.ts (`export const analytics = database(\"analytics\")`) and "
             + "deploy: each is made on the project's server, bound as DATABASE_URL__<KEY>, backed up with it, "
             + "and listed by `cora cloud db list`."
         ]
@@ -208,7 +208,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             + "triggers, DO blocks) runs as one script and stops at the first error.",
         flags: [
             ["--file <path>", "Run the statements in a file instead of the argument"],
-            ["--database <key>", "One of the project's other databases (database(\"<key>\") in config/resources.ts). Default: the default database"]
+            ["--database <key>", "One of the project's other databases (database(\"<key>\") in backend/resources.ts). Default: the default database"]
         ],
         examples: [
             "cora cloud db query \"select count(*) from cora.users\"",
@@ -1172,7 +1172,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             "A row of the project's own that references a guest follows its foreign key: `ON DELETE CASCADE` deletes "
             + "it, `SET NULL` empties it, and a required link (`RESTRICT`) keeps both the row and the guest, reported as skipped. "
             + "A column without a foreign key keeps the id it holds.",
-            "It reads CORABASE_SERVICE_KEY the way `cloud env reveal` does, for this command only. A project on an older "
+            "It goes through the console with your own login, and needs no service key. A project on an older "
             + "runtime is told it needs a newer one."
         ]
     },

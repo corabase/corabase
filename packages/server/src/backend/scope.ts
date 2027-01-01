@@ -2,7 +2,7 @@
  * Which backend the code running right now is running for.
  *
  * A function file imports `corabase` from `@corabase/server/functions`; a topic
- * handle from `config/resources.ts` publishes with `signups.publish(event)`.
+ * handle from `backend/resources.ts` publishes with `signups.publish(event)`.
  * Neither names a backend — they are module-level values, written once and
  * shared by every backend in the process. So the backend serving a request
  * enters its scope for the rest of that request (and a cron run, and a job),
@@ -71,7 +71,7 @@ const scopedTopics: TopicRuntime = {
         if (!runtime) {
             throw new Error(
                 `Cannot publish to topic "${topic}": the backend running this code declares no topics, ` +
-                "so it has no topic runtime. Declare the topic in config/resources.ts, which the backend reads when it is created."
+                "so it has no topic runtime. Declare the topic in backend/resources.ts, which the backend reads when it is created."
             );
         }
         return runtime.publish(topic, event);
@@ -84,7 +84,7 @@ const scopedQueues: QueueRuntime = {
         if (!runtime) {
             throw new Error(
                 `Cannot enqueue on queue "${queue}": the backend running this code declares no queues, ` +
-                "so it has no queue runtime. Declare the queue in config/resources.ts, which the backend reads when it is created."
+                "so it has no queue runtime. Declare the queue in backend/resources.ts, which the backend reads when it is created."
             );
         }
         return runtime.enqueue(queue, payload, options);

@@ -545,7 +545,7 @@ export function renderVectorDdl(plan: SchemaPlan): string {
     ddl += vectorExtensionDeclared(plan.options.databaseExtensions)
         ? `${vectorExtensionStatement()}\n\n`
         : "-- pgvector is not installed from here: no database declared it. To let Corabase\n" +
-          `-- install it, add ${VECTOR_EXTENSION_OPT_IN} in config/resources.ts.\n` +
+          `-- install it, add ${VECTOR_EXTENSION_OPT_IN} in backend/resources.ts.\n` +
           "-- Otherwise install it once by hand; the column below needs the type either way.\n\n";
 
     for (const table of tables) {

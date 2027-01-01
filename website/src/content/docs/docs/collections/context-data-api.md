@@ -50,7 +50,7 @@ Each table accessor (`context.data.<slug>`) provides these methods:
 ### Known limits in process
 
 The same surface over HTTP (`@corabase/client`) does a few things the
-in-process one (`context.data`, `corabase.data`, `corabase.dataAsAdmin`) does not.
+in-process one (`context.data`, `corabase.dataAsAdmin`) does not.
 None of this is new in 0.31:
 
 - An in-process row carries no search `_matches` and no version: `etagOf(row)`

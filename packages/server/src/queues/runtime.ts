@@ -19,7 +19,7 @@
  * project writes itself. A project on the managed runtime has no entrypoint:
  * the platform boots the bundle, and there was no way to hand it a task. So the
  * durable queue existed and could not be used by the projects most likely to
- * need it. A queue declared in `config/resources.ts` is picked up by every boot
+ * need it. A queue declared in `backend/resources.ts` is picked up by every boot
  * path, because the declaration is what boot reads.
  */
 import {

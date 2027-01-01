@@ -14,7 +14,7 @@
  *         path: "uploads/:uid/**",
  *         events: ["finalize"],
  *         handler: async ({ key, params, size }) => {
- *             // `indexUpload` is a `queue()` declared in config/resources.ts
+ *             // `indexUpload` is a `queue()` declared in backend/resources.ts
  *             await indexUpload.enqueue({ key, uid: params.uid, size });
  *         }
  *     }
