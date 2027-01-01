@@ -1,5 +1,5 @@
 ---
-sourceHash: 530061f6316aff53
+sourceHash: 8ddc3183860532ae
 slug: it/docs/upgrading/0-43-to-0-44
 title: Aggiornare dalla 0.43 alla 0.44
 sidebar_label: 0.43 → 0.44
@@ -29,6 +29,8 @@ un database in cui ha scritto un `cora db push` dalla 0.40 alla 0.43. Con il pro
 il server sistema la cosa da solo quando parte, dove il suo ruolo può, e nomina il resto nel suo
 log. Riguarda anche un database in cui a PUBLIC, o a un ruolo che il ruolo di richiesta eredita, è
 stata concessa una delle tabelle proprie di Corabase.
+
+Un server di quelle versioni partito con il provisioning attivo conta qui come un push.
 
 **Cosa è cambiato:** quei push davano ai chiamanti autenticati il privilegio, nel database, di
 leggere e scrivere alcune delle tabelle proprie di Corabase: i webhook con i loro segreti, i

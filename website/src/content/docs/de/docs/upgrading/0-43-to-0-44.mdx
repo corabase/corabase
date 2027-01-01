@@ -1,5 +1,5 @@
 ---
-sourceHash: 530061f6316aff53
+sourceHash: 8ddc3183860532ae
 slug: de/docs/upgrading/0-43-to-0-44
 title: Upgrade von 0.43 auf 0.44
 sidebar_label: 0.43 → 0.44
@@ -28,6 +28,9 @@ Zeilen treffen konnte.
 auf einer Datenbank, in die ein `cora db push` von 0.40 bis 0.43 geschrieben hat. Mit eingeschaltetem Provisioning bringt der
 Server das beim Start selbst in Ordnung, soweit seine Rolle es darf, und nennt den Rest in seinem Log. Es betrifft auch
 eine Datenbank, in der PUBLIC oder eine Rolle, die die Request-Rolle erbt, Rechte auf eine der eigenen Tabellen von Corabase erhalten hat.
+
+Ein Server dieser Releases, der mit eingeschaltetem Provisioning gestartet ist, zählt
+hier wie ein Push.
 
 **Was sich geändert hat:** Diese Pushes gaben angemeldeten Aufrufern das Datenbankprivileg, einige der eigenen
 Tabellen von Corabase zu lesen und zu schreiben: Webhooks mit ihren Secrets, Rollen, Storage-Policies,

@@ -1,5 +1,5 @@
 ---
-sourceHash: a8864fc9a6ab4dec
+sourceHash: c78a77b5cd0b0bef
 slug: fr/docs/upgrading/0-39-to-0-40
 title: Passer de la 0.39 à la 0.40
 sidebar_label: 0.39 → 0.40
@@ -50,6 +50,11 @@ et une autre indiquant que les requêtes s'exécutent désormais en tant que `co
 application continue de fonctionner. Si le rôle de connexion ne peut pas créer `cora_user`, le
 démarrage refuse à la place — **avant** de renommer quoi que ce soit — et affiche le SQL
 ci-dessous.
+
+Il refuse de même quand un autre projet du serveur a déjà créé `cora_user` et que votre
+rôle de connexion ne l'a jamais reçu. Exécutez donc le SQL ci-dessous une fois par
+projet, même si les rôles existent. Jusqu'à la 0.46, la base était d'abord déplacée dans
+ce cas, puis le serveur ne démarrait pas : exécutez le SQL et redémarrez-le.
 
 **Que faire :**
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: a8864fc9a6ab4dec
+sourceHash: c78a77b5cd0b0bef
 slug: de/docs/upgrading/0-39-to-0-40
 title: Upgrade von 0.39 auf 0.40
 sidebar_label: 0.39 → 0.40
@@ -49,6 +49,12 @@ Richtlinie, die es nennt, daneben. `rebase_user` behält seine Berechtigungen.
 ist, und eine, dass Anfragen jetzt als `cora_user` laufen. Ihre App funktioniert weiter. Kann
 die Verbindungsrolle `cora_user` nicht anlegen, verweigert der Boot stattdessen – **bevor**
 er etwas umbenennt – und gibt das SQL unten aus.
+
+Ebenso verweigert er, wenn ein anderes Projekt auf dem Server `cora_user` schon angelegt
+hat und Ihre Verbindungsrolle sie nie erhalten hat. Führen Sie das SQL unten deshalb
+einmal für jedes Projekt aus, auch wenn die Rollen schon existieren. Bis 0.46 zog die
+Datenbank in diesem Fall zuerst um, und der Server startete danach nicht: Führen Sie das
+SQL aus und starten Sie ihn erneut.
 
 **Was zu tun ist:**
 

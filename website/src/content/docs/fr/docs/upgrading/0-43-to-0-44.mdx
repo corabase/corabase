@@ -1,5 +1,5 @@
 ---
-sourceHash: 530061f6316aff53
+sourceHash: 8ddc3183860532ae
 slug: fr/docs/upgrading/0-43-to-0-44
 title: Passer de la 0.43 à la 0.44
 sidebar_label: 0.43 → 0.44
@@ -29,6 +29,9 @@ la correction des filtres qui perdaient une condition, à cause de quoi un `dele
 0.43 a écrit. Avec le provisionnement activé, le serveur corrige cela lui-même au démarrage,
 là où son rôle le peut, et nomme le reste dans son log. Cela concerne aussi une base où PUBLIC, ou
 un rôle dont hérite le rôle de requête, a reçu des droits sur l'une des tables propres à Corabase.
+
+Un serveur de ces versions démarré avec le provisionnement activé compte ici comme un
+push.
 
 **Ce qui a changé :** ces push donnaient aux appelants connectés le privilège, dans la base de
 données, de lire et d'écrire certaines tables propres à Corabase : les webhooks avec leurs

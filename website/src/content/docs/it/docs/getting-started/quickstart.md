@@ -1,5 +1,5 @@
 ---
-sourceHash: e081a2c358e02376
+sourceHash: 4c8b60c725104ae6
 title: Guida rapida
 sidebar_label: Guida rapida
 description: Crea un nuovo progetto Corabase e avvialo localmente in meno di 2 minuti.
@@ -18,6 +18,9 @@ Nessun database da installare e niente Docker. `cora dev` esegue un PostgreSQL g
 ```bash
 pnpm dlx @corabase/cli init my-app
 ```
+
+Nelle 24 ore dopo un rilascio, pnpm 11 ti dà la versione precedente. Per avere subito
+quella nuova, indicane il numero: `pnpm dlx @corabase/cli@<version> init my-app`.
 
 Questo esegue lo scaffold di un progetto con due pacchetti. Se termini come *table*, *collection*,
 *Studio*, *managed runtime*, *bundle* o *resource* ti risultano nuovi, il riquadro in

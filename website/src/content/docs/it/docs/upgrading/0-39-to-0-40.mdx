@@ -1,5 +1,5 @@
 ---
-sourceHash: a8864fc9a6ab4dec
+sourceHash: c78a77b5cd0b0bef
 slug: it/docs/upgrading/0-39-to-0-40
 title: Aggiornare dalla 0.39 alla 0.40
 sidebar_label: 0.39 → 0.40
@@ -49,6 +49,12 @@ lo nomina. `rebase_user` conserva i suoi permessi.
 dice che le richieste girano ora come `cora_user`. La tua app continua a funzionare. Se il ruolo
 della connessione non può creare `cora_user`, l'avvio si rifiuta — **prima** di rinominare
 qualsiasi cosa — e stampa l'SQL qui sotto.
+
+Si rifiuta allo stesso modo quando un altro progetto sul server ha già creato
+`cora_user` e al tuo ruolo di connessione non è mai stato concesso. Esegui quindi il SQL
+qui sotto una volta per ogni progetto, anche se i ruoli esistono già. Fino alla 0.46 in
+quel caso il database veniva spostato prima e poi il server non partiva: esegui il SQL e
+riavvialo.
 
 **Cosa fare:**
 

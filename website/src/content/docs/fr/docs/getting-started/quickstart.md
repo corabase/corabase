@@ -1,5 +1,5 @@
 ---
-sourceHash: e081a2c358e02376
+sourceHash: 4c8b60c725104ae6
 title: Démarrage rapide
 sidebar_label: Démarrage rapide
 description: Créez un nouveau projet Corabase et lancez-le localement en moins de 2 minutes.
@@ -18,6 +18,9 @@ Aucune base de données à installer, et aucun Docker requis. `cora dev` exécut
 ```bash
 pnpm dlx @corabase/cli init my-app
 ```
+
+Pendant les 24 heures qui suivent une nouvelle version, pnpm 11 vous donne la
+précédente. Pour obtenir la nouvelle tout de suite, indiquez son numéro : `pnpm dlx @corabase/cli@<version> init my-app`.
 
 Cette commande initialise un projet composé de deux packages. Si les termes *table*, *collection*,
 *Studio*, *runtime managé*, *bundle* ou *ressource* vous sont inconnus, l'encadré sur

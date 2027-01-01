@@ -1,5 +1,5 @@
 ---
-sourceHash: a8864fc9a6ab4dec
+sourceHash: c78a77b5cd0b0bef
 slug: pt/docs/upgrading/0-39-to-0-40
 title: Atualizando da 0.39 para a 0.40
 sidebar_label: 0.39 → 0.40
@@ -49,6 +49,11 @@ nomeia. `rebase_user` mantém as suas permissões.
 as requisições agora rodam como `cora_user`. Seu aplicativo continua funcionando. Se a role da
 conexão não puder criar `cora_user`, o boot se recusa — **antes** de renomear qualquer coisa — e
 imprime o SQL abaixo.
+
+Ele também se recusa quando outro projeto no servidor já criou `cora_user` e a sua role
+de conexão nunca a recebeu. Por isso, execute o SQL abaixo uma vez para cada projeto,
+mesmo que as roles já existam. Até a 0.46, nesse caso o banco era movido primeiro e o
+servidor depois não iniciava: execute o SQL e inicie-o de novo.
 
 **O que fazer:**
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 530061f6316aff53
+sourceHash: 8ddc3183860532ae
 slug: es/docs/upgrading/0-43-to-0-44
 title: Actualizar de 0.43 a 0.44
 sidebar_label: 0.43 → 0.44
@@ -29,6 +29,9 @@ sobre una base de datos en la que ha escrito un `cora db push` de la 0.40 a la 0
 aprovisionamiento activado, el servidor lo corrige por sí solo al arrancar, donde su rol puede, y
 nombra el resto en su log. También afecta a una base de datos en la que se concedió a PUBLIC, o a un
 rol que el rol de las peticiones hereda, una de las tablas propias de Corabase.
+
+Un servidor de esas versiones que arrancó con el aprovisionamiento activado cuenta aquí
+como un push.
 
 **Qué cambió:** esos push daban a quienes han iniciado sesión el privilegio de base de datos para
 leer y escribir en algunas de las tablas propias de Corabase: los webhooks con sus secretos, los

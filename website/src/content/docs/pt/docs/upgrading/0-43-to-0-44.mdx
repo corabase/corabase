@@ -1,5 +1,5 @@
 ---
-sourceHash: 530061f6316aff53
+sourceHash: 8ddc3183860532ae
 slug: pt/docs/upgrading/0-43-to-0-44
 title: Atualizando da 0.43 para a 0.44
 sidebar_label: 0.43 → 0.44
@@ -29,6 +29,9 @@ em um banco de dados no qual um `cora db push` da 0.40 à 0.43 já escreveu. Com
 ativado, o servidor corrige isso sozinho ao iniciar, onde a role dele pode, e cita o resto no log.
 Também afeta um banco de dados em que PUBLIC, ou uma role que a role das requisições herda, recebeu
 permissão em uma das tabelas do próprio Corabase.
+
+Um servidor dessas versões que iniciou com o provisionamento ativado conta aqui como um
+push.
 
 **O que mudou:** aqueles pushes davam aos chamadores autenticados o privilégio, no banco de dados,
 de ler e escrever em algumas das tabelas do próprio Corabase: webhooks com seus segredos, papéis,

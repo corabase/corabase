@@ -48,6 +48,11 @@ requests now run as `cora_user`. Your app keeps working. If the connection role 
 create `cora_user`, the boot refuses instead — **before** it renames anything — and
 prints the SQL below.
 
+It refuses in the same way when another project on the server already made `cora_user`
+and your connection role was never granted it. So run the SQL below once for each
+project, even if the roles exist. Through 0.46 the database was moved first in that
+case, and the server then failed to start: run the SQL and start it again.
+
 **What to do:**
 
 - **On Corabase Cloud, and for `cora dev` on its own database: nothing.** The control

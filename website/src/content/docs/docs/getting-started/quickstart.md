@@ -18,6 +18,9 @@ No database to install, and no Docker. `cora dev` runs a managed PostgreSQL for 
 pnpm dlx @corabase/cli init my-app
 ```
 
+For 24 hours after a release, pnpm 11 gives you the one before it. To get the new one at
+once, name its version: `pnpm dlx @corabase/cli@<version> init my-app`.
+
 This scaffolds a project with two packages. If any of *table*, *collection*,
 *Studio*, *managed runtime*, *bundle* or *resource* is new, the box on
 [Project Structure](/docs/getting-started/project-structure/) defines them.

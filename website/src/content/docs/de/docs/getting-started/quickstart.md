@@ -1,5 +1,5 @@
 ---
-sourceHash: e081a2c358e02376
+sourceHash: 4c8b60c725104ae6
 title: Schnellstart
 sidebar_label: Schnellstart
 description: Erstelle ein neues Corabase-Projekt und führe es lokal in unter 2 Minuten aus.
@@ -18,6 +18,9 @@ Keine Datenbankinstallation und kein Docker erforderlich. `cora dev` führt ein 
 ```bash
 pnpm dlx @corabase/cli init my-app
 ```
+
+In den ersten 24 Stunden nach einem Release liefert pnpm 11 das vorherige. Nennen Sie
+die Version, um das neue sofort zu bekommen: `pnpm dlx @corabase/cli@<version> init my-app`.
 
 Dies richtet ein Projekt mit zwei Packages ein (Scaffolding). Falls Begriffe wie *table*, *collection*,
 *Studio*, *managed runtime*, *bundle* oder *resource* neu für dich sind, werden sie im Kasten unter

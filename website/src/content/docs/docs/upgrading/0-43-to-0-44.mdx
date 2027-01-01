@@ -27,6 +27,8 @@ server puts this right by itself when it starts, where its role may, and names t
 its log. It also hits a database where PUBLIC, or a role the request role inherits, was
 granted one of Corabase's own tables.
 
+A server of those releases that started with provisioning on counts as a push here.
+
 **What changed:** those pushes gave signed-in callers the database privilege to read and
 write some of Corabase's own tables: webhooks with their secrets, roles, storage policies,
 scheduled jobs and table settings. The API never offered them, but SQL run as the caller

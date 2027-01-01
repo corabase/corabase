@@ -1,5 +1,5 @@
 ---
-sourceHash: a8864fc9a6ab4dec
+sourceHash: c78a77b5cd0b0bef
 slug: es/docs/upgrading/0-39-to-0-40
 title: Actualizar de 0.39 a 0.40
 sidebar_label: 0.39 → 0.40
@@ -48,6 +48,11 @@ política que lo nombre. `rebase_user` conserva sus permisos.
 que las solicitudes se ejecutan ahora como `cora_user`. Tu aplicación sigue funcionando. Si el
 rol de la conexión no puede crear `cora_user`, el arranque se niega —**antes** de renombrar
 nada— e imprime el SQL de abajo.
+
+También se niega cuando otro proyecto del servidor ya creó `cora_user` y a tu rol de
+conexión nunca se le concedió. Ejecuta por eso el SQL de abajo una vez por proyecto,
+aunque los roles ya existan. Hasta la 0.46, en ese caso la base de datos se mudaba
+primero y el servidor no arrancaba después: ejecuta el SQL y arráncalo de nuevo.
 
 **Qué hacer:**
 
