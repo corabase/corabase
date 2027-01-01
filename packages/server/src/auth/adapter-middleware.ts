@@ -132,7 +132,7 @@ function warnIfAdminFlagWithoutAdminRole(user: AuthenticatedUser): void {
  * than `admin` — or narrowed a session — was heard by `verifyCredential` and
  * the socket, and not by the admin routes' scope checks.
  */
-function setAdapterScopes(c: Context<HonoEnv>, user: AuthenticatedUser): void {
+export function setAdapterScopes(c: Context<HonoEnv>, user: AuthenticatedUser): void {
     if (user.scopes) c.set("scopes", [...user.scopes]);
 }
 

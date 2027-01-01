@@ -71,6 +71,24 @@ const JWKS_TTL_MS = 10 * 60 * 1000;
  * it: without this each made-up one was a request to the issuer.
  */
 const JWKS_REFRESH_COOLDOWN_MS = 30 * 1000;
+/**
+ * How long the last keys go on being used while the issuer does not answer. An
+ * issuer that is down for a minute is no reason to refuse everybody it signed in.
+ */
+const JWKS_STALE_MS = 24 * 60 * 60 * 1000;
+const JWKS_TIMEOUT_MS = 10 * 1000;
+
+/**
+ * The issuer's keys could not be read, so nothing is known about the token. Not
+ * the same as a bad token: a caller that ends a session on a bad one must not
+ * end it on this.
+ */
+export class JwksUnavailableError extends Error {
+    constructor(jwksUri: string, cause: unknown) {
+        super(`The signing keys at ${jwksUri} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+        this.name = "JwksUnavailableError";
+    }
+}
 const jwksCache = new Map<string, CachedJwks>();
 /** The request each issuer's keys are being read with, which callers at the same moment share. */
 const jwksInFlight = new Map<string, Promise<Jwk[]>>();
@@ -88,7 +106,16 @@ async function loadJwks(jwksUri: string, fetchImpl: typeof fetch, forceRefresh: 
     }
     const underWay = jwksInFlight.get(jwksUri);
     if (underWay) return underWay;
-    const request = fetchJwks(jwksUri, fetchImpl).finally(() => {
+    const request = fetchJwks(jwksUri, fetchImpl).catch((error: unknown) => {
+        // Asked again over a key these do not have, the old ones are no answer.
+        if (!forceRefresh && cached && Date.now() - cached.fetchedAt < JWKS_STALE_MS) {
+            logger.warn("[auth] The issuer's signing keys could not be read; going on with the last ones", {
+                jwksUri, error: error instanceof Error ? error.message : String(error)
+            });
+            return cached.keys;
+        }
+        throw new JwksUnavailableError(jwksUri, error);
+    }).finally(() => {
         if (jwksInFlight.get(jwksUri) === request) jwksInFlight.delete(jwksUri);
     });
     jwksInFlight.set(jwksUri, request);
@@ -96,7 +123,7 @@ async function loadJwks(jwksUri: string, fetchImpl: typeof fetch, forceRefresh: 
 }
 
 async function fetchJwks(jwksUri: string, fetchImpl: typeof fetch): Promise<Jwk[]> {
-    const response = await fetchImpl(jwksUri);
+    const response = await fetchImpl(jwksUri, { signal: AbortSignal.timeout(JWKS_TIMEOUT_MS) });
     if (!response.ok) {
         throw new Error(`JWKS fetch failed (${response.status})`);
     }

@@ -17,7 +17,7 @@ import { logger } from "../utils/logger";
 import { extractBearerToken } from "./bearer-token";
 import { clearRefreshCookie, presentedRefreshToken, readRefreshTokens, redactRefreshToken, refuseForgedSignIn } from "./cookie-utils";
 import { safeCompare } from "./crypto-utils";
-import { verifyOidcIdToken } from "./oidc-id-token";
+import { JwksUnavailableError, verifyOidcIdToken } from "./oidc-id-token";
 import { defaultAuthLimiter, SUPABASE_SESSION_LIMIT, strictAuthLimiter, supabaseSessionLimiter } from "./rate-limiter";
 import type { CookieAuthConfig } from "./routes";
 
@@ -150,7 +150,18 @@ const signOutUnconfirmed = (): ApiError => ApiError.serviceUnavailable(
     "UPSTREAM_AUTH_UNAVAILABLE"
 );
 
+const upstreamUnavailable = (): ApiError => ApiError.serviceUnavailable(
+    "Authentication service is temporarily unavailable. Please try again.",
+    "UPSTREAM_AUTH_UNAVAILABLE"
+);
+
+/** How long Supabase is waited for. */
+const GOTRUE_TIMEOUT_MS = 15 * 1000;
+
 const SUPABASE_API_KEY_ROLES = new Set(["anon", "service_role"]);
+
+/** The database role of a signed-in Supabase user, and the one their requests run as here. */
+const SUPABASE_USER_ROLE = "authenticated";
 
 /** A Supabase user id, in lower case. */
 const SUPABASE_USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -233,6 +244,20 @@ const forgotPasswordBodySchema = z.object({
     email: z.string().trim().email("Invalid email address").max(255)
 });
 
+/**
+ * Whether Supabase Auth itself refused what it was sent. The gateway in front
+ * of it answers 4xx as well, for a project key that was rotated or a wrong
+ * address, and that says nothing about the person: their session goes on.
+ */
+async function isRefusalByAuth(response: Response): Promise<boolean> {
+    if (response.status === 429 || response.status >= 500) return false;
+    const body: unknown = await response.json().catch(() => null);
+    if (!isRecord(body)) return false;
+    return readString(body, "error_code") !== undefined
+        || readString(body, "msg") !== undefined
+        || (readString(body, "error") !== undefined && readString(body, "error_description") !== undefined);
+}
+
 function parseJsonBody<T>(schema: z.ZodType<T>, raw: unknown): T {
     const parsed = schema.safeParse(raw);
     if (parsed.success) return parsed.data;
@@ -249,10 +274,12 @@ function parseJsonBody<T>(schema: z.ZodType<T>, raw: unknown): T {
  * when paired with `identity: "supabase"`.
  *
  * Security invariants:
- * - Rejects Supabase `anon` and `service_role` API keys if presented as Bearer tokens.
+ * - Accepts only tokens whose `role` is `authenticated`: not the `anon` and
+ *   `service_role` API keys, and not a user the project gave another database role.
  * - Reads Corabase roles only from server-controlled `app_metadata` (`roles` / `role`),
  *   `adminUserIds`, `defaultRoles`, and `resolveRoles` — never from end-user-writable
  *   `user_metadata`.
+ * - Takes `"admin"` only from `adminUserIds` and `resolveRoles`, never from `app_metadata`.
  * - Rejects the token of another OAuth app the user has authorized (`client_id`).
  * - Refuses `"admin"` in `defaultRoles`.
  * - Prevents algorithm confusion by selecting JWKS vs HMAC strictly from the token
@@ -313,6 +340,8 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
         });
 
     let warnedMissingHs256Secret = false;
+    let warnedDatabaseRole = false;
+    let warnedMetadataAdmin = false;
 
     const capabilities: AuthAdapterCapabilities = {
         hasBuiltInAuthRoutes: Boolean(anonKey),
@@ -372,7 +401,13 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
                     fetchImpl
                 });
                 return isRecord(verified) ? verified : null;
-            } catch {
+            } catch (error) {
+                // Nothing is known about the token, so it is not refused as a
+                // bad one: that would sign the person out over an outage.
+                if (error instanceof JwksUnavailableError) {
+                    logger.error("[auth:supabase] Could not read Supabase's signing keys", { error: error.message });
+                    throw upstreamUnavailable();
+                }
                 return null;
             }
         }
@@ -428,9 +463,19 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
         const rawClaims = await verifyRawClaims(token);
         if (!rawClaims) return null;
 
-        // Never accept Supabase project API keys (`anon` / `service_role`) as user sessions.
+        // Only a signed-in user: not the project's API keys (`anon`,
+        // `service_role`), and not somebody the project gave a database role of
+        // their own. Supabase runs those requests as that role; here they would
+        // run as `authenticated`, past the policies that tell the two apart.
         const pgRole = readString(rawClaims, "role");
-        if (pgRole && SUPABASE_API_KEY_ROLES.has(pgRole)) {
+        if (pgRole !== SUPABASE_USER_ROLE) {
+            if (!warnedDatabaseRole && !(pgRole && SUPABASE_API_KEY_ROLES.has(pgRole))) {
+                warnedDatabaseRole = true;
+                logger.warn(
+                    `[auth:supabase] Refused a token whose database role is ${JSON.stringify(pgRole ?? null)}. ` +
+                    "Corabase runs every Supabase user as `authenticated`, so a user with another role cannot sign in here."
+                );
+            }
             return null;
         }
 
@@ -452,12 +497,22 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
         const userMetadata = isRecord(rawClaims.user_metadata) ? rawClaims.user_metadata : undefined;
 
         const roleList: string[] = [...defaultRoles];
-        for (const role of readStringArray(appMetadata, "roles")) {
-            if (!SUPABASE_API_KEY_ROLES.has(role)) roleList.push(role);
-        }
         const singleAppRole = readString(appMetadata, "role")?.trim();
-        if (singleAppRole && !SUPABASE_API_KEY_ROLES.has(singleAppRole)) {
-            roleList.push(singleAppRole);
+        for (const role of [...readStringArray(appMetadata, "roles"), ...(singleAppRole ? [singleAppRole] : [])]) {
+            if (SUPABASE_API_KEY_ROLES.has(role)) continue;
+            // The app beside this backend wrote it for itself: its "admin" may
+            // run one tenant, and here it would be every table and the SQL console.
+            if (hasAdminRole([role])) {
+                if (!warnedMetadataAdmin) {
+                    warnedMetadataAdmin = true;
+                    logger.warn(
+                        "[auth:supabase] A user's app_metadata says \"admin\", which does not make them an administrator here. " +
+                        "Name administrators in SUPABASE_ADMIN_USER_IDS (adminUserIds)."
+                    );
+                }
+                continue;
+            }
+            roleList.push(role);
         }
 
         if (!isAnonymous && adminUserIds.has(sub.toLowerCase())) {
@@ -540,6 +595,7 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
         async function callGoTrue(pathAndQuery: string, init: RequestInit): Promise<Response> {
             try {
                 return await fetchImpl(`${baseUrl}${pathAndQuery}`, {
+                    signal: AbortSignal.timeout(GOTRUE_TIMEOUT_MS),
                     ...init,
                     headers: {
                         apikey: activeAnonKey,
@@ -556,6 +612,12 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
                     "UPSTREAM_AUTH_UNAVAILABLE"
                 );
             }
+        }
+
+        /** The gateway said no, not Supabase Auth: this server's settings are wrong, not what the person sent. */
+        function refusedByGateway(status: number): ApiError {
+            logger.error("[auth:supabase] Supabase refused this server's request. Check SUPABASE_URL and SUPABASE_ANON_KEY.", { status });
+            return upstreamUnavailable();
         }
 
         async function parseTokenSession(
@@ -628,11 +690,9 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
                     throw new ApiError(429, "RATE_LIMITED", "Too many sign-in attempts. Please wait and try again.");
                 }
                 if (response.status >= 500) {
-                    throw ApiError.serviceUnavailable(
-                        "Authentication service is temporarily unavailable. Please try again.",
-                        "UPSTREAM_AUTH_UNAVAILABLE"
-                    );
+                    throw upstreamUnavailable();
                 }
+                if (!(await isRefusalByAuth(response))) throw refusedByGateway(response.status);
                 throw ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
             }
 
@@ -664,11 +724,9 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
                     throw new ApiError(429, "RATE_LIMITED", "Too many token refresh requests. Please wait and try again.");
                 }
                 if (response.status >= 500) {
-                    throw ApiError.serviceUnavailable(
-                        "Authentication service is temporarily unavailable. Please try again.",
-                        "UPSTREAM_AUTH_UNAVAILABLE"
-                    );
+                    throw upstreamUnavailable();
                 }
+                if (!(await isRefusalByAuth(response))) throw refusedByGateway(response.status);
                 clearRefreshCookie(c, cookieConfig);
                 throw ApiError.unauthorized("Invalid or expired refresh token", "INVALID_TOKEN");
             }
@@ -684,7 +742,7 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
                 headers: { Authorization: `Bearer ${accessToken}` }
             });
             if (response.ok) return true;
-            if (response.status === 429 || response.status >= 500) throw signOutUnconfirmed();
+            if (!(await isRefusalByAuth(response))) throw signOutUnconfirmed();
             return false;
         }
 
@@ -700,8 +758,10 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
                         method: "POST",
                         body: JSON.stringify({ refresh_token: refreshToken })
                     });
-                    if (response.status === 429 || response.status >= 500) throw signOutUnconfirmed();
-                    if (!response.ok) continue;
+                    if (!response.ok) {
+                        if (!(await isRefusalByAuth(response))) throw signOutUnconfirmed();
+                        continue;
+                    }
                     const body: unknown = await response.json().catch(() => null);
                     const accessToken = isRecord(body) ? readString(body, "access_token") : undefined;
                     if (!accessToken || !(await endSession(accessToken))) throw signOutUnconfirmed();
@@ -738,10 +798,7 @@ export function createSupabaseAuthAdapter(options: SupabaseAuthAdapterOptions): 
                     throw new ApiError(429, "RATE_LIMITED", "Too many password reset attempts. Please wait and try again.");
                 }
                 if (response.status >= 500) {
-                    throw ApiError.serviceUnavailable(
-                        "Authentication service is temporarily unavailable. Please try again.",
-                        "UPSTREAM_AUTH_UNAVAILABLE"
-                    );
+                    throw upstreamUnavailable();
                 }
 
                 return c.json({

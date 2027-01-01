@@ -319,6 +319,23 @@ describe("storage per-object authorization", () => {
             }));
         };
 
+        it("hands the hook the claims an adapter verified, so a rule can refuse its guests", async () => {
+            const guest: AuthenticatedUser = { uid: "g1", email: "", roles: [], isAdmin: false, isAnonymous: true, claims: { is_anonymous: true } };
+            const seen: StorageAuthorizeContext["user"][] = [];
+            app = new Hono<HonoEnv>();
+            app.route("/api/storage", createStorageRoutes({
+                controller,
+                requireAuth: true,
+                authAdapter: fakeAuthAdapter({ verifyRequest: async () => guest }),
+                authorize: async ({ user }) => {
+                    seen.push(user);
+                    return user !== null && user.claims?.is_anonymous !== true;
+                }
+            }));
+            expect((await app.request("http://localhost/api/storage/metadata/alice/notes.txt")).status).toBe(403);
+            expect(seen[0]).toMatchObject({ uid: "g1", claims: { is_anonymous: true } });
+        });
+
         for (const uid of ["public", "download-token"]) {
             it(`asks the hook about a write by an identity whose uid is "${uid}"`, async () => {
                 await asIdentity(uid);

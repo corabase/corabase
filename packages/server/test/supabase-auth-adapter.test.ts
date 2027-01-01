@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { generateKeyPairSync } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { Hono } from "hono";
@@ -238,6 +238,51 @@ describe("createSupabaseAuthAdapter", () => {
         expect(await adapter.verifyToken?.(tokenWith({ client_id: "9b1d" }))).toBeNull();
     });
 
+    it("refuses a user the project gave a database role of their own, who would run as `authenticated` here", async () => {
+        const adapter = createSupabaseAuthAdapter({ supabaseUrl: SUPABASE_URL, jwtSecret: HS256_SECRET, adminUserIds: [USER_UUID] });
+        for (const role of ["supplier", "postgres", "", undefined]) {
+            expect(await adapter.verifyToken?.(tokenWith({ role }))).toBeNull();
+        }
+    });
+
+    it("makes no administrator of somebody another app calls admin in app_metadata, and keeps their other roles", async () => {
+        const options = { supabaseUrl: SUPABASE_URL, jwtSecret: HS256_SECRET };
+        for (const app_metadata of [{ role: "admin" }, { role: " admin " }, { roles: ["admin"] }]) {
+            expect(await createSupabaseAuthAdapter(options).verifyToken?.(tokenWith({ app_metadata: { ...app_metadata, tenant_id: "t1" } })))
+                .toMatchObject({ roles: [], isAdmin: false });
+        }
+        expect(await createSupabaseAuthAdapter(options).verifyToken?.(tokenWith({ app_metadata: { roles: ["editor", "admin"] } })))
+            .toMatchObject({ roles: ["editor"], isAdmin: false });
+        expect(await createSupabaseAuthAdapter({ ...options, resolveRoles: claims => claims.app_metadata?.role === "admin" ? ["admin"] : [] })
+            .verifyToken?.(tokenWith({ app_metadata: { role: "admin" } }))).toMatchObject({ isAdmin: true });
+    });
+
+    it("goes on with the last keys while Supabase does not answer, and without any says so instead of refusing the token", async () => {
+        const { privateKey, jwk } = createEs256Pair("real");
+        let up = false;
+        const adapter = createSupabaseAuthAdapter({
+            supabaseUrl: SUPABASE_URL,
+            fetchImpl: async () => up ? new Response(JSON.stringify({ keys: [jwk] })) : new Response("down", { status: 503 })
+        });
+        const token = (keyid: string) => jwt.sign({ sub: USER_UUID, role: "authenticated" }, privateKey,
+            { algorithm: "ES256", keyid, issuer: ISSUER, audience: "authenticated", expiresIn: "3d" });
+        await expect(adapter.verifyToken!(token("real"))).rejects.toMatchObject({ statusCode: 503, code: "UPSTREAM_AUTH_UNAVAILABLE" });
+        up = true;
+        expect(await adapter.verifyToken!(token("real"))).toMatchObject({ uid: USER_UUID });
+        up = false;
+        const now = Date.now();
+        const clock = jest.spyOn(Date, "now");
+        try {
+            clock.mockReturnValue(now + 60 * 60 * 1000);
+            expect(await adapter.verifyToken!(token("real"))).toMatchObject({ uid: USER_UUID });
+            await expect(adapter.verifyToken!(token("rotated"))).rejects.toMatchObject({ statusCode: 503 });
+            clock.mockReturnValue(now + 25 * 60 * 60 * 1000);
+            await expect(adapter.verifyToken!(token("real"))).rejects.toMatchObject({ statusCode: 503 });
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
     it("with requireMfaForAdmin, makes an administrator only of a session with a second factor", async () => {
         const options = { supabaseUrl: SUPABASE_URL, jwtSecret: HS256_SECRET, adminUserIds: [USER_UUID], defaultRoles: ["staff"], resolveRoles: () => ["admin"] };
         const strict = createSupabaseAuthAdapter({ ...options, requireMfaForAdmin: true });
@@ -264,7 +309,11 @@ describe("createSupabaseAuthAdapter", () => {
     });
 
     describe("its session routes", () => {
-        interface Upstream { logout?: (bearer: string | null) => number; refresh?: (token: string) => number }
+        interface Upstream { logout?: (bearer: string | null) => number; refresh?: (token: string) => number; refusal?: object }
+
+        /** How Supabase Auth says no, and how the gateway in front of it does. */
+        const BY_AUTH = { code: 403, error_code: "session_not_found", msg: "Session from session_id claim in JWT does not exist" };
+        const BY_GATEWAY = { message: "Invalid API key", hint: "Double check your Supabase `anon` or `service_role` API key." };
 
         /** The routes over a Supabase that answers as told, and what it was asked. */
         function routes(upstream: Upstream = {}, secure = false) {
@@ -279,11 +328,13 @@ describe("createSupabaseAuthAdapter", () => {
                     if (url.includes("/logout")) {
                         const bearer = new Headers(init?.headers).get("authorization");
                         asked.push(`logout ${bearer === `Bearer ${fresh}` ? "fresh" : "sent"}`);
-                        return new Response(null, { status: upstream.logout?.(bearer) ?? 204 });
+                        const status = upstream.logout?.(bearer) ?? 204;
+                        return new Response(status === 204 ? null : JSON.stringify(upstream.refusal ?? BY_AUTH), { status });
                     }
                     const { refresh_token } = JSON.parse(String(init?.body)) as { refresh_token: string };
                     asked.push(`refresh ${refresh_token}`);
                     const status = upstream.refresh?.(refresh_token) ?? 200;
+                    if (status !== 200) return new Response(JSON.stringify(upstream.refusal ?? BY_AUTH), { status });
                     return new Response(JSON.stringify({ access_token: fresh, refresh_token: `${refresh_token}-next`, expires_in: 3600 }), { status });
                 }
             });
@@ -329,6 +380,18 @@ describe("createSupabaseAuthAdapter", () => {
             const answer = await post("logout", { ...bearer, Cookie: `${COOKIE}=kept` });
             expect(answer.status).toBe(503);
             expect(answer.headers.get("set-cookie")).toBeNull();
+        });
+
+        it("ends no session because the gateway refuses this server's key", async () => {
+            const { post } = routes({ logout: () => 401, refresh: () => 401, refusal: BY_GATEWAY });
+            for (const path of ["refresh", "logout"]) {
+                const answer = await post(path, { ...bearer, Cookie: `${COOKIE}=kept` });
+                expect([path, answer.status]).toEqual([path, 503]);
+                expect(answer.headers.get("set-cookie")).toBeNull();
+            }
+            const over = await routes({ refresh: () => 400 }).post("refresh", { Cookie: `${COOKIE}=gone` });
+            expect(over.status).toBe(401);
+            expect(over.headers.get("set-cookie")).toContain("Max-Age=0");
         });
 
         it("refreshes a browser by the __Host- cookie, never by one a sibling host could have set", async () => {
@@ -380,7 +443,7 @@ describe("createSupabaseAuthAdapter", () => {
                         { status: 200, headers: { "Content-Type": "application/json" } }
                     );
                 }
-                return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+                return new Response(JSON.stringify({ error: "invalid_grant", error_description: "Invalid login credentials" }), { status: 400 });
             }
 
             if (url === `${ISSUER}/token?grant_type=refresh_token`) {
@@ -396,7 +459,7 @@ describe("createSupabaseAuthAdapter", () => {
                         { status: 200, headers: { "Content-Type": "application/json" } }
                     );
                 }
-                return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+                return new Response(JSON.stringify({ error: "invalid_grant", error_description: "Invalid login credentials" }), { status: 400 });
             }
 
             if (url === `${ISSUER}/logout?scope=local`) {

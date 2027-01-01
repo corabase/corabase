@@ -35,7 +35,8 @@ import {
 import { objectValidators, isNotModified, applicableRange, applyCacheHeaders, buildEntityTag } from "./cache-headers";
 import { parseRange, contentRange, unsatisfiableContentRange } from "./range";
 import { bearerTokenAuth as jwtRequireAuth, optionalAuth as jwtOptionalAuth, queryTokenAuth, fileTokenAuth, publicObjectAuth, refuse } from "../auth/middleware";
-import { adapterRefusal } from "../auth/adapter-middleware";
+import { adapterRefusal, setAdapterScopes } from "../auth/adapter-middleware";
+import { requestUserOf } from "../auth/rls-scope";
 import { jwtOf, type JwtService } from "../auth/jwt";
 import { ApiError, declaredErrorAnswer, errorHandler } from "../api/errors";
 import { requestReadsNewWireShapes } from "../api/wire-shapes";
@@ -471,11 +472,10 @@ function buildAdapterAuthMiddleware(
             }
 
             if (authenticatedUser) {
-                c.set("user", {
-                    uid: authenticatedUser.uid,
-                    email: authenticatedUser.email,
-                    roles: authenticatedUser.roles
-                });
+                // The caller the data API sees: a hook that refuses guests
+                // reads it in the claims, and a narrowed session stays narrow.
+                c.set("user", requestUserOf(authenticatedUser));
+                setAdapterScopes(c, authenticatedUser);
             }
 
             // Respect a user already resolved by an upstream middleware
