@@ -1,5 +1,5 @@
 ---
-sourceHash: 710abf2d65283c60
+sourceHash: 83efb00dd44c6012
 title: Hooks de tabela
 sidebar_label: Hooks de tabela
 description: "Execute código no servidor em cada etapa do ciclo de vida de uma tabela com hooks: restrinja leituras, mascare campos, valide e complete gravações, reaja a salvamentos e exclusões e transforme colunas individuais."
@@ -9,7 +9,7 @@ Os `hooks` de uma tabela são executados no servidor em cada etapa da vida de um
 linha: antes de uma leitura, em cada linha que sai do servidor, antes e depois
 de uma gravação, e antes e depois de uma exclusão. Eles são executados para cada
 porta de entrada da tabela — REST, o SDK, realtime, MCP e código de servidor por
-meio de `corabase.data` — e seu código nunca sai do servidor, portanto, uma chave
+meio de `corabase.dataAsAdmin` — e seu código nunca sai do servidor, portanto, uma chave
 de API ou uma leitura de `process.env` em um hook é segura.
 
 ```ts

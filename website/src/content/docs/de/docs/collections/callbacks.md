@@ -1,11 +1,11 @@
 ---
-sourceHash: 710abf2d65283c60
+sourceHash: 83efb00dd44c6012
 title: Tabellen-Hooks
 sidebar_label: Tabellen-Hooks
 description: "Führen Sie mit Hooks serverseitigen Code bei jedem Schritt des Lebenszyklus einer Tabelle aus: Lesevorgänge einschränken, Felder maskieren, Schreibvorgänge validieren und vervollständigen, auf Speicher- und Löschvorgänge reagieren und einzelne Spalten transformieren."
 ---
 
-Die `hooks` einer Tabelle werden auf dem Server bei jedem Schritt im Lebenszyklus einer Zeile ausgeführt: vor einem Lesevorgang, für jede Zeile, die den Server verlässt, vor und nach einem Schreibvorgang sowie vor und nach einem Löschvorgang. Sie werden für jeden Zugang zur Tabelle ausgeführt – REST, das SDK, Realtime, MCP und Server-Code über `corabase.data` – und ihr Code verlässt niemals den Server, sodass ein API-Schlüssel oder das Auslesen von `process.env` in einem Hook sicher ist.
+Die `hooks` einer Tabelle werden auf dem Server bei jedem Schritt im Lebenszyklus einer Zeile ausgeführt: vor einem Lesevorgang, für jede Zeile, die den Server verlässt, vor und nach einem Schreibvorgang sowie vor und nach einem Löschvorgang. Sie werden für jeden Zugang zur Tabelle ausgeführt – REST, das SDK, Realtime, MCP und Server-Code über `corabase.dataAsAdmin` – und ihr Code verlässt niemals den Server, sodass ein API-Schlüssel oder das Auslesen von `process.env` in einem Hook sicher ist.
 
 ```ts
 import { defineTable, col } from "@corabase/server/schema";

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d2d07c4f33120b9
+sourceHash: 2ad9455c5b05b99b
 title: Comandi database
 sidebar_label: Comandi database
 description: I comandi cora db — push, generate e migrate, backup e ripristini, estrazione di una copia, stringa di connessione, database di sviluppo gestito e branch.
@@ -380,7 +380,7 @@ cora db branch merge <name> [--on-conflict abort|branch|target] [--skip-blocked]
 Scrive le righe inserite, aggiornate ed eliminate da un branch nel database da cui è stato generato. Stampa prima il diff e chiede conferma, quindi applica esattamente quel diff: il merge fa riferimento all'impronta (fingerprint) del diff, per cui se il genitore ha subito modifiche nel frattempo l'operazione viene rifiutata anziché eseguita. `--on-conflict` stabilisce il comportamento per una riga modificata su entrambi i lati: `abort` (predefinito) non scrive nulla, `branch` applica la riga del branch, `target` mantiene quella del genitore; `--skip-blocked` unisce le tabelle per cui è possibile farlo e salta le restanti. Le modifiche a schemi e policy non vengono mai unite: sono le migrazioni a gestirle. Anche `delete` richiede conferma prima di procedere, e il flag `--yes` risponde affermativamente a entrambe le richieste negli script.
 
 :::note[Sul database di sviluppo gestito]
-`push`, `generate` e `migrate` funzionano qui come su qualsiasi altro database.
+`push` e `generate` funzionano qui come su qualsiasi altro database, e lo stesso vale per `migrate` con `cora dev` arrestato: Atlas condivide l'unica sessione del database con il server di sviluppo, e accanto a esso `migrate` può fallire con un errore come `unnamed prepared statement does not exist`. Puoi eseguirlo di nuovo senza rischi.
 `push` e `generate` pianificano le proprie operazioni tramite Atlas, che necessita di un secondo
 database vuoto per effettuare il confronto — e l'istanza gestita di PGlite ne gestisce esattamente uno. Pertanto,
 sul database gestito ciascuno di essi avvia un secondo PGlite temporaneo in memoria

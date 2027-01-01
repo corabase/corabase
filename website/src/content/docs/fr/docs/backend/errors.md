@@ -1,5 +1,5 @@
 ---
-sourceHash: a41ab707935f5d8a
+sourceHash: 5d8adffc11af3dea
 title: Codes d'erreur
 sidebar_label: Codes d'erreur
 description: Chaque code d'erreur qu'un backend Corabase peut renvoyer, avec son statut HTTP, sa signification et la marche à suivre — ainsi que l'enveloppe de réponse, X-Request-ID et les règles applicables aux détails.
@@ -372,7 +372,7 @@ Tout le reste — une connexion interrompue, une colonne manquante, un problème
 | `STORAGE_UNAVAILABLE` | 503 | Le stockage d'objets (S3, GCS ou celui de la plateforme) était injoignable, n'a pas répondu ou était surchargé ; le journal du serveur dit pourquoi. Sur celui de la plateforme aussi : les téléversements ne sont momentanément pas décomptés du quota, et les lectures d'un fichier récupéré au cours de la dernière heure continuent de fonctionner pendant une panne. | Réessayez dans un court instant. |
 | `STORAGE_WRITE_FAILED` | 502 | Le backend de stockage a refusé ou interrompu l'écriture. | Vérifiez ses propres logs et identifiants. |
 | `TRANSFORM_OVERLOADED` | 503 | Trop de transformations d'images sont en cours d'exécution. | Réessayez ; envisagez la mise en place d'un CDN en amont. |
-| `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | La requête a désigné une source de stockage (`?storageId=`) non déclarée par ce projet. Un `bucket` non servi par ce déploiement renvoie ce même code avec un statut **404** (sur un listage, et sur un téléversement simple, de dossier ou reprenable vers S3 ou GCS) — c'est le magasin qui est manquant, et `details` liste les buckets et sources existants. Ces deux cas étaient autrefois renvoyés sous forme de « fichier introuvable », à l'identique d'une clé tout simplement absente. | Déclarez la source dans `config/resources.ts`, ou consultez `GET /api/storage/sources`. |
+| `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | La requête a désigné une source de stockage (`?storageId=`) non déclarée par ce projet. Un `bucket` non servi par ce déploiement renvoie ce même code avec un statut **404** (sur un listage, et sur un téléversement simple, de dossier ou reprenable vers S3 ou GCS) — c'est le magasin qui est manquant, et `details` liste les buckets et sources existants. Ces deux cas étaient autrefois renvoyés sous forme de « fichier introuvable », à l'identique d'une clé tout simplement absente. | Déclarez la source dans `backend/resources.ts`, ou consultez `GET /api/storage/sources`. |
 | `UPLOAD_LOCKED` | 423 | La requête `PATCH` d'un téléversement reprenable est arrivée alors qu'un autre morceau du même transfert était encore en cours de réception — presque toujours un client réessayant l'envoi du bloc en cours. La requête est refusée plutôt que mise en file d'attente, conformément au comportement de tusd. Un `HEAD` le répond aussi, pendant que le fichier terminé est enregistré. | Demandez l'offset actuel avec `HEAD /api/storage/tus/:id` et reprenez à partir de là ; tus-js-client temporise et réessaie de lui-même. Voir [Téléversements reprenables (TUS)](/docs/backend/storage-resumable-uploads/). |
 
 ## Fonctions personnalisées

@@ -1,5 +1,5 @@
 ---
-sourceHash: a41ab707935f5d8a
+sourceHash: 5d8adffc11af3dea
 title: Códigos de erro
 sidebar_label: Códigos de erro
 description: Todos os códigos de erro que um backend Corabase pode retornar, com seu status HTTP, o que significa e o que fazer a respeito — além do envelope de resposta, X-Request-ID e as regras de details.
@@ -405,7 +405,7 @@ a mensagem identifica a constraint violada. Uma constraint violada dentro de uma
 | `STORAGE_UNAVAILABLE` | 503 | O object store (S3, GCS ou o da plataforma) não pôde ser alcançado, não respondeu ou estava sobrecarregado; o log do servidor diz por quê. No da plataforma também: os uploads momentaneamente não estão sendo contados na cota, e leituras de arquivos acessados na última hora continuam funcionando durante a indisponibilidade. | Tente novamente em breve. |
 | `STORAGE_WRITE_FAILED` | 502 | O backend de storage recusou ou interrompeu a gravação. | Verifique os logs e credenciais do próprio storage. |
 | `TRANSFORM_OVERLOADED` | 503 | Volume excessivo de transformações de imagem em processamento simultâneo. | Tente novamente; avalie adotar uma CDN na camada frontal. |
-| `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | A requisição informou uma fonte de storage (`?storageId=`) não declarada neste projeto. Um `bucket` não atendido por esta implantação retorna o mesmo código sob status **404** (em listagem, upload, diretório ou upload resumível para S3/GCS) — a ausência está no storage em si, e `details` lista os buckets e fontes existentes. Anteriormente ambos retornavam "arquivo não encontrado", indiferenciável de uma chave simplesmente inexistente. | Declare a fonte em `config/resources.ts` ou consulte `GET /api/storage/sources`. |
+| `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | A requisição informou uma fonte de storage (`?storageId=`) não declarada neste projeto. Um `bucket` não atendido por esta implantação retorna o mesmo código sob status **404** (em listagem, upload, diretório ou upload resumível para S3/GCS) — a ausência está no storage em si, e `details` lista os buckets e fontes existentes. Anteriormente ambos retornavam "arquivo não encontrado", indiferenciável de uma chave simplesmente inexistente. | Declare a fonte em `backend/resources.ts` ou consulte `GET /api/storage/sources`. |
 | `UPLOAD_LOCKED` | 423 | O `PATCH` de um upload resumível chegou enquanto outro bloco do mesmo upload ainda estava em trânsito — frequentemente causado por um cliente reenviando o bloco em processamento. É recusado em vez de enfileirado, seguindo o padrão do tusd. Um `HEAD` também responde com ele, enquanto o arquivo concluído é armazenado. | Consulte o offset com `HEAD /api/storage/tus/:id` e retome dali; a biblioteca tus-js-client implementa retry e recuo automático. Veja [Resumable uploads (TUS)](/docs/backend/storage-resumable-uploads/). |
 
 ## Funções personalizadas

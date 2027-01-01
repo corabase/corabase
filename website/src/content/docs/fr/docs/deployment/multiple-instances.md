@@ -1,5 +1,5 @@
 ---
-sourceHash: af6fe3c229e7332a
+sourceHash: 4440974d3bd1e7c1
 title: Exécuter plusieurs instances
 sidebar_label: Plusieurs instances
 description: Chaque élément d'état qu'un processus Corabase conserve pour lui-même, et le paramètre qui le partage — ce qu'il faut configurer avant qu'un second réplica, un déploiement progressif ou un déploiement scindé ne reçoive du trafic.
@@ -27,7 +27,7 @@ Passez en revue la liste ci-dessous avant que la deuxième instance ne commence 
 | Transformations d'images | Un cache en mémoire du processus | `STORAGE_RENDITION_CACHE=true` |
 | Vue des journaux de Studio | Un tampon circulaire des 10 000 dernières lignes | Rien — envoyez stdout vers un agrégateur de journaux |
 | Minuteurs Cron | Chaque processus qui exécute le planificateur | Réservé dans la base de données : une exécution par créneau. `CORABASE_CRON_SCHEDULER` choisit où résident les minuteurs |
-| Audit RLS planifié | Chaque processus qui le prend en charge | `CORABASE_RLS_AUDIT=false` sur tous sauf un |
+| Audit RLS planifié (désactivé par défaut) | Chaque processus avec `CORABASE_RLS_AUDIT=true` | Définissez-le à `true` sur un seul processus |
 | Les fichiers d'une application statique | Le disque propre de l'instance | Une nouvelle image ou un nouveau bundle sur chaque instance, ou un volume partagé |
 | `/metrics` | Chaque processus compte ses propres métriques | Scraper chaque instance |
 
@@ -65,7 +65,7 @@ La vue des journaux (Logs) de Studio lit un tampon circulaire des 10 000 derniè
 
 Chaque processus exécutant le planificateur cron arme ses propres minuteurs, et l'exécution est d'abord réservée dans la base de données, de sorte qu'un créneau ne s'exécute qu'**une seule fois**, quel que soit le nombre de processus qui se déclenchent pour lui. La mise en pause d'une tâche ainsi que le bail qui empêche un déclenchement manuel lors d'une exécution en cours sont partagés de la même manière. Il n'y a rien à configurer, tant que la base de données est Postgres. `CORABASE_CRON_SCHEDULER` et `CORABASE_JOB_WORKERS` déterminent quels processus exécutent les minuteurs et les workers — consultez [Split processes](/docs/deployment/split-processes/).
 
-L'audit RLS planifié fait exception : il n'est pas réservé, chaque processus qui le gère effectue donc une analyse selon son propre minuteur. C'est redondant plutôt que dangereux ; définissez `CORABASE_RLS_AUDIT=false` sur toutes les instances sauf une.
+L'audit RLS planifié, désactivé sauf si `CORABASE_RLS_AUDIT=true`, fait exception : il n'est pas réservé, chaque processus où il est activé effectue donc une analyse selon son propre minuteur. C'est redondant plutôt que dangereux ; activez-le dans un seul processus.
 
 ## Applications statiques
 

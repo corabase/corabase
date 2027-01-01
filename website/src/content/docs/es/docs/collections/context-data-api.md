@@ -1,5 +1,5 @@
 ---
-sourceHash: 535254db455717e0
+sourceHash: 29fa46ffdc4890a5
 title: La API context.data
 sidebar_label: API context.data
 description: Lee y escribe en otras tablas desde dentro de un hook de tabla con context.data — sus métodos, los privilegios con los que se ejecuta, la semántica de transacciones y la conexión que mantiene un hook.
@@ -51,7 +51,7 @@ Cada accessor de tabla (`context.data.<slug>`) proporciona estos métodos:
 ### Límites conocidos en proceso
 
 La misma superficie a través de HTTP (`@corabase/client`) hace algunas cosas que la versión en
-proceso (`context.data`, `corabase.data`, `corabase.dataAsAdmin`) no hace.
+proceso (`context.data`, `corabase.dataAsAdmin`) no hace.
 Nada de esto es nuevo en 0.31:
 
 - Una fila en proceso no contiene `_matches` de búsqueda ni versión: `etagOf(row)`

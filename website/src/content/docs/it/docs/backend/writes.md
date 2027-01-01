@@ -1,5 +1,5 @@
 ---
-sourceHash: 67e45a6d04937d7b
+sourceHash: 165eeb0e0e70514d
 title: Scrittura tramite REST
 sidebar_label: Scrittura tramite REST
 description: Chiavi di idempotenza, scritture condizionali con ETag e If-Match, operazioni sui campi, upsert su chiave naturale, return=minimal e batch cross-tabella.
@@ -28,7 +28,7 @@ o oggetti `{ id, _pivot? }`, una data come testo ISO, un vettore come elenco di 
 un geopoint come `{ latitude, longitude }`, un `bytea` come testo base64 (è accettato anche un URL `data:`). Una relazione to-one scritta come
 oggetto (`{ "author": { "id": 5 } }`) genera un `400 VALIDATION_INVALID_VALUE`
 ("'posts.author' links one 'authors' row: write that row's key …"), così come un
-vettore scritto come `{ "value": [...] }`. Nel processo, `corabase.data` accetta anche un
+vettore scritto come `{ "value": [...] }`. Nel processo, `corabase.dataAsAdmin` accetta anche un
 `Date` e un `Buffer` / `Uint8Array`.
 
 Invia solo i campi che modifichi. JSON non può trasportare ogni valore che una colonna può
@@ -46,7 +46,7 @@ rows of 'replies'"), esattamente come farebbe una scrittura della chiave sul fig
 Un aggiornamento non può modificare la chiave di una riga. Un corpo che specifica la chiave con un altro
 valore genera un `400 KEY_IMMUTABLE`, prima dell'esecuzione di qualsiasi hook e senza scrivere nulla,
 indipendentemente dalla modalità di arrivo dell'aggiornamento: REST, socket realtime, MCP o
-`corabase.data` in-process. La chiave già posseduta dalla riga viene accettata, come avviene quando un form
+`corabase.dataAsAdmin` in-process. La chiave già posseduta dalla riga viene accettata, come avviene quando un form
 invia nuovamente l'intera riga. Per spostare una riga su una nuova chiave, crearla
 nella nuova posizione ed eliminare quella vecchia.
 
@@ -204,7 +204,7 @@ vincolo. Due decrementi concorrenti di uno stock pari a 1 non possono riuscire e
 il secondo viene valutato rispetto alla riga salvata dal primo. Un numero non impostato vale
 come `0` e un array non impostato come vuoto. Un'operazione rifiutata non scrive nulla, nemmeno
 i valori semplici che la affiancano nel corpo. Poiché il controllo fa parte dell'istruzione,
-si applica anche alle scritture in-process tramite `corabase.data`, che ignorano
+si applica anche alle scritture in-process tramite `corabase.dataAsAdmin`, che ignorano
 la validazione a livello di richiesta.
 
 ### Upsert su una chiave naturale

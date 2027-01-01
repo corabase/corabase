@@ -1,5 +1,5 @@
 ---
-sourceHash: 7aded35ff46af09d
+sourceHash: 8ba26f3fbfd338b8
 title: Runtime backend managé
 sidebar_label: Runtime managé
 description: Ce qu'un backend avec le runtime "managed" peut et ne peut pas faire sur Corabase Cloud — paquets et binaires, mémoire et CPU, timeouts et tailles de corps, système de fichiers, état en mémoire, secrets, stockage pour les fichiers générés et réseau sortant.
@@ -214,7 +214,7 @@ les déploiements ni comme stockage pour les téléversements. C'est également 
 | Corps de la requête, routes `/api/*` sans limite propre | 10 Mio, puis `413 PAYLOAD_TOO_LARGE` | `CORABASE_MAX_BODY_SIZE`, en octets |
 | Corps de la requête au niveau de l'edge | 64 Mio | Fixe |
 | Un fichier via `POST /api/storage/upload` | 50 Mo | `STORAGE_MAX_FILE_SIZE` |
-| Appels anonymes vers `/api/functions/*` | 3000 par IP par 15 minutes | `rateLimit.anonymousFunctions` |
+| Appels anonymes vers `/api/functions/*` | 3000 par IP par 15 minutes | Pas sur le runtime managé ; `rateLimit.anonymousFunctions` avec `runtime: "custom"` |
 
 Quelques précisions :
 

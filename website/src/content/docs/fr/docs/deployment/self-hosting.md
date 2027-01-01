@@ -1,5 +1,5 @@
 ---
-sourceHash: b1a7445992423e99
+sourceHash: 23008b96e0278bce
 title: Auto-hébergement
 sidebar_label: Auto-hébergement
 description: Exécutez Corabase n'importe où avec l'image runtime officielle et le bundle de votre projet — Docker Compose, Fly, Railway ou un simple VPS.
@@ -167,7 +167,7 @@ Le premier administrateur est lui aussi une ligne : une base de données créée
 curl -X POST https://app.example.com/api/admin/users \
   -H "Authorization: Bearer $CORABASE_SERVICE_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"<at least 12 characters>","roles":["admin"]}'
+  -d '{"email":"you@example.com","password":"<8 or more characters, with an upper-case letter, a lower-case letter and a digit>","roles":["admin"]}'
 ```
 
 Pour un compte qui existe déjà, utilisez `PUT /api/admin/users/:uid` avec `{"roles":["admin"]}`.

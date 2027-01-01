@@ -1,5 +1,5 @@
 ---
-sourceHash: 535254db455717e0
+sourceHash: 29fa46ffdc4890a5
 title: L'API context.data
 sidebar_label: API context.data
 description: Lisez et écrivez dans d'autres tables depuis un hook de table avec context.data — ses méthodes, les privilèges avec lesquels il s'exécute, la sémantique des transactions et la connexion maintenue par un hook.
@@ -45,7 +45,7 @@ Chaque accesseur de table (`context.data.<slug>`) fournit ces méthodes :
 
 ### Limites connues in-process
 
-La même surface via HTTP (`@corabase/client`) réalise certaines choses que celle in-process (`context.data`, `corabase.data`, `corabase.dataAsAdmin`) ne fait pas. Rien de tout cela n'est nouveau dans la version 0.31 :
+La même surface via HTTP (`@corabase/client`) réalise certaines choses que celle in-process (`context.data`, `corabase.dataAsAdmin`) ne fait pas. Rien de tout cela n'est nouveau dans la version 0.31 :
 
 - Une ligne in-process ne comporte aucun `_matches` de recherche ni aucune version : `etagOf(row)` vaut `undefined`, passez donc `ifMatch` à partir d'une ligne lue via HTTP.
 - `listenCount()` n'est pas disponible in-process : elle lève l'erreur « Realtime is not available ».

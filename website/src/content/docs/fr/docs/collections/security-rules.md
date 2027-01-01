@@ -1,5 +1,5 @@
 ---
-sourceHash: ecfdf9d5a0a5482d
+sourceHash: e1c5e737b002afd0
 title: Sécurité au niveau des lignes
 sidebar_label: Sécurité au niveau des lignes
 description: "Chaque table déclare sa posture rls — admin-only, inherit ou une liste de règles — et Corabase la compile en politiques de sécurité au niveau des lignes Postgres. Formes de règles, conditions raccourcies, defaultRls et verrouillage par défaut."
@@ -159,10 +159,11 @@ Chaque forme accepte également les clés communes :
 
 `roles` correspond aux rôles applicatifs de Corabase, stockés dans la colonne
 `roles` de la table des utilisateurs et lus au sein d'une politique via
-`cora.roles()`. Ce ne sont pas des rôles Postgres : les noms comme `anon` ou
-`authenticated` appartiennent à `pgRoles`, et placés dans `roles`, ils
-produisent une condition qu'aucun utilisateur ne remplit. Presque tous les
-projets utilisent `roles`.
+`cora.roles()`. Ce ne sont pas des rôles Postgres. `authenticated` dans `roles`
+ne correspond à personne, sauf si vous donnez à un utilisateur un rôle portant ce
+nom ; écrivez `access: "authenticated"`. `anon` est le rôle que porte une requête
+sans session, si bien que `roles: ["anon"]` admet tous les visiteurs lorsque
+`AUTH_REQUIRE=false`. Presque tous les projets utilisent `roles`.
 
 :::note[Règles migrées depuis la version 0.30]
 Le compilateur 0.30 ne lisait qu'une seule clause d'une règle et ne connaissait
@@ -463,7 +464,7 @@ lisent `cora.uid()`, `cora.roles()` et `cora.jwt()`.
 
 Une requête sans token n'atteint les politiques que si `AUTH_REQUIRE=false` ;
 dans le cas contraire, l'API renvoie d'abord une erreur 401. Elle s'exécute alors
-avec `cora.uid()` défini sur `'anonymous'` et aucun rôle : les règles
+avec `cora.uid()` défini sur `'anonymous'` et le seul rôle `anon` : les règles
 `access: "public"` l'autorisent, tandis que `access: "authenticated"` et les
 règles de propriétaire la refusent.
 

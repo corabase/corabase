@@ -1,5 +1,5 @@
 ---
-sourceHash: 89326587e28d4283
+sourceHash: ba0fc99efd21d80f
 title: Trabajos en segundo plano
 sidebar_label: Trabajos en segundo plano
 description: Una cola de trabajos duradera respaldada por Postgres — trabajo que sobrevive a un reinicio, se reintenta con backoff y conserva los fallos en lugar de descartarlos.
@@ -27,10 +27,10 @@ sistema externo.
 ## Habilitación
 
 :::note[Dónde va esto]
-**Runtime gestionado** — en ningún lugar. `jobs` recibe *funciones* handler, que
-ninguna variable de entorno ni exportación de `backend/storage.ts` o `backend/hooks.ts` puede contener,
-por lo que un proyecto generado no puede habilitar la cola. Ejecuta `cora eject` (o escribe un
-[servidor personalizado](/docs/backend/custom-server/)) para acceder a ella. `CORABASE_JOB_WORKERS`
+**Runtime gestionado** — declara un [`queue()` o `topic()`](/docs/backend/multiple-sources/#topics-and-queues)
+en `backend/resources.ts`: eso activa la cola y registra su handler. El propio
+bloque `jobs` (`tasks`, `concurrency`, `timeoutMs`, …) no tiene forma gestionada;
+`cora eject` o un [servidor personalizado](/docs/backend/custom-server/) permiten acceder a él. `CORABASE_JOB_WORKERS`
 en `.env` solo decide si los workers de una cola ya habilitada se ejecutan en *este*
 proceso.
 

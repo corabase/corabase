@@ -1,5 +1,5 @@
 ---
-sourceHash: ef00d9d301d328f7
+sourceHash: b604320a4494dc71
 title: Soft delete
 sidebar_label: Soft delete
 description: "softDelete en una tabla convierte la eliminación en una marca de tiempo, oculta las filas marcadas de cada lectura y las restaura con una actualización ordinaria."
@@ -119,9 +119,10 @@ el servidor ignora `?deleted=`, por lo que `trash.find` devuelve las filas activ
 `trash.purge` es una eliminación ordinaria.
 
 El código del servidor tiene el mismo `trash`: `context.data.invoices.trash` en un hook,
-y `corabase.data.invoices.trash` en una función o un cron. Lee y purga
-a través del driver, con los privilegios del llamador, al igual que el resto de
-[`context.data`](/docs/collections/context-data-api).
+y `corabase.dataAsAdmin.invoices.trash` en una función o un cron. En un hook
+se ejecuta con los privilegios del llamador, al igual que el resto de
+[`context.data`](/docs/collections/context-data-api); `dataAsAdmin` se ejecuta como
+la identidad de servicio con el rol `admin`.
 
 Con [offline](/docs/sdk/offline) habilitado, la papelera nunca se guarda en caché y nada
 en ella entra en cola. Cada llamada necesita al servidor, y falla con el error `OFFLINE`

@@ -1,5 +1,5 @@
 ---
-sourceHash: db46127c53bf53d7
+sourceHash: 55389f69d62f14a2
 title: Autenticazione
 sidebar_label: Autenticazione
 description: Configura l'autenticazione JWT, i provider OAuth, le email SMTP, la protezione dai bot e la tabella degli utenti sul backend di Corabase.
@@ -236,8 +236,9 @@ Specificare `enabled: true` senza alcun provider, con un provider sconosciuto o 
 l'avvio dell'applicazione. Una protezione silente assente a fronte di una configurazione che la dichiara attiva
 è un rischio che il sistema non può permettersi.
 
-Al chiamante viene notificato esclusivamente che la verifica del captcha è fallita — senza mai rivelare se il token fosse
-assente, malformato, già utilizzato o impossibile da verificare. I dettagli vengono riportati unicamente
+Una richiesta senza token riceve `CAPTCHA_REQUIRED`. Per qualsiasi altro errore al
+chiamante viene comunicato solo `CAPTCHA_FAILED`, senza mai rivelare se il token fosse
+malformato, già utilizzato o impossibile da verificare. I dettagli vengono riportati unicamente
 nei log del server, poiché comunicarli a uno script automatico gli fornirebbe indicazioni utili per aggirare il controllo.
 
 ### Email in fase di sviluppo

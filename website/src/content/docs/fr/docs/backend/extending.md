@@ -1,5 +1,5 @@
 ---
-sourceHash: 5a4b32063cf8ceec
+sourceHash: bf7c4241d236ad35
 title: Corabase ne fait pas X
 sidebar_label: Étendre le serveur
 description: L'échelle d'extension côté serveur — déclaration, hook de table, fonction personnalisée, vos propres routes, votre propre serveur, eject — avec ce que chacun peut et ne peut pas atteindre.
@@ -156,16 +156,17 @@ dans une ligne masquée — menant l'insertion à échouer sur la contrainte à 
 **Portée :** une URL sous `/api/functions`.
 
 Une application Hono dans `backend/functions/`, découverte par son nom de fichier à la manière des tâches cron,
-ou transmise sous forme de valeur (`functions: { promote }`). Les middlewares d'authentification ont déjà été exécutés lorsque votre gestionnaire est atteint,
-le driver est restreint à l'appelant, et `corabase` est disponible pour le stockage, les e-mails,
+ou transmise sous forme de valeur (`functions: { promote }`). Les middlewares d'authentification ont déjà identifié
+l'appelant lorsque votre gestionnaire est atteint, mais ils ne refusent pas un appelant anonyme : protégez vous-même
+chaque route. Le driver est restreint à l'appelant, et `corabase` est disponible pour le stockage, les e-mails,
 les jobs et `dataAsAdmin`.
 
 ```typescript
 // backend/functions/promote.ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin, requireAuth } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
-    app.post("/", async (c) => {
+    app.post("/", requireAuth, requireAdmin, async (c) => {
         const { id } = await c.req.json<{ id: string }>();
         await corabase.dataAsAdmin.table("products").update(id, { featured: true });
         return c.json({ ok: true });
@@ -280,7 +281,7 @@ Deux situations méritent d'être mentionnées, car l'échelle ne leur correspon
 
 **Le SQL brut.** Vous n'avez pas besoin de quitter le framework pour concevoir une requête que le
 générateur de requêtes ne peut pas formuler. Restreignez `driver.admin` avec `isSQLAdmin` et utilisez
-`executeSql`, depuis une fonction personnalisée ou un hook :
+`executeSql`, depuis une fonction personnalisée ou un hook : Il s'exécute sur la connexion propriétaire : aucune politique ne s'applique, quel que soit l'appelant, même si le driver lui-même est restreint à l'appelant. Pour du SQL qui ne doit voir que les lignes de l'appelant, utilisez [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller).
 
 ```typescript
 import { isSQLAdmin, type DataDriver } from "@corabase/types";

@@ -1,5 +1,5 @@
 ---
-sourceHash: db46127c53bf53d7
+sourceHash: 55389f69d62f14a2
 title: Autenticação
 sidebar_label: Autenticação
 description: Configure a autenticação JWT, provedores OAuth, e-mail SMTP, proteção contra bots e a tabela de usuários no backend do Corabase.
@@ -185,7 +185,7 @@ O custo é que uma interrupção no provedor bloqueia os cadastros. Isso é ruid
 
 `enabled: true` sem nenhum provedor, com um provedor desconhecido ou sem segredo recusa a inicialização. Um desafio silenciosamente ausente enquanto a configuração diz que ele deveria estar lá é a falha que este sistema não pode admitir.
 
-O chamador é informado apenas de que o desafio falhou — nunca se o token estava ausente, malformado, já usado ou se não pôde ser verificado. O motivo exato vai para o log, pois informar isso a um script é dar dicas de como contorná-lo.
+Uma requisição sem token responde `CAPTCHA_REQUIRED`. Para qualquer outra falha, o chamador é informado apenas de `CAPTCHA_FAILED`, nunca se o token estava malformado, já usado ou se não pôde ser verificado. O motivo exato vai para o log, pois informar isso a um script é dar dicas de como contorná-lo.
 
 ### E-mail em desenvolvimento
 

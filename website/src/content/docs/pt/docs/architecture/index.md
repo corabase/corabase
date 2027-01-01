@@ -1,5 +1,5 @@
 ---
-sourceHash: 107bbd3b04f4f44d
+sourceHash: d90b6e3a34347baa
 title: Visão Geral da Arquitetura
 sidebar_label: Arquitetura
 description: Entenda como o backend, frontend, SDK tipado e banco de dados do Corabase se integram para formar um Backend-as-a-Service completo.
@@ -56,11 +56,11 @@ Na inicialização, o backend compila as tabelas exportadas por `backend/schema/
 
 ### Serviço em Tempo Real
 
-A sincronização em tempo real utiliza o mecanismo nativo `LISTEN/NOTIFY` do PostgreSQL:
+A sincronização em tempo real lê as alterações do próprio PostgreSQL:
 
 1. Uma mutação de dados acontece (insert, update, delete) — por meio da API ou qualquer outra ferramenta que grave na tabela: `psql`, um cron, o editor SQL
-2. Um gatilho (trigger) na tabela emite um `NOTIFY` em um canal (caso o gatilho não possa ser instalado, o próprio backend o emite, exclusivamente para gravações feitas via API)
-3. O `RealtimeService` recebe a notificação
+2. O servidor percebe a alteração: pelo write-ahead log quando o banco de dados permite (`wal_level=logical` e uma role que possa replicar), caso contrário por um gatilho (trigger) que emite um `NOTIFY`. Onde nenhuma das duas opções é possível, o backend anuncia apenas as gravações feitas via API
+3. O `RealtimeService` a recebe
 4. Ele transmite a alteração para todos os clientes WebSocket conectados
 5. Os componentes React são renderizados novamente com os novos dados
 

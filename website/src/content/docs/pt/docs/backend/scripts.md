@@ -1,5 +1,5 @@
 ---
-sourceHash: 38098ead73d09c22
+sourceHash: a3b4c912bff26cd5
 title: Scripts e o Console
 sidebar_label: Scripts e o Console
 description: Abra os dados de um projeto a partir de um script, um teste ou um REPL com openCorabase, ou do terminal com cora console. Sem servidor, sem alterações de schema.
@@ -300,7 +300,7 @@ servidor em execução façam o refetch após um backfill de dados. Somente com 
 autenticação e suas funções customizadas não estão disponíveis nele.
 
 Os hooks próprios de cada tabela são executados a cada escrita, exatamente como no servidor. Os hooks
-globais do projeto só são executados se você os passar através da opção `callbacks`.
+globais do projeto só são executados se você os passar através da opção `hooks`.
 O `cora console` passa esses hooks automaticamente: ele lê os `hooks` exportados pelo seu
 `backend/hooks.ts`, garantindo que um `beforeSave` global também seja acionado em suas escritas. Caso
 esse arquivo não possa ser importado (por exemplo, se depender de uma variável de ambiente não

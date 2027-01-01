@@ -1,5 +1,5 @@
 ---
-sourceHash: d32ed1bd610cec8e
+sourceHash: 46177e71442cd8c5
 title: Riferimento CLI di Corabase
 sidebar_label: CLI
 description: cora, la CLI di Corabase — comandi per l'inizializzazione del progetto, la generazione degli schemi, le migrazioni del database e la generazione dell'SDK.
@@ -107,7 +107,7 @@ cora start
 
 Legge `PORT` e il resto di `.env`, a differenza di `cora dev`, nel `NODE_ENV` che essi definiscono. Dopo `cora eject` esegue il server del progetto, anche se c'è un vecchio `dist-bundle/`. Un file `.env` generato contiene `development`, quindi il primo account registrato diventa comunque l'amministratore, e `cora start` lo segnala all'inizio; imposta `NODE_ENV=production` per un server di produzione. `cora start --bundle ./dist-bundle` esegue un bundle situato altrove.
 
-`cora start` non avvia alcun database e il file `.env` generato non ha un `DATABASE_URL`, quindi un'esecuzione locale sul database utilizzato da `cora dev` si effettua con `DATABASE_URL="$(cora db url)" cora start`.
+`cora start` non avvia alcun database e il file `.env` generato non ha un `DATABASE_URL`, quindi un'esecuzione locale sul database utilizzato da `cora dev` si effettua con `DATABASE_URL="$(cora db url)" cora start`. Arresta prima `cora dev`: il database gestito accetta solo poche connessioni, e con entrambi in esecuzione ciascuno risponde a `/health` con 503.
 In assenza di questa variabile, stampa tale riga prima dell'avvio. Con `NODE_ENV=production` sulla tua macchina, imposta anche `ALLOW_LOCALHOST_IN_PRODUCTION=true`, `FRONTEND_URL` e, per conservare i file su disco, `FORCE_LOCAL_STORAGE=true`.
 
 ### `cora apps list`
@@ -190,9 +190,9 @@ cora apps config <app>     # la configurazione client per una singola app
 
 `apps init` non accetta alcun nome: deduce ogni app dal progetto e scrive l'intero `corabase.json`, rifiutandosi di sostituirne uno esistente a meno che non venga passato `--force`.
 
-L'argomento del nome viene rifiutato. `--force` mantiene ciò che l'inferenza non può conoscere dal file che va a sostituire: il nome di ciascuna app, il suo `path` e la sua rotta `cms`. Tutto il resto viene dedotto nuovamente, e un'app dichiarata che non viene più trovata viene indicata come rimossa, in modo che su uno scaffold riscriva il `corabase.json` fornito originariamente con lo scaffold. Il comando di build dell'app statica utilizza il gestore di pacchetti del progetto.
+L'argomento del nome viene rifiutato. `--force` mantiene ciò che l'inferenza non può conoscere dal file che va a sostituire: il nome di ciascuna app, e per un'app statica `path`, `cms`, `routes`, `frameAncestors`, `redirects` e `cleanUrls`. Tutto il resto viene dedotto nuovamente, e un'app dichiarata che non viene più trovata viene indicata come rimossa, in modo che su uno scaffold riscriva il `corabase.json` fornito originariamente con lo scaffold. Il comando di build dell'app statica utilizza il gestore di pacchetti del progetto.
 
-Per un checkout non collegato a un progetto Cloud, `apps config` segnala che non è collegato, indipendentemente dal fatto che `cora dev` sia in esecuzione o meno, e fornisce l'URL del backend così come viene servito da `cora dev`.
+Per un'app statica servita dal backend, come quella di uno scaffold, `apps config` stampa un `VITE_API_URL` vuoto: l'app chiama le API sulla propria origine. Per qualsiasi altra app in un checkout non collegato a un progetto Cloud, segnala che non è collegato e fornisce l'URL su cui `cora dev` serve il backend.
 
 ### `cora apps add admin`
 
@@ -370,7 +370,7 @@ cora storage move --from "(default)" --to media --prefix avatars --delete-source
 ```
 
 `orphans` legge ogni riga di ogni tabella così come memorizzata (comprese le righe soft-deleted, oltrepassando qualsiasi hook `beforeQuery` e `afterRead`) e ogni voce di [cronologia](/docs/backend/history/), poiché un ripristino recupera ciò che essa contiene.
-Elenca i file di una sorgente (`--source`, la sorgente predefinita se omessa) a cui nessuna stringa al loro interno fa riferimento: una chiave, un URL, un riferimento `rebase-storage:` in un testo. I file più recenti di `--older-than` ore (24 per impostazione predefinita) vengono esclusi, poiché il pannello di amministrazione carica un file prima che la riga che lo referenzia venga salvata.
+Elenca i file di una sorgente (`--source`, la sorgente predefinita se omessa) a cui nessuna stringa al loro interno fa riferimento: una chiave, un URL, un riferimento `corabase-storage:` in un testo (o `rebase-storage:`, come si scriveva prima della 0.43). I file più recenti di `--older-than` ore (24 per impostazione predefinita) vengono esclusi, poiché il pannello di amministrazione carica un file prima che la riga che lo referenzia venga salvata.
 La scansione viene eseguita sul backend in background, quindi un progetto troppo grande per essere scansionato all'interno di una singola richiesta (dietro un ingress che andrebbe in timeout) viene comunque completato. La CLI avvia la scansione e ne mostra l'avanzamento (file elencati, righe lette, tabelle completate e quelle che non è stato possibile leggere) fino al termine. Con la [coda dei job](/docs/backend/jobs/) attiva, la scansione è un job `storage.orphans` eseguito dai worker. Senza di essa, la scansione viene eseguita all'interno del processo del server a cui è stata richiesta e la CLI lo notifica: il riavvio di quel processo interrompe la scansione. Una scansione corrisponde a un tentativo di job, limitato da `jobs.timeoutMs` (15 minuti per impostazione predefinita). Aumentalo o impostalo su 0 per una sorgente che richiede più tempo. `--json` stampa lo stesso report di prima, oltre al relativo `scanId`.
 
 `--delete` richiede conferma prima dell'eliminazione (`--yes` salta la domanda ed è obbligatorio in assenza di un terminale). Elimina solo gli elementi della scansione appena stampata ed esclusivamente entro 15 minuti dal completamento di tale scansione. Non viene eliminato nulla se una tabella non può essere letta: una tabella con hook di lettura su un database il cui driver non riesce a leggerli oltrepassandoli viene considerata non letta. Prima di eliminare qualsiasi elemento, il server rilegge ogni riga e voce di cronologia rispetto ai file elencati. Successivamente richiede nuovamente ogni file subito prima di eliminarlo. Un file referenziato ora da una riga, caricato nuovamente dopo la scansione o non più presente viene mantenuto, e la CLI lo elenca come conservato. I file referenziati esclusivamente da tabelle non servite da Corabase sembreranno inutilizzati: controlla bene prima di eliminare. Contro un backend con versione 0.25.1 o precedente, la CLI esegue la scansione alla vecchia maniera, all'interno di un'unica richiesta.

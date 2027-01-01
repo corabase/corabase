@@ -1,5 +1,5 @@
 ---
-sourceHash: 5ec5729ebfccc630
+sourceHash: 3c4c3bfcf406cfdc
 title: Applications et dépôts
 sidebar_label: Applications & Dépôts
 description: Un projet est un backend plus les applications qui communiquent avec lui, chacune pouvant vivre dans son propre dépôt.
@@ -484,7 +484,7 @@ Chaque SDK généré enregistre le schéma dont il provient :
 
 ```ts
 // generated/sdk/schema.meta.ts — generated
-export const SCHEMA_VERSION = "v1:c5d97d0f96b7f87a";
+export const SCHEMA_VERSION = "v2:497914bd91369ef2";
 ```
 
 Et chaque projet publie son schéma actuel, sans authentification, car un
@@ -492,13 +492,15 @@ indicateur de version ne révèle rien sur le schéma qu'il représente :
 
 ```bash
 curl -s https://api.example.com/api/meta/schema-version
-# {"schemaVersion":"v1:c5d97d0f96b7f87a","runtime":{"version":"0.46.0","contract":1}}
+# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.46.0","contract":1}}
 ```
 
 Comparer les deux dans la CI transforme une incompatibilité silencieuse en une vérification échouée. L'indicateur
-change lorsque les types générés sont susceptibles de changer — une nouvelle propriété, une
-relation modifiée — et délibérément *pas* lorsqu'un hook, une règle de sécurité ou une icône
-change, évitant ainsi les fausses alertes.
+est calculé à partir des tables compilées. Il change avec une colonne, une relation, une
+validation ou une règle de sécurité, et lorsqu'une table gagne ou perd un hook ; il ne
+change pas lorsque vous modifiez le code d'un hook, une fonction ou quoi que ce soit dans
+`frontend/src/cms`. Une incompatibilité signifie donc que les tables ont changé, pas toujours que les
+types l'ont fait : exécutez `cora generate-sdk` et voyez si `database.types.ts` diffère.
 
 ## Configuration du client
 

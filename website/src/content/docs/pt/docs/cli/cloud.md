@@ -1,5 +1,5 @@
 ---
-sourceHash: ede59fb82cc2a1d5
+sourceHash: 557d6742a1853ad1
 title: cora cloud
 sidebar_label: cora cloud
 description: Os grupos de comandos para o Corabase Cloud na CLI — autenticação, link de projetos, deploys, notificações, configuração, organizações, bancos de dados, recursos, computação, armazenamento, clusters, faturamento e uso.
@@ -468,8 +468,9 @@ em camadas: tudo é tarifado por recurso. Consulte
 ## Armazenamento, notificações, clusters, faturamento e uso
 
 ```bash
-cora cloud storage             # list storage buckets
-cora cloud storage create      # provision platform-managed storage
+cora cloud storage             # Corabase Storage: endpoint, buckets, keys, usage, and what the app is attached to
+cora cloud storage create <bucket>   # create a bucket (without a name: the older managed storage, deprecated)
+cora cloud storage keys create --bucket <bucket>   # S3 credentials for it, shown once
 cora cloud storage attach      # attach your own S3-compatible bucket
 cora cloud notifications [list] | add <url> | test <id> | remove <id>   # deploy, backup, billing and usage events to Slack, Discord or any URL
 cora cloud clusters list | add | verify | registry | open | close   # the clusters tenants run on; `add` registers one from a kubeconfig

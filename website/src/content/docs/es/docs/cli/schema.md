@@ -1,5 +1,5 @@
 ---
-sourceHash: 1925573c1dc90de0
+sourceHash: 4af96cbac4f48106
 title: Generación de esquemas
 sidebar_label: Generación de esquemas
 description: Genera esquemas de Drizzle ORM a partir de las tablas en backend/schema, crea migraciones SQL, realiza introspección de una base de datos existente en archivos defineTable y mantén tu base de datos sincronizada con la CLI de Corabase.
@@ -485,6 +485,7 @@ Para producción, consulta [Migraciones](/docs/cli/migrations/#production-workfl
 | `db migrate` se detiene con "already has the tables your migrations create", o falla con `already exists (42710)` | El arranque o `db push` ya aprovisionaron el esquema: regístralo con el comando `cora db migrate --baseline <version>` que imprime |
 | `db migrate` falla con `column … already exists (42701)` | `cora dev` añadió la columna en el arranque: establece la línea base para esa migración de la misma manera |
 | `db push` en la base de datos administrada falla con `Error: EOF` | Atlas perdió una conexión que mantiene activa `cora dev`. Ejecútalo de nuevo; si sigue fallando, detén primero `cora dev` |
+| `db migrate` en la base de datos administrada falla con `unnamed prepared statement does not exist` o `bind message has … result formats` | Atlas comparte la única sesión de la base de datos con el `cora dev` en ejecución. Detén `cora dev` y ejecútalo de nuevo |
 
 ## Próximos pasos
 

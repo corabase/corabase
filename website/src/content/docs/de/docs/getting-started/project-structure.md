@@ -1,5 +1,5 @@
 ---
-sourceHash: af0ad1d1155893e8
+sourceHash: 7a272da104419c88
 title: Projektstruktur
 sidebar_label: Projektstruktur
 description: "Der Aufbau eines Corabase-Projekts – die Tabellen in backend/schema, die vom Backend gelesenen Module und die Anpassungen des Admin-Panels in frontend/src/cms – mit und ohne Panel."
@@ -42,7 +42,7 @@ my-app/
 ├── docker-compose.yml      # Self-hosting: Postgres + the published runtime image
 ├── scripts/
 │   ├── example.ts          # Lists the tables and reads a few rows: `pnpm example`
-│   └── seed.ts             # Example rows: `pnpm run seed` (not in the blank template)
+│   └── seed.ts             # Example rows: `pnpm run seed` (a placeholder in the blank template)
 │
 ├── backend/
 │   ├── schema/             # Your tables

@@ -1,5 +1,5 @@
 ---
-sourceHash: 67e45a6d04937d7b
+sourceHash: 165eeb0e0e70514d
 title: Escrita via REST
 sidebar_label: Escrita via REST
 description: Chaves de idempotência, escritas condicionais com ETag e If-Match, operações de campo, upserts em chave natural, return=minimal e lotes entre tabelas.
@@ -28,7 +28,7 @@ ou objetos `{ id, _pivot? }`, uma data como texto ISO, um vetor como uma lista d
 um geoponto como `{ latitude, longitude }`, um `bytea` como texto base64 (uma URL `data:` também é aceita). Uma relação to-one escrita como um
 objeto (`{ "author": { "id": 5 } }`) resulta em `400 VALIDATION_INVALID_VALUE`
 ("'posts.author' links one 'authors' row: write that row's key …"), e o mesmo ocorre para um
-vetor escrito como `{ "value": [...] }`. Em processo, `corabase.data` também aceita um
+vetor escrito como `{ "value": [...] }`. Em processo, `corabase.dataAsAdmin` também aceita um
 `Date` e um `Buffer` / `Uint8Array`.
 
 Envie apenas os campos que você altera. O JSON não consegue transportar todos os valores que uma
@@ -46,7 +46,7 @@ rows of 'replies'"), assim como faria uma escrita da chave no filho.
 Uma atualização não pode alterar a chave de uma linha. Um corpo que especifique a chave com outro
 valor resulta em `400 KEY_IMMUTABLE`, antes da execução de qualquer hook e sem que nada seja gravado,
 independentemente de como a atualização chegue: REST, o socket de tempo real, MCP ou o
-`corabase.data` em processo. A chave que a linha já possui é aceita, da mesma forma que um
+`corabase.dataAsAdmin` em processo. A chave que a linha já possui é aceita, da mesma forma que um
 formulário que envia a linha inteira de volta a envia. Para mover uma linha para uma nova chave, crie-a
 no novo destino e exclua a antiga.
 
@@ -204,7 +204,7 @@ limite. Dois decrementos concorrentes em um estoque de 1 não podem ambos ser be
 o segundo é avaliado em relação à linha confirmada pelo primeiro. Um número não definido conta
 como `0` e um array não definido como vazio. Uma operação recusada não grava nada, nem mesmo
 os valores simples ao lado dela no corpo. Como a verificação faz parte da
-instrução, ela também se aplica a gravações em processo por meio de `corabase.data`, que ignoram
+instrução, ela também se aplica a gravações em processo por meio de `corabase.dataAsAdmin`, que ignoram
 a validação em nível de requisição.
 
 ### Upsert em uma chave natural

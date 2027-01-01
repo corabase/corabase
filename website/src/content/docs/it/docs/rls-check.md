@@ -1,5 +1,5 @@
 ---
-sourceHash: 86781d7ae63b78c7
+sourceHash: 8ca27f96e306fa64
 slug: it/docs/rls-check
 title: rls-check
 description: Esegui l'audit della row-level security su qualsiasi database PostgreSQL — Supabase, Neon, RDS o il tuo server. Sola lettura, nessuna registrazione, Corabase non richiesto.
@@ -302,7 +302,7 @@ ALTER POLICY "your_policy" ON "public"."your_table"
 
 Su un database Corabase la soluzione consiste nella regola della tabella piuttosto che in tale istruzione — vedi
 [modifica la regola, non la policy](#su-un-database-corabase-modifica-la-regola-non-la-policy). Uno scaffold
-iniziale standard riporta questo controllo su `posts`, `authors` e `tags` per impostazione predefinita.
+iniziale standard riporta questo controllo su `authors` e `tags` per impostazione predefinita. Su `posts` si tratta di un problema reale.
 
 ### policy-anonymous-tautology
 

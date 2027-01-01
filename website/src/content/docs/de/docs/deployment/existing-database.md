@@ -1,5 +1,5 @@
 ---
-sourceHash: 69a436f287b8704c
+sourceHash: df3dfdecbda665e5
 title: Betrieb auf einer bestehenden oder geteilten Datenbank
 sidebar_label: Bestehende oder geteilte Datenbank
 description: Führen Sie Corabase auf einer PostgreSQL-Datenbank aus, die es nicht selbst besitzt – ein mit anderen Apps geteilter Cluster, ein zweites Corabase-Projekt, Supabase oder eine von einem DBA abgesicherte Datenbank – mit den rls-Einstellungen, cora doctor --database und cora db request-role migrate.
@@ -30,10 +30,14 @@ Eine Datenbank, die bereits betrieben wird, bricht oft mit beiden Annahmen:
 - **Berechtigungen (Grants) decken ganze Schemas ab.** Standardmäßig gewährt Corabase der
   Request-Rolle `SELECT, INSERT, UPDATE, DELETE` auf jeder Tabelle in `public`, auf die es
   Berechtigungen vergeben darf – einschließlich Tabellen, die einer anderen Anwendung gehören.
-- **Standard-Policies gelten `TO public`.** Die Basis-Policy, die Corabase zu jeder Tabelle
-  hinzufügt, lässt jede Session zu, die Corabase' Identität nie gesetzt hat. Dadurch passieren
-  die servereigenen Abfragen, aber es lässt auch jede andere Rolle zu, die eine Berechtigung
-  für die Tabelle besitzt, wie etwa Supabases `anon` über dessen Data-API.
+- **Einige Standard-Policies gelten `TO public`.** Die Basis-Policy, die Corabase
+  zu jeder Tabelle hinzufügt, lässt jede Session zu, die Corabase' Identität nie
+  gesetzt hat; so passieren die servereigenen Abfragen. Sie ist `TO cora_admin`
+  geschrieben, sodass andere Rollen sie nicht erreichen, außer auf der
+  Benutzertabelle und auf einer Datenbank, auf der `cora_admin` nicht angelegt
+  werden konnte. Dort lässt sie auch jede andere Rolle zu, die eine Berechtigung
+  für die Tabelle besitzt, wie etwa Supabases `anon` über dessen Data-API. Ihre
+  eigenen permissiven Regeln gelten überall `TO public`.
 - **Bestehende rollenbasierte Policies greifen nie.** Eine Policy, die mit `TO authenticated`
   definiert ist, gilt nicht für `cora_user`, da `cora_user` die Privilegien anderer Rollen
   nicht erbt.

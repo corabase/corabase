@@ -1,5 +1,5 @@
 ---
-sourceHash: 5ec5729ebfccc630
+sourceHash: 3c4c3bfcf406cfdc
 title: Apps und Repositories
 sidebar_label: Apps & Repositories
 description: Ein Projekt besteht aus einem Backend und den damit kommunizierenden Apps, die jeweils in einem eigenen Repository liegen können.
@@ -532,7 +532,7 @@ Jedes generierte SDK zeichnet das Schema auf, aus dem es stammt:
 
 ```ts
 // generated/sdk/schema.meta.ts — generated
-export const SCHEMA_VERSION = "v1:c5d97d0f96b7f87a";
+export const SCHEMA_VERSION = "v2:497914bd91369ef2";
 ```
 
 Und jedes Projekt veröffentlicht sein aktuelles Schema ohne Authentifizierung,
@@ -540,14 +540,17 @@ da ein Versionsstempel nichts über das Schema verrät, für das er steht:
 
 ```bash
 curl -s https://api.example.com/api/meta/schema-version
-# {"schemaVersion":"v1:c5d97d0f96b7f87a","runtime":{"version":"0.46.0","contract":1}}
+# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.46.0","contract":1}}
 ```
 
 Ein Vergleich der beiden in der CI verwandelt eine unbemerkte Diskrepanz in
-einen fehlgeschlagenen Check. Der Stempel ändert sich, wenn sich die
-generierten Typen ändern könnten – eine neue Eigenschaft, eine geänderte
-Relation – und bewusst *nicht*, wenn sich ein Hook, eine Sicherheitsregel oder
-ein Icon ändert, sodass kein falscher Alarm ausgelöst wird.
+einen fehlgeschlagenen Check. Der Stempel wird aus den kompilierten Tabellen
+berechnet. Er ändert sich mit einer Spalte, einer Relation, einer Validierung
+oder einer Sicherheitsregel sowie dann, wenn eine Tabelle einen Hook erhält oder
+verliert; er ändert sich nicht, wenn Sie den Code eines Hooks, eine Funktion oder
+irgendetwas in `frontend/src/cms` bearbeiten. Eine Diskrepanz bedeutet also, dass
+sich die Tabellen geändert haben, nicht immer auch die Typen: Führen Sie
+`cora generate-sdk` aus und sehen Sie nach, ob sich `database.types.ts` unterscheidet.
 
 ## Client-Konfiguration
 

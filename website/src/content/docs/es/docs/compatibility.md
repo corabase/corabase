@@ -1,5 +1,5 @@
 ---
-sourceHash: 845744b2ab2164c1
+sourceHash: 949cde2490653c77
 slug: es/docs/compatibility
 title: Compatibilidad
 description: Lo que Corabase promete entre versiones y lo que no — los seis contratos versionados, cómo falla cada uno y qué puede seguir cambiando en una versión menor.
@@ -379,6 +379,7 @@ congelada tal como está en 1.0, o fuera de la promesa donde la tabla anterior l
 |---|---|
 | `count`, `aggregate`, `query` y `bulk` comparten el espacio `/:slug/:id`, así que una fila cuya clave de texto sea una de esas palabras no puede leerse por id | Congelado tal como está |
 | Los ids de proveedores OAuth se montan en `/auth/<id>` sin comprobación de nombres reservados | Congelado tal como está |
+| Un canal realtime (broadcast, presencia, historial retenido) está abierto a todo cliente que pueda nombrarlo | Congelado como comportamiento por defecto. Las reglas sobre quién puede unirse pueden añadirse en 1.x, para los proyectos que las pidan |
 | Tres puertas de SQL, donde `corabase.sql` omite RLS con el nombre más simple y `sqlAsAdmin` y `getSql(c)` se ejecutan bajo RLS | Congelado tal como está |
 | Siete opciones planas `storage*` junto a las anidadas `jobs`, `push`, `mcp` y `history` en `CorabaseBackendOptions` | Congelado tal como está |
 | `setDefaultBackend`, `configureJwt` y `configureAccess` en la raíz del servidor | Fuera de la promesa |

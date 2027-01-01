@@ -1,5 +1,5 @@
 ---
-sourceHash: 89326587e28d4283
+sourceHash: ba0fc99efd21d80f
 title: Job in background
 sidebar_label: Job in background
 description: "Una coda di job persistente basata su Postgres: lavoro che sopravvive a un riavvio, ritentato con backoff, con i fallimenti conservati anziché scartati."
@@ -22,7 +22,7 @@ Utilizzalo per le attività che non devono andare perdute e non devono essere es
 ## Abilitazione
 
 :::note[Dove va inserito]
-**Runtime gestito** — da nessuna parte. `jobs` accetta *funzioni* di gestione (handler), che nessuna variabile d'ambiente e nessun export di `backend/storage.ts` o `backend/hooks.ts` può contenere, quindi un progetto generato tramite scaffold non può abilitare la coda. Esegui `cora eject` (o scrivi un [server personalizzato](/docs/backend/custom-server/)) per accedervi. `CORABASE_JOB_WORKERS` nel file `.env` decide solo se i worker di una coda già abilitata vengono eseguiti in *questo* processo.
+**Runtime gestito** — dichiara una [`queue()` o un `topic()`](/docs/backend/multiple-sources/#topics-and-queues) in `backend/resources.ts`: questo attiva la coda e ne registra l'handler. Il blocco `jobs` in sé (`tasks`, `concurrency`, `timeoutMs`, …) non ha una forma gestita; per usarlo serve `cora eject` o un [server personalizzato](/docs/backend/custom-server/). `CORABASE_JOB_WORKERS` nel file `.env` decide solo se i worker di una coda già abilitata vengono eseguiti in *questo* processo.
 
 **Ejected** — il blocco `jobs` in `initializeCorabaseBackend({ … })`, come mostrato di seguito.
 

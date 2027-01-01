@@ -1,5 +1,5 @@
 ---
-sourceHash: b952107365e73fca
+sourceHash: b8746ed0108ba52c
 title: Hooks Backend Globaux
 sidebar_label: Hooks globaux
 description: "Appliquez des hooks de cycle de vie transversaux à chaque table au niveau du serveur : exportez les hooks depuis backend/hooks.ts, selon la même structure TableHooks que celle utilisée par les hooks propres à une table."
@@ -99,7 +99,7 @@ Chaque hook reçoit un objet de propriétés unique. Champs communs :
 
 `context.credential` désigne la clé d'API avec laquelle une écriture a été effectuée : `{ kind, id, name }`, où `kind` est `"personal"` ou `"service"`. Une clé personnelle agit en tant que son propriétaire, donc `context.user` correspond au propriétaire, qu'il ait sauvegardé manuellement ou qu'une tâche de CI ait écrit avec sa clé ; `context.credential` permet de distinguer les deux. Elle est définie sur l'API de données, le socket temps réel et `/mcp`, et absente pour une session, la clé de service, les opérations en contexte serveur (`corabase.dataAsAdmin`, tâches cron) et dans le navigateur. Elle ne contient jamais le secret.
 
-`table` est toujours présente. Un hook global se déclenchant pour chaque table, il s'agit du seul niveau enregistré indépendamment de chacune d'elles — mais il ne reçoit jamais une table manquante. Une requête mentionnant un chemin que le serveur ne peut pas résoudre est rejetée avec un code `404 NOT_FOUND` avant qu'aucun niveau ne s'exécute, ce qui correspond à la même réponse que les chemins de lecture et d'écriture renvoient de toute façon. L'alternative — ignorer ce niveau pour ces chemins — transformerait `afterRead` en une étape de caviardage avec une exception silencieuse, ce qui n'est donc pas proposé.
+`table` est toujours présente. Un hook global se déclenchant pour chaque table, il s'agit du seul niveau enregistré indépendamment de chacune d'elles — mais il ne reçoit jamais une table manquante. Une requête mentionnant un chemin que le serveur ne peut pas résoudre est rejetée avec un code `404 TABLE_NOT_FOUND` avant qu'aucun niveau ne s'exécute, ce qui correspond à la même réponse que les chemins de lecture et d'écriture renvoient de toute façon. L'alternative — ignorer ce niveau pour ces chemins — transformerait `afterRead` en une étape de caviardage avec une exception silencieuse, ce qui n'est donc pas proposé.
 
 ---
 
@@ -171,7 +171,7 @@ Tout ce qui est lent, ou tout ce qui ne peut pas être annulé en cas de rollbac
 
 | Besoin | Solution recommandée |
 |---|---|
-| Appeler un service tiers, envoyer un e-mail, générer un fichier | Le faire dans `afterCommit`, avec un délai limite : [un exemple](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Un travail qui doit survivre à un crash va dans [une tâche](/docs/backend/jobs) (backend après `cora eject`). Une tâche mise en file d'attente dans une transaction annulée ne sera jamais mise en file d'attente — ce qui correspond au comportement attendu. |
+| Appeler un service tiers, envoyer un e-mail, générer un fichier | Le faire dans `afterCommit`, avec un délai limite : [un exemple](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Un travail qui doit survivre à un crash va dans [une tâche](/docs/backend/jobs) (ou un `queue()` déclaré). Une tâche mise en file d'attente dans une transaction annulée ne sera jamais mise en file d'attente — ce qui correspond au comportement attendu. |
 | Notifier d'autres processus qu'un événement s'est produit | Publier sur un [canal temps réel](/docs/backend/realtime) après le retour de l'écriture, et non depuis l'intérieur du hook. |
 | Travailler dans une [fonction personnalisée](/docs/backend/custom-functions) que l'appelant n'a pas besoin d'attendre | `waitUntil(c, promise)` issu de `@corabase/server/functions` — s'exécute après la réponse, et l'hôte attend sa fin avant de s'arrêter. |
 

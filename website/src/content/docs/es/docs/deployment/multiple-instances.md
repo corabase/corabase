@@ -1,5 +1,5 @@
 ---
-sourceHash: af6fe3c229e7332a
+sourceHash: 4440974d3bd1e7c1
 title: Ejecutar más de una instancia
 sidebar_label: Más de una instancia
 description: "Cada parte del estado que un proceso de Corabase mantiene para sí mismo y la configuración que lo comparte: qué configurar antes de que una segunda réplica, un despliegue progresivo o un despliegue dividido reciba tráfico."
@@ -27,7 +27,7 @@ Revisa la lista a continuación antes de que la segunda reciba tráfico. Ninguno
 | Transformaciones de imágenes | Una caché en el proceso | `STORAGE_RENDITION_CACHE=true` |
 | Vista de Logs de Studio | Un búfer circular de las últimas 10 000 líneas | Nada: envía stdout a un agregador de registros |
 | Temporizadores de cron | Cada proceso que ejecuta el programador | Reclamados en la base de datos: una ejecución por intervalo. `CORABASE_CRON_SCHEDULER` define dónde residen los temporizadores |
-| Auditoría de RLS programada | Cada proceso que la tiene habilitada | `CORABASE_RLS_AUDIT=false` en todos excepto uno |
+| Auditoría de RLS programada (desactivada por defecto) | Cada proceso con `CORABASE_RLS_AUDIT=true` | Póngala en `true` en un solo proceso |
 | Los archivos de una aplicación estática | El disco propio de la instancia | Una imagen o un bundle nuevos en cada instancia, o un volumen compartido |
 | `/metrics` | Cada proceso contabiliza el suyo | Extraer métricas (scrape) de cada instancia |
 
@@ -65,7 +65,7 @@ La vista de Logs de Studio lee un búfer circular de las últimas 10 000 líneas
 
 Cada proceso que ejecuta el programador de cron activa sus propios temporizadores, y la ejecución se reclama primero en la base de datos, de modo que un intervalo se ejecuta **una sola vez** sin importar cuántos procesos se disparen para él. Pausar un trabajo y la concesión (lease) que evita que un desencadenador manual interfiera con una ejecución en curso se comparten de la misma manera. No hay nada que configurar, siempre que la base de datos sea Postgres. `CORABASE_CRON_SCHEDULER` y `CORABASE_JOB_WORKERS` deciden qué procesos ejecutan temporizadores y workers en absoluto; consulta [Procesos divididos](/docs/deployment/split-processes/).
 
-La auditoría de RLS programada es la excepción: no se reclama, por lo que cada proceso asignado realiza el escaneo según su propio temporizador. Esto es redundante más que inseguro; define `CORABASE_RLS_AUDIT=false` en todas partes excepto en una.
+La auditoría de RLS programada, desactivada salvo que `CORABASE_RLS_AUDIT=true`, es la excepción: no se reclama, por lo que cada proceso que la tenga activada realiza el escaneo según su propio temporizador. Esto es redundante más que inseguro; actívela en un solo proceso.
 
 ## Aplicaciones estáticas
 

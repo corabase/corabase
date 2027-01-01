@@ -1,5 +1,5 @@
 ---
-sourceHash: 89326587e28d4283
+sourceHash: ba0fc99efd21d80f
 title: Hintergrund-Jobs
 sidebar_label: Hintergrund-Jobs
 description: Eine dauerhafte, Postgres-gestützte Job-Queue – Arbeit, die einen Neustart übersteht, mit Backoff wiederholt wird und bei Fehlschlägen erhalten bleibt, anstatt verworfen zu werden.
@@ -22,7 +22,7 @@ Nutzen Sie dies für Aufgaben, die nicht verloren gehen dürfen und nicht innerh
 ## Aktivierung
 
 :::note[Wo dies platziert wird]
-**Managed Runtime** – nirgends. `jobs` akzeptiert Handler-*Funktionen*, die weder über eine Umgebungsvariable noch über einen Export aus `backend/storage.ts` oder `backend/hooks.ts` übergeben werden können, sodass ein scaffolded Projekt die Queue nicht aktivieren kann. Führen Sie `cora eject` aus (oder schreiben Sie einen [Custom Server](/docs/backend/custom-server/)), um darauf zuzugreifen. `CORABASE_JOB_WORKERS` in `.env` bestimmt lediglich, ob die Worker einer bereits aktivierten Queue in *diesem* Prozess ausgeführt werden.
+**Managed Runtime** – deklarieren Sie ein [`queue()` oder `topic()`](/docs/backend/multiple-sources/#topics-and-queues) in `backend/resources.ts`: Das aktiviert die Queue und registriert den Handler. Der `jobs`-Block selbst (`tasks`, `concurrency`, `timeoutMs`, …) hat keine Managed-Form; `cora eject` oder ein [Custom Server](/docs/backend/custom-server/) macht ihn zugänglich. `CORABASE_JOB_WORKERS` in `.env` bestimmt lediglich, ob die Worker einer bereits aktivierten Queue in *diesem* Prozess ausgeführt werden.
 
 **Ejected** – der `jobs`-Block in `initializeCorabaseBackend({ … })`, wie unten dargestellt.
 

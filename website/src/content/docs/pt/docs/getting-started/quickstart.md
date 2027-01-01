@@ -1,5 +1,5 @@
 ---
-sourceHash: 20d5287fd8de365b
+sourceHash: e081a2c358e02376
 title: Início rápido
 sidebar_label: Início rápido
 description: Crie um novo projeto Corabase e execute-o localmente em menos de 2 minutos.
@@ -218,7 +218,10 @@ Isso lê cada tabela, coluna, chave estrangeira e política de row-level securit
 | `cora db generate` | Gera arquivos de migração SQL |
 | `cora db migrate` | Executa migrações pendentes |
 
-Os três comandos `db` funcionam no banco de dados gerenciado.
+Os três comandos `db` funcionam no banco de dados gerenciado. Pare o `cora dev`
+antes de `cora db migrate` ali: o Atlas compartilha a única sessão do banco de dados com o servidor de desenvolvimento,
+e o comando pode falhar com um erro como
+`unnamed prepared statement does not exist`. É seguro executá-lo novamente.
 
 ## O que vem a seguir
 

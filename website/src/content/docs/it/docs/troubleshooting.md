@@ -1,5 +1,5 @@
 ---
-sourceHash: 8264ce739e8d8ab4
+sourceHash: 9be298886dd25768
 slug: it/docs/troubleshooting
 title: Risoluzione dei problemi
 description: Gli errori che impediscono a un backend Corabase di avviarsi o gestire le richieste — un database irraggiungibile, credenziali errate, un'estensione mancante, un rifiuto RLS, disallineamento dello schema, una porta occupata, una funzione che non si carica — e come si presenta ciascuno di essi.
@@ -203,6 +203,10 @@ a fallire, arresta `cora dev` mentre esegui il push.
 Il push chiude le proprie
 connessioni prima dell'avvio di Atlas, lasciando solitamente spazio sufficiente per Atlas,
 e l'errore descrive l'accaduto.
+
+`cora db migrate` lì può anche fallire con `unnamed prepared statement does not
+exist` o `bind message has … result formats`. Il database è un'unica sessione, che Atlas
+in quel caso condivide con il server di sviluppo. Arresta `cora dev` ed eseguilo di nuovo.
 
 ## La porta è già in uso
 

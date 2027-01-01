@@ -1,5 +1,5 @@
 ---
-sourceHash: b1a7445992423e99
+sourceHash: 23008b96e0278bce
 title: Autoalojamiento
 sidebar_label: Autoalojamiento
 description: Ejecuta Corabase en cualquier lugar con la imagen oficial del runtime y el bundle de tu proyecto — Docker Compose, Fly, Railway o un VPS estándar.
@@ -168,7 +168,7 @@ El primer administrador también es una fila, así que una base de datos creada 
 curl -X POST https://app.example.com/api/admin/users \
   -H "Authorization: Bearer $CORABASE_SERVICE_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"<at least 12 characters>","roles":["admin"]}'
+  -d '{"email":"you@example.com","password":"<8 or more characters, with an upper-case letter, a lower-case letter and a digit>","roles":["admin"]}'
 ```
 
 Para una cuenta que ya existe, usa `PUT /api/admin/users/:uid` con `{"roles":["admin"]}`.

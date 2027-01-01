@@ -1,5 +1,5 @@
 ---
-sourceHash: 107bbd3b04f4f44d
+sourceHash: d90b6e3a34347baa
 title: Architektur-Übersicht
 sidebar_label: Architektur
 description: Erfahren Sie, wie Backend, Frontend, typisiertes SDK und Datenbank von Corabase zusammenwirken, um ein vollständiges Backend-as-a-Service zu bilden.
@@ -64,11 +64,11 @@ dieselben Deskriptoren ein.
 
 ### Realtime-Service
 
-Die Echtzeitsynchronisierung nutzt den nativen `LISTEN/NOTIFY`-Mechanismus von PostgreSQL:
+Die Echtzeitsynchronisierung liest die Änderungen aus PostgreSQL selbst:
 
 1. Eine Datenmutation tritt auf (Insert, Update, Delete) – über die API oder einen beliebigen anderen Schreibvorgang auf der Tabelle: `psql`, ein Cron-Job, der SQL-Editor
-2. Ein Trigger auf der Tabelle sendet ein `NOTIFY` auf einem Channel (wo der Trigger nicht installiert werden kann, sendet das Backend dieses, allerdings nur bei Schreibvorgängen über die API)
-3. Der `RealtimeService` empfängt die Benachrichtigung
+2. Der Server sieht die Änderung: aus dem Write-Ahead-Log, wo die Datenbank es erlaubt (`wal_level=logical` und eine Rolle, die replizieren darf), andernfalls über einen Trigger, der ein `NOTIFY` sendet. Wo beides nicht möglich ist, meldet das Backend nur die Schreibvorgänge, die über die API erfolgen
+3. Der `RealtimeService` empfängt sie
 4. Er sendet die Änderung per Broadcast an alle verbundenen WebSocket-Clients
 5. React-Komponenten rendern sich mit den neuen Daten neu
 

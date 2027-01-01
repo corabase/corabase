@@ -1,5 +1,5 @@
 ---
-sourceHash: 5ec5729ebfccc630
+sourceHash: 3c4c3bfcf406cfdc
 title: Aplicaciones y repositorios
 sidebar_label: Apps y repositorios
 description: Un proyecto es un backend más las aplicaciones que se comunican con él, las cuales pueden residir cada una en su propio repositorio.
@@ -484,7 +484,7 @@ Cada SDK generado registra el esquema del que proviene:
 
 ```ts
 // generated/sdk/schema.meta.ts — generated
-export const SCHEMA_VERSION = "v1:c5d97d0f96b7f87a";
+export const SCHEMA_VERSION = "v2:497914bd91369ef2";
 ```
 
 Y cada proyecto publica el suyo actual, sin autenticación, porque una
@@ -492,13 +492,15 @@ marca de versión no revela nada sobre el esquema que representa:
 
 ```bash
 curl -s https://api.example.com/api/meta/schema-version
-# {"schemaVersion":"v1:c5d97d0f96b7f87a","runtime":{"version":"0.46.0","contract":1}}
+# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.46.0","contract":1}}
 ```
 
 Comparar ambos en CI convierte un desajuste silencioso en una verificación fallida. La marca
-cambia cuando los tipos generados podrían cambiar — una nueva propiedad, una
-relación modificada — y deliberadamente *no* cuando cambia un hook, una regla de seguridad o un icono,
-para evitar falsas alarmas.
+se calcula a partir de las tablas compiladas. Cambia con una columna, una relación, una
+validación o una regla de seguridad, y cuando una tabla gana o pierde un hook; no
+cambia cuando editas el código de un hook, una función o cualquier cosa en
+`frontend/src/cms`. Por lo tanto, una discrepancia significa que las tablas cambiaron, no siempre que
+los tipos lo hayan hecho: ejecuta `cora generate-sdk` y comprueba si `database.types.ts` difiere.
 
 ## Configuración del cliente
 

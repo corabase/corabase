@@ -1,5 +1,5 @@
 ---
-sourceHash: 20d5287fd8de365b
+sourceHash: e081a2c358e02376
 title: Schnellstart
 sidebar_label: Schnellstart
 description: Erstelle ein neues Corabase-Projekt und führe es lokal in unter 2 Minuten aus.
@@ -220,7 +220,7 @@ Dies liest jede Tabelle, Spalte, jeden Fremdschlüssel und jede Row-Level-Securi
 | `cora db migrate` | Ausstehende Migrationen ausführen |
 
 Die drei `db`-Befehle
-funktionieren auch auf der verwalteten Datenbank.
+funktionieren auch auf der verwalteten Datenbank. Stoppen Sie dort `cora dev` vor `cora db migrate`: Atlas teilt sich die einzige Session der Datenbank mit dem Dev-Server, und der Befehl kann mit einem Fehler wie `unnamed prepared statement does not exist` fehlschlagen. Er kann bedenkenlos erneut ausgeführt werden.
 
 ## Nächste Schritte
 

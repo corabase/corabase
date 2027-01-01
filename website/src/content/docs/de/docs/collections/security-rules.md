@@ -1,5 +1,5 @@
 ---
-sourceHash: ecfdf9d5a0a5482d
+sourceHash: e1c5e737b002afd0
 title: Row-Level-Security
 sidebar_label: Row-Level-Security
 description: "Jede Tabelle deklariert ihre RLS-Grundhaltung – admin-only, inherit oder eine Liste von Regeln – und Corabase kompiliert sie zu Postgres-Row-Level-Security-Policies. Regelformen, Kurzschreibweisen für Bedingungen, defaultRls und was fail-closed ist."
@@ -109,7 +109,7 @@ Jede Form akzeptiert auch die gemeinsamen Schlüssel:
 | `name` | abgeleitet | Der Policy-Name. Ohne diesen wird der Name aus der Tabelle, der Operation und einem Hash der Regel abgeleitet, sodass das Bearbeiten einer Regel deren Policy umbenennt. |
 | `pgRoles` | `["public"]` | Native Postgres-Rollen: die `TO`-Klausel von `CREATE POLICY`. Nicht identisch mit `roles`. |
 
-`roles` sind Corabase-Anwendungsrollen, die in der Spalte `roles` der Benutzertabelle gespeichert und innerhalb einer Policy über `cora.roles()` ausgelesen werden. Es sind keine Postgres-Rollen: Namen wie `anon` oder `authenticated` gehören zu `pgRoles`, und unter `roles` erzeugen sie eine Bedingung, die kein Benutzer erfüllt. Nahezu jedes Projekt benötigt `roles`.
+`roles` sind Corabase-Anwendungsrollen, die in der Spalte `roles` der Benutzertabelle gespeichert und innerhalb einer Policy über `cora.roles()` ausgelesen werden. Es sind keine Postgres-Rollen. `authenticated` in `roles` trifft auf niemanden zu, sofern Sie keinem Benutzer eine Rolle dieses Namens geben; schreiben Sie `access: "authenticated"`. `anon` ist die Rolle, die ein Request ohne Sitzung trägt, sodass `roles: ["anon"]` bei `AUTH_REQUIRE=false` jeden Besucher zulässt. Nahezu jedes Projekt benötigt `roles`.
 
 :::note[Aus Version 0.30 migrierte Regeln]
 Der 0.30-Compiler hat nur eine Klausel einer Regel gelesen und kannte außer `"public"` keinen `access`-Wert, sodass vier Varianten jetzt etwas anderes gewähren – ein einfaches `access: "authenticated"` gewährte zuvor nichts und lässt nun jeden angemeldeten Aufrufer zu. `cora migrate collections-to-tables` listet jeden dieser Fälle unter „Review before deploying“ auf; siehe [den Upgrade-Leitfaden](/docs/upgrading/0-30-to-0-31/#review-before-deploying-these-rules-change-meaning).
@@ -309,7 +309,7 @@ Jeder Request führt seine Anweisungen unter einer Datenbankrolle aus, für die 
 
 ## Requests ohne Sitzung
 
-Ein Request ohne Token erreicht die Policies nur dann, wenn `AUTH_REQUIRE=false` gesetzt ist; andernfalls antwortet die API vorab mit 401. Er wird dann mit `cora.uid()` gesetzt auf `'anonymous'` und ohne Rollen ausgeführt: `access: "public"`-Regeln gewähren Zugriff, `access: "authenticated"`- und Owner-Regeln hingegen nicht.
+Ein Request ohne Token erreicht die Policies nur dann, wenn `AUTH_REQUIRE=false` gesetzt ist; andernfalls antwortet die API vorab mit 401. Er wird dann mit `cora.uid()` gesetzt auf `'anonymous'` und der einzigen Rolle `anon` ausgeführt: `access: "public"`-Regeln gewähren Zugriff, `access: "authenticated"`- und Owner-Regeln hingegen nicht.
 
 Ein Kontaktformular nimmt Inserts von jedermann entgegen und wird nur von Admins gelesen:
 

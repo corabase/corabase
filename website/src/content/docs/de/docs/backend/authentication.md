@@ -1,5 +1,5 @@
 ---
-sourceHash: db46127c53bf53d7
+sourceHash: 55389f69d62f14a2
 title: Authentifizierung
 sidebar_label: Authentifizierung
 description: Konfigurieren Sie JWT-Authentifizierung, OAuth-Provider, SMTP-E-Mail, Bot-Schutz und die Users-Tabelle im Corabase-Backend.
@@ -183,7 +183,7 @@ Der Preis dafür ist, dass ein Ausfall des Providers Registrierungen blockiert. 
 
 `enabled: true` ohne Provider, mit einem unbekannten Provider oder ohne Secret verhindert den Start. Eine Challenge, die stillschweigend fehlt, während die Konfiguration ihr Vorhandensein vorgibt, ist der eine Fehler, der keinesfalls auftreten darf.
 
-Dem Aufrufer wird lediglich mitgeteilt, dass die Challenge fehlgeschlagen ist — niemals, ob das Token fehlte, fehlerhaft war, bereits verwendet wurde oder nicht verifiziert werden konnte. Welcher Grund vorlag, wird protokolliert, denn Details an ein Skript zu verraten, hieße, ihm Hinweise für den nächsten Versuch zu geben.
+Eine Anfrage ohne Token wird mit `CAPTCHA_REQUIRED` beantwortet. Bei jedem anderen Fehlschlag wird dem Aufrufer nur `CAPTCHA_FAILED` mitgeteilt — niemals, ob das Token fehlerhaft war, bereits verwendet wurde oder nicht verifiziert werden konnte. Welcher Grund vorlag, wird protokolliert, denn Details an ein Skript zu verraten, hieße, ihm Hinweise für den nächsten Versuch zu geben.
 
 ### E-Mail in der Entwicklung
 

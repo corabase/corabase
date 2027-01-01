@@ -1,5 +1,5 @@
 ---
-sourceHash: ecfdf9d5a0a5482d
+sourceHash: e1c5e737b002afd0
 title: Segurança a nível de linha
 sidebar_label: Segurança a nível de linha
 description: "Cada tabela declara sua postura de rls — admin-only, inherit ou uma lista de regras — e o Corabase a compila em políticas de row-level security do Postgres. Formatos de regra, condições abreviadas, defaultRls e o que falha em modo fechado."
@@ -150,9 +150,10 @@ Todos os formatos também aceitam as chaves compartilhadas:
 
 `roles` são papéis de aplicação do Corabase, armazenados na coluna `roles` da tabela
 de usuários e lidos dentro de uma política por meio de `cora.roles()`. Eles não
-são papéis do Postgres: nomes como `anon` ou `authenticated` pertencem a `pgRoles`,
-e em `roles` produzem uma condição que nenhum usuário atende. Quase todos os projetos
-precisam de `roles`.
+são papéis do Postgres. `authenticated` em `roles` não corresponde a ninguém, a menos que você atribua a um usuário um
+papel com esse nome; escreva `access: "authenticated"`. `anon` é o papel que uma requisição sem
+sessão carrega, portanto `roles: ["anon"]` admite qualquer visitante quando
+`AUTH_REQUIRE=false`. Quase todo projeto quer `roles`.
 
 :::note[Regras migradas da versão 0.30]
 O compilador da versão 0.30 lia apenas uma cláusula de uma regra e não conhecia
@@ -437,7 +438,7 @@ papéis e as claims do chamador. É isso que `cora.uid()`, `cora.roles()` e
 
 Uma requisição sem token atinge as políticas apenas se `AUTH_REQUIRE=false`; caso
 contrário, a API responde 401 imediatamente. Ela então é executada com `cora.uid()`
-definido como `'anonymous'` e sem papéis: regras `access: "public"` a admitem,
+definido como `'anonymous'` e o único papel `anon`: regras `access: "public"` a admitem,
 enquanto regras `access: "authenticated"` e de proprietário a rejeitam.
 
 Um formulário de contato aceita inserções de qualquer pessoa e é lido apenas por

@@ -1,5 +1,5 @@
 ---
-sourceHash: b952107365e73fca
+sourceHash: b8746ed0108ba52c
 title: Hooks globales del backend
 sidebar_label: Hooks globales
 description: "Aplica hooks de ciclo de vida transversales a cada tabla a nivel de servidor: exporta hooks desde backend/hooks.ts, con la misma estructura TableHooks que usan los propios hooks de una tabla."
@@ -98,7 +98,7 @@ Cada hook recibe un único objeto de propiedades (props). Campos comunes:
 
 `context.credential` identifica la clave de API con la que se realizó una escritura: `{ kind, id, name }`, donde `kind` es `"personal"` o `"service"`. Una clave personal actúa como su propietario, por lo que `context.user` es el propietario ya sea que guardó manualmente o que una tarea de CI escribió con su clave; `context.credential` permite distinguir entre ambos casos. Se establece en la API de datos, el socket en tiempo real y `/mcp`, y está ausente en una sesión, en la clave de servicio, en tareas del contexto del servidor (`corabase.dataAsAdmin`, crons) y en el navegador. Nunca contiene el secreto.
 
-`table` siempre está presente. Un hook global se ejecuta para cada tabla, por lo que es el único nivel que se registra independientemente de cualquiera de ellas — pero aun así nunca recibe una tabla faltante. Una solicitud que nombra una ruta que el servidor no puede resolver es rechazada con `404 NOT_FOUND` antes de que se ejecute cualquier nivel, que es la misma respuesta que las rutas de lectura y escritura darían a tal ruta de todos modos. La alternativa —omitir el nivel para esas rutas— convertiría a `afterRead` en un paso de redacción con una excepción silenciosa, por lo que no está disponible.
+`table` siempre está presente. Un hook global se ejecuta para cada tabla, por lo que es el único nivel que se registra independientemente de cualquiera de ellas — pero aun así nunca recibe una tabla faltante. Una solicitud que nombra una ruta que el servidor no puede resolver es rechazada con `404 TABLE_NOT_FOUND` antes de que se ejecute cualquier nivel, que es la misma respuesta que las rutas de lectura y escritura darían a tal ruta de todos modos. La alternativa —omitir el nivel para esas rutas— convertiría a `afterRead` en un paso de redacción con una excepción silenciosa, por lo que no está disponible.
 
 ---
 
@@ -170,7 +170,7 @@ Cualquier cosa lenta, o cualquier cosa que no se pueda deshacer si la transacci�
 
 | Necesidad | Haz esto en su lugar |
 |---|---|
-| Llamar a un tercero, enviar un correo, generar un archivo | Hazlo en `afterCommit`, con un tiempo límite: [un ejemplo](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). El trabajo que debe sobrevivir a una caída va en [un job](/docs/backend/jobs) (backend con `cora eject`). Un job encolado en una transacción que se revierte nunca fue encolado — que es el comportamiento deseado. |
+| Llamar a un tercero, enviar un correo, generar un archivo | Hazlo en `afterCommit`, con un tiempo límite: [un ejemplo](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). El trabajo que debe sobrevivir a una caída va en [un job](/docs/backend/jobs) (o un `queue()` declarado). Un job encolado en una transacción que se revierte nunca fue encolado — que es el comportamiento deseado. |
 | Notificar a otros procesos que algo ocurrió | Publica en un [canal de tiempo real](/docs/backend/realtime) después de que la escritura retorne, no desde dentro del hook. |
 | Trabajar en una [función personalizada](/docs/backend/custom-functions) que el llamador no necesita esperar | `waitUntil(c, promise)` de `@corabase/server/functions` — se ejecuta después de la respuesta y el host espera a que termine antes de apagarse. |
 

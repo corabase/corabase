@@ -1,5 +1,5 @@
 ---
-sourceHash: d32aac6896de5d1e
+sourceHash: 70b2bc11fe72a351
 title: Adaptateurs d'authentification personnalisés
 sidebar_label: Adaptateurs d'authentification personnalisés
 description: Remplacez l'authentification intégrée de Corabase par Clerk, Firebase Auth ou votre propre fournisseur d'identité en implémentant le contrat AuthAdapter.
@@ -135,8 +135,8 @@ const supabaseAuth = createSupabaseAuthAdapter({
 - **Empreinte nulle en base de données :** Aucune table `cora.users` ni `cora.refresh_tokens` n'est créée.
 - **Compatibilité `auth.uid()` :** L'UUID `sub` vérifié est conservé tel quel dans `user.uid`, ce qui correspond aux politiques RLS Postgres écrites avec `auth.uid()` lorsqu'il est associé à `identity: "supabase"` dans `backend/resources.ts`.
 - **Proxy de connexion GoTrue optionnel :** Fournir `anonKey` (`SUPABASE_ANON_KEY`) monte `/api/auth/login`, `/refresh`, `/logout` et `/me` adossés à Supabase GoTrue pour que `<CorabaseShell>` connecte les utilisateurs avec leurs identifiants Supabase existants et stocke les jetons de rafraîchissement dans un cookie `HttpOnly`. Omettez `anonKey` pour vérifier uniquement les jetons Bearer.
-- **Protection contre l'élévation de privilèges :** Les clés d'API Supabase `anon` et `service_role` sont rejetées si elles sont envoyées comme jetons Bearer utilisateur, et les rôles sont lus uniquement depuis `app_metadata` contrôlé côté serveur (`roles` / `role`), `adminUserIds`, `defaultRoles` et `resolveRoles` — jamais depuis `user_metadata` modifiable par l'utilisateur.
-- **Qui n'est jamais administrateur :** `defaultRoles` (`AUTH_DEFAULT_ROLE`) ne peut pas contenir `admin`, car toute personne pouvant s'inscrire l'aurait, et le jeton d'une autre application qu'un utilisateur a autorisée via votre projet Supabase (OAuth, avec `client_id`) est rejeté. `requireMfaForAdmin: true` (`SUPABASE_ADMIN_REQUIRE_MFA=true`) n'accorde en outre `admin` qu'à une session qui a passé un second facteur.
+- **Protection contre l'élévation de privilèges :** Seuls les jetons dont le `role` est `authenticated` sont acceptés : ni les clés d'API `anon` et `service_role`, ni un utilisateur à qui vous avez attribué un autre rôle de base de données, puisque toute requête s'exécute ici en tant que `authenticated`. Les rôles sont lus uniquement depuis `app_metadata` contrôlé côté serveur (`roles` / `role`), `adminUserIds`, `defaultRoles` et `resolveRoles` — jamais depuis `user_metadata` modifiable par l'utilisateur.
+- **Qui n'est jamais administrateur :** `admin` dans `app_metadata` est ignoré, car l'application qui l'a écrit peut désigner l'administrateur d'un seul tenant ; nommez les administrateurs dans `adminUserIds`, ou associez-les dans `resolveRoles`. `defaultRoles` (`AUTH_DEFAULT_ROLE`) ne peut pas contenir `admin`, car toute personne pouvant s'inscrire l'aurait, et le jeton d'une autre application qu'un utilisateur a autorisée via votre projet Supabase (OAuth, avec `client_id`) est rejeté. `requireMfaForAdmin: true` (`SUPABASE_ADMIN_REQUIRE_MFA=true`) n'accorde en outre `admin` qu'à une session qui a passé un second facteur.
 
 ---
 

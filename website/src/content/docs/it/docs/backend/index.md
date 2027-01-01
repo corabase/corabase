@@ -1,5 +1,5 @@
 ---
-sourceHash: 37c1e17395340e0a
+sourceHash: 45f821880e4b9bee
 title: Panoramica del backend
 sidebar_label: Backend
 description: Il backend di Corabase fornisce un server completo con API REST, autenticazione, storage, WebSocket in tempo reale e cronologia delle entità — tutto inizializzato con una singola chiamata di funzione.
@@ -62,7 +62,7 @@ Entrambi i percorsi confluiscono nella stessa `CorabaseBackendConfig`. Ecco la m
 | `functionsTimeoutMs` | `CORABASE_FUNCTIONS_TIMEOUT_MS` |
 | `crons`, `cronsDir` | `backend/crons/` |
 | `bootstrappers`, `database` | `DATABASE_URL`, più una dichiarazione `database("<key>")` in `backend/resources.ts` per ogni database oltre a quello predefinito |
-| `auth` | `JWT_SECRET`, le variabili `OAUTH_*` e la tabella dichiarata da `backend/schema` con `defineAuthTable` |
+| `auth` | `JWT_SECRET`, le variabili `AUTH_*`, `SMTP_*` e `CAPTCHA_*`, `<PROVIDER>_CLIENT_ID` e `<PROVIDER>_CLIENT_SECRET` di ciascun provider e la tabella dichiarata da `backend/schema` con `defineAuthTable` |
 | `storage` | le variabili `STORAGE_*`, più una dichiarazione `bucket("<key>")` in `backend/resources.ts` per ogni bucket oltre a quello predefinito |
 | `storageAuthorize` | `export const storageAuthorize` da `backend/storage.ts` |
 | `storagePolicies` | `STORAGE_POLICIES`, come regole JSON — vedi [Autorizzazione dello storage](/docs/backend/storage-authorization/#as-data-storage_policies) |
@@ -89,7 +89,7 @@ Entrambi i percorsi confluiscono nella stessa `CorabaseBackendConfig`. Ecco la m
 Queste opzioni non dispongono di una variabile d'ambiente né di un export di modulo. Sono accessibili solo da una chiamata manuale a `initializeCorabaseBackend` — tramite `cora eject` o in un [server personalizzato](/docs/backend/custom-server/):
 
 `rateLimit` · `jobs` · `csrf` · `cronPersistence` ·
-`storagePolicies` · `storageTriggers` · `baas` · `schemaTables` ·
+`storagePolicies` nella sua forma in codice (predicati) · `storageTriggers` · `baas` · `schemaTables` ·
 `history` nella sua forma a oggetto (`{ retention }`) ·
 `push` nella sua forma a oggetto (`{ allowedHosts, sender, vapid }`)
 
@@ -289,7 +289,7 @@ L'API REST viene generata a partire dalle tue tabelle. Ciascuna tabella riceve q
 
 Esiste una guida di riferimento dedicata a essi e non è questa pagina. [REST API](/docs/backend/api/) documenta entrambi i dialetti di query accettati dal server — il formato in stile PostgREST `?column=op.value` e il formato JSON `?where=` — insieme a `orderBy`, `limit`/`offset`, `include`, `fields`, `searchString` e la ricerca vettoriale. [Endpoints](/docs/backend/endpoints/) rappresenta l'indice di ogni route montata dal server, comprese quelle generate.
 
-Un parametro non riservato dal server viene interpretato come filtro sulla colonna con quel nome, perciò un parametro inesistente non genera errori: semplicemente non corrisponderà a nulla in modo silente.
+Un parametro non riservato dal server viene interpretato come filtro sulla colonna con quel nome, perciò un parametro inesistente viene rifiutato con `400 UNKNOWN_FILTER_FIELD`.
 
 ## WebSocket
 

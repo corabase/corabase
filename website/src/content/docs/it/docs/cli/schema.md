@@ -1,5 +1,5 @@
 ---
-sourceHash: 1925573c1dc90de0
+sourceHash: 4af96cbac4f48106
 title: Generazione dello Schema
 sidebar_label: Generazione dello Schema
 description: Genera schemi Drizzle ORM dalle tabelle in backend/schema, crea migrazioni SQL, esegui l'introspezione di un database esistente in file defineTable e mantieni il tuo database sincronizzato con la CLI di Corabase.
@@ -485,6 +485,7 @@ Per la produzione, vedi [Migrazioni](/docs/cli/migrations/#production-workflow).
 | `db migrate` si arresta con "already has the tables your migrations create", oppure fallisce con `already exists (42710)` | Il boot o `db push` hanno già predisposto lo schema — registralo con il comando `cora db migrate --baseline <version>` stampato a video |
 | `db migrate` fallisce con `column … already exists (42701)` | `cora dev` ha aggiunto la colonna all'avvio — crea la baseline per quella migrazione allo stesso modo |
 | `db push` sul database gestito fallisce con `Error: EOF` | Atlas ha perso una connessione trattenuta da `cora dev` in esecuzione. Eseguilo nuovamente; se continua a fallire, arresta prima `cora dev` |
+| `db migrate` sul database gestito fallisce con `unnamed prepared statement does not exist` o `bind message has … result formats` | Atlas condivide l'unica sessione del database con `cora dev` in esecuzione. Arresta `cora dev`, poi eseguilo nuovamente |
 
 ## Passaggi successivi
 

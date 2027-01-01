@@ -1,5 +1,5 @@
 ---
-sourceHash: 8264ce739e8d8ab4
+sourceHash: 9be298886dd25768
 slug: fr/docs/troubleshooting
 title: Dépannage
 description: Les erreurs qui empêchent un backend Corabase de démarrer ou de répondre — base de données inaccessible, mauvais identifiants, extension manquante, refus RLS, dérive de schéma, port occupé, fonction qui ne se charge pas — et à quoi ressemble chacune d'entre elles.
@@ -204,6 +204,10 @@ l'échec persiste, arrêtez `cora dev` pendant que vous poussez.
 Le push ferme ses
 propres connexions avant le démarrage d'Atlas, ce qui laisse généralement de la place pour Atlas,
 et l'erreur indique ce qui s'est passé.
+
+`cora db migrate` peut aussi y échouer avec `unnamed prepared statement does not
+exist` ou `bind message has … result formats`. La base de données n'offre qu'une seule session, qu'Atlas
+partage alors avec le serveur de développement. Arrêtez `cora dev` et relancez la commande.
 
 ## Le port est déjà utilisé
 

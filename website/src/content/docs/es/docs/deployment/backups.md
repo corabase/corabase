@@ -1,5 +1,5 @@
 ---
-sourceHash: e1ceccb810251230
+sourceHash: c19597c6e3640a1a
 title: Copias de seguridad y restauración
 sidebar_label: Copias de seguridad
 description: "Realice, programe, liste y restaure copias de seguridad de la base de datos con pg_dump — qué contiene una copia de seguridad, el archivo de roles que la acompaña y lo único que no cubre: sus archivos subidos."
@@ -225,9 +225,18 @@ solo las filas que admiten las políticas del rol que realiza el dump. Dos soluc
    ```
 
 2. **`cora db backup --enable-row-security`.** Corabase establece `app.uid` y
-   `app.user_roles` para que la política generada `admin_full_access` admita el
-   dump, y muestra una advertencia indicando lo que ha sacrificado: una tabla cuyas
-   políticas no incluyan una regla de administrador resultará incompleta, sin que nada avise de ello.
+   `app.user_roles` para que las políticas que admiten a un administrador admitan el dump.
+   Esas políticas están escritas `TO cora_admin`, así que el rol que realiza el dump debe heredarlo
+   (en PostgreSQL 15 y anteriores, omita la cláusula `WITH`):
+
+   ```sql
+   GRANT cora_admin TO my_backup_role WITH INHERIT TRUE, SET FALSE;
+   ```
+
+   Sin ese permiso, cada tabla que solo los administradores pueden leer sale
+   **vacía**, y `pg_dump` sigue terminando con código 0. `cora db backup` avisa cuando
+   falta el permiso. Una tabla cuyas políticas no incluyan una regla de administrador resultará
+   incompleta de todos modos. Es preferible usar `BYPASSRLS`.
 
 ## Restauración
 

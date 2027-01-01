@@ -1,5 +1,5 @@
 ---
-sourceHash: 38098ead73d09c22
+sourceHash: a3b4c912bff26cd5
 title: Skripte und die Konsole
 sidebar_label: Skripte und die Konsole
 description: Öffnen Sie die Daten eines Projekts aus einem Skript, einem Test oder einer REPL mit openCorabase oder aus dem Terminal mit cora console. Kein Server, keine Schemaänderungen.
@@ -212,7 +212,7 @@ Einträge werden aufgezeichnet, aber nie bereinigt. Die Aufbewahrungsdauer (Rete
 
 `openCorabase` öffnet die Datenebene und nichts anderes. Es startet keine eigene Echtzeit-Engine, aber seine Schreibvorgänge erreichen dennoch Live-Abfragen: Die Change-Capture-Trigger der Datenbank kündigen jeden Schreibvorgang an, unabhängig davon, wer ihn durchgeführt hat, sodass Abonnenten auf einem laufenden Server auch nach einem Backfill Daten neu abrufen. Nur bei `REALTIME_CDC=off` auf diesem Server werden sie nicht angekündigt. Siehe [Database change capture](/docs/backend/realtime-cdc/). Storage, E-Mail, Auth-Administration und Ihre Funktionen sind nicht enthalten.
 
-Die tabelleneigenen Hooks werden bei jedem Schreibvorgang ausgeführt, genau wie auf dem Server. Die globalen Hooks des Projekts werden nur ausgeführt, wenn Sie sie als Option `callbacks` übergeben. `cora console` übergibt sie für Sie: Sie liest die von `backend/hooks.ts` exportierten `hooks`, sodass ein globales `beforeSave` auch bei ihren Schreibvorgängen ausgeführt wird. Wenn diese Datei nicht importiert werden kann (beispielsweise weil sie eine Umgebungsvariable benötigt, die der Konsole nicht übergeben wurde), gibt die Konsole eine Zeile aus, die besagt, dass globale Hooks für die Sitzung deaktiviert sind, und öffnet die Verbindung ohne sie.
+Die tabelleneigenen Hooks werden bei jedem Schreibvorgang ausgeführt, genau wie auf dem Server. Die globalen Hooks des Projekts werden nur ausgeführt, wenn Sie sie als Option `hooks` übergeben. `cora console` übergibt sie für Sie: Sie liest die von `backend/hooks.ts` exportierten `hooks`, sodass ein globales `beforeSave` auch bei ihren Schreibvorgängen ausgeführt wird. Wenn diese Datei nicht importiert werden kann (beispielsweise weil sie eine Umgebungsvariable benötigt, die der Konsole nicht übergeben wurde), gibt die Konsole eine Zeile aus, die besagt, dass globale Hooks für die Sitzung deaktiviert sind, und öffnet die Verbindung ohne sie.
 
 Wenn ein Skript auch diese benötigt, erstellen Sie das Backend, ohne es bereitzustellen: `createCorabaseBackend({ …, provision: false })` liefert Ihnen `backend.corabase`, den vollständigen In-Process-Client, ohne dass etwas gemountet oder gestartet wird. Siehe [das Backend ohne Server](/docs/backend/custom-server/#the-backend-without-a-server). Um einen einzelnen Tabellen-Hook ganz ohne Datenbank zu testen, rufen Sie ihn mit [`createCallContext`](/docs/collections/callbacks/#testing-a-hook) auf.
 

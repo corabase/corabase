@@ -1,5 +1,5 @@
 ---
-sourceHash: 86781d7ae63b78c7
+sourceHash: 8ca27f96e306fa64
 slug: es/docs/rls-check
 title: rls-check
 description: Audite la seguridad a nivel de fila en cualquier base de datos PostgreSQL — Supabase, Neon, RDS o su propio servidor. De solo lectura, sin registro y sin necesidad de Corabase.
@@ -303,7 +303,7 @@ ALTER POLICY "your_policy" ON "public"."your_table"
 
 En una base de datos Corabase, la corrección es la regla de la tabla en lugar de esa sentencia; consulte
 [change the rule, not the policy](#en-una-base-de-datos-corabase-cambie-la-regla-no-la-política). Un
-scaffold estándar reporta esta comprobación en `posts`, `authors` y `tags` por diseño.
+scaffold estándar reporta esta comprobación en `authors` y `tags` por diseño. En `posts` es un hallazgo real.
 
 ### policy-anonymous-tautology
 

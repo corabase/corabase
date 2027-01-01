@@ -1,5 +1,5 @@
 ---
-sourceHash: af6fe3c229e7332a
+sourceHash: 4440974d3bd1e7c1
 title: Esecuzione di più istanze
 sidebar_label: Più istanze
 description: Ogni elemento di stato che un processo Corabase mantiene per sé e l'impostazione per condividerlo — cosa configurare prima che una seconda replica, un rolling deploy o un deployment frazionato riceva traffico.
@@ -27,7 +27,7 @@ Consulta l'elenco sottostante prima che la seconda istanza riceva traffico. Ness
 | Trasformazioni di immagini | Una cache interna al processo | `STORAGE_RENDITION_CACHE=true` |
 | Vista Logs di Studio | Un buffer circolare delle ultime 10.000 righe | Nulla — invia stdout a un aggregatore di log |
 | Timer dei cron | Ogni processo che esegue lo scheduler | Rivendicati nel database: una sola esecuzione per slot. `CORABASE_CRON_SCHEDULER` sceglie dove risiedono i timer |
-| Audit RLS pianificato | Ogni processo a cui è assegnato | `CORABASE_RLS_AUDIT=false` su tutte le istanze tranne una |
+| Audit RLS pianificato (disattivato per impostazione predefinita) | Ogni processo con `CORABASE_RLS_AUDIT=true` | Impostalo su `true` in un solo processo |
 | I file di un'app statica | Il disco proprio dell'istanza | Una nuova immagine o un nuovo bundle su ogni istanza, o un volume condiviso |
 | `/metrics` | Ogni processo conta le proprie | Effettua lo scraping di ogni istanza |
 
@@ -65,7 +65,7 @@ La vista Logs di Studio legge un buffer circolare delle ultime 10.000 righe di l
 
 Ogni processo che esegue lo scheduler dei cron attiva i propri timer, e l'esecuzione viene prima rivendicata nel database, garantendo così che uno slot venga eseguito **una sola volta**, indipendentemente da quanti processi scattino per esso. La sospensione di un job e il lease che impedisce a un trigger manuale di interferire con un'esecuzione in corso sono condivisi nello stesso modo. Non c'è nulla da configurare, purché il database sia Postgres. `CORABASE_CRON_SCHEDULER` e `CORABASE_JOB_WORKERS` definiscono quali processi eseguono effettivamente i timer e i worker — consulta [Processi frazionati](/docs/deployment/split-processes/).
 
-L'audit RLS pianificato fa eccezione: non viene rivendicato, quindi ogni processo a cui è assegnato esegue la scansione secondo il proprio timer. Si tratta di un comportamento ridondante piuttosto che non sicuro; imposta `CORABASE_RLS_AUDIT=false` su tutte le istanze tranne una.
+L'audit RLS pianificato, disattivato a meno che `CORABASE_RLS_AUDIT=true`, fa eccezione: non viene rivendicato, quindi ogni processo in cui è attivo esegue la scansione secondo il proprio timer. Si tratta di un comportamento ridondante piuttosto che non sicuro; attivalo in un solo processo.
 
 ## App statiche
 

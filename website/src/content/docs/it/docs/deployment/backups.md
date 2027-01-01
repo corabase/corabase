@@ -1,5 +1,5 @@
 ---
-sourceHash: e1ceccb810251230
+sourceHash: c19597c6e3640a1a
 title: Backup e ripristino
 sidebar_label: Backup
 description: Esegui, pianifica, elenca e ripristina i backup del database con pg_dump — cosa contiene un backup, il file dei ruoli associato e l'unico elemento non coperto, ovvero i file caricati.
@@ -225,9 +225,18 @@ solo le righe ammesse dalle policy del ruolo utilizzato per il dump. Le due solu
    ```
 
 2. **`cora db backup --enable-row-security`.** Corabase imposta `app.uid` e
-   `app.user_roles` in modo che la policy generata `admin_full_access` consenta l'esecuzione
-   del dump, e stampa un avviso per spiegare il compromesso: una tabella le cui
-   policy non includono alcuna regola admin verrà esportata priva di righe, senza che nulla segnali l'anomalia.
+   `app.user_roles` in modo che le policy che ammettono un amministratore consentano
+   il dump. Queste policy sono scritte `TO cora_admin`, quindi il ruolo che esegue
+   il dump deve ereditarlo (su PostgreSQL 15 e precedenti, ometti la clausola `WITH`):
+
+   ```sql
+   GRANT cora_admin TO my_backup_role WITH INHERIT TRUE, SET FALSE;
+   ```
+
+   Senza questo grant, ogni tabella che solo gli amministratori possono leggere
+   risulta **vuota**, e `pg_dump` termina comunque con 0. `cora db backup` avvisa
+   quando il grant manca. Una tabella le cui policy non includono alcuna regola
+   admin risulta incompleta in ogni caso. Preferisci `BYPASSRLS`.
 
 ## Ripristino
 

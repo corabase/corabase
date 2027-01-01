@@ -1,5 +1,5 @@
 ---
-sourceHash: b952107365e73fca
+sourceHash: b8746ed0108ba52c
 title: Globale Backend-Hooks
 sidebar_label: Globale Hooks
 description: "Wenden Sie übergreifende Lifecycle-Hooks auf Serverebene auf jede Tabelle an: Exportieren Sie Hooks aus backend/hooks.ts in derselben TableHooks-Struktur, die auch die tabelleneigenen Hooks verwenden."
@@ -99,7 +99,7 @@ Jeder Hook empfängt ein einzelnes Props-Objekt. Gemeinsame Felder:
 
 `context.credential` benennt den API-Schlüssel, mit dem ein Schreibvorgang durchgeführt wurde: `{ kind, id, name }`, wobei `kind` entweder `"personal"` oder `"service"` ist. Ein persönlicher Schlüssel agiert im Namen seines Besitzers, daher ist `context.user` der Besitzer – unabhängig davon, ob er manuell gespeichert hat oder ein CI-Job mit seinem Schlüssel geschrieben hat; `context.credential` unterscheidet die beiden Fälle. Es ist bei der Daten-API, dem Realtime-Socket und `/mcp` gesetzt und fehlt bei einer Session, dem Service-Schlüssel, Arbeiten im Server-Kontext (`corabase.dataAsAdmin`, Cronjobs) sowie im Browser. Es enthält niemals das Secret.
 
-`table` ist immer vorhanden. Ein globaler Hook wird für jede Tabelle ausgelöst, ist also die einzige Ebene, die unabhängig von einer bestimmten Tabelle registriert wird – dennoch wird ihm niemals eine fehlende Tabelle übergeben. Eine Anfrage, die einen Pfad angibt, den der Server nicht auflösen kann, wird mit `404 NOT_FOUND` abgelehnt, bevor irgendeine Ebene ausgeführt wird – was dieselbe Antwort ist, die Lese- und Schreibpfade für einen solchen Pfad ohnehin liefern. Die Alternative – das Überspringen der Ebene für solche Pfade – würde `afterRead` zu einem Redaktionsschritt mit einer stillschweigenden Ausnahme machen, weshalb dies nicht angeboten wird.
+`table` ist immer vorhanden. Ein globaler Hook wird für jede Tabelle ausgelöst, ist also die einzige Ebene, die unabhängig von einer bestimmten Tabelle registriert wird – dennoch wird ihm niemals eine fehlende Tabelle übergeben. Eine Anfrage, die einen Pfad angibt, den der Server nicht auflösen kann, wird mit `404 TABLE_NOT_FOUND` abgelehnt, bevor irgendeine Ebene ausgeführt wird – was dieselbe Antwort ist, die Lese- und Schreibpfade für einen solchen Pfad ohnehin liefern. Die Alternative – das Überspringen der Ebene für solche Pfade – würde `afterRead` zu einem Redaktionsschritt mit einer stillschweigenden Ausnahme machen, weshalb dies nicht angeboten wird.
 
 ---
 
@@ -171,7 +171,7 @@ Alles, was langsam ist oder nicht rückgängig gemacht werden kann, wenn die Tra
 
 | Anwendungsfall | Stattdessen tun |
 |---|---|
-| Drittanbieter aufrufen, E-Mails senden, Dateien generieren | In `afterCommit` erledigen, mit einem Timeout: [ein Beispiel](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Arbeit, die einen Absturz überstehen muss, gehört in [einen Job](/docs/backend/jobs) (Backend nach `cora eject`). Ein Job, der in einer zurückgerollten Transaktion eingereiht wurde, wurde nie eingereiht — genau das gewünschte Verhalten. |
+| Drittanbieter aufrufen, E-Mails senden, Dateien generieren | In `afterCommit` erledigen, mit einem Timeout: [ein Beispiel](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Arbeit, die einen Absturz überstehen muss, gehört in [einen Job](/docs/backend/jobs) (oder ein deklariertes `queue()`). Ein Job, der in einer zurückgerollten Transaktion eingereiht wurde, wurde nie eingereiht — genau das gewünschte Verhalten. |
 | Andere Prozesse über ein Ereignis informieren | Nach Rückkehr des Schreibvorgangs auf einem [Realtime-Kanal](/docs/backend/realtime) veröffentlichen, nicht innerhalb des Hooks. |
 | Arbeiten in einer [Custom Function](/docs/backend/custom-functions), auf die der Aufrufer nicht warten muss | `waitUntil(c, promise)` aus `@corabase/server/functions` — läuft nach der Antwort, und der Host wartet darauf, bevor er herunterfährt. |
 

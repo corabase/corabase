@@ -1,5 +1,5 @@
 ---
-sourceHash: 69a436f287b8704c
+sourceHash: df3dfdecbda665e5
 title: Exécution sur une base de données existante ou partagée
 sidebar_label: Base de données existante ou partagée
 description: Exécutez Corabase sur une base de données PostgreSQL dont il n'est pas propriétaire — un cluster partagé avec d'autres applications, un second projet Corabase, Supabase ou une base de données verrouillée par un DBA — avec les paramètres rls, cora doctor --database et cora db request-role migrate.
@@ -34,11 +34,14 @@ hypothèses :
   accorde au rôle de requête les privilèges `SELECT, INSERT, UPDATE, DELETE` sur
   chaque table de `public` sur laquelle il peut accorder des droits, y compris les
   tables appartenant à une autre application.
-- **Les politiques par défaut s'appliquent `TO public`.** La politique de base
+- **Certaines politiques par défaut s'appliquent `TO public`.** La politique de base
   que Corabase ajoute à chaque table autorise toute session qui n'a jamais défini
-  l'identité de Corabase. C'est ainsi que passent les propres requêtes du
-  serveur, mais cela autorise également tout autre rôle détenant un droit sur la
-  table, comme le rôle `anon` de Supabase via son API Data.
+  l'identité de Corabase ; c'est ainsi que passent les propres requêtes du serveur.
+  Elle est écrite `TO cora_admin`, les autres rôles ne l'atteignent donc pas, sauf
+  sur la table des utilisateurs et sur une base de données où `cora_admin` n'a pas
+  pu être créé. Là, elle autorise également tout autre rôle détenant un droit sur
+  la table, comme le rôle `anon` de Supabase via son API Data. Vos propres règles
+  permissives sont `TO public` partout.
 - **Les politiques existantes basées sur les rôles ne s'appliquent jamais.** Une
   politique écrite avec `TO authenticated` ne s'applique pas à `cora_user`, car
   `cora_user` n'hérite pas des privilèges des autres rôles.

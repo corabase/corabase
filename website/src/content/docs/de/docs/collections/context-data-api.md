@@ -1,5 +1,5 @@
 ---
-sourceHash: 535254db455717e0
+sourceHash: 29fa46ffdc4890a5
 title: Die context.data-API
 sidebar_label: context.data-API
 description: Lesen und schreiben Sie andere Tabellen aus einem Tabellen-Hook heraus mit context.data – seine Methoden, die Berechtigungen, mit denen er ausgeführt wird, Transaktionssemantiken und die Verbindung, die ein Hook hält.
@@ -45,7 +45,7 @@ Jeder Tabellen-Accessor (`context.data.<slug>`) stellt die folgenden Methoden be
 
 ### Bekannte Einschränkungen im In-Process-Betrieb
 
-Dieselbe Schnittstelle über HTTP (`@corabase/client`) bietet einige Dinge, die die In-Process-Variante (`context.data`, `corabase.data`, `corabase.dataAsAdmin`) nicht unterstützt. Nichts davon ist neu in 0.31:
+Dieselbe Schnittstelle über HTTP (`@corabase/client`) bietet einige Dinge, die die In-Process-Variante (`context.data`, `corabase.dataAsAdmin`) nicht unterstützt. Nichts davon ist neu in 0.31:
 
 - Eine In-Process-Zeile enthält keine Such-`_matches` und keine Version: `etagOf(row)` ist `undefined`, übergeben Sie also `ifMatch` aus einer Zeile, die Sie über HTTP gelesen haben.
 - `listenCount()` ist in-process nicht verfügbar: Es wirft „Realtime is not available“.

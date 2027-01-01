@@ -1,5 +1,5 @@
 ---
-sourceHash: ecfdf9d5a0a5482d
+sourceHash: e1c5e737b002afd0
 title: Row-level security
 sidebar_label: Row-level security
 description: "Ogni tabella dichiara la propria postura rls — admin-only, inherit o un elenco di regole — e Corabase la compila in policy di row-level security di Postgres. Formati delle regole, condizioni sintetiche, defaultRls e cosa fallisce in sicurezza."
@@ -109,7 +109,7 @@ Ogni formato accetta inoltre le chiavi condivise:
 | `name` | derivato | Il nome della policy. In sua assenza, il nome viene ricavato dalla tabella, dall'operazione e da un hash della regola, pertanto la modifica di una regola comporterà la ridenominazione della relativa policy. |
 | `pgRoles` | `["public"]` | Ruoli nativi di Postgres: la clausola `TO` di `CREATE POLICY`. Diverso da `roles`. |
 
-I `roles` sono ruoli applicativi di Corabase, archiviati nella colonna `roles` della tabella utenti e letti all'interno di una policy tramite `cora.roles()`. Non sono ruoli di Postgres: nomi come `anon` o `authenticated` appartengono a `pgRoles`, e inseriti in `roles` producono una condizione che nessun utente soddisfa. Quasi tutti i progetti necessitano di `roles`.
+I `roles` sono ruoli applicativi di Corabase, archiviati nella colonna `roles` della tabella utenti e letti all'interno di una policy tramite `cora.roles()`. Non sono ruoli di Postgres. `authenticated` in `roles` non corrisponde a nessuno, a meno che tu non assegni a un utente un ruolo con quel nome; scrivi `access: "authenticated"`. `anon` è il ruolo che porta una richiesta senza sessione, quindi `roles: ["anon"]` ammette ogni visitatore quando `AUTH_REQUIRE=false`. Quasi tutti i progetti necessitano di `roles`.
 
 :::note[Regole migrate dalla versione 0.30]
 Il compilatore della versione 0.30 leggeva solo una clausola di una regola e non riconosceva alcun valore di `access` oltre a `"public"`, pertanto quattro formati ora concedono autorizzazioni differenti: un semplice `access: "authenticated"` non concedeva nulla, mentre ora ammette qualsiasi chiamante autenticato. `cora migrate collections-to-tables` elenca ciascuno di essi sotto "Review before deploying"; consulta [la guida all'aggiornamento](/docs/upgrading/0-30-to-0-31/#review-before-deploying-these-rules-change-meaning).
@@ -309,7 +309,7 @@ Ogni richiesta esegue le proprie istruzioni con un ruolo del database a cui si a
 
 ## Richieste senza sessione
 
-Una richiesta senza token raggiunge le policy solo se `AUTH_REQUIRE=false`; in caso contrario, le API rispondono preventivamente con 401. Viene quindi eseguita con `cora.uid()` impostato su `'anonymous'` e nessun ruolo: le regole `access: "public"` la ammettono, mentre le regole `access: "authenticated"` e owner la respingono.
+Una richiesta senza token raggiunge le policy solo se `AUTH_REQUIRE=false`; in caso contrario, le API rispondono preventivamente con 401. Viene quindi eseguita con `cora.uid()` impostato su `'anonymous'` e il solo ruolo `anon`: le regole `access: "public"` la ammettono, mentre le regole `access: "authenticated"` e owner la respingono.
 
 Un modulo di contatto accetta inserimenti da chiunque e può essere letto solo dagli admin:
 

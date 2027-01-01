@@ -1,5 +1,5 @@
 ---
-sourceHash: e1ceccb810251230
+sourceHash: c19597c6e3640a1a
 title: Backups e restauração
 sidebar_label: Backups
 description: Crie, agende, liste e restaure backups de banco de dados com pg_dump — o que um backup contém, o arquivo de roles que o acompanha e a única coisa que ele não cobre, seus arquivos enviados.
@@ -222,9 +222,18 @@ apenas as linhas que as políticas da role que faz o dump permitem. Há duas sa�
    ```
 
 2. **`cora db backup --enable-row-security`.** O Corabase define `app.uid` e
-   `app.user_roles` para que a política gerada `admin_full_access` permita o
-   dump, e exibe um aviso informando a troca feita: uma tabela cujas
-   políticas não incluam nenhuma regra de admin sairá incompleta, e nada alertará sobre isso.
+   `app.user_roles` para que as políticas que admitem um administrador permitam o dump.
+   Essas políticas são escritas `TO cora_admin`, portanto a role que faz o dump precisa herdá-la
+   (no PostgreSQL 15 e anteriores, omita a cláusula `WITH`):
+
+   ```sql
+   GRANT cora_admin TO my_backup_role WITH INHERIT TRUE, SET FALSE;
+   ```
+
+   Sem essa concessão, toda tabela que só administradores podem ler sai
+   **vazia**, e o `pg_dump` ainda sai com código 0. O `cora db backup` avisa quando a concessão
+   está faltando. Uma tabela cujas políticas não incluam nenhuma regra de admin sairá incompleta de qualquer
+   forma. Prefira `BYPASSRLS`.
 
 ## Restauração
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: b952107365e73fca
+sourceHash: b8746ed0108ba52c
 title: Hooks Globais de Backend
 sidebar_label: Hooks Globais
 description: "Aplique hooks de ciclo de vida transversais a todas as tabelas no nível do servidor: exporte hooks de backend/hooks.ts, no mesmo formato TableHooks que os hooks da própria tabela usam."
@@ -108,7 +108,7 @@ Cada hook recebe um único objeto props. Campos comuns:
 `table` está sempre presente. Um hook global é acionado para todas as tabelas, sendo a única
 camada registrada independentemente de qualquer uma delas — mas ele ainda assim nunca recebe
 uma tabela inexistente. Uma requisição especificando um caminho que o servidor não consegue resolver
-é recusada com `404 NOT_FOUND` antes que qualquer camada seja executada, o que é a mesma resposta que
+é recusada com `404 TABLE_NOT_FOUND` antes que qualquer camada seja executada, o que é a mesma resposta que
 os caminhos de leitura e gravação dariam a tal caminho de qualquer forma. A alternativa — pular a
 camada para esses caminhos — tornaria o `afterRead` uma etapa de redação com uma exceção
 silenciosa, portanto, não é uma opção.
@@ -197,7 +197,7 @@ não pertence ao corpo do hook:
 
 | Objetivo | Faça isso em vez disso |
 |---|---|
-| Chamar um serviço de terceiros, enviar e-mail, gerar um arquivo | Faça isso no `afterCommit`, com um tempo limite: [um exemplo](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). O trabalho que precisa sobreviver a uma falha vai em [um job](/docs/backend/jobs) (backend após `cora eject`). Um job enfileirado em uma transação revertida nunca foi enfileirado — o que é o comportamento desejado. |
+| Chamar um serviço de terceiros, enviar e-mail, gerar um arquivo | Faça isso no `afterCommit`, com um tempo limite: [um exemplo](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). O trabalho que precisa sobreviver a uma falha vai em [um job](/docs/backend/jobs) (ou uma `queue()` declarada). Um job enfileirado em uma transação revertida nunca foi enfileirado — o que é o comportamento desejado. |
 | Notificar outros processos de que algo aconteceu | Publique em um [canal realtime](/docs/backend/realtime) após a conclusão da gravação, não de dentro do hook. |
 | Trabalho em uma [função customizada](/docs/backend/custom-functions) pelo qual o chamador não precisa esperar | `waitUntil(c, promise)` de `@corabase/server/functions` — é executado após a resposta, e o host espera por ele antes de desligar. |
 

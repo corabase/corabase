@@ -1,5 +1,5 @@
 ---
-sourceHash: 5a4b32063cf8ceec
+sourceHash: bf7c4241d236ad35
 title: O Corabase não faz X
 sidebar_label: Estendendo o servidor
 description: A escada de extensão do lado do servidor — declaração, hook de tabela, função customizada, suas próprias rotas, seu próprio servidor, eject — com o que cada um pode e não pode alcançar.
@@ -156,16 +156,16 @@ contém — fazendo com que a inserção falhe na restrição (constraint) em ve
 **Escopo:** uma URL sob `/api/functions`.
 
 Uma aplicação Hono em `backend/functions/`, descoberta pelo nome do arquivo assim como os cron jobs
-são, ou passada como um valor (`functions: { promote }`). O middleware de autenticação já terá sido executado quando seu handler for alcançado,
-o driver terá o escopo definido para o chamador, e o `corabase` estará disponível para armazenamento, e-mail,
-jobs e `dataAsAdmin`.
+são, ou passada como um valor (`functions: { promote }`). O middleware de autenticação já identificou o chamador, mas
+não recusa um chamador anônimo: proteja cada rota você mesmo. O driver tem o escopo definido
+para o chamador, e o `corabase` está disponível para armazenamento, e-mail, jobs e `dataAsAdmin`.
 
 ```typescript
 // backend/functions/promote.ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin, requireAuth } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
-    app.post("/", async (c) => {
+    app.post("/", requireAuth, requireAdmin, async (c) => {
         const { id } = await c.req.json<{ id: string }>();
         await corabase.dataAsAdmin.table("products").update(id, { featured: true });
         return c.json({ ok: true });
@@ -280,7 +280,10 @@ Dois casos merecem destaque, pois não se encaixam na escada.
 
 **SQL puro.** Você não precisa abandonar o framework para escrever uma consulta que o query
 builder não consegue expressar. Isole `driver.admin` com `isSQLAdmin` e use
-`executeSql`, a partir de uma função customizada ou de um hook:
+`executeSql`, a partir de uma função customizada ou de um hook. Ele é executado na conexão do proprietário (owner):
+nenhuma política se aplica, seja quem for o chamador, mesmo que o próprio driver tenha o escopo
+do chamador. Para SQL que deva ver apenas as linhas do chamador, use
+[`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller).
 
 ```typescript
 import { isSQLAdmin, type DataDriver } from "@corabase/types";

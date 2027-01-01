@@ -1,5 +1,5 @@
 ---
-sourceHash: a41ab707935f5d8a
+sourceHash: 5d8adffc11af3dea
 title: Fehlercodes
 sidebar_label: Fehlercodes
 description: Jeder Fehlercode, den ein Corabase-Backend zurückgeben kann, samt HTTP-Status, Bedeutung und Maßnahme – plus Response-Envelope, X-Request-ID und Details-Regeln.
@@ -372,7 +372,7 @@ Alles andere – ein Verbindungsabbruch, eine fehlende Spalte, ein Berechtigungs
 | `STORAGE_UNAVAILABLE` | 503 | Der Object Store (S3, GCS oder Plattform-Storage) war nicht erreichbar, hat nicht geantwortet oder war überlastet; das Server-Log nennt den Grund. Beim Plattform-Storage auch: Uploads werden vorübergehend nicht auf das Kontingent angerechnet, und Lesevorgänge auf Dateien, die in der letzten Stunde abgerufen wurden, funktionieren bei einem Ausfall weiterhin. | Versuchen Sie es in Kürze erneut. |
 | `STORAGE_WRITE_FAILED` | 502 | Das Storage-Backend hat den Schreibvorgang abgelehnt oder abgebrochen. | Überprüfen Sie dessen eigene Logs und Zugangsdaten. |
 | `TRANSFORM_OVERLOADED` | 503 | Zu viele Bildtransformationen werden gleichzeitig verarbeitet. | Wiederholen Sie den Vorgang; ziehen Sie ein vorgeschaltetes CDN in Betracht. |
-| `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | Die Anfrage hat eine Storage-Quelle benannt (`?storageId=`), die dieses Projekt nicht deklariert. Ein `bucket`, den dieses Deployment nicht bedient, liefert denselben Code mit **404** (bei einer Auflistung, einem Upload, einem Ordner oder einem fortsetzbaren Upload zu S3 oder GCS) – der Speicherort selbst fehlt, und `details` listet die existierenden Buckets und Quellen auf. Beide meldeten früher „Datei nicht gefunden“, identisch zu einem Schlüssel, der einfach nicht existiert. | Deklarieren Sie die Quelle in `config/resources.ts` oder prüfen Sie `GET /api/storage/sources`. |
+| `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | Die Anfrage hat eine Storage-Quelle benannt (`?storageId=`), die dieses Projekt nicht deklariert. Ein `bucket`, den dieses Deployment nicht bedient, liefert denselben Code mit **404** (bei einer Auflistung, einem Upload, einem Ordner oder einem fortsetzbaren Upload zu S3 oder GCS) – der Speicherort selbst fehlt, und `details` listet die existierenden Buckets und Quellen auf. Beide meldeten früher „Datei nicht gefunden“, identisch zu einem Schlüssel, der einfach nicht existiert. | Deklarieren Sie die Quelle in `backend/resources.ts` oder prüfen Sie `GET /api/storage/sources`. |
 | `UPLOAD_LOCKED` | 423 | Das `PATCH` eines fortsetzbaren Uploads traf ein, während ein anderer Chunk desselben Uploads noch empfangen wurde – fast immer wiederholt ein Client hierbei den noch laufenden Chunk. Dies wird abgelehnt statt in eine Warteschlange gestellt, wie es auch tusd handhabt. Auch ein `HEAD` antwortet damit, während die fertige Datei gespeichert wird. | Fragen Sie den Offset mit `HEAD /api/storage/tus/:id` ab und setzen Sie den Upload dort fort; der tus-js-client pausiert und wiederholt den Vorgang automatisch. Siehe [Fortsetzbare Uploads (TUS)](/docs/backend/storage-resumable-uploads/). |
 
 ## Eigene Funktionen

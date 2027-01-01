@@ -1,5 +1,5 @@
 ---
-sourceHash: 0b2d19371385959f
+sourceHash: e7cd0df910d30130
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud è lo stesso Corabase, gestito per te. Cos'è, come collegare ed eseguire il deploy di un progetto, e cosa la beta privata non include ancora.
@@ -249,7 +249,7 @@ Configura una delle due tipologie, quindi esegui nuovamente il deploy affinché 
 
 ```bash
 # Un bucket gestito direttamente da Corabase. La pagina Storage della console fa la stessa cosa.
-cora cloud storage create
+cora cloud storage create <bucket>
 
 # Oppure un bucket compatibile S3 di tua proprietà: AWS S3, Cloudflare R2, Backblaze B2, MinIO…
 cora cloud storage attach --bucket <name> \

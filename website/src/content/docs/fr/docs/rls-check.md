@@ -1,5 +1,5 @@
 ---
-sourceHash: 86781d7ae63b78c7
+sourceHash: 8ca27f96e306fa64
 slug: fr/docs/rls-check
 title: rls-check
 description: Auditez la sécurité au niveau des lignes (RLS) sur n'importe quelle base PostgreSQL — Supabase, Neon, RDS ou votre propre serveur. En lecture seule, sans inscription, sans Corabase requis.
@@ -304,7 +304,7 @@ ALTER POLICY "your_policy" ON "public"."your_table"
 
 Sur une base de données Corabase, le correctif se fait au niveau de la règle de la table plutôt que via cette instruction — voir
 [modifiez la règle, pas la politique](#sur-une-base-de-données-corabase-modifiez-la-règle-pas-la-politique). Un
-projet tout juste initialisé remonte délibérément cette alerte sur `posts`, `authors` et `tags`.
+projet tout juste initialisé remonte délibérément cette alerte sur `authors` et `tags`. Sur `posts`, il s'agit d'un vrai problème.
 
 ### policy-anonymous-tautology
 

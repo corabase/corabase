@@ -1,5 +1,5 @@
 ---
-sourceHash: d32aac6896de5d1e
+sourceHash: 70b2bc11fe72a351
 title: Benutzerdefinierte Auth-Adapter
 sidebar_label: Benutzerdefinierte Auth-Adapter
 description: Ersetzen Sie die integrierte Authentifizierung von Corabase durch Clerk, Firebase Auth oder Ihren eigenen Identity-Provider, indem Sie den AuthAdapter-Vertrag implementieren.
@@ -135,8 +135,8 @@ const supabaseAuth = createSupabaseAuthAdapter({
 - **Kein Datenbank-Footprint:** Es werden weder `cora.users`- noch `cora.refresh_tokens`-Tabellen angelegt.
 - **`auth.uid()`-Kompatibilität:** Die verifizierte `sub`-UUID bleibt unverändert als `user.uid` erhalten und passt zu Postgres-RLS-Policies mit `auth.uid()`, sobald `identity: "supabase"` in `backend/resources.ts` gesetzt ist.
 - **Optionaler GoTrue-Anmelde-Proxy:** Mit `anonKey` (`SUPABASE_ANON_KEY`) werden `/api/auth/login`, `/refresh`, `/logout` und `/me` über Supabase GoTrue bereitgestellt, sodass `<CorabaseShell>` Benutzer mit ihren bestehenden Supabase-Zugangsdaten anmeldet und Refresh-Tokens in einem `HttpOnly`-Cookie speichert. Ohne `anonKey` werden ausschließlich Bearer-Tokens verifiziert.
-- **Schutz vor Rechteausweitung:** Supabase-`anon`- und -`service_role`-API-Schlüssel werden als Benutzer-Bearer-Tokens abgewiesen, und Rollen werden ausschließlich aus serverseitig kontrollierten `app_metadata` (`roles` / `role`), `adminUserIds`, `defaultRoles` und `resolveRoles` gelesen – niemals aus vom Benutzer beschreibbaren `user_metadata`.
-- **Wer nie Administrator wird:** `defaultRoles` (`AUTH_DEFAULT_ROLE`) darf `admin` nicht enthalten, da sonst jeder, der sich registrieren kann, diese Rolle hätte. Das Token einer anderen App, die ein Benutzer über Ihr Supabase-Projekt autorisiert hat (OAuth, mit `client_id`), wird abgewiesen. `requireMfaForAdmin: true` (`SUPABASE_ADMIN_REQUIRE_MFA=true`) vergibt `admin` außerdem nur an eine Sitzung, die einen zweiten Faktor bestanden hat.
+- **Schutz vor Rechteausweitung:** Akzeptiert werden nur Tokens, deren `role` `authenticated` ist: weder die `anon`- und `service_role`-API-Schlüssel noch ein Benutzer, dem Sie eine andere Datenbankrolle gegeben haben, da jede Anfrage hier als `authenticated` läuft. Rollen werden ausschließlich aus serverseitig kontrollierten `app_metadata` (`roles` / `role`), `adminUserIds`, `defaultRoles` und `resolveRoles` gelesen – niemals aus vom Benutzer beschreibbaren `user_metadata`.
+- **Wer nie Administrator wird:** `admin` in `app_metadata` wird ignoriert, weil die App, die es geschrieben hat, den Administrator eines einzelnen Mandanten meinen kann; benennen Sie Administratoren in `adminUserIds` oder ordnen Sie sie in `resolveRoles` zu. `defaultRoles` (`AUTH_DEFAULT_ROLE`) darf `admin` nicht enthalten, da sonst jeder, der sich registrieren kann, diese Rolle hätte. Das Token einer anderen App, die ein Benutzer über Ihr Supabase-Projekt autorisiert hat (OAuth, mit `client_id`), wird abgewiesen. `requireMfaForAdmin: true` (`SUPABASE_ADMIN_REQUIRE_MFA=true`) vergibt `admin` außerdem nur an eine Sitzung, die einen zweiten Faktor bestanden hat.
 
 ---
 

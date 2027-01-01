@@ -1,5 +1,5 @@
 ---
-sourceHash: b1a7445992423e99
+sourceHash: 23008b96e0278bce
 title: Auto-hospedagem
 sidebar_label: Auto-hospedagem
 description: Execute o Corabase em qualquer lugar com a imagem oficial de runtime e o bundle do seu projeto — Docker Compose, Fly, Railway ou uma VPS comum.
@@ -277,7 +277,7 @@ no ar, crie-o com a chave de serviço:
 curl -X POST https://app.example.com/api/admin/users \
   -H "Authorization: Bearer $CORABASE_SERVICE_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"<at least 12 characters>","roles":["admin"]}'
+  -d '{"email":"you@example.com","password":"<8 or more characters, with an upper-case letter, a lower-case letter and a digit>","roles":["admin"]}'
 ```
 
 Para uma conta que já existe, use `PUT /api/admin/users/:uid` com `{"roles":["admin"]}`.

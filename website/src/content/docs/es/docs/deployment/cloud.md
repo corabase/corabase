@@ -1,5 +1,5 @@
 ---
-sourceHash: 0b2d19371385959f
+sourceHash: e7cd0df910d30130
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud es el mismo Corabase, operado para ti. Qué es, cómo se vincula y despliega un proyecto, y qué no incluye aún la beta privada.
@@ -252,7 +252,7 @@ Asígnale uno de dos tipos y vuelve a desplegar para que la app lo detecte:
 
 ```bash
 # Un bucket que Corabase opera por ti. La página Storage de la consola hace lo mismo.
-cora cloud storage create
+cora cloud storage create <bucket>
 
 # O tu propio bucket compatible con S3: AWS S3, Cloudflare R2, Backblaze B2, MinIO…
 cora cloud storage attach --bucket <name> \

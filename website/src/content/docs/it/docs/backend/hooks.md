@@ -1,5 +1,5 @@
 ---
-sourceHash: b952107365e73fca
+sourceHash: b8746ed0108ba52c
 title: Hook di backend globali
 sidebar_label: Hook globali
 description: "Applica hook del ciclo di vita trasversali a ogni tabella a livello di server: esporta gli hook da backend/hooks.ts, con la stessa struttura TableHooks utilizzata dagli hook della tabella stessa."
@@ -108,7 +108,7 @@ Ogni hook riceve un singolo oggetto props. Campi comuni:
 `table` è sempre presente. Un hook globale viene eseguito per ogni tabella, quindi è l'unico
 livello registrato indipendentemente da ciascuna di esse, ma non riceve comunque mai
 una tabella inesistente. Una richiesta che specifica un percorso che il server non riesce a risolvere viene
-rifiutata con `404 NOT_FOUND` prima dell'esecuzione di qualsiasi livello, che è comunque la stessa risposta che i
+rifiutata con `404 TABLE_NOT_FOUND` prima dell'esecuzione di qualsiasi livello, che è comunque la stessa risposta che i
 percorsi di lettura e scrittura forniscono per un percorso del genere. L'alternativa — saltare il
 livello per tali percorsi — renderebbe `afterRead` una fase di oscuramento con
 un'eccezione silente, pertanto non è prevista.
@@ -197,7 +197,7 @@ non appartiene al corpo dell'hook:
 
 | Obiettivo | Fai invece questo |
 |---|---|
-| Chiamare una terza parte, inviare email, generare un file | Fallo in `afterCommit`, con un timeout: [un esempio](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Il lavoro che deve sopravvivere a un crash va in [un job](/docs/backend/jobs) (backend dopo `cora eject`). Un job accodato in una transazione che subisce il rollback è come se non fosse mai stato accodato — ed è esattamente il comportamento desiderato. |
+| Chiamare una terza parte, inviare email, generare un file | Fallo in `afterCommit`, con un timeout: [un esempio](/docs/recipes/webhooks/#post-a-message-when-a-row-is-created). Il lavoro che deve sopravvivere a un crash va in [un job](/docs/backend/jobs) (o un `queue()` dichiarato). Un job accodato in una transazione che subisce il rollback è come se non fosse mai stato accodato — ed è esattamente il comportamento desiderato. |
 | Notificare ad altri processi che è successo qualcosa | Pubblica su un [canale realtime](/docs/backend/realtime) dopo il ritorno della scrittura, non dall'interno dell'hook. |
 | Operare in una [funzione personalizzata](/docs/backend/custom-functions) per cui il chiamante non deve attendere | `waitUntil(c, promise)` da `@corabase/server/functions` — viene eseguito dopo la risposta, e l'host ne attende il completamento prima di arrestarsi. |
 

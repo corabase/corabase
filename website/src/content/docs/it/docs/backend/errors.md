@@ -1,5 +1,5 @@
 ---
-sourceHash: a41ab707935f5d8a
+sourceHash: 5d8adffc11af3dea
 title: Codici di errore
 sidebar_label: Codici di errore
 description: Tutti i codici di errore che un backend Corabase può restituire, con il rispettivo stato HTTP, il loro significato e cosa fare al riguardo — oltre all'envelope di risposta, X-Request-ID e le regole per details.
@@ -405,7 +405,7 @@ il messaggio indica il vincolo violato. Anche un vincolo violato dentro una
 | `STORAGE_UNAVAILABLE` | 503 | L'object store (S3, GCS o quello della piattaforma) non era raggiungibile, non ha risposto o era sovraccarico; il log del server dice perché. Su quello della piattaforma anche: gli upload momentaneamente non vengono conteggiati nella quota, e la lettura dei file richiesti nell'ultima ora continua a funzionare durante il disservizio. | Riprova a breve. |
 | `STORAGE_WRITE_FAILED` | 502 | Il backend di storage ha rifiutato o interrotto la scrittura. | Controlla i suoi log e le relative credenziali. |
 | `TRANSFORM_OVERLOADED` | 503 | Troppe trasformazioni di immagini in corso contemporaneamente. | Riprova; valuta l'uso di una CDN a monte. |
-| `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | La richiesta specifica una sorgente di storage (`?storageId=`) non dichiarata in questo progetto. Un `bucket` non gestito da questo deployment restituisce lo stesso codice con stato **404** (su list, upload, cartella o caricamento riprendibile verso S3 o GCS) — la risorsa mancante è lo store, e `details` elenca i bucket e le sorgenti esistenti. In precedenza entrambi venivano segnalati come "file non trovato", indistinguibili da una chiave semplicemente assente. | Dichiara la sorgente in `config/resources.ts` o controlla `GET /api/storage/sources`. |
+| `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | La richiesta specifica una sorgente di storage (`?storageId=`) non dichiarata in questo progetto. Un `bucket` non gestito da questo deployment restituisce lo stesso codice con stato **404** (su list, upload, cartella o caricamento riprendibile verso S3 o GCS) — la risorsa mancante è lo store, e `details` elenca i bucket e le sorgenti esistenti. In precedenza entrambi venivano segnalati come "file non trovato", indistinguibili da una chiave semplicemente assente. | Dichiara la sorgente in `backend/resources.ts` o controlla `GET /api/storage/sources`. |
 | `UPLOAD_LOCKED` | 423 | La richiesta `PATCH` di un caricamento riprendibile è arrivata mentre era ancora in corso la ricezione di un altro chunk dello stesso upload — situazione che corrisponde quasi sempre a un client che ripete l'invio del chunk in transito. Viene rifiutata anziché accodata, conformemente a tusd. Anche un `HEAD` lo risponde, mentre il file completo viene archiviato. | Recupera l'offset con `HEAD /api/storage/tus/:id` e riprendi da lì; tus-js-client gestisce l'attesa e il nuovo tentativo in automatico. Consulta [Upload riprendibili (TUS)](/docs/backend/storage-resumable-uploads/). |
 
 ## Funzioni personalizzate

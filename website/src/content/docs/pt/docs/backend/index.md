@@ -1,5 +1,5 @@
 ---
-sourceHash: 37c1e17395340e0a
+sourceHash: 45f821880e4b9bee
 title: Visão Geral do Backend
 sidebar_label: Backend
 description: O backend do Corabase fornece um servidor completo com API REST, autenticação, armazenamento, WebSocket em tempo real e histórico de entidades — tudo inicializado com uma única chamada de função.
@@ -79,7 +79,7 @@ Ambos os caminhos chegam ao mesmo `CorabaseBackendConfig`. Este é o mapa comple
 | `functionsTimeoutMs` | `CORABASE_FUNCTIONS_TIMEOUT_MS` |
 | `crons`, `cronsDir` | `backend/crons/` |
 | `bootstrappers`, `database` | `DATABASE_URL`, além de uma declaração `database("<key>")` em `backend/resources.ts` para cada banco de dados além do padrão |
-| `auth` | `JWT_SECRET`, as variáveis `OAUTH_*` e a tabela declarada em `backend/schema` com `defineAuthTable` |
+| `auth` | `JWT_SECRET`, as variáveis `AUTH_*`, `SMTP_*` e `CAPTCHA_*`, o `<PROVIDER>_CLIENT_ID` e o `<PROVIDER>_CLIENT_SECRET` de cada provedor e a tabela declarada em `backend/schema` com `defineAuthTable` |
 | `storage` | as variáveis `STORAGE_*`, além de uma declaração `bucket("<key>")` em `backend/resources.ts` para cada bucket além do padrão |
 | `storageAuthorize` | `export const storageAuthorize` de `backend/storage.ts` |
 | `storagePolicies` | `STORAGE_POLICIES`, como regras JSON — veja [Autorização de armazenamento](/docs/backend/storage-authorization/#as-data-storage_policies) |
@@ -106,7 +106,7 @@ Ambos os caminhos chegam ao mesmo `CorabaseBackendConfig`. Este é o mapa comple
 Estas não possuem variável de ambiente nem exportação de módulo. Elas são acessíveis apenas a partir de uma chamada manual de `initializeCorabaseBackend` — `cora eject` ou em um [servidor customizado](/docs/backend/custom-server/):
 
 `rateLimit` · `jobs` · `csrf` · `cronPersistence` ·
-`storagePolicies` · `storageTriggers` · `baas` · `schemaTables` ·
+`storagePolicies` em sua forma de código (predicados) · `storageTriggers` · `baas` · `schemaTables` ·
 `history` em seu formato de objeto (`{ retention }`) ·
 `push` em seu formato de objeto (`{ allowedHosts, sender, vapid }`)
 
@@ -338,7 +338,7 @@ vetorial. A página de [Endpoints](/docs/backend/endpoints/) é o índice de tod
 servidor monta, incluindo as rotas geradas.
 
 Um parâmetro que o servidor não reserva é interpretado como um filtro na coluna correspondente a
-esse nome, portanto, um parâmetro inventado não causa erro: ele simplesmente não retorna nenhuma correspondência em silêncio.
+esse nome, portanto, um parâmetro inventado é recusado com `400 UNKNOWN_FILTER_FIELD`.
 
 ## WebSocket
 

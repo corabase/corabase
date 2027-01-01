@@ -1,5 +1,5 @@
 ---
-sourceHash: 5ec5729ebfccc630
+sourceHash: 3c4c3bfcf406cfdc
 title: App e repository
 sidebar_label: App e repository
 description: Un progetto è un backend insieme alle app che comunicano con esso, ciascuna delle quali può risiedere nel proprio repository.
@@ -495,7 +495,7 @@ Ogni SDK generato registra lo schema da cui proviene:
 
 ```ts
 // generated/sdk/schema.meta.ts — generated
-export const SCHEMA_VERSION = "v1:c5d97d0f96b7f87a";
+export const SCHEMA_VERSION = "v2:497914bd91369ef2";
 ```
 
 E ogni progetto pubblica quello attuale, senza autenticazione, poiché un contrassegno
@@ -503,13 +503,16 @@ di versione non rivela nulla sullo schema che rappresenta:
 
 ```bash
 curl -s https://api.example.com/api/meta/schema-version
-# {"schemaVersion":"v1:c5d97d0f96b7f87a","runtime":{"version":"0.46.0","contract":1}}
+# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.46.0","contract":1}}
 ```
 
 Il confronto dei due in CI trasforma una discrepanza silenziosa in un controllo
-fallito. Il contrassegno cambia quando i tipi generati potrebbero cambiare — una nuova
-proprietà, una relazione modificata — e deliberatamente *non* quando cambia un hook,
-una regola di sicurezza o un'icona, evitando così falsi allarmi.
+fallito. Il contrassegno è calcolato dalle tabelle compilate. Cambia con una
+colonna, una relazione, una validazione o una regola di sicurezza, e quando una
+tabella acquisisce o perde un hook; non cambia quando modifichi il codice di un
+hook, una funzione o qualsiasi cosa in `frontend/src/cms`. Quindi una discrepanza
+significa che le tabelle sono cambiate, non sempre che lo siano i tipi: esegui
+`cora generate-sdk` e controlla se `database.types.ts` è diverso.
 
 ## Configurazione del client
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 20d5287fd8de365b
+sourceHash: e081a2c358e02376
 title: Inicio rápido
 sidebar_label: Inicio rápido
 description: Crea un nuevo proyecto de Corabase y ponlo en marcha localmente en menos de 2 minutos.
@@ -220,7 +220,10 @@ Esto lee cada tabla, columna, clave foránea y política de seguridad a nivel de
 | `cora db migrate` | Ejecuta las migraciones pendientes |
 
 Los tres comandos `db`
-funcionan en la base de datos administrada.
+funcionan en la base de datos administrada. Detén `cora dev`
+antes de `cora db migrate` allí: Atlas comparte la única sesión de la base de datos con el servidor de
+desarrollo, y el comando puede fallar con un error como
+`unnamed prepared statement does not exist`. Es seguro volver a ejecutarlo.
 
 ## Próximos pasos
 

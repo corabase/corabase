@@ -1,5 +1,5 @@
 ---
-sourceHash: 37c1e17395340e0a
+sourceHash: 45f821880e4b9bee
 title: Descripción general del Backend
 sidebar_label: Backend
 description: El backend de Corabase proporciona un servidor completo con API REST, autenticación, almacenamiento, tiempo real mediante WebSockets e historial de entidades — todo inicializado con una única llamada a función.
@@ -83,7 +83,7 @@ Ambas vías desembocan en el mismo `CorabaseBackendConfig`. Este es el mapa comp
 | `functionsTimeoutMs` | `CORABASE_FUNCTIONS_TIMEOUT_MS` |
 | `crons`, `cronsDir` | `backend/crons/` |
 | `bootstrappers`, `database` | `DATABASE_URL`, más una declaración `database("<key>")` en `backend/resources.ts` para cada base de datos adicional a la predeterminada |
-| `auth` | `JWT_SECRET`, las variables `OAUTH_*`, y la tabla que `backend/schema` declara con `defineAuthTable` |
+| `auth` | `JWT_SECRET`, las variables `AUTH_*`, `SMTP_*` y `CAPTCHA_*`, el `<PROVIDER>_CLIENT_ID` y el `<PROVIDER>_CLIENT_SECRET` de cada proveedor, y la tabla que `backend/schema` declara con `defineAuthTable` |
 | `storage` | las variables `STORAGE_*`, más una declaración `bucket("<key>")` en `backend/resources.ts` para cada bucket adicional al predeterminado |
 | `storageAuthorize` | `export const storageAuthorize` desde `backend/storage.ts` |
 | `storagePolicies` | `STORAGE_POLICIES`, como reglas JSON — consulte [Autorización de almacenamiento](/docs/backend/storage-authorization/#as-data-storage_policies) |
@@ -112,7 +112,7 @@ acceder a ellas mediante una llamada manual a `initializeCorabaseBackend` — a 
 [servidor personalizado](/docs/backend/custom-server/):
 
 `rateLimit` · `jobs` · `csrf` · `cronPersistence` ·
-`storagePolicies` · `storageTriggers` · `baas` · `schemaTables` ·
+`storagePolicies` en su forma de código (predicados) · `storageTriggers` · `baas` · `schemaTables` ·
 `history` en su forma de objeto (`{ retention }`) ·
 `push` en su forma de objeto (`{ allowedHosts, sender, vapid }`)
 
@@ -348,7 +348,7 @@ sintaxis estilo PostgREST `?column=op.value` y el formato JSON `?where=` —, ju
 el servidor, incluyendo las autogeneradas.
 
 Cualquier parámetro no reservado por el servidor se interpreta como un filtro sobre la columna
-de dicho nombre, por lo que un parámetro inventado no produce error: simplemente no coincidirá con ningún registro.
+de dicho nombre, por lo que un parámetro inventado se rechaza con `400 UNKNOWN_FILTER_FIELD`.
 
 ## WebSocket
 

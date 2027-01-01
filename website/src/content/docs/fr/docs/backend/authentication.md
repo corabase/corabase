@@ -1,5 +1,5 @@
 ---
-sourceHash: db46127c53bf53d7
+sourceHash: 55389f69d62f14a2
 title: Authentification
 sidebar_label: Authentification
 description: Configurez l'authentification JWT, les fournisseurs OAuth, l'e-mail SMTP, la protection contre les bots et la table des utilisateurs sur le backend Corabase.
@@ -186,7 +186,7 @@ Le compromis est qu'une panne du fournisseur bloque les inscriptions. C'est imm�
 
 `enabled: true` sans fournisseur, avec un fournisseur inconnu ou sans secret refuse systématiquement de démarrer. Un challenge silencieusement absent alors que la configuration indique sa présence est l'erreur absolue à éviter.
 
-L'appelant est uniquement informé de l'échec du challenge — jamais si le jeton était manquant, malformé, déjà utilisé ou invérifiable. La raison exacte est consignée dans les logs, car en informer un script lui indiquerait comment affiner son attaque.
+Une requête sans jeton reçoit la réponse `CAPTCHA_REQUIRED`. Pour tout autre échec, l'appelant reçoit uniquement `CAPTCHA_FAILED` — jamais si le jeton était malformé, déjà utilisé ou invérifiable. La raison exacte est consignée dans les logs, car en informer un script lui indiquerait comment affiner son attaque.
 
 ### E-mails en développement
 

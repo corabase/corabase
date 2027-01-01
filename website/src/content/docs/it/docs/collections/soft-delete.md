@@ -1,5 +1,5 @@
 ---
-sourceHash: ef00d9d301d328f7
+sourceHash: b604320a4494dc71
 title: Soft delete
 sidebar_label: Soft delete
 description: "softDelete su una tabella trasforma l'eliminazione in un timestamp, nasconde le righe contrassegnate da ogni lettura e le ripristina con un normale aggiornamento."
@@ -79,7 +79,7 @@ await client.data.invoices.trash.purgeMany([8, 9]);
 
 Usa `trash` su una tabella che dichiara `softDelete`. Su una tabella che non lo dichiara, il server ignora `?deleted=`, quindi `trash.find` restituisce le righe attive e `trash.purge` equivale a un'eliminazione ordinaria.
 
-Il codice lato server dispone dello stesso `trash`: `context.data.invoices.trash` in un hook e `corabase.data.invoices.trash` in una funzione o in un cron job. Esegue letture ed eliminazioni definitive tramite il driver, con i privilegi del chiamante, esattamente come il resto di [`context.data`](/docs/collections/context-data-api).
+Il codice lato server dispone dello stesso `trash`: `context.data.invoices.trash` in un hook e `corabase.dataAsAdmin.invoices.trash` in una funzione o in un cron job. In un hook viene eseguito con i privilegi del chiamante, esattamente come il resto di [`context.data`](/docs/collections/context-data-api); `dataAsAdmin` viene eseguito come identità di servizio con il ruolo `admin`.
 
 Con la modalità [offline](/docs/sdk/offline) abilitata, il cestino non viene mai memorizzato nella cache e nulla al suo interno viene accodato. Ciascuna chiamata richiede il server e fallisce con l'errore `OFFLINE` se questo non è disponibile. Una riga ripristinata si aggiunge al database locale, mentre una eliminata definitivamente ne viene rimossa.
 

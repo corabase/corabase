@@ -1,5 +1,5 @@
 ---
-sourceHash: 538971b9b7c88235
+sourceHash: 72924358b6cfb25f
 title: Temps réel & WebSocket
 sidebar_label: Temps réel
 description: Synchronisation des données en temps réel, canaux de diffusion et suivi de présence via WebSocket.
@@ -276,7 +276,7 @@ Par défaut, une diffusion parvient aux membres actuellement connectés puis dis
 Pour un flux d'opérations — édition collaborative ou tout cas où une interruption silencieuse entraînerait une divergence —, un canal peut être configuré pour **conserver** ses messages. Les diffusions conservées reçoivent un numéro de séquence par canal et sont stockées, de sorte qu'un client qui se reconnecte peut demander tout ce qui a été émis après le dernier message qu'il a reçu.
 
 :::caution[Où configurer cela]
-**Environnement géré (Managed runtime) : nulle part.** La rétention des canaux et `realtime.bus` font partie de l'adaptateur de base de données que l'environnement géré configure lui-même, et aucun des deux ne dispose d'équivalent sous forme de variable d'environnement. Éjectez l'application pour les configurer.
+**Environnement géré (Managed runtime) : nulle part.** La rétention des canaux fait partie de l'adaptateur de base de données que l'environnement géré configure lui-même, et n'a pas d'équivalent sous forme de variable d'environnement. Éjectez l'application pour la configurer. (Le bus des canaux en a un : `REALTIME_CHANNEL_BUS=postgres`.)
 **Application éjectée :** `createPostgresAdapter({ realtime })` dans `backend/src/index.ts`.
 :::
 

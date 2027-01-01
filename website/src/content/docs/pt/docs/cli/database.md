@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d2d07c4f33120b9
+sourceHash: 2ad9455c5b05b99b
 title: Comandos de Banco de Dados
 sidebar_label: Comandos de Banco de Dados
 description: Os comandos cora db — push, generate e migrate, backups e restaurações, puxando uma cópia, a string de conexão, o banco de dados de desenvolvimento gerenciado e branches.
@@ -380,7 +380,10 @@ cora db branch merge <name> [--on-conflict abort|branch|target] [--skip-blocked]
 Grava as linhas que um branch inseriu, atualizou e deletou no banco de dados a partir do qual ele foi criado. Ele imprime o diff primeiro e pede confirmação, depois mescla exatamente esse diff: o merge identifica a impressão digital (fingerprint) do diff, de modo que um pai que foi alterado desde então é recusado em vez de mesclado. `--on-conflict` decide o que fazer com uma linha alterada em ambos os lados — `abort` (o padrão) não grava nada, `branch` assume a linha do branch, `target` mantém a do pai — e `--skip-blocked` mescla as tabelas possíveis e pula o restante. Alterações de schema e políticas nunca são mescladas: as migrações cuidam disso. `delete` também pede confirmação primeiro, e `--yes` confirma ambos para um script.
 
 :::note[No banco de dados de desenvolvimento gerenciado]
-`push`, `generate` e `migrate` funcionam aqui como em qualquer banco de dados.
+`push` e `generate` funcionam aqui como em qualquer banco de dados, e `migrate` também, com o
+`cora dev` parado: o Atlas compartilha a única sessão do banco de dados com o servidor de desenvolvimento,
+e ao lado dele o `migrate` pode falhar com um erro como
+`unnamed prepared statement does not exist`. É seguro executá-lo novamente.
 `push` e `generate` planejam seu trabalho com o Atlas, que precisa de um segundo
 banco de dados vazio para comparar — e o PGlite gerenciado atende a exatamente um. Portanto,
 no banco de dados gerenciado, cada um deles inicia um segundo PGlite descartável na memória

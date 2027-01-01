@@ -1,5 +1,5 @@
 ---
-sourceHash: 89326587e28d4283
+sourceHash: ba0fc99efd21d80f
 title: Tâches en arrière-plan
 sidebar_label: Tâches en arrière-plan
 description: Une file d'attente de tâches durable basée sur Postgres — des traitements qui survivent à un redémarrage, réessayés avec backoff, avec conservation des échecs plutôt que leur abandon.
@@ -22,7 +22,7 @@ Utilisez-le pour les tâches qui ne doivent pas être perdues et ne doivent pas 
 ## Activation
 
 :::note[Emplacement de cette configuration]
-**Runtime managé** — nulle part. `jobs` prend des *fonctions* de gestionnaires, ce qu'aucune variable d'environnement ni aucun export de `backend/storage.ts` ou `backend/hooks.ts` ne peut véhiculer, de sorte qu'un projet généré par scaffolding ne peut pas activer la file d'attente. Exécutez `cora eject` (ou écrivez un [serveur personnalisé](/docs/backend/custom-server/)) pour y accéder. `CORABASE_JOB_WORKERS` dans `.env` détermine uniquement si les workers d'une file d'attente déjà activée s'exécutent dans *ce* processus.
+**Runtime managé** — déclarez un [`queue()` ou `topic()`](/docs/backend/multiple-sources/#topics-and-queues) dans `backend/resources.ts` : cela active la file d'attente et enregistre son gestionnaire. Le bloc `jobs` lui-même (`tasks`, `concurrency`, `timeoutMs`, …) n'a pas de forme managée ; `cora eject` ou un [serveur personnalisé](/docs/backend/custom-server/) y donne accès. `CORABASE_JOB_WORKERS` dans `.env` détermine uniquement si les workers d'une file d'attente déjà activée s'exécutent dans *ce* processus.
 
 **Éjecté** — le bloc `jobs` sur `initializeCorabaseBackend({ … })`, comme ci-dessous.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 7aded35ff46af09d
+sourceHash: 8ba26f3fbfd338b8
 title: Runtime gestionado de backend
 sidebar_label: Runtime gestionado
 description: Qué puede y qué no puede hacer un backend con runtime "managed" en Corabase Cloud — paquetes y binarios, memoria y CPU, tiempos de espera y tamaños de cuerpo, el sistema de archivos, estado en memoria, secretos, almacenamiento para archivos generados y red de salida.
@@ -133,7 +133,7 @@ El sistema de archivos del contenedor es de lectura y escritura, y `/tmp` funcio
 | Cuerpo de la solicitud, rutas `/api/*` sin un límite propio | 10 MiB, luego `413 PAYLOAD_TOO_LARGE` | `CORABASE_MAX_BODY_SIZE`, en bytes |
 | Cuerpo de la solicitud en el edge | 64 MiB | Fijo |
 | Un archivo mediante `POST /api/storage/upload` | 50 MB | `STORAGE_MAX_FILE_SIZE` |
-| Llamadas anónimas a `/api/functions/*` | 3000 por IP cada 15 minutos | `rateLimit.anonymousFunctions` |
+| Llamadas anónimas a `/api/functions/*` | 3000 por IP cada 15 minutos | No disponible en el runtime administrado; `rateLimit.anonymousFunctions` con `runtime: "custom"` |
 
 Algunos detalles:
 

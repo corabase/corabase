@@ -1,5 +1,5 @@
 ---
-sourceHash: 5a4b32063cf8ceec
+sourceHash: bf7c4241d236ad35
 title: Corabase unterstützt X nicht
 sidebar_label: Server erweitern
 description: Die serverseitige Erweiterungsleiter – Deklaration, Tabellen-Hook, benutzerdefinierte Funktion, eigene Routen, eigener Server, Eject – und worauf die jeweilige Stufe zugreifen kann und worauf nicht.
@@ -154,16 +154,17 @@ dazu führen würde, dass der Insert-Vorgang stattdessen am Constraint scheitert
 **Geltungsbereich:** eine URL unter `/api/functions`.
 
 Eine Hono-App in `backend/functions/`, die wie Cron-Jobs über den Dateinamen erkannt
-oder als Wert übergeben wird (`functions: { promote }`). Die Auth-Middleware wurde bereits ausgeführt,
-wenn Ihr Handler erreicht wird, der Driver ist auf den Aufrufer beschränkt und `corabase` steht
-für Storage, E-Mail, Jobs und `dataAsAdmin` bereit.
+oder als Wert übergeben wird (`functions: { promote }`). Die Auth-Middleware hat den Aufrufer bereits
+ermittelt, wenn Ihr Handler erreicht wird, weist aber einen anonymen nicht ab: Sichern Sie jede Route
+selbst ab. Der Driver ist auf den Aufrufer beschränkt und `corabase` steht für Storage, E-Mail, Jobs
+und `dataAsAdmin` bereit.
 
 ```typescript
 // backend/functions/promote.ts
-import { defineFunction } from "@corabase/server/functions";
+import { defineFunction, requireAdmin, requireAuth } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
-    app.post("/", async (c) => {
+    app.post("/", requireAuth, requireAdmin, async (c) => {
         const { id } = await c.req.json<{ id: string }>();
         await corabase.dataAsAdmin.table("products").update(id, { featured: true });
         return c.json({ ok: true });
@@ -278,7 +279,7 @@ Zwei Fälle sind erwähnenswert, da sie nicht in die Leiter passen.
 
 **Natives SQL.** Sie müssen das Framework nicht verlassen, um eine Abfrage zu schreiben, die der
 Query-Builder nicht abbilden kann. Schränken Sie `driver.admin` mit `isSQLAdmin` ein und nutzen Sie
-`executeSql` aus einer benutzerdefinierten Funktion oder einem Hook heraus:
+`executeSql` aus einer benutzerdefinierten Funktion oder einem Hook heraus: Es läuft auf der Owner-Verbindung: Keine Policy greift, egal wer aufruft, obwohl der Driver selbst auf den Aufrufer beschränkt ist. Für SQL, das nur die Zeilen des Aufrufers sehen darf, verwenden Sie [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller).
 
 ```typescript
 import { isSQLAdmin, type DataDriver } from "@corabase/types";

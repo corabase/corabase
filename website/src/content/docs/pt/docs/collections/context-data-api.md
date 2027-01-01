@@ -1,5 +1,5 @@
 ---
-sourceHash: 535254db455717e0
+sourceHash: 29fa46ffdc4890a5
 title: A API context.data
 sidebar_label: API context.data
 description: Leia e escreva em outras tabelas a partir de um table hook com context.data — seus métodos, os privilégios com os quais é executado, semântica de transações e a conexão que um hook mantém.
@@ -51,7 +51,7 @@ Cada acessor de tabela (`context.data.<slug>`) fornece estes métodos:
 ### Limites conhecidos em processo
 
 A mesma superfície via HTTP (`@corabase/client`) faz algumas coisas que a versão
-em processo (`context.data`, `corabase.data`, `corabase.dataAsAdmin`) não faz.
+em processo (`context.data`, `corabase.dataAsAdmin`) não faz.
 Nada disso é novo na versão 0.31:
 
 - Uma linha em processo não carrega `_matches` de busca e nenhuma versão: `etagOf(row)`

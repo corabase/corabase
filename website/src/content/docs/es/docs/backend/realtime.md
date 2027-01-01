@@ -1,5 +1,5 @@
 ---
-sourceHash: 538971b9b7c88235
+sourceHash: 72924358b6cfb25f
 title: Realtime y WebSocket
 sidebar_label: Realtime
 description: Sincronización de datos en tiempo real, canales de difusión y seguimiento de presencia mediante WebSocket.
@@ -276,7 +276,7 @@ De forma predeterminada, una difusión llega a los miembros actualmente conectad
 Para un flujo de operaciones —edición colaborativa o cualquier caso donde una brecha silenciosa cause divergencia—, un canal puede configurarse para **retener** sus mensajes. A las difusiones retenidas se les asigna un número de secuencia por canal y se almacenan, de modo que un cliente que se reconecte pueda solicitar todo lo ocurrido tras el último mensaje que vio.
 
 :::caution[Dónde va esto]
-**Runtime administrado: en ningún lugar.** La retención de canales y `realtime.bus` forman parte del adaptador de base de datos que el runtime administrado construye por sí mismo, y ninguno tiene una forma en variables de entorno. Haz un eject para configurarlos.
+**Runtime administrado: en ningún lugar.** La retención de canales forma parte del adaptador de base de datos que el runtime administrado construye por sí mismo, y no tiene una forma en variables de entorno. Haz un eject para configurarla. (El bus de canales sí tiene una: `REALTIME_CHANNEL_BUS=postgres`.)
 **Ejected:** `createPostgresAdapter({ realtime })` en `backend/src/index.ts`.
 :::
 

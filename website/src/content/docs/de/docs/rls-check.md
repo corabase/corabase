@@ -1,5 +1,5 @@
 ---
-sourceHash: 86781d7ae63b78c7
+sourceHash: 8ca27f96e306fa64
 slug: de/docs/rls-check
 title: rls-check
 description: Überprüfen Sie Row-Level Security auf jeder PostgreSQL-Datenbank – Supabase, Neon, RDS oder Ihrem eigenen Server. Schreibgeschützt, keine Registrierung, kein Corabase erforderlich.
@@ -320,7 +320,7 @@ ALTER POLICY "your_policy" ON "public"."your_table"
 
 Auf einer Corabase-Datenbank ist der Fix die Regel der Tabelle anstelle dieses Statements – siehe
 [Ändern Sie die Regel, nicht die Policy](#auf-einer-corabase-datenbank-die-regel-ändern-nicht-die-policy). Ein
-Standard-Scaffold meldet diese Prüfung für `posts`, `authors` und `tags` standardmäßig.
+Standard-Scaffold meldet diese Prüfung für `authors` und `tags` standardmäßig. Bei `posts` ist es ein echter Befund.
 
 ### policy-anonymous-tautology
 

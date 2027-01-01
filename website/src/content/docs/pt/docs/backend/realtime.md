@@ -1,5 +1,5 @@
 ---
-sourceHash: 538971b9b7c88235
+sourceHash: 72924358b6cfb25f
 title: Tempo Real & WebSocket
 sidebar_label: Tempo Real
 description: Sincronização de dados em tempo real, canais de broadcast e rastreamento de presença via WebSocket.
@@ -276,7 +276,7 @@ Por padrão, um broadcast alcança os membros atualmente conectados e depois des
 Para um fluxo de operações — edição colaborativa, qualquer cenário onde uma lacuna silenciosa cause divergência — um canal pode ser configurado para **reter** suas mensagens. Os broadcasts retidos recebem um número de sequência por canal e são armazenados, para que um cliente que se reconecte possa solicitar tudo após a última mensagem visualizada.
 
 :::caution[Onde configurar]
-**Runtime gerenciado: em nenhum lugar.** A retenção de canais e `realtime.bus` fazem parte do adaptador de banco de dados que o próprio runtime gerenciado constrói, e nenhum dos dois possui uma variável de ambiente correspondente. Faça o eject para configurá-los.
+**Runtime gerenciado: em nenhum lugar.** A retenção de canais faz parte do adaptador de banco de dados que o próprio runtime gerenciado constrói, e não possui uma variável de ambiente correspondente. Faça o eject para configurá-la. (O barramento de canais tem uma: `REALTIME_CHANNEL_BUS=postgres`.)
 **Após o eject:** `createPostgresAdapter({ realtime })` em `backend/src/index.ts`.
 :::
 

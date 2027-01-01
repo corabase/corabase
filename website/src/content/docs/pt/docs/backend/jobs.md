@@ -1,5 +1,5 @@
 ---
-sourceHash: 89326587e28d4283
+sourceHash: ba0fc99efd21d80f
 title: Jobs em Segundo Plano
 sidebar_label: Jobs em Segundo Plano
 description: Uma fila de jobs durável, baseada em Postgres — trabalho que sobrevive a reinicializações, com novas tentativas com backoff e falhas mantidas em vez de descartadas.
@@ -22,7 +22,11 @@ Use-o para trabalhos que não podem ser perdidos e que não devem acontecer dent
 ## Habilitação
 
 :::note[Onde isso vai]
-**Runtime gerenciado** — em nenhum lugar. `jobs` aceita *funções* de handler, as quais nenhuma variável de ambiente e nenhum export de `backend/storage.ts` ou `backend/hooks.ts` pode carregar, de modo que um projeto estruturado inicialmente (scaffolded) não pode habilitar a fila. Execute `cora eject` (ou crie um [servidor customizado](/docs/backend/custom-server/)) para acessá-la. `CORABASE_JOB_WORKERS` no `.env` apenas decide se os workers de uma fila já habilitada são executados *neste* processo.
+**Runtime gerenciado** — declare uma [`queue()` ou um `topic()`](/docs/backend/multiple-sources/#topics-and-queues)
+em `backend/resources.ts`: isso ativa a fila e registra o handler. O próprio
+bloco `jobs` (`tasks`, `concurrency`, `timeoutMs`, …) não tem forma gerenciada;
+`cora eject` ou um [servidor customizado](/docs/backend/custom-server/) dão acesso a ele. `CORABASE_JOB_WORKERS`
+no `.env` apenas decide se os workers de uma fila já habilitada são executados *neste* processo.
 
 **Ejetado** — o bloco `jobs` em `initializeCorabaseBackend({ … })`, como mostrado abaixo.
 

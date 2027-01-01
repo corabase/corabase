@@ -1,5 +1,5 @@
 ---
-sourceHash: af6fe3c229e7332a
+sourceHash: 4440974d3bd1e7c1
 title: Executando mais de uma instância
 sidebar_label: Mais de uma instância
 description: Cada parte do estado que um processo do Corabase mantém para si e a configuração que a compartilha — o que configurar antes que uma segunda réplica, um rolling deploy ou uma implantação dividida receba tráfego.
@@ -27,7 +27,7 @@ Analise a lista abaixo antes que o segundo receba tráfego. Nada nela falha de f
 | Transformações de imagem | Um cache no próprio processo | `STORAGE_RENDITION_CACHE=true` |
 | Visualização de logs do Studio | Um buffer circular das últimas 10.000 linhas | Nada — envie o stdout para um agregador de logs |
 | Agendadores cron | Todo processo que executa o agendador | Reivindicado no banco de dados: uma execução por slot. `CORABASE_CRON_SCHEDULER` define onde os agendadores residem |
-| Auditoria agendada de RLS | Todo processo que a possui | `CORABASE_RLS_AUDIT=false` em todos, exceto um |
+| Auditoria agendada de RLS (desativada por padrão) | Todo processo com `CORABASE_RLS_AUDIT=true` | Defina como `true` em apenas um processo |
 | Os arquivos de um app estático | O disco próprio da instância | Uma nova imagem ou bundle em cada instância, ou um volume compartilhado |
 | `/metrics` | Cada processo conta o seu próprio | Colete métricas (scrape) de cada instância |
 
@@ -65,7 +65,7 @@ A visualização de logs do Studio lê um buffer circular das últimas 10.000 li
 
 Cada processo que executa o agendador cron arma seus próprios temporizadores, e a execução é reivindicada primeiro no banco de dados, para que um slot seja executado **uma única vez**, independentemente de quantos processos sejam acionados para ele. Pausar um job e a concessão (lease) que impede que um acionamento manual interfira em uma execução em andamento são compartilhados da mesma maneira. Não há nada a configurar, desde que o banco de dados seja o Postgres. `CORABASE_CRON_SCHEDULER` e `CORABASE_JOB_WORKERS` definem quais processos executam temporizadores e workers — veja [Processos divididos](/docs/deployment/split-processes/).
 
-A auditoria agendada de RLS é a exceção: ela não é reivindicada, portanto, cada processo que a possui executa a varredura em seu próprio temporizador. Isso é redundante em vez de inseguro; defina `CORABASE_RLS_AUDIT=false` em todas as instâncias, exceto uma.
+A auditoria agendada de RLS, desativada a menos que `CORABASE_RLS_AUDIT=true`, é a exceção: ela não é reivindicada, portanto, cada processo com ela ativada executa a varredura em seu próprio temporizador. Isso é redundante em vez de inseguro; ative-a em um único processo.
 
 ## Apps estáticos
 

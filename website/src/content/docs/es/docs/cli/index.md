@@ -1,5 +1,5 @@
 ---
-sourceHash: d32ed1bd610cec8e
+sourceHash: 46177e71442cd8c5
 title: Referencia de la CLI de Corabase
 sidebar_label: CLI
 description: cora, la CLI de Corabase — comandos para la inicialización de proyectos, generación de esquemas, migraciones de bases de datos y generación del SDK.
@@ -149,7 +149,8 @@ para un servidor de producción. `cora start --bundle ./dist-bundle` ejecuta un 
 
 `cora start` no inicia ninguna base de datos, y el `.env` del andamiaje no tiene
 `DATABASE_URL`, por lo que una ejecución local sobre la base de datos que usa `cora dev` es
-`DATABASE_URL="$(cora db url)" cora start`.
+`DATABASE_URL="$(cora db url)" cora start`. Detén primero `cora dev`: la base de datos administrada
+admite pocas conexiones, y con ambos en ejecución cada uno responde a `/health` con 503.
 Sin una URL, imprime esa línea antes de arrancar. Con `NODE_ENV=production` en tu propia máquina, define también `ALLOW_LOCALHOST_IN_PRODUCTION=true`, `FRONTEND_URL` y, para guardar los archivos en disco, `FORCE_LOCAL_STORAGE=true`.
 
 ### `cora apps list`
@@ -259,15 +260,15 @@ el `corabase.json` completo, y se niega a reemplazar uno existente a menos que p
 
 Se rechaza un argumento
 de nombre. `--force` conserva lo que la inferencia no puede deducir del archivo que reemplaza:
-el nombre de cada aplicación, su `path` y su ruta `cms`. Todo lo demás se infiere
-nuevamente, y una aplicación declarada que ya no encuentre se marcará como eliminada, por lo que en un
-andamiaje vuelve a escribir el `corabase.json` con el que se inicializó. El comando de
-compilación de la app estática usa el gestor de paquetes del proyecto.
+el nombre de cada aplicación y, en una app estática, `path`, `cms`, `routes`, `frameAncestors`,
+`redirects` y `cleanUrls`. Todo lo demás se infiere
+nuevamente, y una aplicación declarada que ya no encuentre se marcará como eliminada, por lo que en un andamiaje vuelve a escribir el
+`corabase.json` con el que se inicializó. El comando de compilación de la app estática usa el gestor de paquetes del proyecto.
 
-Para una
-copia de trabajo no vinculada a un proyecto de Cloud, `apps config` indica que no está vinculada,
-esté o no ejecutándose `cora dev`, y proporciona la URL del backend tal como
-la sirve `cora dev`.
+Para una app estática que sirve el backend, que es lo que tiene un andamiaje, `apps config`
+imprime un `VITE_API_URL` vacío: la app llama a la API en su propio origen. Para cualquier
+otra app en una copia de trabajo no vinculada a un proyecto de Cloud, lo indica y
+proporciona la URL en la que `cora dev` sirve el backend.
 
 ### `cora apps add admin`
 
@@ -512,7 +513,7 @@ eliminadas de forma lógica [soft-deleted], superando cualquier hook `beforeQuer
 entrada del [historial](/docs/backend/history/), ya que una reversión restaura lo que contiene.
 Lista los archivos de una fuente (`--source`, la fuente predeterminada cuando se omite)
 que ninguna cadena en ninguna de ellas mencione: una clave, una URL, una
-referencia `rebase-storage:` en un texto. Los archivos con una antigüedad menor a `--older-than` horas (24 por defecto) se omiten,
+referencia `corabase-storage:` en un texto (o `rebase-storage:`, como se escribía antes de la 0.43). Los archivos con una antigüedad menor a `--older-than` horas (24 por defecto) se omiten,
 porque el panel de administración sube un archivo antes de que se guarde la fila que lo nombra.
 El escaneo se ejecuta en el backend en segundo plano, por lo que un proyecto demasiado grande para escanearse
 dentro de una sola petición (detrás de un ingress que causaría timeout) aun así finaliza. La

@@ -1,5 +1,5 @@
 ---
-sourceHash: 38098ead73d09c22
+sourceHash: a3b4c912bff26cd5
 title: Script e la console
 sidebar_label: Script e la console
 description: Apri i dati di un progetto da uno script, un test o un REPL con openCorabase, oppure dal terminale con cora console. Nessun server, nessuna modifica allo schema.
@@ -212,7 +212,7 @@ Le voci vengono registrate e mai eliminate automaticamente dallo script. La rete
 
 `openCorabase` apre il livello dati e nient'altro. Non avvia alcun meccanismo realtime autonomo, ma le sue scritture raggiungono comunque le query live: i trigger di change-capture del database notificano ogni scrittura, indipendentemente da chi l'abbia effettuata, consentendo ai subscriber su un server in esecuzione di effettuare nuovamente il fetch anche dopo un backfill. Non vengono notificate solo se su quel server è impostato `REALTIME_CDC=off`. Consulta [Database change capture](/docs/backend/realtime-cdc/). Lo storage, le email, l'amministrazione dell'autenticazione e le tue funzioni non sono inclusi.
 
-Gli hook specifici di ciascuna tabella vengono eseguiti a ogni scrittura, come sul server. Gli hook globali del progetto vengono eseguiti solo se li passi tramite l'opzione `callbacks`. `cora console` li passa automaticamente per te: legge gli `hooks` esportati dal tuo `backend/hooks.ts`, quindi un `beforeSave` globale viene eseguito anche sulle sue scritture. Se tale file non può essere importato (ad esempio, necessita di una variabile d'ambiente non fornita alla console), la console stampa una riga indicando che gli hook globali sono disattivati per la sessione e si apre senza di essi.
+Gli hook specifici di ciascuna tabella vengono eseguiti a ogni scrittura, come sul server. Gli hook globali del progetto vengono eseguiti solo se li passi tramite l'opzione `hooks`. `cora console` li passa automaticamente per te: legge gli `hooks` esportati dal tuo `backend/hooks.ts`, quindi un `beforeSave` globale viene eseguito anche sulle sue scritture. Se tale file non può essere importato (ad esempio, necessita di una variabile d'ambiente non fornita alla console), la console stampa una riga indicando che gli hook globali sono disattivati per la sessione e si apre senza di essi.
 
 Quando uno script ha bisogno anche di queste funzionalità, compila il backend senza servirlo: `createCorabaseBackend({ …, provision: false })` ti fornisce `backend.corabase`, il client in-process completo, senza nulla di montato e nulla di avviato. Consulta [il backend senza server](/docs/backend/custom-server/#the-backend-without-a-server). Per testare un hook di tabella senza alcun database, chiamalo con [`createCallContext`](/docs/collections/callbacks/#testing-a-hook).
 

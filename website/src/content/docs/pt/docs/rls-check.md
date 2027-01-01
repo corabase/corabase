@@ -1,5 +1,5 @@
 ---
-sourceHash: 86781d7ae63b78c7
+sourceHash: 8ca27f96e306fa64
 slug: pt/docs/rls-check
 title: rls-check
 description: Audite a segurança em nível de linha (RLS) em qualquer banco de dados PostgreSQL — Supabase, Neon, RDS ou seu próprio servidor. Somente leitura, sem necessidade de cadastro ou do Corabase.
@@ -305,7 +305,7 @@ ALTER POLICY "your_policy" ON "public"."your_table"
 
 Em um banco de dados Corabase, a correção é feita na regra da tabela e não por meio desse comando SQL — veja
 [altere a regra, não a policy](#em-um-banco-de-dados-corabase-altere-a-regra-não-a-policy). Um
-scaffold padrão reporta essa verificação em `posts`, `authors` e `tags` propositalmente.
+scaffold padrão reporta essa verificação em `authors` e `tags` propositalmente. Em `posts` é um problema real.
 
 ### policy-anonymous-tautology
 

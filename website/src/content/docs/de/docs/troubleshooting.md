@@ -1,5 +1,5 @@
 ---
-sourceHash: 8264ce739e8d8ab4
+sourceHash: 9be298886dd25768
 slug: de/docs/troubleshooting
 title: Fehlerbehebung
 description: Fehler, die das Starten oder Ausliefern eines Corabase-Backends verhindern – eine nicht erreichbare Datenbank, falsche Anmeldedaten, eine fehlende Erweiterung, RLS-Verweigerung, Schema-Drift, ein belegter Port, eine nicht ladbare Funktion – und wie die einzelnen Fehler aussehen.
@@ -143,6 +143,10 @@ Error: EOF
 Die verwaltete Entwicklungsdatenbank akzeptiert nur wenige Verbindungen gleichzeitig, und ein laufendes `cora dev` belegt einige davon. Atlas, das den Push plant, öffnet zwei weitere, wovon eine unterbrochen wurde. Es wurde nichts angewendet, daher kann der Befehl bedenkenlos erneut ausgeführt werden; der Dev-Server schließt ungenutzte Verbindungen nach 30 Sekunden. Wenn der Fehler weiterhin auftritt, stoppen Sie `cora dev` während des Pushs.
 
 Der Push schließt seine eigenen Verbindungen, bevor Atlas startet, was Atlas im Normalfall genügend Spielraum lässt, und der Fehler beschreibt, was geschehen ist.
+
+`cora db migrate` kann dort auch mit `unnamed prepared statement does not
+exist` oder `bind message has … result formats` fehlschlagen. Die Datenbank ist eine einzige Session, die sich
+Atlas dann mit dem Dev-Server teilt. Stoppen Sie `cora dev` und führen Sie den Befehl erneut aus.
 
 ## Der Port wird bereits verwendet
 

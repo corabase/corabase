@@ -1,5 +1,5 @@
 ---
-sourceHash: e1ceccb810251230
+sourceHash: c19597c6e3640a1a
 title: Backups und Wiederherstellung
 sidebar_label: Backups
 description: "Erstellen, planen, auflisten und wiederherstellen von Datenbank-Backups mit pg_dump – was ein Backup enthält, die begleitende Rollendatei und das Einzige, was nicht abgedeckt ist: Ihre hochgeladenen Dateien."
@@ -226,9 +226,19 @@ stillschweigend nur die Zeilen, die durch die Richtlinien der sichernden Rolle z
    ```
 
 2. **`cora db backup --enable-row-security`.** Corabase setzt `app.uid` und
-   `app.user_roles`, sodass die generierte `admin_full_access`-Richtlinie den
-   Dump zulässt, und gibt eine Warnung aus, die erklärt, welcher Kompromiss eingegangen wurde: Eine Tabelle, deren
-   Richtlinien keine Admin-Regel enthalten, fällt unvollständig aus, ohne dass ein Fehler gemeldet wird.
+   `app.user_roles`, sodass die Richtlinien, die einen Administrator zulassen,
+   den Dump zulassen. Diese Richtlinien sind `TO cora_admin` geschrieben, die
+   dumpende Rolle muss diese Rolle also erben (unter PostgreSQL 15 und älter
+   lassen Sie die `WITH`-Klausel weg):
+
+   ```sql
+   GRANT cora_admin TO my_backup_role WITH INHERIT TRUE, SET FALSE;
+   ```
+
+   Ohne diesen Grant kommt jede Tabelle, die nur Administratoren lesen dürfen,
+   **leer** heraus, und `pg_dump` endet trotzdem mit 0. `cora db backup` warnt,
+   wenn der Grant fehlt. Eine Tabelle, deren Richtlinien keine Admin-Regel
+   enthalten, fällt so oder so unvollständig aus. Bevorzugen Sie `BYPASSRLS`.
 
 ## Wiederherstellung
 

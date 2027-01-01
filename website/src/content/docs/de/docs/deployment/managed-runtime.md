@@ -1,5 +1,5 @@
 ---
-sourceHash: 7aded35ff46af09d
+sourceHash: 8ba26f3fbfd338b8
 title: Verwaltete Backend-Runtime
 sidebar_label: Managed Runtime
 description: Was ein Backend mit der Runtime "managed" auf Corabase Cloud tun kann und was nicht — Pakete und Binärdateien, Arbeitsspeicher und CPU, Timeouts und Body-Größen, das Dateisystem, Zustand im Speicher, Secrets, Speicher für generierte Dateien und ausgehender Netzwerkverkehr.
@@ -133,7 +133,7 @@ Nutzen Sie es für temporäre Arbeitsdateien während einer einzelnen Anfrage. V
 | Request-Body, `/api/*`-Routen ohne eigenes Limit | 10 MiB, dann `413 PAYLOAD_TOO_LARGE` | `CORABASE_MAX_BODY_SIZE`, in Bytes |
 | Request-Body an der Edge | 64 MiB | Fest |
 | Einzelne Datei über `POST /api/storage/upload` | 50 MB | `STORAGE_MAX_FILE_SIZE` |
-| Anonyme Aufrufe an `/api/functions/*` | 3000 pro IP alle 15 Minuten | `rateLimit.anonymousFunctions` |
+| Anonyme Aufrufe an `/api/functions/*` | 3000 pro IP alle 15 Minuten | Nicht auf der Managed Runtime; `rateLimit.anonymousFunctions` mit `runtime: "custom"` |
 
 Einige Details:
 

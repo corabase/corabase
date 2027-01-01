@@ -1,5 +1,5 @@
 ---
-sourceHash: b1a7445992423e99
+sourceHash: 23008b96e0278bce
 title: Self-Hosting
 sidebar_label: Self-Hosting
 description: Führen Sie Corabase überall mit dem offiziellen Runtime-Image und Ihrem Projekt-Bundle aus – Docker Compose, Fly, Railway oder auf einem einfachen VPS.
@@ -167,7 +167,7 @@ Auch der erste Administrator ist eine Zeile. Eine aus dem Skript erstellte Daten
 curl -X POST https://app.example.com/api/admin/users \
   -H "Authorization: Bearer $CORABASE_SERVICE_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"<at least 12 characters>","roles":["admin"]}'
+  -d '{"email":"you@example.com","password":"<8 or more characters, with an upper-case letter, a lower-case letter and a digit>","roles":["admin"]}'
 ```
 
 Für ein bereits vorhandenes Konto genügt `PUT /api/admin/users/:uid` mit `{"roles":["admin"]}`.

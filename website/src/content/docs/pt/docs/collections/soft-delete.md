@@ -1,5 +1,5 @@
 ---
-sourceHash: ef00d9d301d328f7
+sourceHash: b604320a4494dc71
 title: Soft delete
 sidebar_label: Soft delete
 description: "O softDelete em uma tabela transforma a exclusão em um timestamp, oculta linhas marcadas de todas as leituras e as restaura com uma atualização comum."
@@ -120,9 +120,10 @@ o servidor ignora `?deleted=`, de modo que `trash.find` retorna as linhas ativas
 `trash.purge` age como uma exclusão comum.
 
 O código no servidor possui o mesmo `trash`: `context.data.invoices.trash` em um hook,
-e `corabase.data.invoices.trash` em uma function ou cron. Ele lê e expurga
-através do driver, com os privilégios de quem fez a chamada, assim como o restante de
-[`context.data`](/docs/collections/context-data-api).
+e `corabase.dataAsAdmin.invoices.trash` em uma function ou cron. Em um hook
+ele é executado com os privilégios de quem fez a chamada, assim como o restante de
+[`context.data`](/docs/collections/context-data-api); `dataAsAdmin` é executado como
+a identidade de serviço com o papel `admin`.
 
 Com o modo [offline](/docs/sdk/offline) habilitado, a lixeira nunca é armazenada em cache e nada
 nela é enfileirado. Cada chamada precisa do servidor e falha com o erro `OFFLINE`

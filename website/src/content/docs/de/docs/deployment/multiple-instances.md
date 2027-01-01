@@ -1,5 +1,5 @@
 ---
-sourceHash: af6fe3c229e7332a
+sourceHash: 4440974d3bd1e7c1
 title: Mehrere Instanzen betreiben
 sidebar_label: Mehrere Instanzen
 description: Jeder Zustand, den ein Corabase-Prozess für sich behält, und die Einstellung, die ihn teilt – was konfiguriert werden muss, bevor ein zweites Replikat, ein Rolling Deployment oder ein Split Deployment Traffic empfängt.
@@ -27,7 +27,7 @@ Gehen Sie die folgende Liste durch, bevor die zweite Instanz Traffic übernimmt.
 | Bildtransformationen | Ein In-Process-Cache | `STORAGE_RENDITION_CACHE=true` |
 | Studio-Log-Ansicht | Ein Ringpuffer der letzten 10.000 Zeilen | Nichts – stdout an einen Log-Aggregator senden |
 | Cron-Timer | Jeder Prozess, der den Scheduler ausführt | In der Datenbank beansprucht: ein Durchlauf pro Slot. `CORABASE_CRON_SCHEDULER` bestimmt, wo Timer laufen |
-| Geplantes RLS-Audit | Jeder Prozess, der es besitzt | `CORABASE_RLS_AUDIT=false` auf allen außer einer Instanz |
+| Geplantes RLS-Audit (standardmäßig deaktiviert) | Jeder Prozess mit `CORABASE_RLS_AUDIT=true` | Nur in einem Prozess auf `true` setzen |
 | Die Dateien einer statischen App | Die eigene Festplatte der Instanz | Ein neues Image oder Bundle auf jeder Instanz, oder ein gemeinsames Volume |
 | `/metrics` | Jeder Prozess zählt seine eigenen | Jede Instanz scrapen |
 
@@ -65,7 +65,7 @@ Die Log-Ansicht von Studio liest einen Ringpuffer der letzten 10.000 Log-Zeilen 
 
 Jeder Prozess, der den Cron-Scheduler ausführt, aktiviert seine eigenen Timer. Die Ausführung wird jedoch zuerst in der Datenbank beansprucht, sodass ein Slot genau **einmal** ausgeführt wird, egal wie viele Prozesse dafür auslösen. Das Pausieren eines Jobs und der Lease, der verhindert, dass ein manueller Trigger einen bereits laufenden Durchlauf stört, werden auf dieselbe Weise geteilt. Es muss nichts konfiguriert werden, solange die Datenbank Postgres ist. `CORABASE_CRON_SCHEDULER` und `CORABASE_JOB_WORKERS` bestimmen, welche Prozesse überhaupt Timer und Worker ausführen – siehe [Split-Prozesse](/docs/deployment/split-processes/).
 
-Das geplante RLS-Audit ist die Ausnahme: Es wird nicht über Claims koordiniert, sodass jeder Prozess, der es besitzt, nach seinem eigenen Timer scannt. Das ist eher redundant als unsicher; setzen Sie `CORABASE_RLS_AUDIT=false` auf allen Instanzen bis auf eine.
+Das geplante RLS-Audit, deaktiviert sofern nicht `CORABASE_RLS_AUDIT=true` gesetzt ist, ist die Ausnahme: Es wird nicht über Claims koordiniert, sodass jeder Prozess, in dem es aktiviert ist, nach seinem eigenen Timer scannt. Das ist eher redundant als unsicher; aktivieren Sie es in nur einem Prozess.
 
 ## Statische Apps
 

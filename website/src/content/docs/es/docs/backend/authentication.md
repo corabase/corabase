@@ -1,5 +1,5 @@
 ---
-sourceHash: db46127c53bf53d7
+sourceHash: 55389f69d62f14a2
 title: Autenticación
 sidebar_label: Autenticación
 description: Configura autenticación JWT, proveedores OAuth, correo SMTP, protección contra bots y la tabla de usuarios en el backend de Corabase.
@@ -185,7 +185,7 @@ El coste es que una caída del proveedor bloquea los registros. Esto es evidente
 
 `enabled: true` sin proveedor, con un proveedor desconocido o sin secreto provocará el rechazo al iniciar. Un desafío que esté silenciosamente ausente cuando la configuración indica que está presente es el único fallo que esto no puede permitirse.
 
-Al emisor solo se le informa de que el desafío falló — nunca si el token estaba ausente, malformado, ya utilizado o era inverificable. La causa exacta va a los registros (logs), porque revelárselo a un script le da pistas sobre cómo aproximarse más.
+Una solicitud sin token responde `CAPTCHA_REQUIRED`. Ante cualquier otro fallo, al emisor solo se le informa `CAPTCHA_FAILED`, nunca si el token estaba malformado, ya utilizado o era inverificable. La causa exacta va a los registros (logs), porque revelárselo a un script le da pistas sobre cómo aproximarse más.
 
 ### Correo electrónico en desarrollo
 

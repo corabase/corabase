@@ -1,5 +1,5 @@
 ---
-sourceHash: 38098ead73d09c22
+sourceHash: a3b4c912bff26cd5
 title: Scripts et la console
 sidebar_label: Scripts et la console
 description: Ouvrez les données d'un projet depuis un script, un test ou un REPL avec openCorabase, ou depuis le terminal avec cora console. Aucun serveur, aucune modification de schéma.
@@ -325,7 +325,7 @@ n'en font pas partie.
 
 Les hooks propres à chaque table s'exécutent à chaque écriture, tout comme sur
 le serveur. Les hooks globaux du projet ne s'exécutent que si vous les
-transmettez via l'option `callbacks`. `cora console` les transmet pour vous :
+transmettez via l'option `hooks`. `cora console` les transmet pour vous :
 elle lit les `hooks` exportés par votre `backend/hooks.ts`, de sorte qu'un
 `beforeSave` global s'exécute également lors de ses écritures. Si ce fichier ne
 peut pas être importé (par exemple, s'il a besoin d'une variable

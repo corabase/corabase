@@ -1,5 +1,5 @@
 ---
-sourceHash: 538971b9b7c88235
+sourceHash: 72924358b6cfb25f
 title: Realtime & WebSocket
 sidebar_label: Realtime
 description: Echtzeit-Datensynchronisierung, Broadcast-Kanäle und Presence-Tracking über WebSocket.
@@ -378,9 +378,9 @@ Standardmäßig erreicht ein Broadcast die aktuell verbundenen Mitglieder und ve
 Für einen Operations-Stream – kollaboratives Bearbeiten, oder überall dort, wo eine unbemerkte Lücke zu Inkonsistenzen führt – kann ein Kanal so konfiguriert werden, dass er seine Nachrichten **aufbewahrt (retains)**. Aufbewahrte Broadcasts erhalten eine kanalspezifische Sequenznummer und werden gespeichert, sodass ein Client bei einem Reconnect alles abrufen kann, was nach der zuletzt gesehenen Nachricht lag.
 
 :::caution[Wo dies konfiguriert wird]
-**Managed Runtime: Nirgends.** Channel Retention und `realtime.bus` sind Teil
-des Datenbankadapters, den die Managed Runtime selbst erstellt; für keines von beiden gibt es
-eine Umgebungsvariable. Ejecten Sie, um sie zu konfigurieren.
+**Managed Runtime: Nirgends.** Channel Retention ist Teil
+des Datenbankadapters, den die Managed Runtime selbst erstellt, und hat keine
+Umgebungsvariable. Ejecten Sie, um sie zu konfigurieren. (Für den Channel-Bus gibt es eine: `REALTIME_CHANNEL_BUS=postgres`.)
 **Ejected:** `createPostgresAdapter({ realtime })` in `backend/src/index.ts`.
 :::
 

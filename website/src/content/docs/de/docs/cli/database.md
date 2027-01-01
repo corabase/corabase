@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d2d07c4f33120b9
+sourceHash: 2ad9455c5b05b99b
 title: Datenbank-Befehle
 sidebar_label: Datenbank-Befehle
 description: Die cora db-Befehle – push, generate und migrate, Backups und Wiederherstellungen, Abrufen einer Kopie, der Connection-String, die verwaltete Entwicklungsdatenbank und Branches.
@@ -381,7 +381,7 @@ cora db branch merge <name> [--on-conflict abort|branch|target] [--skip-blocked]
 Schreibt die Zeilen, die ein Branch eingefügt, aktualisiert und gelöscht hat, in die Datenbank, aus der er erstellt wurde. Der Befehl gibt zuerst das Diff aus und fragt nach, bevor er genau dieses Diff zusammenführt: Der Merge benennt den Fingerabdruck des Diffs, sodass eine übergeordnete Datenbank, die sich seitdem geändert hat, abgewiesen statt gemergt wird. `--on-conflict` entscheidet über Zeilen, die auf beiden Seiten geändert wurden – `abort` (Standard) schreibt nichts, `branch` übernimmt die Zeile des Branches, `target` behält die der übergeordneten Datenbank – und `--skip-blocked` führt die Tabellen zusammen, bei denen dies möglich ist, und überspringt den Rest. Schema- und Policy-Änderungen werden niemals gemergt: Diese werden durch Migrationen übertragen. `delete` fragt ebenfalls vorher nach, und `--yes` bestätigt beides für Skripte.
 
 :::note[Auf der verwalteten Entwicklungsdatenbank]
-`push`, `generate` und `migrate` funktionieren hier wie auf jeder anderen Datenbank.
+`push` und `generate` funktionieren hier wie auf jeder anderen Datenbank, und ebenso `migrate`, wenn `cora dev` gestoppt ist: Atlas teilt sich die einzige Session der Datenbank mit dem Dev-Server, und neben diesem kann `migrate` mit einem Fehler wie `unnamed prepared statement does not exist` fehlschlagen. Der Befehl kann bedenkenlos erneut ausgeführt werden.
 `push` und `generate` planen ihre Änderungen mit Atlas, welches eine zweite,
 leere Datenbank zum Abgleich benötigt – und das verwaltete PGlite stellt genau eine bereit. Daher
 startet jeder dieser Befehle auf der verwalteten Datenbank ein zweites, temporäres PGlite im Arbeitsspeicher

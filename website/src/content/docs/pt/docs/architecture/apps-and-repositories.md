@@ -1,5 +1,5 @@
 ---
-sourceHash: 5ec5729ebfccc630
+sourceHash: 3c4c3bfcf406cfdc
 title: Apps e Repositórios
 sidebar_label: Apps & Repositórios
 description: Um projeto é um backend mais os apps que se comunicam com ele, que podem viver, cada um, em seu próprio repositório.
@@ -482,7 +482,7 @@ Cada SDK gerado registra o schema do qual se originou:
 
 ```ts
 // generated/sdk/schema.meta.ts — generated
-export const SCHEMA_VERSION = "v1:c5d97d0f96b7f87a";
+export const SCHEMA_VERSION = "v2:497914bd91369ef2";
 ```
 
 E todo projeto publica seu schema atual, sem autenticação, pois uma
@@ -490,13 +490,15 @@ marca de versão não revela nada sobre o schema que ela representa:
 
 ```bash
 curl -s https://api.example.com/api/meta/schema-version
-# {"schemaVersion":"v1:c5d97d0f96b7f87a","runtime":{"version":"0.46.0","contract":1}}
+# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.46.0","contract":1}}
 ```
 
 Comparar os dois no CI transforma uma incompatibilidade silenciosa em uma verificação com falha. A marcação
-muda quando os tipos gerados podem mudar — uma nova propriedade, uma
-relação alterada — e deliberadamente *não* quando um hook, uma regra de segurança ou um ícone
-muda, evitando alarmes falsos.
+é calculada a partir das tabelas compiladas. Ela muda com uma coluna, uma relação, uma
+validação ou uma regra de segurança, e quando uma tabela ganha ou perde um hook; não
+muda quando você edita o código de um hook, uma function ou qualquer coisa em
+`frontend/src/cms`. Portanto, uma divergência significa que as tabelas mudaram, nem sempre que
+os tipos mudaram: execute `cora generate-sdk` e veja se `database.types.ts` difere.
 
 ## Configuração do cliente
 

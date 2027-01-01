@@ -1,5 +1,5 @@
 ---
-sourceHash: a41ab707935f5d8a
+sourceHash: 5d8adffc11af3dea
 title: Códigos de error
 sidebar_label: Códigos de error
 description: Todos los códigos de error que un backend de Corabase puede devolver, con su estado HTTP, qué significan y qué hacer al respecto — además del envelope de respuesta, X-Request-ID y las reglas de details.
@@ -372,7 +372,7 @@ Cualquier otra causa —caída de conexión, columna inexistente, problemas de p
 | `STORAGE_UNAVAILABLE` | 503 | No se pudo contactar con el almacén de objetos (S3, GCS o el de la plataforma), no respondió o estaba sobrecargado; el registro del servidor dice por qué. En el de la plataforma también: las subidas no se están contando en la cuota temporalmente, y los ficheros leídos en la última hora siguen funcionando durante la interrupción. | Reintente en unos minutos. |
 | `STORAGE_WRITE_FAILED` | 502 | El backend de almacenamiento rechazó o cerró la conexión durante la escritura. | Verifique los registros de dicho almacenamiento y sus credenciales. |
 | `TRANSFORM_OVERLOADED` | 503 | Demasiadas transformaciones de imagen en ejecución concurrente. | Reintente; se sugiere interponer una CDN. |
-| `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | La solicitud indicó una fuente (`?storageId=`) no definida en el proyecto. Si un `bucket` no está disponible en este despliegue devuelve este código con **404** (en listados, subidas, carpetas o subidas reanudables a S3 o GCS) —es el almacén lo que falta, y `details` lista los buckets y fuentes válidos—. Antes se reportaba de forma indistinta como archivo no encontrado. | Declare la fuente en `config/resources.ts` o consulte `GET /api/storage/sources`. |
+| `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | La solicitud indicó una fuente (`?storageId=`) no definida en el proyecto. Si un `bucket` no está disponible en este despliegue devuelve este código con **404** (en listados, subidas, carpetas o subidas reanudables a S3 o GCS) —es el almacén lo que falta, y `details` lista los buckets y fuentes válidos—. Antes se reportaba de forma indistinta como archivo no encontrado. | Declare la fuente en `backend/resources.ts` o consulte `GET /api/storage/sources`. |
 | `UPLOAD_LOCKED` | 423 | La petición `PATCH` de una subida reanudable llegó mientras se recibía otro fragmento del mismo fichero —generalmente un reintento del cliente ante un fragmento en tránsito—. Se rechaza de inmediato en lugar de encolarse, siguiendo la conducta de tusd. Un `HEAD` también lo responde, mientras se guarda el archivo terminado. | Obtenga el offset con `HEAD /api/storage/tus/:id` y continúe desde allí; tus-js-client reintenta automáticamente con retroceso exponencial. Consulte [Subidas reanudables (TUS)](/docs/backend/storage-resumable-uploads/). |
 
 ## Funciones personalizadas

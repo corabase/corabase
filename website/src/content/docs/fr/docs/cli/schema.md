@@ -1,5 +1,5 @@
 ---
-sourceHash: 1925573c1dc90de0
+sourceHash: 4af96cbac4f48106
 title: Génération de schéma
 sidebar_label: Génération de schéma
 description: Générez des schémas Drizzle ORM à partir des tables dans backend/schema, créez des migrations SQL, introspectez une base de données existante dans des fichiers defineTable, et maintenez votre base de données synchronisée avec la CLI Corabase.
@@ -484,6 +484,7 @@ Pour la production, voir [Migrations](/docs/cli/migrations/#production-workflow)
 | `db migrate` stops with "already has the tables your migrations create", or fails with `already exists (42710)` | Le démarrage ou `db push` a déjà approvisionné le schéma — enregistrez-le avec la commande `cora db migrate --baseline <version>` qu'il affiche |
 | `db migrate` fails with `column … already exists (42701)` | `cora dev` a ajouté la colonne au démarrage — définissez la baseline pour cette migration de la même manière |
 | `db push` on the managed database fails with `Error: EOF` | Atlas a perdu une connexion détenue par le processus `cora dev` en cours d'exécution. Réexécutez la commande ; si l'erreur persiste, arrêtez `cora dev` au préalable |
+| `db migrate` sur la base de données gérée échoue avec `unnamed prepared statement does not exist` ou `bind message has … result formats` | Atlas partage l'unique session de la base de données avec le processus `cora dev` en cours d'exécution. Arrêtez `cora dev`, puis réexécutez la commande |
 
 ## Prochaines étapes
 
