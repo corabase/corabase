@@ -140,6 +140,15 @@ describe("a 0.39 database meets the 0.40 boot (E2E)", () => {
         expect(users.n).toBe(3);
     }, 120_000);
 
+    it("refuses before the rename when another project made cora_user and app was never granted it", async () => {
+        const url = urlFor(container, "refused");
+        await query(superuser, "CREATE ROLE cora_user NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT");
+        await expect(boot(url)).rejects.toThrow(/may not switch to it[\s\S]*GRANT cora_user TO "app"/);
+        expect(await schemas(url)).toEqual({ cora: false, legacy: true, compat: false });
+        const [stamp] = await query(url, "SELECT value FROM rebase.schema_meta WHERE key = 'auth_schema_version'");
+        expect(stamp.value).toBe("2");
+    }, 120_000);
+
     describe("once the control plane created the cora roles", () => {
         const url = () => urlFor(container, "tenant");
 

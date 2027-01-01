@@ -187,8 +187,10 @@ async function readLegacySchemaRequestRoles(run: RawSqlRunner): Promise<string[]
  * Refuse, before the schema is renamed, a database that would move but could
  * not then run its requests: THIS connection's requests run as `rebase_user`
  * (the role it records, or one this connection may switch into), the settings
- * keep the default, `cora_user` does not exist, and this connection cannot
- * create it. Renaming first would leave a database the previous release
+ * keep the default, and this connection can neither run as `cora_user` nor
+ * bring that about. Either the role does not exist and it may not create it,
+ * or it exists — another project on the server made it — and was never
+ * granted to this connection, which may not grant it to itself. Renaming first would leave a database the previous release
  * refuses (the auth stamp) and this one cannot serve.
  *
  * A `rebase_user` that merely exists on the server says nothing about this
@@ -201,6 +203,7 @@ export async function assertCoraRequestRoleReachable(
     rls: Pick<RlsSettings, "roles" | "provisionRole">
 ): Promise<void> {
     if (!usesDefaultRequestRole(rls)) return;
+    const perGrant = `current_setting('server_version_num')::int >= ${PER_GRANT_OPTIONS_SINCE}`;
     const [state] = await run(`
         SELECT current_user AS connection,
                current_setting('server_version_num')::int AS version,
@@ -208,17 +211,30 @@ export async function assertCoraRequestRoleReachable(
                to_regrole(${sqlLiteral(LEGACY_CORABASE_USER_ROLE)}) IS NOT NULL AS legacy,
                CASE WHEN to_regrole(${sqlLiteral(LEGACY_CORABASE_USER_ROLE)}) IS NOT NULL
                     THEN pg_has_role(current_user, ${sqlLiteral(LEGACY_CORABASE_USER_ROLE)}, 'MEMBER') END AS member,
-               (SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user) AS can_create
+               (SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user) AS can_create,
+               CASE WHEN to_regrole(${sqlLiteral(CORABASE_USER_ROLE)}) IS NOT NULL
+                    THEN pg_has_role(current_user, ${sqlLiteral(CORABASE_USER_ROLE)},
+                                     CASE WHEN ${perGrant} THEN 'SET' ELSE 'MEMBER' END) END AS can_switch,
+               CASE WHEN to_regrole(${sqlLiteral(CORABASE_USER_ROLE)}) IS NOT NULL
+                    THEN pg_has_role(current_user, ${sqlLiteral(CORABASE_USER_ROLE)}, 'MEMBER WITH ADMIN OPTION')
+                         OR (NOT ${perGrant} AND (SELECT rolcreaterole FROM pg_roles WHERE rolname = current_user)) END AS can_grant
     `);
-    if (state?.present === true || state?.legacy !== true) return;
-    if (state.can_create === true && rls.provisionRole !== "never") return;
+    if (state?.legacy !== true) return;
+    const present = state.present === true;
+    if (present && state.can_switch === true) return;
+    // What `ensureAppRole` would do about it after the move. CREATEROLE grants
+    // any role before PostgreSQL 16; from 16 it takes the admin option on it.
+    if ((present ? state.can_grant : state.can_create) === true && rls.provisionRole !== "never") return;
     if (state.member !== true) {
         const recorded = await readLegacySchemaRequestRoles(run);
         if (!recorded?.includes(LEGACY_CORABASE_USER_ROLE)) return;
     }
     throw new AppRoleSetupError(
         `This database's requests run as "${LEGACY_CORABASE_USER_ROLE}", which 0.40 renames to "${CORABASE_USER_ROLE}" — ` +
-        `and "${CORABASE_USER_ROLE}" does not exist, and the connection role "${String(state.connection)}" cannot create it. ` +
+        (present
+            ? `and "${CORABASE_USER_ROLE}" exists on this server, but the connection role "${String(state.connection)}" may not switch ` +
+              "to it and cannot grant itself that. "
+            : `and "${CORABASE_USER_ROLE}" does not exist, and the connection role "${String(state.connection)}" cannot create it. `) +
         "Nothing was changed: the schema is still the old one, and the previous release still boots.",
         "Run as a database administrator, then restart (Corabase Cloud runs this for you):\n\n" +
         coraRolesSetupSql(String(state.connection), Number(state.version)) +

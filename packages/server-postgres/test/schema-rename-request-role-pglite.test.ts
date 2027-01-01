@@ -134,3 +134,77 @@ describe("cora db schema-rename on a database that ran as rebase_user", () => {
         expect(await one("SELECT to_regrole('cora_user') IS NOT NULL AS cora_user")).toEqual({ cora_user: false });
     });
 });
+
+/**
+ * A server shared by several projects already holds `cora_user` when the next
+ * one upgrades. Its login was never granted the role, and the move went ahead
+ * on the strength of the role existing: the schema renamed, then neither
+ * release able to start on it.
+ */
+describe("cora db schema-rename where cora_user exists but this login was never granted it", () => {
+    /** The 0.39 database, owned by `app`, a login that may create no role; the session runs as it. */
+    async function asApp(grants: string): Promise<void> {
+        pglite = new PGlite();
+        await pglite.exec(LEGACY_039);
+        await pglite.exec(`
+            CREATE ROLE app NOSUPERUSER NOCREATEROLE;
+            DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO app', current_database()); END $$;
+            GRANT rebase_user TO app;
+            ALTER SCHEMA rebase OWNER TO app;
+            ALTER TABLE rebase.schema_meta OWNER TO app;
+            ALTER TABLE rebase.users OWNER TO app;
+            ALTER TABLE public.songs OWNER TO app;
+            ALTER SCHEMA app OWNER TO app;
+            ALTER TABLE app.notes OWNER TO app;
+            CREATE ROLE cora_user NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
+            ${grants}
+            SET ROLE app;
+        `);
+    }
+
+    const schemas = () => one("SELECT to_regnamespace('cora') IS NOT NULL AS cora, to_regnamespace('rebase') IS NOT NULL AS rebase");
+
+    it("refuses before it renames anything, with the SQL to run", async () => {
+        await asApp("");
+        const errors = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        let said = "";
+        try {
+            await schemaRenameCommand(["db", "schema-rename"]);
+            said = errors.mock.calls.flat().join("\n");
+        } finally {
+            errors.mockRestore();
+        }
+
+        expect(process.exitCode).toBe(1);
+        expect(await schemas()).toEqual({ cora: false, rebase: true });
+        expect(said).toContain('"cora_user" exists on this server, but the connection role "app" may not switch to it');
+        expect(said).toContain("Nothing was changed");
+        expect(said).toContain('GRANT cora_user TO "app" WITH SET TRUE, INHERIT FALSE;');
+    });
+
+    it("refuses a membership that only inherits: the requests have to switch to the role", async () => {
+        await asApp("GRANT cora_user TO app WITH INHERIT TRUE, SET FALSE;");
+        const errors = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        try {
+            await schemaRenameCommand(["db", "schema-rename"]);
+        } finally {
+            errors.mockRestore();
+        }
+        expect(process.exitCode).toBe(1);
+        expect(await schemas()).toEqual({ cora: false, rebase: true });
+    });
+
+    it("moves it once the login may switch", async () => {
+        await asApp("GRANT cora_user TO app WITH SET TRUE, INHERIT FALSE;");
+        await schemaRenameCommand(["db", "schema-rename"]);
+        expect(process.exitCode ?? 0).toBe(0);
+        expect((await schemas())?.cora).toBe(true);
+    });
+
+    it("moves it when the login may grant itself the role", async () => {
+        await asApp("GRANT cora_user TO app WITH ADMIN TRUE, SET FALSE, INHERIT FALSE;");
+        await schemaRenameCommand(["db", "schema-rename"]);
+        expect(process.exitCode ?? 0).toBe(0);
+        expect((await schemas())?.cora).toBe(true);
+    });
+});
