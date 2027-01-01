@@ -21,7 +21,7 @@ export const film = defineTable("film", {
         length: col.smallint(),
         replacementCost: col.numeric({ precision: 5, scale: 2 }).notNull().default(19.99),
         rating: mpaaRatingEnum().default("G"),
-        lastUpdate: col.timestamp({ withTimezone: true }).notNull().onCreateNow(),
+        lastUpdate: col.timestamp({ withTimezone: true }).notNull().defaultNow(),
         specialFeatures: col.text().array(),
         fulltext: col.custom({ dataType: "tsvector" }).notNull(),
         lengthHours: col.numeric({ precision: 4, scale: 2 }).readOnly()
@@ -33,14 +33,14 @@ export const film = defineTable("film", {
         actor: rel.manyToMany(() => actor, {
             through: "film_actor",
             pivot: {
-                lastUpdate: col.timestamp({ withTimezone: true }).notNull().onCreateNow()
+                lastUpdate: col.timestamp({ withTimezone: true }).notNull().defaultNow()
             },
             onDelete: "restrict"
         }),
         category: rel.manyToMany(() => category, {
             through: "film_category",
             pivot: {
-                lastUpdate: col.timestamp({ withTimezone: true }).notNull().onCreateNow()
+                lastUpdate: col.timestamp({ withTimezone: true }).notNull().defaultNow()
             },
             onDelete: "restrict"
         })

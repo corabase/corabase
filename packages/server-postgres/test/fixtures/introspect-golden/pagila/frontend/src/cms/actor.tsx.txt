@@ -12,9 +12,6 @@ export const actorCms = customizeTable<typeof actor>("actor", {
         },
         lastName: {
             multiline: true
-        },
-        lastUpdate: {
-            readOnly: true
         }
     }
 });

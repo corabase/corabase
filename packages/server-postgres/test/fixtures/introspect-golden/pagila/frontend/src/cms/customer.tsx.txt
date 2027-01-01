@@ -16,9 +16,6 @@ export const customerCms = customizeTable<typeof customer>("customer", {
         },
         email: {
             multiline: true
-        },
-        lastUpdate: {
-            readOnly: true
         }
     },
     fieldOrder: [

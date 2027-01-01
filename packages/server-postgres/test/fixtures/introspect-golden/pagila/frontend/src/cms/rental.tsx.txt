@@ -7,11 +7,6 @@ export const rentalCms = customizeTable<typeof rental>("rental", {
     },
     sort: ["lastUpdate", "desc"],
     listFields: ["rentalId", "uuid", "rentalDate", "returnDate", "lastUpdate", "inventory"],
-    fields: {
-        lastUpdate: {
-            readOnly: true
-        }
-    },
     fieldOrder: [
         "rentalId",
         "uuid",

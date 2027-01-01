@@ -19,7 +19,7 @@ export const artist = defineTable("artist", {
         gender: col.integer(),
         comment: col.varchar({ length: 255 }).notNull().default(""),
         editsPending: col.integer().notNull().default(0).validate({ min: 0 }),
-        lastUpdated: col.timestamp({ withTimezone: true }).onCreateNow(),
+        lastUpdated: col.timestamp({ withTimezone: true }).defaultNow(),
         ended: col.boolean().notNull().default(false),
         beginArea: col.integer(),
         endArea: col.integer()

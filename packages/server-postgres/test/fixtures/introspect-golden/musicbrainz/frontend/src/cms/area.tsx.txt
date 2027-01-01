@@ -10,9 +10,6 @@ export const areaCms = customizeTable<typeof area>("area", {
     fields: {
         name: {
             multiline: true
-        },
-        lastUpdated: {
-            readOnly: true
         }
     },
     fieldOrder: [

@@ -22,9 +22,6 @@ export const staffCms = customizeTable<typeof staff>("staff", {
         },
         password: {
             multiline: true
-        },
-        lastUpdate: {
-            readOnly: true
         }
     },
     fieldOrder: [

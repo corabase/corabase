@@ -22,9 +22,6 @@ export const addressCms = customizeTable<typeof address>("address", {
         },
         phone: {
             multiline: true
-        },
-        lastUpdate: {
-            readOnly: true
         }
     },
     fieldOrder: [

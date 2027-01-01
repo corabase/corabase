@@ -10,9 +10,6 @@ export const languageCms = customizeTable<typeof language>("language", {
     fields: {
         name: {
             multiline: true
-        },
-        lastUpdate: {
-            readOnly: true
         }
     }
 });

@@ -9,9 +9,6 @@ export const cityCms = customizeTable<typeof city>("city", {
     fields: {
         city: {
             multiline: true
-        },
-        lastUpdate: {
-            readOnly: true
         }
     },
     fieldOrder: ["cityId", "lastUpdate", "country", "city"]

@@ -11,9 +11,6 @@ export const categoryCms = customizeTable<typeof category>("category", {
     fields: {
         name: {
             multiline: true
-        },
-        lastUpdate: {
-            readOnly: true
         }
     }
 });

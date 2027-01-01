@@ -12,7 +12,7 @@ export const area = defineTable("area", {
         name: col.text().notNull(),
         type: col.integer(),
         editsPending: col.integer().notNull().default(0).validate({ min: 0 }),
-        lastUpdated: col.timestamp({ withTimezone: true }).onCreateNow(),
+        lastUpdated: col.timestamp({ withTimezone: true }).defaultNow(),
         beginDateYear: col.smallint(),
         beginDateMonth: col.smallint(),
         beginDateDay: col.smallint(),

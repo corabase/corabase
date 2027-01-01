@@ -13,7 +13,7 @@ export const address = defineTable("address", {
         cityId: col.integer().notNull(),
         postalCode: col.text(),
         phone: col.text().notNull(),
-        lastUpdate: col.timestamp({ withTimezone: true }).notNull().onCreateNow()
+        lastUpdate: col.timestamp({ withTimezone: true }).notNull().defaultNow()
     },
     relations: {
         city: rel.belongsTo(() => city),

@@ -9,15 +9,6 @@ export const editorCms = customizeTable<typeof editor>("editor", {
     fields: {
         bio: {
             multiline: true
-        },
-        memberSince: {
-            readOnly: true
-        },
-        lastLoginDate: {
-            readOnly: true
-        },
-        lastUpdated: {
-            readOnly: true
         }
     },
     fieldOrder: [

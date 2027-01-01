@@ -13,9 +13,6 @@ export const artistCms = customizeTable<typeof artist>("artist", {
         },
         sortName: {
             multiline: true
-        },
-        lastUpdated: {
-            readOnly: true
         }
     },
     fieldOrder: [

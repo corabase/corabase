@@ -13,7 +13,7 @@ export const customer = defineTable("customer", {
         addressId: col.integer().notNull(),
         activebool: col.boolean().notNull().default(true),
         createDate: col.date().notNull().default(sql`CURRENT_DATE`),
-        lastUpdate: col.timestamp({ withTimezone: true }).onCreateNow(),
+        lastUpdate: col.timestamp({ withTimezone: true }).defaultNow(),
         active: col.integer(),
         uuid: col.uuid().notNull().unique().default(sql`uuidv7()`)
     },

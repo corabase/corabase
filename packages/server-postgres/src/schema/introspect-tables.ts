@@ -755,12 +755,16 @@ function applyGeneratedFacts(out: ColumnDescriptor, col: TableColumn, meta: Tabl
     const stamped = (context.metadata.stampedOnUpdate ?? []).some(row => row.table_name === meta.name && row.column_name === col.column_name);
     if (temporal && !out.primaryKey && out.generated === undefined) {
         const updatedName = name === "updated_at" || name === "updatedat";
+        // Only the creation time is the server's to write. `DEFAULT now()` on
+        // `published_at` or `expires_at` is a value a client may send, and a
+        // stamp discarded it: those keep the default, as `.defaultNow()`.
+        const createdName = name === "created_at" || name === "createdat";
         if (stamped || (updatedName && context.supabase)) {
             out.stamp = { on: "update", value: "now" };
             delete out.default;
         } else if (updatedName) {
             context.note(meta.name, `nothing Corabase made stamps "${col.column_name}" on update, so it is a plain column; \`.onUpdateNow()\` has the next push add a trigger that does.`, "remark");
-        } else if (nowDefault || (context.supabase && (name === "created_at" || name === "createdat"))) {
+        } else if (createdName && (nowDefault || context.supabase)) {
             out.stamp = { on: "create", value: "now" };
             delete out.default;
         }

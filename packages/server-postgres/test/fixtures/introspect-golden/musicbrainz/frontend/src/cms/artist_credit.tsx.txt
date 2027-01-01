@@ -10,9 +10,6 @@ export const artistCreditCms = customizeTable<typeof artistCredit>("artist_credi
     fields: {
         name: {
             multiline: true
-        },
-        created: {
-            readOnly: true
         }
     },
     fieldOrder: ["id", "name", "gid", "artistCount", "refCount", "editsPending", "created"]

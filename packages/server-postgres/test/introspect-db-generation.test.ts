@@ -119,7 +119,8 @@ describe("a generated table", () => {
         const posts = moduleOf(g, "posts");
         expect(posts).toContain("createdAt: col.timestamp({ withTimezone: true }).notNull().onCreateNow()");
         expect(posts).toContain("updatedAt: col.timestamp({ withTimezone: true }).notNull().defaultNow()");
-        expect(posts).toContain("publishedAt: col.timestamp({ withTimezone: true }).notNull().onCreateNow()");
+        // A date a client may send: a stamp would discard it.
+        expect(posts).toContain("publishedAt: col.timestamp({ withTimezone: true }).notNull().defaultNow()");
         compiles(g);
     });
 

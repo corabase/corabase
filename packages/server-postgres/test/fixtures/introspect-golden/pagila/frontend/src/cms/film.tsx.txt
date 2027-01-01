@@ -14,9 +14,6 @@ export const filmCms = customizeTable<typeof film>("film", {
         description: {
             multiline: true
         },
-        lastUpdate: {
-            readOnly: true
-        },
         fulltext: {
             hidden: true
         }
