@@ -7,7 +7,8 @@ This list is finite. It does not grow.
 
 ## The rule
 
-- **The next version is the 1.0 release candidate.** There is no 0.47.
+- **0.47.0 carries this list, and the version after it is the 1.0 release
+  candidate.** The owner chose on 1 January 2027 to release it as a minor first.
 - **No features and no speed-ups** go in until 1.0 is out.
 - **Three things stop 1.0:** a bug that loses data, a bug that leaks data, and a
   bug that lets someone in. Such a bug is fixed on the candidate, and nothing
