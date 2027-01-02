@@ -1,5 +1,5 @@
 ---
-sourceHash: 3c4c3bfcf406cfdc
+sourceHash: 79b5259412c5f3a3
 title: App e repository
 sidebar_label: App e repository
 description: Un progetto è un backend insieme alle app che comunicano con esso, ciascuna delle quali può risiedere nel proprio repository.
@@ -503,7 +503,7 @@ di versione non rivela nulla sullo schema che rappresenta:
 
 ```bash
 curl -s https://api.example.com/api/meta/schema-version
-# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.46.0","contract":1}}
+# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.47.0","contract":1}}
 ```
 
 Il confronto dei due in CI trasforma una discrepanza silenziosa in un controllo

@@ -1,5 +1,5 @@
 ---
-sourceHash: eea351c7861ff183
+sourceHash: 6963f37c0efc19db
 title: Implantando o Corabase na Railway
 description: Implante o Corabase na Railway a partir da imagem de runtime publicada e do bundle do seu projeto. Mantenha o foco na UE.
 sidebar_label: Railway
@@ -34,7 +34,7 @@ cora build
 Faça o commit de um `Dockerfile` de três linhas na raiz do repositório, para que a etapa de build da Railway seja apenas uma cópia em vez de uma compilação:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.46.0
+FROM corabase/server:0.47.0
 COPY dist-bundle /bundle
 ```
 

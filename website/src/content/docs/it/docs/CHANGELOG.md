@@ -11,6 +11,8 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 
 ## [Unreleased]
 
+## [0.47.0] - 2027-01-02
+
 ### Fixed
 
 - **An upgrade from 0.39 or earlier no longer moves the database and then fails to start.** On a server where another project had already made the role `cora_user`, and this project's login was never granted it, the tables moved to the schema `cora` and then neither release could start. The boot, `cora db push` and `cora db schema-rename` now refuse before they change anything, and print the SQL to run.

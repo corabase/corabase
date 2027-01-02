@@ -1,5 +1,5 @@
 ---
-sourceHash: 294374fdd9941c91
+sourceHash: c8ef7fda9394c67b
 title: Distribuire Corabase su Fly.io
 description: Scopri come distribuire Corabase a livello globale o limitarlo ai data center europei utilizzando Fly.io.
 sidebar_label: Fly.io
@@ -38,7 +38,7 @@ cora build
 Esegui il commit di un `Dockerfile` di tre righe nella root del progetto:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.46.0
+FROM corabase/server:0.47.0
 COPY dist-bundle /bundle
 ```
 

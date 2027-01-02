@@ -1,5 +1,5 @@
 ---
-sourceHash: 8c1ad5165b86a47e
+sourceHash: 0890704656d7c4bf
 title: Desplegar Corabase en AWS
 description: Despliegue su instancia de Corabase de forma segura en Amazon Web Services utilizando RDS y AWS App Runner con un fuerte enfoque europeo.
 sidebar_label: AWS
@@ -35,7 +35,7 @@ cora build
 Para App Runner, que extrae imágenes desde un registro, integre el bundle en una imagen derivada. Son solo tres líneas y fija con exactitud lo que se ejecuta:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.46.0
+FROM corabase/server:0.47.0
 COPY dist-bundle /bundle
 ```
 

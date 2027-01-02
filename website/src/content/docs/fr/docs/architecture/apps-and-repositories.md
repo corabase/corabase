@@ -1,5 +1,5 @@
 ---
-sourceHash: 3c4c3bfcf406cfdc
+sourceHash: 79b5259412c5f3a3
 title: Applications et dépôts
 sidebar_label: Applications & Dépôts
 description: Un projet est un backend plus les applications qui communiquent avec lui, chacune pouvant vivre dans son propre dépôt.
@@ -492,7 +492,7 @@ indicateur de version ne révèle rien sur le schéma qu'il représente :
 
 ```bash
 curl -s https://api.example.com/api/meta/schema-version
-# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.46.0","contract":1}}
+# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.47.0","contract":1}}
 ```
 
 Comparer les deux dans la CI transforme une incompatibilité silencieuse en une vérification échouée. L'indicateur

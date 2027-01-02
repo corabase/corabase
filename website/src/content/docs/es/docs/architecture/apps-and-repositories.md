@@ -1,5 +1,5 @@
 ---
-sourceHash: 3c4c3bfcf406cfdc
+sourceHash: 79b5259412c5f3a3
 title: Aplicaciones y repositorios
 sidebar_label: Apps y repositorios
 description: Un proyecto es un backend más las aplicaciones que se comunican con él, las cuales pueden residir cada una en su propio repositorio.
@@ -492,7 +492,7 @@ marca de versión no revela nada sobre el esquema que representa:
 
 ```bash
 curl -s https://api.example.com/api/meta/schema-version
-# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.46.0","contract":1}}
+# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.47.0","contract":1}}
 ```
 
 Comparar ambos en CI convierte un desajuste silencioso en una verificación fallida. La marca

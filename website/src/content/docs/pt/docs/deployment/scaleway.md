@@ -1,5 +1,5 @@
 ---
-sourceHash: cab5c515698dff8e
+sourceHash: 158f0c81c9a17a21
 title: Implantando o Corabase na Scaleway
 description: Aprenda como implantar o Corabase na Scaleway para uma infraestrutura em nuvem segura e sediada na França usando Serverless Containers.
 sidebar_label: Scaleway
@@ -34,7 +34,7 @@ cora build
 O Serverless Containers faz o pull a partir de um registro, portanto, embale o bundle em uma imagem derivada. Três linhas, e isso fixa exatamente o que é executado:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.46.0
+FROM corabase/server:0.47.0
 COPY dist-bundle /bundle
 ```
 

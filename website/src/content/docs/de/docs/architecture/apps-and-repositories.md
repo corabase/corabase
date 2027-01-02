@@ -1,5 +1,5 @@
 ---
-sourceHash: 3c4c3bfcf406cfdc
+sourceHash: 79b5259412c5f3a3
 title: Apps und Repositories
 sidebar_label: Apps & Repositories
 description: Ein Projekt besteht aus einem Backend und den damit kommunizierenden Apps, die jeweils in einem eigenen Repository liegen können.
@@ -540,7 +540,7 @@ da ein Versionsstempel nichts über das Schema verrät, für das er steht:
 
 ```bash
 curl -s https://api.example.com/api/meta/schema-version
-# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.46.0","contract":1}}
+# {"schemaVersion":"v2:497914bd91369ef2","runtime":{"version":"0.47.0","contract":1}}
 ```
 
 Ein Vergleich der beiden in der CI verwandelt eine unbemerkte Diskrepanz in

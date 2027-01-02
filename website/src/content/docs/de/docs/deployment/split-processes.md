@@ -1,5 +1,5 @@
 ---
-sourceHash: c901c9b0666e0361
+sourceHash: b9aaa37c4dfa7122
 title: Aufteilung in mehrere Prozesse
 sidebar_label: Aufgeteilte Prozesse
 description: Führen Sie ein Bundle als mehrere kooperierende Prozesse aus – eine API, eine Functions-Ebene, ein Worker – aus demselben veröffentlichten Runtime-Image, sodass eine ressourcenintensive benutzerdefinierte Funktion nicht mehr mit der Daten-API konkurriert.
@@ -271,7 +271,7 @@ split: true
 functions:
   enabled: true
   image:
-    tag: "0.46.0"     # this unit only; the rest stay on the release-wide tag
+    tag: "0.47.0"     # this unit only; the rest stay on the release-wide tag
 ```
 
 In der Regel lohnt es sich nur, das Tag festzulegen: Das Repository wird übernommen, es handelt sich also um
