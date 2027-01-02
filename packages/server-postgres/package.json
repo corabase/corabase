@@ -75,7 +75,7 @@
     "drizzle-orm": "^0.45.4",
     "execa": "^9.6.1",
     "pg": "^8.23.1",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@corabase/client": "workspace:*",

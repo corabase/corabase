@@ -22,6 +22,8 @@ description: Every released change to Corabase — new features, fixes, and the 
 
 ### Security
 
+- **A client can no longer stall the server with a flood of tiny WebSocket fragments.** `ws`, which carries realtime, is at 8.23.4, with the fixes for two published denial-of-service flaws. If your own `package.json` names `ws`, raise it to `^8.23.4` and install again.
+
 Sign-in with Supabase accounts, new in 0.46.0:
 
 - **`admin` in a user's app metadata no longer makes them an administrator.** An app that keeps its own roles there, such as the admin of one tenant, made that person an administrator of this backend, SQL console included. Administrators are the ids in `SUPABASE_ADMIN_USER_IDS` (`adminUserIds`), and whoever your own `resolveRoles` names. Other roles in app metadata are read as before. **If you relied on it, add those users' ids.**
